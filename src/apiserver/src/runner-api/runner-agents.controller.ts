@@ -24,6 +24,11 @@ import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer
 import { namesWorkspaceCardField, requireWorkspaceWriteApproval } from './runner-workspace-approval';
 import { legacyGithubMachine } from '../workspaces/workspace-machine';
 import { worktreeNeedsGit } from '../workspaces/worktree-needs-git';
+import { AgentViewer } from '../auth/agent-viewer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import type { WorkReader } from '../auth/work-visibility';
+import { personBehindAgent } from '../accounts/team-audit';
+import { WORKSPACE_UPDATE_APPROVAL_TOOL_NAME } from '../sessions/workspace-write-card-values';
 
 // The exact create contract shared by the runner HTTP route, MCP agent_create and
 // `orbit agent create`. Keep this as one literal: runner-go's parity test reads it and compares all
@@ -98,6 +103,7 @@ type OrchestratorWorkspaceRecord = Pick<
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerAgentsController {
   constructor(
     private readonly workspaces: WorkspacesService,
@@ -115,9 +121,10 @@ export class RunnerAgentsController {
     @CurrentRunner() runner: Runner,
     @Headers('x-orbit-session-id') sessionId: string | undefined,
     @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     await this.orchestration.assert(runner, sessionId, orchestrationToken);
-    const workspaces = await this.workspaces.list(runner.ownerId);
+    const workspaces = await this.workspaces.list(viewer);
     // Each workspace's session folders, so a caller can name one to session_move, empty ones included.
     const folders = await this.prisma.sessionFolder.findMany({
       where: { ownerId: runner.ownerId },
@@ -175,7 +182,8 @@ export class RunnerAgentsController {
       if (needsGit) throw needsGit;
       await requireWorkspaceWriteApproval(this.prisma, scope, id, sanitized);
     }
-    const workspace = await this.workspaces.update(runner.ownerId, id, sanitized as UpdateWorkspaceDto, { legacyRunnerDoor: true });
+    const workspace = await this.workspaces.update(runner.ownerId, id, sanitized as UpdateWorkspaceDto, { legacyRunnerDoor: true }, undefined,
+      () => personBehindAgent(this.prisma, runner, scope, WORKSPACE_UPDATE_APPROVAL_TOOL_NAME));
     // Name/model/runner changes are rendered through Task.assignee, so existing rows may move.
     this.realtime.publishWorkspaceChanged(scope, id, true);
     return this.toOrchestrationView(workspace);

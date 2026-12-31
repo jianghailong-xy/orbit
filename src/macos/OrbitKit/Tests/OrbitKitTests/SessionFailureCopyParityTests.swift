@@ -64,6 +64,7 @@ final class SessionFailureCopyParityTests: XCTestCase {
             limit: string(json["limit"]),
             resets: string(json["resets"]),
             apiKey: json["apiKey"]?.boolValue ?? false,
+            keyBalance: json["keyBalance"]?.boolValue ?? false,
             branch: string(json["branch"]))
     }
 
@@ -106,6 +107,15 @@ final class SessionFailureCopyParityTests: XCTestCase {
             XCTAssertEqual(SessionDisplay.failureMark(SessionFailureReason(class: cls.rawValue, code: nil, said: nil))?.rawValue,
                            key, cls.rawValue)
         }
+        // Within AUTH, an account that needs action draws its own mark.
+        let account = SessionFailureReason(class: "AUTH", code: "ACCOUNT_ACTION_REQUIRED", said: nil)
+        let accountKey = string(golden["codeMarks"]?["ACCOUNT_ACTION_REQUIRED"])
+        XCTAssertEqual(SessionDisplay.failureMark(account)?.rawValue, accountKey)
+        let accountMark = golden["marks"]?[accountKey ?? ""]
+        XCTAssertEqual(SessionFailureCopy.mark(for: account), SessionFailureCopy.accountNeedsAction)
+        XCTAssertEqual(SessionFailureCopy.accountNeedsAction.word, string(accountMark?["word"]))
+        XCTAssertEqual(SessionFailureCopy.accountNeedsAction.tone.rawValue, string(accountMark?["tone"]))
+        XCTAssertEqual(SessionFailureCopy.accountNeedsAction.icon.rawValue, string(accountMark?["icon"]))
         for action in SessionFailureCopy.Action.allCases {
             XCTAssertEqual(action.label, string(golden["actions"]?[action.rawValue]), action.rawValue)
         }

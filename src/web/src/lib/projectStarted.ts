@@ -58,7 +58,7 @@ function settingsOf(value: unknown): ProjectStartSettings | null {
   if (!value || typeof value !== 'object') return null;
   const settings = value as Record<string, unknown>;
   if (
-    (settings.line !== 'PROJECT_BRANCH' && settings.line !== 'MAIN')
+    (settings.line !== 'PROJECT_BRANCH' && settings.line !== 'MAIN' && settings.folderNotGit !== true)
     || (settings.automatic !== undefined && typeof settings.automatic !== 'boolean')
     || count(settings.maxConcurrentTasks) === null
     || (settings.mergeCheckCommand !== null && typeof settings.mergeCheckCommand !== 'string')
@@ -66,7 +66,8 @@ function settingsOf(value: unknown): ProjectStartSettings | null {
     return null;
   }
   return {
-    line: settings.line,
+    ...(settings.line === 'PROJECT_BRANCH' || settings.line === 'MAIN' ? { line: settings.line } : {}),
+    ...(settings.folderNotGit === true ? { folderNotGit: true as const } : {}),
     ...(typeof settings.projectBranchName === 'string'
       ? { projectBranchName: settings.projectBranchName }
       : {}),

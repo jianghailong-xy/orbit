@@ -12,10 +12,19 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 
+import { accountOff } from '../auth/disabled-accounts';
+import { storedPreviewHost } from './preview-domain';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { MANAGED_RUNNER_PREVIEW_GATE, MANAGED_RUNNER_PREVIEW_OFF, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
-import { accountPreviewsEnabled, previewIsLive, previewView, publicPreviewActive, publicPreviewsEnabled } from '../managed-runners/sandbox-preview';
+import {
+  accountPreviewsEnabled,
+  PREVIEW_SANDBOX_RELATIONS,
+  previewIsLive,
+  previewView,
+  publicPreviewActive,
+  publicPreviewsEnabled,
+} from '../managed-runners/sandbox-preview';
 import { accountServicesEnabled } from '../managed-runners/managed-runner-services-gate';
 import { SERVICE_RETRY_AFTER_SECONDS, type ServiceLifecycle } from '../managed-runners/service-lifecycle';
 import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
@@ -28,6 +37,7 @@ import {
   PREVIEW_NONCE_SECONDS,
   PREVIEW_NONCE_COOKIE,
   PREVIEW_TARGET_SECONDS,
+  failedPreviewHtml,
   isPreviewHtmlNavigation,
   isPreviewWebSocket,
   normalizePreviewHost,
@@ -43,14 +53,20 @@ import {
   signPreviewCookie,
   signPreviewState,
   signPreviewTarget,
+  startingPreviewHtml,
   stoppedPreviewHtml,
   type PreviewState,
 } from './preview-auth';
 import { PreviewRateLimiter } from './preview-rate-limiter';
 
 const ROUTE_INCLUDE = {
-  sandbox: { include: { account: { select: { preferences: true, disabledAt: true } } } },
-  service: { include: { account: { select: { preferences: true, disabledAt: true } } } },
+  sandbox: {
+    include: {
+      account: { select: { preferences: true, closedAt: true, user: { select: { disabledAt: true, preferences: true } } } },
+      ...PREVIEW_SANDBOX_RELATIONS,
+    },
+  },
+  service: { include: { account: { select: { preferences: true, closedAt: true, user: { select: { disabledAt: true, preferences: true } } } } } },
 } satisfies Prisma.ManagedSandboxRouteInclude;
 type RouteRow = Prisma.ManagedSandboxRouteGetPayload<{ include: typeof ROUTE_INCLUDE }>;
 
@@ -62,12 +78,14 @@ export interface PreviewGrantInput {
   rt?: string;
 }
 
+export type PreviewInterstitialState = 'STOPPED' | 'STARTING' | 'FAILED';
+
 export type PreviewAuthorization =
   | { kind: 'RETRY'; retryAfter: number }
   /** `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets. */
   | { kind: 'ALLOW'; target: string; cookie: string; indexable: boolean; permanent: boolean }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
-  | { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean };
+  | { kind: 'STOPPED'; state?: PreviewInterstitialState; html: string; sessionUrl: string; navigation: boolean };
 
 export type PreviewRedemption =
   | { kind: 'BIND'; location: string; cookie: string }
@@ -98,11 +116,11 @@ export class PreviewService {
     const host = normalizePreviewHost(input.host);
     if (!host) throw notFound();
     const route = await this.prisma.managedSandboxRoute.findFirst({
-      where: { host, revokedAt: null, OR: [{ sandbox: { accountId: userId } }, { service: { accountId: userId } }] },
+      where: { host: storedPreviewHost(host), revokedAt: null, OR: [{ sandbox: { accountId: userId } }, { service: { accountId: userId } }] },
       include: ROUTE_INCLUDE,
     });
     const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
-    if (!route || !ownerAccount || ownerAccount.disabledAt) throw notFound();
+    if (!route || !ownerAccount || accountOff(ownerAccount)) throw notFound();
     if (route.service && !this.serviceRouteEnabled(route)) throw notFound();
     if (route.sandbox && (!this.previewEnabled() || !accountPreviewsEnabled(ownerAccount))) throw notFound();
 
@@ -150,24 +168,28 @@ export class PreviewService {
     const route = await this.route(host);
     if (!route || route.revokedAt) throw notFound();
     const targetRow = route.sandbox ?? route.service;
-    if (!targetRow || targetRow.account.disabledAt) throw notFound();
+    if (!targetRow || accountOff(targetRow.account)) throw notFound();
     const now = this.now();
     const navigation = isPreviewHtmlNavigation(input.method, input.accept);
     if (route.sandbox) {
       const view = previewView(route, route.sandbox, now);
       if (view.state === 'REVOKED') throw notFound();
-      if (view.state === 'STOPPED') return this.stopped(route, navigation);
+      if (view.state === 'STOPPED' || view.state === 'STARTING' || view.state === 'FAILED') {
+        return this.interstitial(route, view.state, navigation, host);
+      }
       if (!previewIsLive(route, route.sandbox)) throw notReady();
     } else {
       if (!this.serviceRouteEnabled(route)) throw notFound();
       if (targetRow.state === 'DELETED' || route.service?.deletedAt) throw notFound();
-      if (['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(targetRow.state)) return this.stopped(route, navigation);
+      if (['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(targetRow.state)) {
+        return this.interstitial(route, 'STOPPED', navigation, host);
+      }
       if (targetRow.state !== 'RUNNING') return { kind: 'RETRY', retryAfter: SERVICE_RETRY_AFTER_SECONDS };
     }
 
     const isPublic = publicPreviewActive(route, now) && await publicPreviewsEnabled(this.prisma);
     if (isPublic) {
-      this.limits.take(host, typeof input.ip === 'string' ? input.ip : '', route.publicUntilTurnedOff, now.getTime());
+      this.limits.take(route.host, typeof input.ip === 'string' ? input.ip : '', route.publicUntilTurnedOff, now.getTime());
     } else {
       const cookies = previewCookieValues(input.cookie, PREVIEW_COOKIE);
       const authenticated = cookies.length === 1 && previewCookieMatches(key, cookies[0], {
@@ -181,7 +203,7 @@ export class PreviewService {
           exp: Math.floor(now.getTime() / 1000) + PREVIEW_NONCE_SECONDS,
         });
         const query = new URLSearchParams({ host, state });
-        return { kind: 'CHALLENGE', location: `${this.publicOrigin()}/preview/open?${query}`, cookie: previewNonceCookie(nonce) };
+        return { kind: 'CHALLENGE', location: `${this.publicOrigin(host)}/preview/open?${query}`, cookie: previewNonceCookie(nonce) };
       }
     }
     if (isPreviewWebSocket(input.upgrade) && input.origin !== undefined && input.origin !== `https://${host}`) {
@@ -233,7 +255,7 @@ export class PreviewService {
         include: { route: { select: { host: true, sandbox: { select: { accountId: true } }, service: { select: { accountId: true } } } } },
       });
       const routeOwnerId = row?.route.sandbox?.accountId ?? row?.route.service?.accountId;
-      if (!row || row.host !== host || row.nonceHash !== state.nonceHash || row.route.host !== host || routeOwnerId !== row.userId) {
+      if (!row || row.host !== host || row.nonceHash !== state.nonceHash || row.route.host !== storedPreviewHost(host) || routeOwnerId !== row.userId) {
         throw invalidHandshake();
       }
       const { count } = await tx.managedSandboxRouteAuthCode.updateMany({
@@ -254,7 +276,7 @@ export class PreviewService {
     this.environment();
     const host = normalizePreviewHost(hostInput);
     const route = host ? await this.route(host) : null;
-    if (!route || !(route.sandbox?.account ?? route.service?.account) || (route.sandbox?.account ?? route.service?.account)!.disabledAt) throw notFound();
+    if (!route || !(route.sandbox?.account ?? route.service?.account) || accountOff((route.sandbox?.account ?? route.service?.account)!)) throw notFound();
     return { html: previewReportHtml(host!) };
   }
 
@@ -264,7 +286,7 @@ export class PreviewService {
     const route = host ? await this.route(host) : null;
     const reason = typeof reasonInput === 'string' ? reasonInput.trim() : '';
     const account = route?.sandbox?.account ?? route?.service?.account ?? null;
-    if (!route || !account || account.disabledAt) throw notFound();
+    if (!route || !account || accountOff(account)) throw notFound();
     if (!reason || reason.length > 200) throw new BadRequestException('reason is required and may be at most 200 characters');
     const details = typeof detailsInput === 'string' ? detailsInput.trim() : '';
     if (details.length > 4_000) throw new BadRequestException('details may be at most 4000 characters');
@@ -284,21 +306,27 @@ export class PreviewService {
     return { html: previewReportReceivedHtml() };
   }
 
-  /** The gateway's stopped error page is resolved by Host, never by a caller-supplied session address. */
-  async stoppedPage(hostInput: unknown): Promise<{ html: string; sessionUrl: string }> {
+  /** The gateway's stopped / starting / could-not-start page is resolved by Host, never by a caller-supplied session address. */
+  async stoppedPage(hostInput: unknown): Promise<{ state: PreviewInterstitialState; html: string; sessionUrl: string }> {
     this.environment();
     const host = normalizePreviewHost(hostInput);
     const route = host ? await this.route(host) : null;
     if (!route || route.revokedAt) throw notFound();
-    const stopped = route.sandbox ? previewView(route, route.sandbox).state === 'STOPPED'
-      : this.serviceRouteEnabled(route) && ['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(route.service!.state);
+    const targetRow = route.sandbox ?? route.service;
+    if (!targetRow || accountOff(targetRow.account)) throw notFound();
+    if (route.sandbox) {
+      const view = previewView(route, route.sandbox, this.now());
+      if (view.state !== 'STOPPED' && view.state !== 'STARTING' && view.state !== 'FAILED') throw notFound();
+      return this.interstitial(route, view.state, true, host!);
+    }
+    const stopped = this.serviceRouteEnabled(route) && ['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(route.service!.state);
     if (!stopped) throw notFound();
-    return this.stopped(route, true);
+    return this.interstitial(route, 'STOPPED', true, host!);
   }
 
   private serviceRouteEnabled(route: RouteRow): boolean {
     const service = route.service;
-    return !!(this.services?.enabled && service && !service.deletedAt && !service.account.disabledAt
+    return !!(this.services?.enabled && service && !service.deletedAt && !accountOff(service.account)
       && service.deploymentId === this.services.deploymentId && accountServicesEnabled(service.account));
   }
 
@@ -314,19 +342,30 @@ export class PreviewService {
   }
 
   private async route(host: string): Promise<RouteRow | null> {
-    const route = await this.prisma.managedSandboxRoute.findUnique({ where: { host }, include: ROUTE_INCLUDE });
+    const route = await this.prisma.managedSandboxRoute.findUnique({ where: { host: storedPreviewHost(host) }, include: ROUTE_INCLUDE });
     if (route?.sandbox && !this.previewEnabled()) return null;
     if (route?.service && !this.serviceRouteEnabled(route)) return null;
     return route;
   }
 
-  private stopped(route: RouteRow, navigation: boolean): { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean } {
+  private interstitial(
+    route: RouteRow,
+    state: PreviewInterstitialState,
+    navigation: boolean,
+    host: string,
+  ): { kind: 'STOPPED'; state: PreviewInterstitialState; html: string; sessionUrl: string; navigation: boolean } {
     const sessionId = route.sandbox?.runsForSessionId ?? route.sandbox?.createdBySessionId ?? null;
-    const sessionUrl = sessionId ? `${this.publicOrigin()}/sessions/${uuidToBase62(sessionId)}` : `${this.publicOrigin()}/`;
-    return { kind: 'STOPPED', html: stoppedPreviewHtml(sessionUrl), sessionUrl, navigation };
+    const sessionUrl = sessionId ? `${this.publicOrigin(host)}/sessions/${uuidToBase62(sessionId)}` : `${this.publicOrigin(host)}/`;
+    const html = state === 'STARTING'
+      ? startingPreviewHtml()
+      : state === 'FAILED'
+        ? failedPreviewHtml(sessionUrl)
+        : stoppedPreviewHtml(sessionUrl, !!route.sandbox?.runsForSessionId);
+    return { kind: 'STOPPED', state, html, sessionUrl, navigation };
   }
 
-  private publicOrigin(): string {
+  private publicOrigin(host: string): string {
+    if (storedPreviewHost(host) !== host) return 'https://orbitd.work';
     return (this.config.get<string>('PUBLIC_ORIGIN')?.trim() || 'http://localhost:2086').replace(/\/+$/, '');
   }
 }
@@ -338,4 +377,3 @@ function previewAuthUrl(host: string, code: string, state: string): string {
 function notReady(): ServiceUnavailableException {
   return new ServiceUnavailableException({ code: 'PREVIEW_NOT_READY', message: 'This preview is not ready yet. Try again shortly.' });
 }
-

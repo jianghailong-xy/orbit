@@ -100,7 +100,7 @@ struct ProjectReopenCardView: View {
             asked
             if let asker = askerLine { Text(asker).font(.orbitLabel).foregroundStyle(.secondary) }
             failureLine
-            if declining { declineForm } else { actions }
+            CardAnswer { if declining { declineForm } else { actions } }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,11 +194,12 @@ struct ProjectReopenCardView: View {
     }
 
     private func folded(symbol: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let by = appModel.endedBy(request, l10n)
+        return VStack(alignment: .leading, spacing: 4) {
             #if os(macOS)
-            Text(request.state == .done ? ProjectReopenCopy.reopenedLine(request, l10n: l10n) : ProjectReopenCopy.outcomeLine(request, l10n: l10n))
+            Text((request.state == .done ? ProjectReopenCopy.reopenedLine(request, l10n: l10n) : ProjectReopenCopy.outcomeLine(request, l10n: l10n)) + by)
             #else
-            Label { Text(ProjectReopenCopy.outcomeLine(request, l10n: l10n)) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
+            Label { Text(ProjectReopenCopy.outcomeLine(request, l10n: l10n) + by) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
             #endif
             OwnerRequestDetails(open: $open) { asked }
         }

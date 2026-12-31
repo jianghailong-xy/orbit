@@ -806,12 +806,38 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
         const itemStatement = /^ALTER TABLE "project_open_item"[\s\S]*?;$/m.exec(migration2322);
         assert.ok(itemStatement, 'migration 2322 no longer alters project_open_item');
         await sql.query(itemStatement[0]);
+        // 2345 points the task's owner key at `account`, which 2342 adds with a row for each user. It commits between its
+        // steps, so the key it leaves is written out here.
+        await sql.query(`CREATE TABLE "account" AS SELECT "id" FROM "user";
+          ALTER TABLE "account" ADD PRIMARY KEY ("id");
+          ALTER TABLE "task"
+          DROP CONSTRAINT "task_owner_id_fkey",
+          ADD CONSTRAINT "task_owner_id_fkey" FOREIGN KEY ("owner_id") REFERENCES "account" ("id")
+            ON DELETE RESTRICT ON UPDATE CASCADE`);
+        // 2360 gives the task its people and visibility, and three tables besides, `schedule` among them, which 0453
+        // predates. So only its part of the task is replayed, with the keys valid, as 2361 leaves them.
+        const taskPeople = /^ *ALTER TABLE "task"$[^;]*;/m.exec(
+          readFileSync(path.join(MIGRATIONS, '2360_work_people', 'migration.sql'), 'utf8'));
+        assert.ok(taskPeople, 'migration 2360 no longer has its task section');
+        await sql.query(`CREATE TYPE "work_visibility" AS ENUM ('PRIVATE', 'TEAM');
+          ${taskPeople[0].replaceAll(' NOT VALID', '')}`);
+        // 2385 marks what passed to the owners on the same tables, so again only its line about the task.
+        const taskHandedOver = /^ *ALTER TABLE task [^;]*;/m.exec(
+          readFileSync(path.join(MIGRATIONS, '2385_member_work_visibility', 'migration.sql'), 'utf8'));
+        assert.ok(taskHandedOver, 'migration 2385 no longer adds its column to the task');
+        await sql.query(taskHandedOver[0]);
         // 2355 gives the job `claimed_work_dir`. Its other sections alter `project_landing_candidate`, a table newer
         // than 0453, so only its `project_integration_job` statement is replayed, as it ships.
         const migration2355 = readFileSync(path.join(MIGRATIONS, '2355_landing_candidate_queued_to_land', 'migration.sql'), 'utf8');
         const jobStatement = /^ALTER TABLE "project_integration_job"$[^;]*;/m.exec(migration2355);
         assert.ok(jobStatement, 'migration 2355 no longer alters project_integration_job');
         await sql.query(jobStatement[0]);
+        // 2535 gives the job `land_skipped_at`. It alters `github_pull_request`, newer than 0453, in the same block, so again
+        // only its `project_integration_job` statement is replayed.
+        const migration2535 = readFileSync(path.join(MIGRATIONS, '2535_landing_hold_other_writers', 'migration.sql'), 'utf8');
+        const skippedStatement = /^ *ALTER TABLE "project_integration_job"$[^;]*;/m.exec(migration2535);
+        assert.ok(skippedStatement, 'migration 2535 no longer alters project_integration_job');
+        await sql.query(skippedStatement[0]);
         // 1060 adds `task.start_when_condition_id` with its unique index, its foreign key to `condition` and
         // `task_run_at_or_start_when_chk`. The key needs 1030's `condition` table, which needs `schedule` and more,
         // so 1060 cannot be replayed here alone: its four objects, by name, are left out of the empty side instead.

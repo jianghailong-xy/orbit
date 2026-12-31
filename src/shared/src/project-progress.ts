@@ -160,6 +160,13 @@ export interface ProjectIntegrationView<Instant = string> extends ProjectIntegra
    * that predate it.
    */
   repository?: string | null;
+  /**
+   * The project has no repository because its coordination workspace's folder is known not to be a git
+   * repository — a parent folder of several, say. Nothing lands there, so no client offers a line, a
+   * delivery, a main branch or a landing policy. False while that is not known, and absent on servers
+   * that predate it.
+   */
+  folderNotGit?: boolean;
   /** What its main branch can be chosen from; null when nothing has been reported. Absent on
    *  servers that predate it. */
   branches?: ProjectBranchCandidates<Instant> | null;
@@ -357,6 +364,8 @@ export interface ProjectIntegrationJob<Instant = string> {
   runnerName: string | null;
   /** Who asked for this run when it reruns a failed or timed-out one; null for an ordinary landing. */
   retriedBy: 'OWNER' | 'COORDINATOR' | null;
+  /** The person who asked for it, with `retriedBy` OWNER. Absent on servers that predate the field. */
+  retryRequestedByUserId?: string | null;
   timedOut: boolean;
   /** How long the current step may go without a report; null while queued. */
   limitSeconds: number | null;
@@ -1474,6 +1483,8 @@ export interface ProjectClosedQuestion<Instant = string> {
   resolution: 'ANSWERED' | 'WITHDRAWN';
   /** Who ended it: the owner (`USER`), or the conversation that asked it (`COORDINATOR`). */
   resolvedBy: 'USER' | 'COORDINATOR';
+  /** The person who ended it; null where the coordinator did, absent on servers that predate the field. */
+  resolvedByUserId?: string | null;
   /** When it was answered or withdrawn — the moment the record is drawn at. */
   resolvedAt: Instant;
   /** What the owner answered: an option's index, their own words, or both. Null when withdrawn. */
@@ -1503,6 +1514,10 @@ export interface TaskSignInHold {
   runnerId: string;
   /** The runner as it is named to people: its display name, else its name. */
   runnerName: string;
+  /** What to say in place of "Claude Code is signed out on mac": in a team, whose sign-in there the task waits for. */
+  reason?: string;
+  /** With `reason`, the member it names, null where the task keeps nobody: a client words it from this (`signInHoldText`). */
+  askedBy?: { name: string | null };
 }
 
 /**
@@ -1521,6 +1536,8 @@ export interface ProjectSignInWait {
   title: string;
   /** "Claude Code is signed out on mac". */
   detailLine: string;
+  /** The held tasks' `askedBy`. */
+  askedBy?: { name: string | null };
 }
 
 /**
@@ -1592,7 +1609,7 @@ export interface ProjectOpenItemsView<Instant = string> {
    */
   recordAsDone?: { escalatedAt: Instant } | null;
   /** The owner's latest Not yet answer, until a newer done request is filed. */
-  latestDoneRequestDecline?: { note: string; declinedAt: Instant } | null;
+  latestDoneRequestDecline?: { note: string; declinedAt: Instant; decidedByUserId?: string | null } | null;
   /** Latest platform-superseded request, for 24 hours or until a newer request is filed. */
   latestDoneRequestSuperseded?: { reason: string; supersededAt: Instant } | null;
   /**
@@ -1829,6 +1846,8 @@ export interface ProjectStartedCard {
   projectTitle: string;
   /** How many criteria the confirmation named; null for the switch, which confirmed nothing. */
   criteriaCount: number | null;
+  /** The person who confirmed; null for the switch, absent on servers that predate the field. */
+  confirmedById?: string | null;
   /** Open tasks set to be started by hand (`autoRunWhenReady=false`), oldest first — at most as
    *  many as the message lists. */
   held: Array<{ id: string; title: string }>;

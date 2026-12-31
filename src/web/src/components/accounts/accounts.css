@@ -1,0 +1,625 @@
+/* Team accounts (docs/mocks/team-accounts). `--team` is the team's own colour, set where one is drawn (AccountMark
+   `teamVars`), and `--team-on-dark` stands in for it as text on a dark background. */
+.account-square {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 27%;
+  background: var(--team);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+}
+.account-own.orbit-avatar:not(.orbit-avatar-image) {
+  background: var(--brand-tint-hover);
+  color: var(--brand-strong);
+  font-weight: 600;
+}
+.account-chip {
+  --chip-text: var(--team, var(--brand-strong));
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  height: 22px;
+  padding: 0 8px 0 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--team, var(--brand)) 12%, transparent);
+  color: var(--chip-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+}
+:root[data-theme='dark'] .account-chip {
+  --chip-text: var(--team-on-dark, var(--brand-strong));
+  background: color-mix(in srgb, var(--team, var(--brand)) 22%, transparent);
+}
+.account-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The 3px line a team draws along the top of the sidebar. */
+.app-nav[data-team]::before {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: var(--team);
+  content: '';
+}
+.settings-nav[data-team] {
+  box-shadow: inset 0 3px 0 var(--team);
+}
+.account-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+.account-name,
+.account-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-name {
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+.account-kind {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.account-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.tp-account-menu .orbit-menu-item.account-menu-row {
+  min-height: 48px;
+}
+.account-menu-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+.account-menu-check {
+  color: var(--brand);
+}
+.team-delete-lead {
+  margin: 0 0 12px;
+}
+
+.team-delete-what {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  color: var(--text-2);
+}
+
+.team-delete-what li + li {
+  margin-top: 4px;
+}
+
+/* The team's pages in Settings. */
+.team-person,
+.team-person-controls,
+.team-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* On a phone the name takes a line of its own under what it is, instead of the whole row. */
+@media (max-width: 600px) {
+  .settings-row:has(.settings-row-control > .team-form) {
+    flex-wrap: wrap;
+    > * {
+      flex: 1 0 100%;
+    }
+  }
+}
+.team-role {
+  color: var(--text-2);
+}
+.team-error {
+  margin: 0;
+  padding: 0 0 12px;
+  color: var(--error);
+}
+.team-note {
+  margin: 12px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.team-choices.orbit-radio-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.team-choices.orbit-radio-group[data-variant] > .team-choice.orbit-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.team-choice:has([data-checked]) {
+  border-color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--text-1);
+}
+.team-choice .orbit-radio {
+  flex: none;
+  margin-top: 3px;
+}
+.team-choice .orbit-choice-label {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  white-space: normal;
+}
+.team-choice-title {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.team-choice-description {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.team-admin-only {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+}
+
+.pool-move-changed {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--text-1);
+}
+.pool-move-lines {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+}
+.pool-move-lines > li + li {
+  margin-top: 6px;
+}
+
+/* A question in "Waiting on you". */
+.waiting-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.waiting-card > :is(h2, p) {
+  margin: 0 0 8px;
+}
+.waiting-card > h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.waiting-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.waiting-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+}
+.waiting-page .owner-request-card,
+.waiting-page .approval-card {
+  margin: 0;
+}
+.waiting-none,
+.waiting-from {
+  margin: 0;
+  color: var(--text-2);
+}
+.waiting-from {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.waiting-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.waiting-rows > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 6px 0;
+}
+.waiting-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waiting-elsewhere + .waiting-elsewhere {
+  margin-top: 14px;
+}
+
+/* The team's link, wherever it is given out. */
+.team-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.team-link-url {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  user-select: all;
+  white-space: nowrap;
+}
+
+/* The page an invitation's link opens. */
+.invite-page {
+  display: grid;
+  min-height: 100vh;
+  padding: 16px;
+  place-items: center;
+  background: var(--bg-base);
+}
+.invite-page > .orbit-card {
+  width: min(460px, 100%);
+}
+.invite-page p {
+  margin: 0;
+}
+.invite-page .waiting-card-actions {
+  justify-content: flex-end;
+}
+.invite-page .orbit-alert {
+  margin-top: 12px;
+}
+
+.invite-join {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(400px, 100%);
+  text-align: center;
+}
+.invite-join > h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 30px;
+  overflow-wrap: anywhere;
+}
+.invite-join > p {
+  color: var(--text-2);
+}
+.invite-join > .orbit-button {
+  align-self: stretch;
+  margin-top: 8px;
+}
+.invite-join > .orbit-alert {
+  align-self: stretch;
+  text-align: left;
+}
+.invite-join > .invite-hint {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.invite-facts {
+  align-self: stretch;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.invite-facts > li {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.invite-facts > li + li {
+  margin-top: 8px;
+}
+.invite-others {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+/* Who sees a piece of work, and who is in charge of it. */
+.work-lock {
+  flex: none;
+  font-size: 0.92em;
+}
+.work-line,
+.work-audience {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  vertical-align: middle;
+}
+.work-line {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-in-charge {
+  display: inline-flex;
+  flex: none;
+}
+.mine-team-count {
+  margin-left: 5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What a card says about its account: where a create goes, or whose answer the card waits for. */
+.card-where,
+.card-answers-to > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.card-where .work-lock {
+  margin-right: 4px;
+}
+.approval-card > .card-where,
+.approval-card > .card-answers-to {
+  margin: 0 14px 12px;
+}
+.card-answers-to > p {
+  margin-top: 0;
+}
+.card-hand-over {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.card-hand-over:hover {
+  text-decoration: underline;
+}
+
+/* Who sees the open item, beside its title. */
+.work-access {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 260px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+button.work-access {
+  cursor: pointer;
+}
+button.work-access:hover,
+button.work-access[data-popup-open] {
+  background: var(--bg-hover);
+}
+.work-access > .anticon-caret-down {
+  color: var(--text-3);
+  font-size: 9px;
+}
+.share-what {
+  margin: 0;
+  color: var(--text-1);
+}
+.share-note {
+  margin: 12px 0 0;
+  color: var(--text-2);
+}
+
+/* In the session list: whose conversations it shows, and the lock on a private row. */
+.session-scope {
+  flex: none;
+  padding: 0 0 8px;
+}
+.session-scope .orbit-segmented {
+  width: 100%;
+}
+.work-private {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* A team's tasks: a line under the title says who sees it or who is in charge, and that person's mark ends the row. */
+.orbit-tasklist.in-team .task-row,
+.orbit-tasklist.in-team .col-head-row {
+  grid-template-columns: var(--cols) 20px;
+}
+.orbit-tasklist.in-team .row-actions {
+  right: 36px;
+}
+.task-access-line {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.task-access-line > .work-line {
+  display: block;
+}
+.task-access-line > .work-line > .work-lock {
+  margin-right: 4px;
+}
+/* The title gives way to what stands beside it, rather than sending it to a third line over the next row. */
+.orbit-tasklist.in-team .task-title-cell.has-hold > .task-title {
+  flex: 1 1 0;
+  max-width: max-content;
+}
+.work-waits {
+  flex: none;
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+.tasks-title-row > .mine-team,
+.sched-tools > .mine-team {
+  flex: none;
+}
+.tasks-title-row > .mine-team {
+  margin-left: auto;
+}
+.sched-row-title > :is(.work-private, .work-in-charge) {
+  margin-left: 6px;
+}
+
+/* A card's buttons while it waits for somebody else. */
+.card-not-mine {
+  display: contents;
+}
+.page-title > .account-chip {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+/* A wiki's name keeps its room beside the chip: the chip goes under a name it does not fit beside, and the head's
+   buttons go under both. */
+.wk-title-row:has(.account-chip) {
+  flex-wrap: wrap;
+}
+.wk-title-row:has(.account-chip) > .wk-title-stack {
+  flex: 1 1 auto;
+}
+.wk-title-row:has(.account-chip) > .wk-actions {
+  margin-left: 0;
+}
+.wk-name-title:has(> .account-chip) {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.wk-name-title > .account-chip {
+  margin-left: 0;
+}
+.wk-rail-head:has(> .account-chip) {
+  height: auto;
+  min-height: 32px;
+}
+.sched-head-title > .account-chip {
+  align-self: center;
+}
+/* Beside the title of a list a side panel has narrowed, Mine | Team goes under it rather than breaking it in two. */
+.tasks-title-row:has(> .mine-team) {
+  flex-wrap: wrap;
+}
+.tasks-title-row > .page-title {
+  white-space: nowrap;
+}
+/* A conversation's title comes before what stands beside it, where the "Needs you" pill or a phone leaves little room. */
+.workspace-header-main {
+  container-type: inline-size;
+}
+.workspace-title-line > .work-access {
+  white-space: nowrap;
+}
+/* On a wide window they stay beside "Needs you": the pill then takes its place in the row instead of the row's middle,
+   and gives way first. The title is what gets shorter after it, then the account's name. */
+@media (min-width: 961px) {
+  .workspace-title-line:has(> :is(.account-chip, .work-access)) {
+    > .workspace-name {
+      flex-shrink: 100000;
+    }
+    > .account-chip {
+      flex-shrink: 1;
+      min-width: 48px;
+    }
+    > .work-access {
+      flex-shrink: 0.001;
+      min-width: 0;
+      overflow: hidden;
+    }
+  }
+  .workspace-header.has-jump:has(.workspace-title-line > :is(.account-chip, .work-access)) {
+    container-type: inline-size;
+    > .workspace-header-main {
+      flex: 1 0 296px;
+      max-width: none;
+      margin-right: 0;
+    }
+    > .workspace-header-main ~ * {
+      order: 2;
+    }
+    > .workspace-header-jump {
+      position: static;
+      flex: 0 1 auto;
+      order: 1;
+      min-width: 0;
+      transform: none;
+    }
+    @container (max-width: 680px) {
+      .decision-strip-title,
+      .decision-strip-quiet {
+        display: none;
+      }
+    }
+  }
+}
+@media (max-width: 960px) {
+  .workspace-title-line > .work-access {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  @container (max-width: 300px) {
+    .workspace-title-line > :is(.account-chip, .work-access) {
+      display: none;
+    }
+  }
+}

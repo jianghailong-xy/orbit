@@ -34,6 +34,7 @@ import {
   wikiEntryPath,
   wikiFieldRows,
   wikiKindWord,
+  wikiConfirmedBy,
   wikiPushedTo,
   wikiRevision,
   type WikiEntryDetail,
@@ -50,6 +51,8 @@ import {
 import { useToast } from '../lib/toast';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { appUrl } from '../lib/accounts';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * One entry, as a drawer over the page it was opened from.
@@ -79,6 +82,7 @@ export function WikiEntryDrawer({
   onClose: () => void;
 }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const entry = useQuery(wikiEntryQuery(entryId));
   const message = useToast();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -235,7 +239,7 @@ export function WikiEntryDrawer({
                   <li className={index === 0 ? 'cur' : ''} key={revision.id}>
                     <span className="rev">{wikiRevision(revision.revision)}</span>
                     <div>
-                      <div className="h">{historyWord(revision.authorKind)}</div>
+                      <div className="h">{historyWord(revision.authorKind, decidedBy(revision.authorUserId))}</div>
                       <div className="m">
                         {relTime(revision.createdAt)}
                         {index === 0 && next && ` · ${wikiCompareWith(next.revision)}`}
@@ -375,10 +379,10 @@ export function sessionTitle(sessionId: string | null, titles: Map<string, strin
 }
 
 /** Who wrote a revision, in the design's own three words. */
-function historyWord(authorKind: string): string {
+function historyWord(authorKind: string, name: string | null): string {
   switch (authorKind) {
     case 'owner':
-      return currentTranslator().t('wiki.historyConfirmedBy');
+      return wikiConfirmedBy(name);
     case 'maintenance':
       return currentTranslator().t('wiki.historyMaintenance');
     case 'system':
@@ -524,7 +528,7 @@ export function WikiTitleSummaryFields({
 
 /** The entry's own link, on the clipboard. Falls back to the plain URL where the API is absent. */
 async function copyEntryLink(spaceSlug: string, entryId: string): Promise<void> {
-  const url = `${window.location.origin}${wikiEntryPath(spaceSlug, entryId)}`;
+  const url = appUrl(wikiEntryPath(spaceSlug, entryId));
   try {
     await navigator.clipboard.writeText(url);
   } catch {

@@ -370,9 +370,20 @@ class WikiStartCardTest {
         assertFalse(words, Regex("\\bspace\\b", RegexOption.IGNORE_CASE).containsMatchIn(words))
     }
 
-    @Test fun withNoWorkspaceOnARepositoryThereIsNothingToPress() {
+    @Test fun anAccountWhoseWorkspacesHaveNoRepositoryIsOfferedTheForm() {
         spaces = "[]"
         workspaces = """[{"id":"no","name":"notes","repoUrl":null,"runnerId":"up"}]"""
+        home()
+        awaitTag("wiki-home-first")
+        press(button(WikiStartLogic.ActionTo.CREATE))
+        // Read from the server, so the offer above did not come from a list still loading.
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("wiki-settings-workspace") and hasText("notes · build-01", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("wiki-settings-form-submit").assertIsEnabled()
+    }
+
+    @Test fun withNoWorkspaceThereIsNothingToPress() {
+        spaces = "[]"
+        workspaces = "[]"
         home()
         awaitTag("wiki-home-first")
         compose.waitUntil(10_000) { compose.onAllNodesWithText(WikiStartCopy.noRepository).fetchSemanticsNodes().isNotEmpty() }
@@ -387,7 +398,7 @@ class WikiStartCardTest {
         compose.onAllNodesWithText(WikiStartCopy.noRepository).assertCountEquals(0)
     }
 
-    @Test fun createWikiGroupsTheWorkspacesUnderTheirRepositoriesAndLeavesOutOneWithNone() {
+    @Test fun createWikiGroupsTheWorkspacesUnderTheirRepositoriesAndOneWithNoneLast() {
         spaces = "[]"
         home()
         press(button(WikiStartLogic.ActionTo.CREATE))
@@ -398,10 +409,11 @@ class WikiStartCardTest {
         compose.onNodeWithTag("wiki-settings-form-submit-cancel").assertTextEquals(WikiModeCopy.cancel)
         compose.onNodeWithTag("wiki-settings-workspace").performClick()
         awaitTag("wiki-settings-workspace:eu")
-        assertEquals(listOf("ba", "sg", "us", "eu"), offered())
-        val heads = listOf("github.com/acme/billing-api", "github.com/acme/shop-cli").map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
-        assertEquals("the repositories by name", heads.sorted(), heads)
+        assertEquals(listOf("ba", "sg", "us", "eu", "no"), offered())
+        val heads = listOf("github.com/acme/billing-api", "github.com/acme/shop-cli", WikiStartCopy.createNoRepository).map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        assertEquals("the repositories by name, then those with none", heads.sorted(), heads)
         assertTrue("each over its workspaces", heads[0] < top("wiki-settings-workspace:ba") && top("wiki-settings-workspace:ba") < heads[1] && heads[1] < top("wiki-settings-workspace:sg"))
+        assertTrue(top("wiki-settings-workspace:eu") < heads[2] && heads[2] < top("wiki-settings-workspace:no"))
         compose.onNodeWithTag("wiki-settings-workspace:eu").assertTextContains(WikiStartCopy.workspaceOffline, substring = true)
     }
 
@@ -432,6 +444,35 @@ class WikiStartCardTest {
         assertMarks("done", "run", "todo")
         says("wiki-home-start-step:1", "Reads from shop-cli @ SG · build-01")
         assertTrue("it is the home, not a page over it", pushed.isEmpty())
+    }
+
+    /** A workspace with no repository: the note says so, and the one request is named after it and sends no repository. */
+    @Test fun createWikiForAWorkspaceWithNoRepositoryIsNamedAfterItAndSendsNone() {
+        spaces = "[]"
+        home(from = "sg")
+        press(button(WikiStartLogic.ActionTo.CREATE))
+        awaitTag("wiki-settings-form")
+        compose.onNodeWithTag("wiki-settings-workspace").performClick()
+        press("wiki-settings-workspace:no")
+        compose.onNodeWithTag("wiki-settings-workspace-note").assertTextEquals(WikiStartCopy.createFolderNote)
+        press("wiki-settings-form-submit")
+        assertEquals(listOf("""POST /api/wiki/spaces {"title":"notes","maintenance":{"enabled":true,"workspaceId":"no","dailyRunLimit":8,"lookbackDays":14}}"""), writes())
+    }
+
+    /** One already in a wiki in use, whichever way the space spells its id, is greyed and is not what the form opens on. */
+    @Test fun aWorkspaceWithNoRepositoryAlreadyInAWikiIsGreyed() {
+        val uuid = "01a0cca7-8609-70ed-a0e2-d4b55b832b99"
+        val taken = wikiPublicId(uuid)
+        workspaces = """[{"id":"$taken","name":"drafts","repoUrl":null,"runnerId":"up"},{"id":"no","name":"notes","repoUrl":null,"runnerId":"up"}]"""
+        spaces = """[{"id":"sp1","slug":"drafts","title":"drafts","repoUrlNorm":null,"workspaceIds":["$uuid"]}]"""
+        val store = rig.store()
+        show { WikiCreateSheet(store, DirectoryData(), workspaceId = uuid) {} }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("wiki-settings-workspace") and hasText("notes · build-01", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("wiki-settings-workspace").performClick()
+        awaitTag("wiki-settings-workspace:no")
+        assertEquals(listOf(taken, "no"), offered())
+        compose.onNodeWithTag("wiki-settings-workspace:$taken").assertIsNotEnabled()
+        compose.onNodeWithTag("wiki-settings-workspace:no").assertIsEnabled()
     }
 
     /** A refusal stays in the sheet and says why; what the owner picked stays too, and the next press can land. */

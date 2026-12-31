@@ -242,6 +242,8 @@ object OrbitLinks {
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
     /** An `https:`/`http:` address: a page of some server, which only the server signed in to can say is one of its own. */
+    /** Whether [raw] is a page of [server], whatever the page. */
+    fun onServer(raw: String, server: String): Boolean = runCatching { serverPath(URI(raw), server) }.getOrNull() != null
     fun isWebLink(raw: String) = runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http") }.getOrDefault(false)
 
     /** [uri]'s path under [server], without the slashes at its ends ("" for the server's own root), or null for a URL of

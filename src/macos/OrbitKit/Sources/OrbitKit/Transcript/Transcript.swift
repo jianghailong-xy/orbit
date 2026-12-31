@@ -1189,8 +1189,9 @@ public struct BackgroundProc: Equatable, Sendable, Identifiable, Codable {
     /// tray's "5m ago". Optional, so it's nil until an event carrying `ts` lands and old snapshots
     /// still decode (synthesized Codable reads a missing optional as nil). Web parity: `BgShell.startedTs`.
     public var startedAt: String? = nil
-    /// What launched it: `shell` (Bash run_in_background), `agent` (an async Agent call) or
-    /// `workflow` (a Workflow call). Nil on rows from before this existed and on a row known only
+    /// What launched it: `shell` (Bash run_in_background), `agent` (an async Agent call),
+    /// `workflow` (a Workflow call), `job` (a bg_run) or `subagent` (an Orbit SubAgent's run, which
+    /// `TranscriptState.backgroundProcesses` leaves out). Nil on rows from before this existed and on a row known only
     /// from its end. Web parity: `BgShell.kind`.
     public var kind: String? = nil
     /// The runtime's own id for the task — the shell id, the agent id, the workflow's task id — read
@@ -1250,6 +1251,7 @@ public struct PendingApproval: Equatable, Sendable, Identifiable, Codable {
         var translation: ApprovalTranslation?
         var toolUseId: String?
         var subagentRunId: String?
+        var decider: CardDecider?
     }
 
     private var storage: Storage
@@ -1287,15 +1289,20 @@ public struct PendingApproval: Equatable, Sendable, Identifiable, Codable {
     }
     /// The SubAgent run that asked, or nil for a card the session asked itself.
     public var subagentRunId: String? { storage.fields.subagentRunId }
+    /// Who answers it, in a team only. The live event names nobody, so it comes with the REST read.
+    public var decider: CardDecider? {
+        get { storage.fields.decider }
+        set { ensureUnique(); storage.fields.decider = newValue }
+    }
     /// `input` as the card shows it — translated where the server translated it.
     public var shownInput: JSONValue? { ApprovalTranslation.shownInput(input, translation) }
 
     public init(id: String, kind: Kind, toolName: String?, input: JSONValue?,
                 translation: ApprovalTranslation? = nil, toolUseId: String? = nil,
-                subagentRunId: String? = nil) {
+                subagentRunId: String? = nil, decider: CardDecider? = nil) {
         self.storage = Storage(Fields(id: id, kind: kind, toolName: toolName, input: input,
                                       translation: translation, toolUseId: toolUseId,
-                                      subagentRunId: subagentRunId))
+                                      subagentRunId: subagentRunId, decider: decider))
     }
 
     public init(from decoder: Decoder) throws {

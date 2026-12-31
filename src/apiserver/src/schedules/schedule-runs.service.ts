@@ -55,6 +55,7 @@ import { SCHEDULE_COPY, RunFailureKind, runFailureIs, t as englishT } from '@orb
 import { Prisma, type Schedule, type ScheduleRun } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+import { personOf } from '../auth/work-people';
 import { sessionExecutingOutsideTurnSql } from '../common/session-working';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -89,6 +90,7 @@ import { sampleHolds } from '../conditions/condition-evaluation';
 import { RUN_BLOCK_MAX_SAMPLES, reading, scheduledRunTurn, type RunBlockFiring } from './schedule-run-block';
 import { conditionRunDiagnosticCommands } from './schedule-access';
 import { readRunSessions, releasedByFailure } from './schedule-run-session-reading';
+import { landingHoldsInUse } from '../projects/landing-hold-check';
 import type { SessionPhaseReading } from '../sessions/session-phase';
 import {
   scheduleAgentPressStarts,
@@ -172,6 +174,8 @@ export interface ScheduleRunReport {
 export interface OpenRunSession {
   runnerId: string;
   ownerId: string;
+  /** The schedule's person, whom its runs are for (auth/work-people.ts). */
+  requestedById?: string;
   sessionId: string;
   scheduleRunId: string;
   workspaceId: string;
@@ -802,8 +806,10 @@ export class ScheduleRunsService {
       await this.settleLanding(run.id, 'FAILED', null, 'The runner did not report the branch and base commits.');
       return;
     }
+    // A merge that waited for a held branch goes in with the commit it was queued with, whatever was committed since.
+    const landing = [session.branchSha, ...(run.landingStatus === 'MERGING' && session.mergePinnedSha ? [session.mergePinnedSha] : [])];
     const receipt = await this.prisma.sessionMergeReceipt.findFirst({
-      where: { ownerId: session.ownerId, sessionId: session.id, sourceSha: session.branchSha,
+      where: { ownerId: session.ownerId, sessionId: session.id, sourceSha: { in: landing },
         targetBranch: 'main', result: { in: ['MERGED', 'ALREADY_MERGED'] } },
       orderBy: { createdAt: 'desc' },
     });
@@ -815,8 +821,17 @@ export class ScheduleRunsService {
       await this.settleLanding(run.id, 'NO_COMMITS');
       return;
     }
-    if (session.mergeStatus === 'pending') {
+    // Waiting for a held branch, or for GitHub to merge its pull request, it is still on its way in. The second only where
+    // holds are in use, or for a merge that waited for one.
+    const inPullRequest = session.mergeStatus === 'pull_request' && (landingHoldsInUse() || session.mergePinnedSha !== null);
+    if (session.mergeStatus === 'pending' || inPullRequest || session.mergeHeldAt) {
       await this.settleLanding(run.id, 'MERGING');
+      return;
+    }
+    // Queued by an earlier pass, and out of the line since without having been sent: queueing it again would undo a Cancel.
+    if (run.landingStatus === 'MERGING' && landingHoldsInUse()
+        && session.mergeStatus === null && session.mergeOperationId === null && session.mergeAfterTurnAt === null) {
+      await this.settleLanding(run.id, 'FAILED', null, 'Its merge was taken out of the line before its turn, so nothing was landed.');
       return;
     }
     if (session.mergeStatus === 'error' || session.mergeStatus === 'conflict') {
@@ -1866,6 +1881,7 @@ export class ScheduleRunsService {
   private openInput(schedule: Schedule, run: ScheduleRun, sessionId: string, prompt: string, plan: StartPlan, runnerId: string): OpenRunSession {
     return {
       ownerId: schedule.ownerId,
+      requestedById: personOf(schedule),
       sessionId,
       scheduleRunId: run.id,
       workspaceId: schedule.workspaceId,

@@ -283,7 +283,7 @@ test('a link heartbeat answered from runner_presence', { skip: !URL_, concurrenc
     const sessionRows = [];
     for (const id of sessions) {
       sessionRows.push((await sql.query(
-        `SELECT isolation_status, base_sha, changed_files, worktree_dirty, merge_targets, branch_merged, worktree_branch,
+        `SELECT isolation_status, base_sha, changed_files, worktree_dirty, merge_targets, merge_default_target, branch_merged, worktree_branch,
                 branch_sha, merge_status, merge_operation_id IS NOT NULL AS "mergeOperation", merge_error, merged_source_sha
            FROM "session" WHERE id = $1`, [id])).rows[0]);
     }
@@ -335,7 +335,7 @@ test('a link heartbeat answered from runner_presence', { skip: !URL_, concurrenc
       agentDirProbes: [{ agentId: workspaceId, workDir, exists: true, isGitRepo: true, freeBytes: 49e9, totalBytes: 100e9, repoUrl: 'git@example.invalid:app.git' }],
       sessions: [
         { sessionId: busy, isolationStatus: 'isolated', baseSha: 'c'.repeat(40), changedFiles: [{ path: 'a.ts', status: 'M' }],
-          worktreeDirty: true, mergeTargets: ['main', 'release'], branchMerged: false, worktreeBranch: 'orbit/x', branchSha: 'a'.repeat(40) },
+          worktreeDirty: true, mergeTargets: ['main', 'release'], defaultMergeTarget: 'main', branchMerged: false, worktreeBranch: 'orbit/x', branchSha: 'a'.repeat(40) },
         { sessionId: idle, isolationStatus: 'isolated', changedFiles: [], branchMerged: false, branchSha: 'd'.repeat(40) },
       ],
     } as unknown as RunnerHeartbeatRequest;
@@ -347,6 +347,7 @@ test('a link heartbeat answered from runner_presence', { skip: !URL_, concurrenc
     const link = await reportRows(runnerId, workspaceId, [busy, idle]);
     const https = await reportRows(twin, twinWorkspace, [twinBusy, twinIdle]);
     assert.deepEqual(link, https, 'the reports land exactly where and as the full reconcile writes them');
+    assert.deepEqual(link.sessions.map((s) => s.merge_default_target), ['main', null], 'where a merge with no target would go');
     assert.equal(link.sessions[0].branch_merged, true, 'the merge that landed the reported tip stands');
     assert.equal(link.sessions[1].merge_status, null, 'the merge of another tip is cleared');
     assert.equal(link.workspace.repo_url, 'git@example.invalid:app.git', 'and the checkout taught its address');
@@ -513,7 +514,7 @@ test('a link heartbeat answered from runner_presence', { skip: !URL_, concurrenc
     await t3.test('codexRateLimitResetRequest (CodexRateLimitResetService.create)', async () => {
       const created = { id: '' };
       const command = await deliveredAfter(async () => {
-        const { operation } = await codexResets.create(ownerId, runnerId, { clientRequestId: randomUUID(), accountFingerprint: FINGERPRINT });
+        const { operation } = await codexResets.create(ownerId, runnerId, { clientRequestId: randomUUID(), accountFingerprint: FINGERPRINT }, ownerId);
         created.id = operation.id;
       }, (a) => a.codexRateLimitResetRequest);
       assert.equal(command?.operationId, created.id);

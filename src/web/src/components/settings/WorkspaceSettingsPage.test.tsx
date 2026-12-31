@@ -410,6 +410,32 @@ describe('worktree isolation on a directory that is not a git repository', () =>
   });
 });
 
+describe('the Repository URL of a directory that is not a git repository', () => {
+  const notGit = { source: 'MACHINE', enableWorktree: false, workDirExists: true, workDirIsGit: false, workDirProbedAt: '2026-11-20T08:00:00.000Z' };
+
+  it('cannot be entered, and says why', async () => {
+    await mount(`/settings/workspaces/${ORBIT}`, [workspace(ORBIT, 'orbit', { ...notGit, repoUrl: null })]);
+    expect(field('Repository URL').disabled).toBe(true);
+    expect(text(row('Repository URL'))).toContain('Unavailable: the working directory is not a git repository.');
+  });
+
+  it('already recorded, says projects ignore it, and can be cleared', async () => {
+    const { sent } = await mount(`/settings/workspaces/${ORBIT}`, [workspace(ORBIT, 'orbit', { ...notGit, repoUrl: 'github.com/acme/docs' })]);
+    expect(text(row('Repository URL'))).toContain('projects ignore this URL');
+    await type(field('Repository URL'), '');
+    await blur(field('Repository URL'));
+    expect(sent.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: 'PATCH', path: `/workspaces/${ORBIT}`, body: { repoUrl: '' } },
+    ]);
+    expect(field('Repository URL').disabled).toBe(true);
+  });
+
+  it('stays open for a GitHub workspace and one never probed', async () => {
+    await mount(`/settings/workspaces/${ORBIT}`, [workspace(ORBIT, 'orbit', { ...notGit, source: 'GITHUB', repoUrl: null })]);
+    expect(field('Repository URL').disabled).toBe(false);
+  });
+});
+
 describe('every edit is one PATCH carrying only that field', () => {
   const only = (sent: Sent[]) => sent.map(({ method, path, body }) => ({ method, path, body }));
 

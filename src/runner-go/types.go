@@ -148,6 +148,8 @@ type HeartbeatRequest struct {
 	ConditionSamples []ConditionSample `json:"conditionSamples,omitempty"`
 	// Answers the machine-switch commands until acknowledged on a successful beat.
 	SessionMoveResults []SessionMoveResult `json:"sessionMoveResults,omitempty"`
+
+	PreviewMountRefusals []previewMountRefusal `json:"previewMountRefusals,omitempty"`
 }
 
 // ConditionProbe is one condition whose probe this runner runs (docs/condition-triggers-design.md §4.2), as the
@@ -394,6 +396,9 @@ type SessionLiveState struct {
 	// MergeTargets is the repo's candidate merge-target branches (local heads minus orbit/*),
 	// for the status bar's "Merge to…" dropdown. Omitted when none / not isolated.
 	MergeTargets []string `json:"mergeTargets,omitempty"`
+	// DefaultMergeTarget is the branch a merge that names no target would go into here (defaultMergeTarget), so the
+	// control plane knows it before it hands one out. Omitted when the repository has neither main nor master.
+	DefaultMergeTarget string `json:"defaultMergeTarget,omitempty"`
 	// BranchMerged: the branch's work already landed in the default merge target (main, else
 	// master) — either as an ancestor (fast-forward) or as patch-equivalent commits (a squash/rebase
 	// merge under new SHAs). Drives the bar's "✓ In main" chip over a redundant Merge button. No
@@ -687,6 +692,9 @@ type HeartbeatResponse struct {
 	// on every answer while the job still runs here. Sent only to a runner that declares bg-owner-stop/v1;
 	// absent when there are none, and from older control planes.
 	StopBackgroundJobs []BgJobStopCommand `json:"stopBackgroundJobs,omitempty"`
+
+	// A missing list leaves the last answer in force. An empty list removes all entries.
+	PreviewMounts []previewMount `json:"previewMounts"`
 	// The snapshots this runner's open forked tasks start from (docs/task-fork-from-session-design.md
 	// §2.6): the keep-alive refs whose snapshot is not listed are this runner's to delete (forkRefGC). A
 	// POINTER because only a present list states anything: absent (an older control plane, a quiet link
@@ -1332,6 +1340,9 @@ type LoginCommand struct {
 	// Kimi only: the site to sign in on, "mainland-cn" (kimi.com) or "global" (kimi.ai). Empty is
 	// a bare `kimi login`, which goes wherever the CLI decides — what every start was before it.
 	Region string `json:"region,omitempty"`
+	// Team is set on the start of a member's sign-in on their team's runner: the account belongs to a team, and is signed in
+	// only by a login of its own (accountSlotKind.loginEnv). Absent for a person's own runner, and from an older control plane.
+	Team bool `json:"team,omitempty"`
 }
 
 // CodexAccountRemoveCommand mirrors @orbit/shared: the Codex account slot the control plane asked
@@ -1342,15 +1353,17 @@ type AccountRemoveCommand struct {
 	// control planes use, which only ever meant Codex.
 	Engine string `json:"engine,omitempty"`
 	// "default", or the id of a slot this runner added. Default is never removable; it is only ever
-	// signed out (Action "sign-out").
+	// signed out (Action "sign-out"), as an added slot and Grok's one login ("default") can be.
 	Account string `json:"account"`
 	// What to do with the account: "remove" (also empty, from a control plane older than sign-out)
-	// takes an added slot off this machine; "sign-out" deletes Default's login credential and nothing
-	// else (signOutDefault, docs/default-sign-out-design.md). Only a runner that declares
-	// `<engine>-default-sign-out/v1` is handed a sign-out.
+	// takes an added slot off this machine; "sign-out" deletes the account's login credential and
+	// nothing else (signOutAccount, docs/default-sign-out-design.md). Only a runner that declares
+	// `<engine>-default-sign-out/v1` is handed one of Default, and one that declares
+	// `account-sign-out/v1` any other.
 	Action string `json:"action,omitempty"`
-	// With a sign-out: go ahead although sessions are running on Default, which the person confirmed
-	// after a refusal named them. They fail on their next turn.
+	// With a sign-out: go ahead although sessions are running on the account, which the person
+	// confirmed after a refusal named them, or because they left the team whose runner this is. They
+	// fail on their next turn.
 	Force bool `json:"force,omitempty"`
 	// Identifies this request (the server's codexAccountRemoveAt), so a report can be matched to the
 	// request it answers.
@@ -1371,7 +1384,7 @@ type AccountRemoveMove struct {
 // AccountRemoveResultRequest is the runner's word on a removal: "done" once the slot's
 // directory and record are gone, or "failed" with the machine's own reason — Default, a slot a live
 // session is in, or a directory that would not go away. A sign-out is answered the same way: "done"
-// once Default's credential is gone, "failed" with sessions on Default or a credential that stayed.
+// once the account's credential is gone, "failed" with sessions on it or a credential that stayed.
 type AccountRemoveResultRequest struct {
 	// The engine the removal was for; empty when it was answered on the codex-named route an older
 	// control plane reads.
@@ -1484,10 +1497,14 @@ type MergeCommand struct {
 	// carry no test evidence, and merging them is what `[K6]`'s gate exists to stop. Empty on an
 	// older control plane, or for work that is not under convergence management — then the tip is
 	// whatever the branch says, exactly as before.
-	RequiredSourceSha string                  `json:"requiredSourceSha,omitempty"`
-	RecoveryAction    string                  `json:"recoveryAction,omitempty"`
-	Recovery          *MergeRecovery          `json:"recovery,omitempty"`
-	Check             *MergeRecoveryCheckSpec `json:"check,omitempty"`
+	RequiredSourceSha string `json:"requiredSourceSha,omitempty"`
+	// PinnedSourceSha is the commit of Branch to merge instead of its tip: the one a merge that waited its turn was
+	// queued with (merge_pinned.go). Later commits stay on the branch. Sent only to a runner that declared
+	// mergePinnedCommitCapabilityV1; empty merges the tip, exactly as before.
+	PinnedSourceSha string                  `json:"pinnedSourceSha,omitempty"`
+	RecoveryAction  string                  `json:"recoveryAction,omitempty"`
+	Recovery        *MergeRecovery          `json:"recovery,omitempty"`
+	Check           *MergeRecoveryCheckSpec `json:"check,omitempty"`
 	// How this merge reaches its target (docs/design/protected-branch-landing.md §3, §4.6), and the landing branch
 	// the replayed tip goes to when GitHub refuses the target because of its rules — refs/heads/orbit/land/<session
 	// id> — with what Orbit last pushed there. Sent only to a runner that declared sessionMergePullRequestCapabilityV1.
@@ -1921,6 +1938,16 @@ type ClaimedSession struct {
 	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
 	// (subagent_workflow.go); delegate is not affected. Absent means on.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
+	// NoMachineLogin is set when whoever asked for this session may not use the engine logins of this machine
+	// itself: they are their team's, or those of a member whose own runner is open to the team
+	// (docs/team-design.md §6.2). What the runner writes for the session beside its engine, a commit message
+	// (sessionCommitMessage) and the summary of an earlier conversation (summarizeSessionHead), it then writes without a
+	// model, and an engine it starts on a key beside such a login sends nothing with it (besideOthersLogin). Absent means
+	// they may.
+	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
+	// NoMachineSetup is set beside NoMachineLogin on a member's own runner, where what OpenCode is set up with is that
+	// member's too: the session's OpenCode keeps its data apart from the machine's (openCodeOrbitDataHome).
+	NoMachineSetup bool `json:"noMachineSetup,omitempty"`
 	// ScheduleRun is set for the session of a scheduled task's run (Session.scheduleRunId); injected as
 	// ORBIT_SCHEDULE_RUN=1, which lists schedule_run_report in its `orbit mcp` (schedule_tools.go).
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
@@ -2214,6 +2241,9 @@ type ReclaimSession struct {
 	ServicesEnabled bool `json:"servicesEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
+	// NoMachineLogin and NoMachineSetup, cf. ClaimedSession.
+	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
+	NoMachineSetup bool `json:"noMachineSetup,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
 	// OpenedBy, cf. ClaimedSession.OpenedBy.
@@ -2320,6 +2350,8 @@ type TurnCompleteRequest struct {
 	BranchMerged bool `json:"branchMerged"`
 	// WorktreeBranch: the worktree's actual current HEAD branch (see SessionLiveState.WorktreeBranch).
 	WorktreeBranch string `json:"worktreeBranch,omitempty"`
+	// DefaultMergeTarget: see SessionLiveState. Set for every engine by completeTurn (session.go).
+	DefaultMergeTarget string `json:"defaultMergeTarget,omitempty"`
 	// ReleaseProtocol declares the session-release protocol on this report (session_release.go): set only on a failed
 	// turn's report, by turnCompleteReporting, while the server offers it. The body says it because the runner link
 	// carries no request header of its own.
@@ -2414,6 +2446,8 @@ type RunFinalizeRequest struct {
 	// MergeTargets is the repo's candidate merge-target branches at completion (see
 	// SessionLiveState.MergeTargets), populating the ended session's "Merge to…" dropdown.
 	MergeTargets []string `json:"mergeTargets,omitempty"`
+	// DefaultMergeTarget: see SessionLiveState.
+	DefaultMergeTarget string `json:"defaultMergeTarget,omitempty"`
 	// WorktreeBranch: the worktree's actual HEAD branch at completion (see SessionLiveState); lets
 	// the server flag / offer "Adopt" for a session that finished on an in-worktree checkout -b branch.
 	WorktreeBranch string `json:"worktreeBranch,omitempty"`

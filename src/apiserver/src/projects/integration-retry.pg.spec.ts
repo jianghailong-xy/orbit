@@ -639,7 +639,7 @@ function retry(stack: Stack, w: World, taskId: string, reason: string, sessionId
 /** The owner door as the user controller calls it; unlike the runner door it records a USER id. */
 function ownerRetry(stack: Stack, w: World, taskId: string, reason: string) {
   return stack.ownerRetry.retryIntegration(
-    { userId: w.ownerId, email: `${w.ownerId}@retry.invalid` },
+    { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` },
     w.projectId,
     taskId,
     { reason },
@@ -648,7 +648,7 @@ function ownerRetry(stack: Stack, w: World, taskId: string, reason: string) {
 
 function ownerPromotionRetry(stack: Stack, w: World, promotionId: string, reason: string) {
   return stack.ownerRetry.retryPromotionCheck(
-    { userId: w.ownerId, email: `${w.ownerId}@retry.invalid` },
+    { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` },
     w.projectId,
     promotionId,
     { reason },
@@ -1472,7 +1472,7 @@ test('timed out: the owner retries a landing whose runner never answered its cla
       const task = await doneTask(stack, w, 'timeout-owner');
       const [lost] = await claim(stack, w, 'lease-lost-response');
       assert.ok(lost, `the DONE queued no landing — ${await jobsOf(stack.db, task.taskId)}`);
-      const owner = { userId: w.ownerId, email: `${w.ownerId}@retry.invalid` };
+      const owner = { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` };
       const press = () => stack.ownerRetry.retryTimedOutJob(owner, w.projectId, lost.jobId);
 
       // Inside the lease the claim is in flight, whatever became of it: nothing is retried beside it.
@@ -1507,8 +1507,8 @@ test('timed out: the owner retries a landing whose runner never answered its cla
       assert.match(next.retryReason ?? '',
         /^Retried by the account owner after a timeout: no report from runner .+ for 11 minutes \(limit 10\), last step FETCH\.$/);
       // The press answers with the view the job list redraws from: the next generation, the owner's.
-      assert.deepEqual(view.inFlightJobs?.map((job) => [job.generation, job.state, job.retriedBy, job.timedOut]),
-        [[2, 'QUEUED', 'OWNER', false]]);
+      assert.deepEqual(view.inFlightJobs?.map((job) => [job.generation, job.state, job.retriedBy, job.retryRequestedByUserId, job.timedOut]),
+        [[2, 'QUEUED', 'OWNER', w.ownerId, false]]);
       // §2.9 LS6: the answer carries the landing session of the generation it queued, on the queue
       // item and on the task's current landing alike.
       const segment = await stack.db.projectLanding.findFirstOrThrow({

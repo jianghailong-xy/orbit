@@ -35,7 +35,7 @@ import {
   normalizeSha,
   resultLanded,
 } from './merge-receipt';
-import { branchName } from '../projects/project-criterion-landing';
+import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import { assertEngineSession } from './engine-session';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { SessionsService } from './sessions.service';
@@ -578,7 +578,7 @@ export class MergeReceiptService {
     const policyProjectId = session.task?.projectId ?? session.coordinatorForProject?.id ?? null;
     if (recordedBy === 'AGENT' && input.result === 'MERGED' && policyProjectId) {
       const line = await db.projectCodebase.findFirst({
-        where: { projectId: policyProjectId, slot: 'primary' },
+        where: { projectId: policyProjectId, ...LIVE_BINDING_WHERE },
         select: { deliveryMode: true, upstreamRef: true },
       });
       if (line?.deliveryMode === 'PLATFORM' && branchName(targetBranch) === branchName(line.upstreamRef)) {
@@ -794,6 +794,8 @@ export class MergeReceiptService {
        * Null for an operation queued before the door recorded it, which O-R3 does not judge.
        */
       requestedBy?: 'USER' | 'AGENT' | null;
+      /** The person, where that is USER. */
+      requestedById?: string | null;
       /** The session's Merge landed through a pull request GitHub merged (docs/design/protected-branch-landing.md
        *  §4.6): the server recorded it from GitHub's answer, and the receipt names the pull request. */
       pullRequest?: MergeReceiptPullRequest;
@@ -849,6 +851,7 @@ export class MergeReceiptService {
             ...(args.message ? { message: args.message } : {}),
             ...(args.operationId ? { operationId: args.operationId } : {}),
             ...(args.requestedBy ? { requestedBy: args.requestedBy } : {}),
+            ...(args.requestedById ? { requestedById: args.requestedById } : {}),
           } as Prisma.InputJsonValue,
           idempotencyKey,
           checkpointId: args.checkpointId ?? null,

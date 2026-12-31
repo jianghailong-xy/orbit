@@ -135,6 +135,7 @@ func init() {
 		landingStepSandboxKindsCapabilityV1,
 		landingFastCarryCapabilityV1,
 		sessionMergePullRequestCapabilityV1,
+		mergePinnedCommitCapabilityV1,
 		pushAsMeCapabilityV1,
 		codexAccountLoginCapabilityV1,
 		antigravityGoogleLoginCapabilityV1,
@@ -193,6 +194,7 @@ func init() {
 		sessionAttachV1,
 		linkEventsRevivableV1,
 		sessionReleasedV1,
+		noMachineLoginCapabilityV1,
 	}, append(cursorAccountCapabilities(), defaultSignOutCapabilities()...)...), declaredSteerCapabilities()...), ",")
 	// Where 0600 means something (secret_file_unix.go); a Windows runner is never handed a secret.
 	if secretFilesSupported {
@@ -399,6 +401,11 @@ func (t *Transport) eventStreams() *linkEvents {
 // The daemon's transport never sets it (TestTheDaemonNeverSaysWhoIsCalling).
 const runnerCallerHeader = "X-Orbit-Runner-Caller"
 
+// callerSessionHeader names the Orbit session that process runs in, on every call it makes: in a team, what an agent may
+// read is what the people who read its session see (docs/team-design.md §7.1). It says who reads and nothing more. A call
+// that acts for its session says so in X-Orbit-Session-Id, which some leave out on purpose and some guards refuse by.
+const callerSessionHeader = "X-Orbit-Caller-Session"
+
 // The callers runnerCallerHeader names.
 const (
 	runnerCallerMCP             = "mcp"
@@ -414,11 +421,15 @@ func newCallerTransport(baseURL, token, caller string) *Transport {
 	return t
 }
 
-// setCaller marks a request made with the runner credential as this transport's caller's, when it
-// is not the daemon's.
+// setCaller marks a request made with the runner credential as this transport's caller's, and as made from the session
+// the caller runs in, when it is not the daemon's.
 func (t *Transport) setCaller(h http.Header) {
-	if t.caller != "" {
-		h.Set(runnerCallerHeader, t.caller)
+	if t.caller == "" {
+		return
+	}
+	h.Set(runnerCallerHeader, t.caller)
+	if sessionID := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")); sessionID != "" {
+		h.Set(callerSessionHeader, sessionID)
 	}
 }
 
@@ -526,7 +537,7 @@ func (t *Transport) doHTTP(ctx context.Context, client *http.Client, method, pat
 		return err
 	}
 	req.Header.Set("content-type", "application/json")
-	req.Header.Set(runnerCapabilitiesHeader, runnerCapabilitiesV1)
+	req.Header.Set(runnerCapabilitiesHeader, declaredRunnerCapabilities())
 	req.Header.Set(runnerOSHeader, runtime.GOOS)
 	req.Header.Set("X-Orbit-Supported-Providers", supportedProvidersHeader())
 	req.Header.Set(runnerWriteCapabilityRevisionHeader, strconv.Itoa(runnerWriteCapabilityRevision))
@@ -3240,6 +3251,17 @@ func (t *Transport) mergeSession(callerSessionID, orchestrationToken, id string,
 	}
 	var out json.RawMessage
 	err := t.doOrchestrationTimeout("POST", "/runner/sessions/"+url.PathEscape(id)+"/merge", body, &out, callerSessionID, orchestrationToken, timeout)
+	return out, err
+}
+
+// queuedMerge acts on a merge that waits behind a hold: "cancel" takes it out of the line, "include-newer"
+// lets it take in the commits made since it was queued.
+func (t *Transport) queuedMerge(callerSessionID, orchestrationToken, id, action string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(id); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doOrchestration("POST", "/runner/sessions/"+url.PathEscape(id)+"/queued-merge/"+action, nil, &out, callerSessionID, orchestrationToken)
 	return out, err
 }
 

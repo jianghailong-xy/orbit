@@ -226,6 +226,8 @@ public struct WikiPlanVersion: Codable, Equatable, Sendable {
     public let repoCheck: WikiPlanRepoCheck?
     public let model: String?
     public let confirmedAt: String?
+    /// Who confirmed it; nil where maintenance did.
+    public var confirmedByUserId: String? = nil
     public let supersededAt: String?
     public let createdAt: String?
     public let docs: [WikiPlanDoc]?
@@ -243,6 +245,8 @@ public struct WikiPlanVersionSummary: Codable, Equatable, Sendable {
     public let docCount: Int?
     public let createdAt: String?
     public let confirmedAt: String?
+    /// Who confirmed it; nil where maintenance did.
+    public var confirmedByUserId: String? = nil
     public let supersededAt: String?
 }
 

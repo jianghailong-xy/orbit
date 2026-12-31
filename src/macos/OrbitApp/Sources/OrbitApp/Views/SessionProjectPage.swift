@@ -608,6 +608,8 @@ struct SessionProjectPage: View {
     @State private var sharingSession: Session?
     @State private var promotionReview: PromotionReviewTarget?
     @State private var startSheet: StartSheet?
+    /// A Resume on its way: its button takes no second press.
+    @State private var resuming = false
     /// The project's landing into main still under way (`GET …/landings?state=active`), as web's
     /// `ProjectMergeStrip` reads it: while there is one, its card takes the merge card's place.
     @State private var activeLanding: (projectID: String, candidate: ProjectLandingCandidate?)?
@@ -636,7 +638,7 @@ struct SessionProjectPage: View {
         guard let integration = app.projectSessionsIntegration, let mergeJob else { return nil }
         return ProjectPage.landingJobLines(
             integration, now: Date(), updatedAt: app.projectSessionsIntegrationReadAt,
-            refreshFailed: app.projectSessionsIntegrationReadFailed, l10n: l10n)
+            refreshFailed: app.projectSessionsIntegrationReadFailed, l10n: l10n, reader: app.teamReader)
             .first { $0.jobId == mergeJob.jobId }?.detail
     }
     /// Nothing has been read for this page until its own load has begun.
@@ -677,6 +679,11 @@ struct SessionProjectPage: View {
         guard let project else { return nil }
         return StartProject.pageRow(status: project.status, started: project.started,
                                     openItems: app.projectSessionsOpenItems)
+    }
+    /// What Resume calls while the project is paused; nil while it is not, or nothing here can lift it.
+    private var pausedCalls: [SessionProjectResumeCall]? {
+        guard let calls = SessionProjectPause(project)?.resumeCalls, !calls.isEmpty else { return nil }
+        return calls
     }
     private var titleText: String {
         project?.title ?? sessions.first?.projectMembership?.projectTitle ?? l10n.t(OrbitL10n.Sessions.projectProject)
@@ -966,7 +973,8 @@ struct SessionProjectPage: View {
     /// (docs/mocks/project-landing-card, owner decision 2026-10-11).
     @ViewBuilder private var firstCard: some View {
         if let subject = doneSubject, ProjectPage.drawsEnding(subject) {
-            ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt, onReopen: {
+            ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt,
+                               confirmedById: app.projectSessionsConfirmedById, onReopen: {
                 guard let store = app.projects?.detail(address.projectID) else { return ProjectDone.Words(l10n).notReopened }
                 if let error = await store.setStatus(.open) { return error }
                 await app.loadProjectDone(address)
@@ -994,7 +1002,7 @@ struct SessionProjectPage: View {
     private var columnProgress: some View {
         VStack(alignment: .leading, spacing: 7) {
             if let counts = project?.taskCounts {
-                SessionProjectProgressBar(counts: counts, running: runningCount)
+                SessionProjectProgressBar(counts: counts, running: runningCount, paused: SessionProjectPause(project) != nil)
             }
             HStack(spacing: 8) {
                 columnTally.lineLimit(1)
@@ -1009,6 +1017,11 @@ struct SessionProjectPage: View {
             .foregroundStyle(.secondary)
             if startRow != nil {
                 startLine
+                    .padding(.top, 12)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            }
+            if pausedCalls != nil {
+                pausedLine
                     .padding(.top, 12)
                     .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
             }
@@ -1035,6 +1048,7 @@ struct SessionProjectPage: View {
         VStack(spacing: 0) {
             progressLine
             startLine
+            pausedLine
         }
         #if os(macOS)
         .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
@@ -1049,7 +1063,7 @@ struct SessionProjectPage: View {
     private var progressLine: some View {
         HStack(spacing: OrbitTextScale.points(10)) {
             if let counts = project?.taskCounts {
-                SessionProjectProgressBar(counts: counts, running: runningCount)
+                SessionProjectProgressBar(counts: counts, running: runningCount, paused: SessionProjectPause(project) != nil)
                     .frame(width: OrbitTextScale.points(66))
                 Text(notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total, l10n: l10n)
                                 : SessionProjectCopy.pageProgress(done: counts.done, total: counts.total,
@@ -1106,7 +1120,8 @@ struct SessionProjectPage: View {
                             // Directly into the main branch the start card opens with, off the
                             // integration read the landing line under it holds.
                             Text(SessionProjectCopy.startSuggestion(settings, main: StartProject.mainBranch(
-                                suggested: settings.upstreamRef, standing: app.projectSessionsIntegration), l10n: l10n))
+                                suggested: settings.upstreamRef, standing: app.projectSessionsIntegration),
+                                folderNotGit: app.projectSessionsIntegration?.folderNotGit == true, l10n: l10n))
                                 .font(.orbitMeta).foregroundStyle(.secondary)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                                 .padding(.leading, OrbitTextScale.points(15))
@@ -1137,6 +1152,50 @@ struct SessionProjectPage: View {
             .tint(Color.accentColor)
             .padding(.horizontal, OrbitTextScale.points(12))
             .padding(.bottom, OrbitTextScale.points(12))
+        }
+    }
+
+    /// A paused project's line and its Resume, under the progress line where the start sits while nobody
+    /// has started it (web `SessionProjectPausedRow`): the row's own words and call.
+    @ViewBuilder private var pausedLine: some View {
+        if let project, let pause = SessionProjectPause(project), let calls = pausedCalls {
+            VStack(alignment: .leading, spacing: OrbitTextScale.points(10)) {
+                VStack(alignment: .leading, spacing: OrbitTextScale.points(2)) {
+                    HStack(spacing: OrbitTextScale.points(7)) {
+                        Image(systemName: "pause.fill").font(.caption2).foregroundStyle(.secondary)
+                            .frame(width: OrbitTextScale.points(8))
+                            .accessibilityHidden(true)
+                        Text(pause.line(project, now: Date(), l10n: l10n).text).font(.orbitLabel.weight(.semibold))
+                    }
+                    // A daily-limit pause stops the coordinator only, so it does not claim this.
+                    if case .owner = pause {
+                        Text(SessionProjectCopy.pausedStill(running: 0, l10n: l10n))
+                            .font(.orbitMeta).foregroundStyle(.secondary)
+                            .padding(.leading, OrbitTextScale.points(15))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Button { resume(project, calls: calls) } label: {
+                    Text(SessionProjectCopy.Words(l10n).resume).font(.orbitLabel.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(resuming)
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .tint(Color.accentColor)
+            .padding(.horizontal, OrbitTextScale.points(12))
+            .padding(.bottom, OrbitTextScale.points(12))
+        }
+    }
+
+    private func resume(_ project: ProjectSummary, calls: [SessionProjectResumeCall]) {
+        PlatformHaptics.tap()
+        resuming = true
+        Task {
+            await app.resumeProject(project.id, title: project.title, calls: calls)?.value
+            resuming = false
         }
     }
 
@@ -1740,6 +1799,7 @@ private struct RequestedStartProjectSheet: View {
     let store: ProjectDetailModel
     /// Where the card's "View tasks ›" goes: the project's page.
     let onViewTasks: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l10n
     @State private var held: ProjectOpenItemRow?
@@ -1783,7 +1843,8 @@ private struct RequestedStartProjectSheet: View {
     private var card: some View {
         if let row = shownRow, let document = store.document, let confirmation = store.confirmation,
            let request = row.startRequest {
-            let draft = edited ?? StartSettingsDraft(request.settings)
+            let draft = edited ?? StartSettingsDraft(request.settings, standing:
+                model.projectSessionsIntegration?.folderNotGit == true ? model.projectSessionsIntegration : nil)
             StartProjectCard(
                 projectID: document.id,
                 projectTitle: document.title,
@@ -1804,6 +1865,7 @@ private struct RequestedStartProjectSheet: View {
                 onViewTasks: onViewTasks,
                 error: error,
                 graph: store.graph)
+            .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
             .onAppear { if held == nil { held = row } }
         } else if store.document != nil, store.confirmation != nil, store.openItems != nil {
             // The request stopped standing before this sheet could draw it: said, not drawn blank.

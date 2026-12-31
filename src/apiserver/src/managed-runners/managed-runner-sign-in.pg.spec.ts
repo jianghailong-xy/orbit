@@ -195,7 +195,7 @@ test('managed runners at sign-in: off changes nothing; on, sign-in records inten
   await t.test('(A) off — absent, then explicitly false: bootstrap and sign-ins answer as before, and nothing managed is written', async () => {
     for (const [label, extra] of [['absent', {}], ['false', { ORBIT_MANAGED_RUNNERS_ENABLED: 'false' }]] as const) {
       // The first-user bootstrap needs a deployment with no account.
-      await sql.query('TRUNCATE "user" CASCADE');
+      await sql.query('TRUNCATE "user", "account" CASCADE');
       const server = await bootScrubbedApiserver(scratch, `off-${label}`, { DATABASE_URL: url, JWT_SECRET, ...extra });
       try {
         // A new account: the deployment's first user.
@@ -286,7 +286,7 @@ test('managed runners at sign-in: off changes nothing; on, sign-in records inten
   });
 
   await t.test('(B) boot: enabled with a valid profile, over the fake cluster, in a scrubbed environment', async () => {
-    await sql.query('TRUNCATE "user" CASCADE');
+    await sql.query('TRUNCATE "user", "account" CASCADE');
     process.env = {
       PATH: savedEnv.PATH,
       NO_COLOR: '1',
@@ -346,7 +346,7 @@ test('managed runners at sign-in: off changes nothing; on, sign-in records inten
   });
   if (!app) return;
 
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner | null> => db.managedRunner.findUnique({ where: { ownerId } });
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner | null> => db.managedRunner.findFirst({ where: { ownerId } });
   async function until<T>(what: string, probe: () => Promise<T | null | undefined | false>, ms = 30_000): Promise<T> {
     const deadline = Date.now() + ms;
     for (;;) {

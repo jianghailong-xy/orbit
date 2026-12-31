@@ -59,6 +59,7 @@ that day describe `.3` as the only node and as the server.
   kubelet away, not the API.
 - **HPC's datastore** is on `/mnt/develop` (`/dev/sdb`), bind-mounted at `/var/lib/rancher/k3s/server/db`;
   `k3s.service` refuses to start without that mount (`k3s.service.d/10-orbit-datastore.conf`).
+- **Its backup** goes to Ceph: [K3s backup and restore](k3s-backup-restore.md).
 - **The API server's admission configuration** is on `hpc`: `/etc/rancher/k3s/config.yaml.d/90-orbit-admission.yaml`
   and `/etc/rancher/k3s/orbit-cloud/`.
 
@@ -1153,6 +1154,28 @@ With the owner's approval, before hosted services opened to every account: `orbi
 storage keys `512Gi`, `pods` `24` and `persistentvolumeclaims` `48` ([measurements](cloud-services-capacity-deploys-domains-plan.md)). No App ran
 at the time. The object as it was is in `/root/backups/service-budget-before-raise-20261229.json` on `hpc`; to go back, patch its `.spec.hard`
 in again. `sandbox-budget` is unchanged.
+
+### The sandboxes' volume count and Pod count limits removed (2026-12-30)
+
+The owner removed two keys from `orbit-cloud-sandboxes/sandbox-budget`: `persistentvolumeclaims` (120, full while storage stood
+at 3424Gi of 10Ti) and `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` (10Ti, the same figure as
+`requests.storage`, since every claim there is of that class). The second had to go with the first: at 10Ti a refusal would have
+named both storage keys, and `volumeShortfall` answers null to one it does not know, so no stopped sandbox would have been
+deleted to make room. Checked with server-side dry runs of a claim: 8Gi is admitted, and 7Ti is refused naming
+`requests.storage` alone. The object as it was is in
+`/root/backups/sandbox-budget-before-drop-volume-count-20261230T011400Z.json` on `hpc`; to go back, patch its `.spec.hard` in again.
+
+The owner then removed `pods` (8) too (backup `sandbox-budget-before-drop-pods-20261230T011557Z.json` beside it). In the 14 days
+before, sandboxes queued for about 108 hours; for about 1.25 of them the Pods were all taken with CPU and memory no more than
+75% used. Ephemeral storage, 40Gi with 1 to 2 GiB a Linux sandbox, bounds the number that run at once.
+
+### The sandboxes' storage quota raised to 20Ti (2026-12-30)
+
+The owner raised `requests.storage` of `sandbox-budget` from 10Ti to 20Ti (backup
+`/root/backups/sandbox-budget-before-20ti-20261230T040716Z.json` on `hpc`). From 2026-12-17 on, 171 stopped sandboxes had been
+deleted to make room after 3.7 to 9.6 days, not 30, some of them for the volume count removed the same day. About 1 TiB of new
+volumes is asked for a day. The volumes are thin: 3520 GiB of them held about 482 GiB, and the Ceph pool `kubernetes` was 28% used
+with 7.1 TiB to go.
 
 ## Rollback
 

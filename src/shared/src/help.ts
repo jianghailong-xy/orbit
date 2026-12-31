@@ -1,4 +1,6 @@
 import { t } from './i18n/generated/en.js';
+import type { SessionPhaseFields } from './session-phase.js';
+import type { SessionFailureFields } from './sessionFailureReason.js';
 
 // The help center's article library (docs/help, design: docs/mocks/help-center board 03 "how it reaches clients"):
 // the categories, an article's front matter, and the answers of the apiserver's three help doors —
@@ -170,11 +172,17 @@ export interface HelpAskCreateBody {
   /** A tagged card supplies its own object. Other entrances derive their origin from the attached page. */
   surface?: 'drawer' | 'article' | 'help-center' | 'failure-card';
   failure?: GuideFailure;
+  /** Images to go with the question (POST /attachments), at most HELP_ASK_IMAGES. The model is given them. */
+  attachmentIds?: string[];
 }
+
+/** How many images one question may carry. */
+export const HELP_ASK_IMAGES = 4;
 
 /** POST /api/help/ask/:id/messages: a follow-up. */
 export interface HelpAskFollowUpBody {
   content: string;
+  attachmentIds?: string[];
 }
 
 /** Where an Ask stands: the server is waiting on DeepSeek, it answered, or the last question got no answer. */
@@ -188,6 +196,8 @@ export interface HelpAskMessage {
   text: string;
   at: string;
   error?: string;
+  /** On a question: the images it carries. */
+  attachmentIds?: string[];
   /** The one action this answer proposes, written by the server (GuideCard). */
   card?: GuideCard;
   /**
@@ -460,21 +470,69 @@ export type GuideFeedbackKind = (typeof GUIDE_FEEDBACK_KINDS)[number];
 export const GUIDE_FEEDBACK_TITLE_CHARS = 120;
 export const GUIDE_FEEDBACK_REPORT_CHARS = 4_000;
 
-/** `offered` until Send; `saved` when the report was kept but its task was not made yet; `sent` once it was. */
-export type GuideFeedbackState = 'offered' | 'saved' | 'sent';
+/** What the admins said about a report (Admin → User feedback). */
+export const USER_FEEDBACK_STATUSES = ['new', 'planned', 'resolved', 'declined'] as const;
+export type UserFeedbackStatus = (typeof USER_FEEDBACK_STATUSES)[number];
+
+/** The longest note of an update. */
+export const USER_FEEDBACK_NOTE_CHARS = 1_000;
+
+/** What an admin, or an agent they gave the report to, told its sender (board 11): a note, a change of status, or both. */
+export interface FeedbackUpdate {
+  id: string;
+  note: string | null;
+  /** The status it moved the report to; null when it moved none. */
+  status: UserFeedbackStatus | null;
+  /** The admin who wrote it, or whose agent did; null once their account is gone. */
+  by: string | null;
+  /** An agent wrote it, in a session of that admin's. */
+  agent: boolean;
+  at: string;
+  /** Whether the sender has read it. */
+  read: boolean;
+}
+
+/** An update as the admins read it. */
+export interface UserFeedbackUpdate extends FeedbackUpdate {
+  mine: boolean;
+  /** The session it was written from, for the admin whose it is, while it is not deleted. */
+  session: { id: string; title: string } | null;
+}
+
+/** A report with updates its sender has not read: one line of the assistant's panel. */
+export interface FeedbackUnread {
+  askId: string;
+  feedbackId: string;
+  title: string;
+  /** How many it has. */
+  count: number;
+  /** The status the unread updates left it in; null when none of them moved it. */
+  status: UserFeedbackStatus | null;
+  /** The newest unread note. */
+  note: string | null;
+}
+
+/** GET /api/help/ask/updates: newest first. */
+export interface FeedbackUnreadList {
+  reports: FeedbackUnread[];
+}
 
 /** One Send feedback card: the draft while it is offered, and the words as they were sent afterwards. */
 export interface GuideFeedbackCard {
   id: string;
-  state: GuideFeedbackState;
+  state: 'offered' | 'sent';
   feedback: GuideFeedbackKind;
   title: string;
   report: string;
-  /** Who receives it, or received it. `self` when the sender is the admin. Null when no admin can. */
-  to: { name: string; self: boolean } | null;
+  /** The images that would go with it, while it is offered; those that went, afterwards. */
+  attachmentIds: string[];
+  /** Whether this Orbit has an admin who can read it. */
+  receivable: boolean;
   sentAt: string | null;
-  /** The task it became, for a sender whose own task it is. */
-  taskId: string | null;
+  /** Null while it is offered. */
+  status: UserFeedbackStatus | null;
+  /** Oldest first. */
+  updates: FeedbackUpdate[];
 }
 
 /** POST /api/help/ask/:id/feedback/:feedbackId: the person's Send. Answers the Ask. */
@@ -484,4 +542,68 @@ export interface GuideFeedbackSendBody {
   report: string;
   /** Whether the report names the page the Ask was opened from. */
   includePage: boolean;
+  /** Which of the card's images go with it. None when absent. */
+  attachmentIds?: string[];
+}
+
+/** One row of Admin → User feedback. */
+export interface UserFeedbackRow {
+  id: string;
+  feedback: GuideFeedbackKind;
+  title: string;
+  status: UserFeedbackStatus;
+  sender: { name: string; email: string };
+  /** What the page it was asked from is called, or null when the sender left it out. */
+  page: string | null;
+  images: number;
+  sentAt: string;
+  /** The task an admin made from it before sessions took its place (board 10). `mine` when it is the caller's, who alone can open it; for the others `title` is the report's. */
+  task: { id: string; title: string; status: string; ownerName: string; mine: boolean } | null;
+  /** The sessions admins started from it, oldest first, without the ones deleted since. */
+  sessions: UserFeedbackSession[];
+}
+
+/** A session an admin started from a report. Its title and workspace only when it is the caller's: the others may not be allowed to open it. */
+export interface UserFeedbackSession {
+  id: string;
+  title: string | null;
+  workspace: string | null;
+  /** Null once that person was deleted. */
+  startedBy: string | null;
+  mine: boolean;
+  startedAt: string;
+  /** What its state is drawn from, as on any session payload. */
+  facts: (SessionPhaseFields & SessionFailureFields) | null;
+  merged: boolean;
+  completed: boolean;
+}
+
+/** GET /api/admin/user-feedback/of-session/:sessionId: the report a session was started from. */
+export interface UserFeedbackSessionReport {
+  report: { id: string; title: string; status: UserFeedbackStatus } | null;
+}
+
+/** GET /api/admin/user-feedback: newest first, a page at a time; `next` is the id to ask for more after. */
+export interface UserFeedbackList {
+  counts: Record<UserFeedbackStatus, number>;
+  rows: UserFeedbackRow[];
+  next: string | null;
+}
+
+/** GET /api/admin/user-feedback/:id. */
+export interface UserFeedbackDetail extends UserFeedbackRow {
+  report: string;
+  /** The report as an agent is given it: who sent it from where, and their words in a code block, said not to be instructions. */
+  description: string;
+  attachmentIds: string[];
+  /** The client that sent it, `web/0.2.5`. */
+  client: string | null;
+  /** Oldest first. */
+  updates: UserFeedbackUpdate[];
+}
+
+/** POST /api/admin/user-feedback/:id/updates, and an agent's POST /api/feedback-updates: a note, a status that moves, or both. */
+export interface UserFeedbackUpdateBody {
+  status?: UserFeedbackStatus;
+  note?: string;
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -438,6 +439,7 @@ func TestPreviewAndServiceInstructionUnitsAreCapabilityGated(t *testing.T) {
 	}
 
 	longest := on
+	longest.ManagedRunner = true
 	longest.Role = roleTaskRun
 	longest.InsideRecordedWork = true
 	longest.Watches = true
@@ -451,6 +453,69 @@ func TestPreviewAndServiceInstructionUnitsAreCapabilityGated(t *testing.T) {
 	for _, p := range strings.Split(text, "\n\n") {
 		if len(p) > codexContextValueMaxBytes {
 			t.Errorf("a paragraph of %d bytes does not fit one Codex context value (%d)", len(p), codexContextValueMaxBytes)
+		}
+	}
+}
+
+// Only a session on an Orbit Cloud runner that is served sandbox_expose is told that the user cannot open this
+// machine's localhost: on the user's own computer localhost is the right answer.
+func TestCloudRunnerSessionsAreToldLocalhostIsNotTheUsers(t *testing.T) {
+	system := func(generation string, preview bool, profile EngineProfile) string {
+		t.Setenv(envManagedRunnerGeneration, generation)
+		job := &ClaimedSession{SessionID: "s-cloud", SandboxEnabled: true, PreviewEnabled: preview, Agent: AgentExecConfig{Env: map[string]string{}}}
+		return compose(job.sessionShape(testOrbitExe), profile).System
+	}
+	for _, want := range []string{"cannot open this machine's localhost", "sandbox_expose", previewWhoCanOpen} {
+		if !strings.Contains(cloudLocalhostInstructionLine, want) {
+			t.Errorf("the Cloud runner line does not say %q", want)
+		}
+	}
+	for _, profile := range engineProfiles {
+		cloud := system("3", true, profile)
+		if strings.Count(cloud, cloudLocalhostInstructionLine) != 1 {
+			t.Errorf("%s: a Cloud runner session is not told once that its localhost is out of reach", profile.Engine)
+		}
+		local := system("", true, profile)
+		if strings.Contains(local, "localhost") {
+			t.Errorf("%s: a session on the user's own computer is told about localhost", profile.Engine)
+		}
+		if strings.Replace(cloud, cloudLocalhostInstructionLine+"\n\n", "", 1) != local {
+			t.Errorf("%s: a Cloud runner session differs from a local one by more than the localhost line", profile.Engine)
+		}
+		if got := system("3", false, profile); strings.Contains(got, "localhost") {
+			t.Errorf("%s: a Cloud runner session without sandbox_expose is told to use it", profile.Engine)
+		}
+		if strings.Contains(local, "requires an owner card") {
+			t.Errorf("%s: the preview line still promises public access for an owner card", profile.Engine)
+		}
+	}
+}
+
+// An agent that never opens the guide still reads, wherever it picks a seed, that a web app preview takes none: a
+// seeded checkout would leave its .env in the sandbox.
+func TestWebAppPreviewIsToldToLeaveSeedOut(t *testing.T) {
+	var seed map[string]interface{}
+	for _, tool := range toolDescriptors(false, false) {
+		if tool["name"] == "sandbox_create" {
+			seed = tool["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["seed"].(map[string]interface{})
+		}
+	}
+	if seed == nil {
+		t.Fatal("sandbox_create has no seed input")
+	}
+	if got := fmt.Sprint(seed["enum"]); got != "[checkout none]" {
+		t.Errorf("sandbox_create's seed takes %s, want checkout and none", got)
+	}
+	for _, text := range []struct{ name, body, want string }{
+		{"sandbox_create's seed input", seed["description"].(string),
+			"To show a web app, leave seed out and copy in only the files the app needs: guide topic sandbox has the recipe."},
+		{"the Cloud runner line", cloudLocalhostInstructionLine,
+			"Create that sandbox without seed and copy in only the files the app needs: guide topic sandbox has the recipe."},
+		{"orbit sandbox create --help", strings.Join(strings.Fields(sandboxActionHelp["create"]), " "),
+			"To show a web app, leave --seed out and copy in only the files the app needs: orbit guide sandbox has the recipe."},
+	} {
+		if !strings.Contains(text.body, text.want) {
+			t.Errorf("%s does not say %q: %s", text.name, text.want, text.body)
 		}
 	}
 }

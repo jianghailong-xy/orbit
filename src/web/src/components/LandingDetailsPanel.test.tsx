@@ -9,7 +9,7 @@ import { api } from '../api';
 import { closeLandingPanel, useOpenLanding } from '../lib/landingPanel';
 import { rightSlot } from '../lib/rightSlot';
 import { TASK_COLUMN_QUERY } from '../lib/useMediaQuery';
-import { WIKOVA_SHELL_STEPS, wikovaCandidate } from '../test/landingCandidateFixtures';
+import { WIKOVA_SHELL_STEPS, wikovaAgentStep, wikovaCandidate } from '../test/landingCandidateFixtures';
 import { CandidateReceiptCard } from './CandidateReceiptCard';
 import { LandingDetailsPanel } from './LandingDetailsPanel';
 
@@ -108,6 +108,17 @@ describe('beside a conversation', () => {
     expect(details()).toBeNull();
   });
 
+  it('dismisses floating details so the verifier is visible', async () => {
+    const step = wikovaAgentStep('RUNNING');
+    latest = verifying('C1', { plan: { ...verifying().plan!, steps: [step] } });
+    const open = vi.fn();
+    await mount('/sessions/s1', WIDE - 1, open);
+    await openDetails();
+    await press(details()?.querySelector('.candidate-step-right .candidate-link-btn'));
+    expect(open).toHaveBeenCalledWith(step.verifierSessionId);
+    expect(details()).toBeNull();
+  });
+
   it('gives its place to a task opened after it, and keeps it under Help', async () => {
     await mount('/sessions/s1', WIDE);
     await openDetails();
@@ -159,6 +170,35 @@ describe('over the project column', () => {
     await press(back());
     expect(details()).toBeNull();
     expect(fold).not.toHaveBeenCalled();
+  });
+
+  it('keeps the details in the project column while watching a running verifier', async () => {
+    const step = wikovaAgentStep('RUNNING');
+    latest = verifying('C1', { plan: { ...verifying().plan!, steps: [step] } });
+    const open = vi.fn((id: string) => go(`/sessions/${id}`));
+    await mount('/sessions/s1', WIDE, open);
+    await openDetails();
+    const original = details();
+    const watch = original?.querySelector('.candidate-step-right .candidate-link-btn');
+    expect(watch?.textContent).toContain('Watch');
+    await press(watch);
+    expect(open).toHaveBeenCalledWith(step.verifierSessionId);
+    expect(details()).toBe(original);
+    expect(host.contains(details())).toBe(true);
+    await act(async () => go('/sessions/s2'));
+    expect(details()).toBeNull();
+  });
+
+  it('watches the reviewer while it is still writing the plan, and keeps the details', async () => {
+    latest = verifying('C1', { state: 'PLANNING', plan: null, gateVerdict: null, gateSummary: null });
+    const open = vi.fn((id: string) => go(`/sessions/${id}`));
+    await mount('/sessions/s1', WIDE, open);
+    await openDetails();
+    const watch = details()?.querySelector('[data-details-review] .candidate-link-btn');
+    expect(watch?.textContent).toBe('Watch ›');
+    await press(watch);
+    expect(open).toHaveBeenCalledWith(latest.policySessionId);
+    expect(host.contains(details())).toBe(true);
   });
 
   it('✕ closes the side panel, the list with it', async () => {

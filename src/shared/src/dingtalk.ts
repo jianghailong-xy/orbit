@@ -23,6 +23,20 @@ export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg', 'AICard.Instance
 export const DINGTALK_CONNECTION_STATES = ['CONNECTING', 'CONNECTED', 'RETRYING', 'DISCONNECTED'] as const;
 export type DingTalkConnectionState = (typeof DINGTALK_CONNECTION_STATES)[number];
 
+/** What the sessions a bot starts run on: an API key or account pool by its slug, on an engine that runs it. */
+export interface DingTalkSessionModel {
+  engine: string;
+  provider: string;
+  /** Null is the provider's own default. */
+  model: string | null;
+}
+
+/**
+ * The key `settings_get` and `settings_propose` know `newSessionModel` by. It is the app's, not a preference, so it is in no tier table
+ * (settingsTiers.ts); a card treats it as tier 2, a default for new work. Its value is a `DingTalkSessionModel` or null.
+ */
+export const DINGTALK_SESSION_MODEL_SETTING = 'dingtalkSessionModel';
+
 /**
  * The account's app, as `GET /api/integrations/dingtalk` and every write answer it. Never the Client Secret in any
  * form: only whether one is saved, and whether the server can still decrypt it.
@@ -39,12 +53,18 @@ export interface DingTalkAppSettings {
   ownerName: string | null;
   /** Where the owner's new direct messages start a session; null is the account's only workspace, when it has one. */
   defaultWorkspaceId: string | null;
+  /** What the sessions this bot starts run on, in direct chats and groups; null follows the workspace. */
+  newSessionModel: DingTalkSessionModel | null;
   /** The DingTalk template `/group` makes a group from; null makes it without one. */
   groupTemplateId: string | null;
   /** "Send alerts to DingTalk": off until the account turns it on. */
   alertsInDingTalk: boolean;
   /** "Answer approvals in DingTalk": whether an approval's card has Allow once and Deny. Off, or without alerts, it has not. */
   approvalsInDingTalk: boolean;
+  /** "Show Orbit in DingTalk": off, nothing the bot sends links to Orbit but the link that connects a group. */
+  showOrbit: boolean;
+  /** "Show replies as they are written": in the owner's direct chat, a card shows the reply while the agent writes it. */
+  liveReplies: boolean;
   connection: DingTalkConnectionState;
   /** When Orbit tries again, while `connection` is RETRYING. */
   nextAttemptAt: string | null;
@@ -104,10 +124,14 @@ export interface DingTalkAppChange {
   enabled?: boolean;
   /** One of the account's own workspaces; null clears it. */
   defaultWorkspaceId?: string | null;
+  /** Null follows the workspace again. */
+  newSessionModel?: DingTalkSessionModel | null;
   /** Null, or a blank one, clears it. */
   groupTemplateId?: string | null;
   alertsInDingTalk?: boolean;
   approvalsInDingTalk?: boolean;
+  showOrbit?: boolean;
+  liveReplies?: boolean;
 }
 
 /** How long a connect code works (§4). It works once, and making another drops it. */
@@ -276,7 +300,7 @@ export const DINGTALK_CHAT_TICKET_INVALID_MESSAGE =
 /** The 409 switching a group on answers after DingTalk said that the bot or the group is gone. */
 export const DINGTALK_CHAT_BOT_REMOVED = 'DINGTALK_CHAT_BOT_REMOVED';
 export const DINGTALK_CHAT_BOT_REMOVED_MESSAGE =
-  'The bot is no longer in this group. Add it back and send "@bot connect" in the group to connect it again.';
+  'The bot is no longer in this group. Add it back and mention it there to switch the group on again.';
 export const DINGTALK_CHAT_NOT_FOUND_MESSAGE = 'No such connected group.';
 
 /**

@@ -260,6 +260,8 @@ import {
   targetForReference,
   type OrbitLinkRef,
 } from '../lib/orbitLink';
+import { readFeedbackReference } from '../lib/feedbackReference';
+import { FeedbackStartCard } from './help/FeedbackCard';
 import { OrbitCreatedToolCard, OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
@@ -4528,10 +4530,14 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // Only the Show original / Show translation link opens the row; bilingual's always-shown
   // "Sent to the agent in English" ends it, flush with the bubble (02-bilingual.png).
   const flipFoot = translation?.state === 'DONE' && !bilingual;
-  const longText = typed.length > USER_BUBBLE_TRUNCATE;
-  const shownText = longText && !expanded && !exp ? typed.slice(0, USER_BUBBLE_TRUNCATE) : typed;
+  // The report a session was started from is its own card above the bubble, not a link in the words.
+  const report = node.shell ? null : readFeedbackReference(typed);
+  const words = report?.text ?? typed;
+  const reportAlone = !!report && !words && !queued && !node.repliedTo && !node.images?.length && !node.attachmentRefs?.length;
+  const longText = words.length > USER_BUBBLE_TRUNCATE;
+  const shownText = longText && !expanded && !exp ? words.slice(0, USER_BUBBLE_TRUNCATE) : words;
   const copy = () => {
-    void copyText(typed).then((ok) => {
+    void copyText(words).then((ok) => {
       if (!ok) return;
       setCopied(true);
       clearTimeout(copiedReset.current);
@@ -4599,32 +4605,34 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const cancelAccepted = !queued && !held && !status && translation?.state !== 'FAILED' && node.turnId
     ? acceptedCancels?.get(node.turnId)
     : undefined;
-  return (
+  const bubble = (
     <div className="chat-user-wrap">
       {node.externalSender && <div className="chat-user-from">{externalSenderLabel(node.externalSender, t)}</div>}
       {node.sentByReader && <div className="chat-user-from">{t('sessions.lineYou')}</div>}
-      <div
-        className={queued ? 'chat-msg chat-user chat-queued' : sending ? 'chat-msg chat-user chat-sending' : 'chat-msg chat-user'}
-        data-seq={queued ? undefined : node.seq}
-        // The turn it opened: where the task run sidebar's Output lands for an acceptance round's shell turn. On the
-        // queued card too, which is drawn as the same card its echo becomes.
-        data-turn-id={node.turnId}
-      >
-        {node.repliedTo && <RepliedToQuote text={node.repliedTo} />}
-        <TurnAttachments node={node} />
-        {node.shell ? (
-          <code className="chat-queued-cmd">!{shownText}</code>
-        ) : (
-          shownText && <MD breaks>{shownText}</MD>
-        )}
-        {bilingual && !originalHidden && !node.shell && <BilingualEnglish text={node.text} />}
-        {queued}
-      </div>
+      {!reportAlone && (
+        <div
+          className={queued ? 'chat-msg chat-user chat-queued' : sending ? 'chat-msg chat-user chat-sending' : 'chat-msg chat-user'}
+          data-seq={queued ? undefined : node.seq}
+          // The turn it opened: where the task run sidebar's Output lands for an acceptance round's shell turn. On the
+          // queued card too, which is drawn as the same card its echo becomes.
+          data-turn-id={node.turnId}
+        >
+          {node.repliedTo && <RepliedToQuote text={node.repliedTo} />}
+          <TurnAttachments node={node} />
+          {node.shell ? (
+            <code className="chat-queued-cmd">!{shownText}</code>
+          ) : (
+            shownText && <MD breaks>{shownText}</MD>
+          )}
+          {bilingual && !originalHidden && !node.shell && <BilingualEnglish text={readFeedbackReference(node.text)?.text ?? node.text} />}
+          {queued}
+        </div>
+      )}
       {longText && !exp && (
         <button className="chat-more" onClick={() => setExpanded((e) => !e)}>
           {expanded
             ? t('common.showLess')
-            : t('sessions.messageShowMoreCharacters', { count: (typed.length - USER_BUBBLE_TRUNCATE).toLocaleString() })}
+            : t('sessions.messageShowMoreCharacters', { count: (words.length - USER_BUBBLE_TRUNCATE).toLocaleString() })}
         </button>
       )}
       {(typed || status || held || translationFoot || cancelAccepted) && (
@@ -4676,6 +4684,13 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
         </div>
       )}
     </div>
+  );
+  if (!report) return bubble;
+  return (
+    <>
+      <FeedbackStartCard id={report.id} title={report.title} {...(reportAlone && { seq: node.seq, turnId: node.turnId })} />
+      {bubble}
+    </>
   );
 }
 
@@ -5629,6 +5644,7 @@ import { DriveSyncCard } from './drive/DriveSyncCard';
 import { driveSyncIdOf, isDriveSyncTool } from '../lib/driveSyncs';
 import { driveTransferFile, driveTransferKind, type DriveTransferKind } from '../lib/driveTransfer';
 import { useDriveSaidOff } from '../lib/driveSwitch';
+import { useDecidedBy } from '../lib/teamAccount';
 
 const ORBIT_ATTACHMENT_PREFIX = 'orbit-attachment:';
 
@@ -6046,7 +6062,7 @@ export function MarkdownLink({ node, href, title, children, ...rest }: any) {
   }
   // A `#`-reference routes to the thing it names; anything else is an ordinary link.
   return (
-    <ReferenceLink {...rest} href={href} title={title}>
+    <ReferenceLink {...rest} node={node} href={href} title={title}>
       {children}
     </ReferenceLink>
   );
@@ -7113,7 +7129,7 @@ function TaskBadgeAndStatus({
 function SubagentWhy({ why, run }: { why: string; run: SubagentRunView | undefined }) {
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
-  const { reasons, removed } = subagentWhyDetails(run);
+  const { reasons, removed } = subagentWhyDetails(run, t);
   const more = reasons.length > 0 || removed.length > 0;
   const tooltip = more
     ? [...reasons, ...(removed.length ? [t('sessions.subagentRemovedHeading'), ...removed.map((line) => `- ${line}`)] : [])].join('\n')
@@ -7707,6 +7723,8 @@ function QuestionFolded({
 // instead of an option, or the reply given in the conversation instead of any.
 function QuestionReplay({ questions, outcome }: { questions: AskedQuestion[]; outcome: QuestionOutcome | null }) {
   const { t } = useLocale();
+  // The transcript keeps nobody's name with an answer: a team says a member gave it.
+  const name = useDecidedBy()(null);
   return (
     <div className="chat-questions">
       {questions.map((q, k) => {
@@ -7725,7 +7743,7 @@ function QuestionReplay({ questions, outcome }: { questions: AskedQuestion[]; ou
             </div>
             {answer?.typed && (
               <div className="chat-q-words">
-                <span className="chat-q-words-label">{t('sessions.ownerRequestYourAnswer')}</span>
+                <span className="chat-q-words-label">{name ? t('sessions.ownerRequestMemberAnswer', { name }) : t('sessions.ownerRequestYourAnswer')}</span>
                 {answer.typed}
               </div>
             )}

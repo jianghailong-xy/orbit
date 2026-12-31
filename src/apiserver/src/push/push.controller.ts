@@ -8,6 +8,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterDeviceTokenDto, UnregisterDeviceTokenDto, UpdateDeviceLocaleDto } from './dto';
 import { isPushServiceEndpoint, WebPushTransport } from './web-push-transport';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** Authenticated APNs/FCM/Web Push registration. Sending is independently configured in PushService. */
 @PatForbidden('ACCOUNT')
@@ -22,6 +23,7 @@ export class PushController {
   /** The VAPID key a browser subscribes with; null when this server sends no web push, and the client hides its switch. */
   @UseGuards(JwtAuthGuard)
   @Get('web-config')
+  @ReadsNeither()
   webConfig() {
     return { publicKey: this.webPushPublicKey };
   }
@@ -34,6 +36,7 @@ export class PushController {
    */
   @UseGuards(JwtAuthGuard)
   @Post('register')
+  @Reads('actorId')
   async register(@CurrentUser() user: AuthUser, @Body() dto: RegisterDeviceTokenDto) {
     const data = {
       platform: dto.platform ?? 'ios',
@@ -72,14 +75,14 @@ export class PushController {
             },
           });
           const row = await tx.deviceToken.create({
-            data: { userId: user.userId, token: dto.token, ...data, installationId: dto.installationId, ...localePatch },
+            data: { userId: user.actorId, token: dto.token, ...data, installationId: dto.installationId, ...localePatch },
           });
           return { ok: true, registrationKey: row.id };
         }
         await tx.deviceToken.upsert({
           where: { token: dto.token },
-          create: { userId: user.userId, token: dto.token, ...data, ...(webKeys ? { webKeys } : {}), ...localePatch },
-          update: { userId: user.userId, ...data, ...(webKeys ? { webKeys } : {}), ...localePatch },
+          create: { userId: user.actorId, token: dto.token, ...data, ...(webKeys ? { webKeys } : {}), ...localePatch },
+          update: { userId: user.actorId, ...data, ...(webKeys ? { webKeys } : {}), ...localePatch },
         });
         return { ok: true };
       }, loggedRetry(this.log, 'push.register', {
@@ -100,6 +103,7 @@ export class PushController {
    */
   @UseGuards(JwtAuthGuard)
   @Patch('locale')
+  @Reads('actorId')
   async updateLocale(@CurrentUser() user: AuthUser, @Body() dto: UpdateDeviceLocaleDto) {
     const platform = dto.platform ?? (dto.registrationKey && !dto.token ? 'android' : 'ios');
     if (platform === 'android' && !dto.registrationKey) {
@@ -109,8 +113,8 @@ export class PushController {
       throw new BadRequestException('iOS and Web require token');
     }
     const where: Prisma.DeviceTokenWhereInput = platform === 'android'
-      ? { id: dto.registrationKey, userId: user.userId, platform: 'android' }
-      : { token: dto.token, userId: user.userId, platform };
+      ? { id: dto.registrationKey, userId: user.actorId, platform: 'android' }
+      : { token: dto.token, userId: user.actorId, platform };
     const { count } = await this.prisma.deviceToken.updateMany({ where, data: { locale: dto.locale } });
     return { ok: true, updated: count > 0 };
   }
@@ -118,6 +122,7 @@ export class PushController {
   /** Drop a device token (e.g. on sign-out). Scoped to the caller so you can only remove your own. */
   @UseGuards(JwtAuthGuard)
   @Post('unregister')
+  @Reads('actorId')
   async unregister(@CurrentUser() user: AuthUser, @Body() dto: UnregisterDeviceTokenDto) {
     const platform = dto.platform ?? 'ios';
     if (platform === 'android' && !dto.registrationKey) {
@@ -125,7 +130,7 @@ export class PushController {
     }
     await this.prisma.deviceToken.deleteMany({
       where: {
-        token: dto.token, userId: user.userId, platform,
+        token: dto.token, userId: user.actorId, platform,
         ...(platform === 'android' ? { id: dto.registrationKey } : {}),
       },
     });

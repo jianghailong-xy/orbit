@@ -59,6 +59,8 @@ val LocalTranslationChanged = staticCompositionLocalOf<(AccountTranslation) -> U
  * Settings' switch sets it the moment the server has taken the change. */
 val LocalPromptOptimizer = compositionLocalOf { false }
 val LocalPromptOptimizerChanged = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+/** `users/me` as the theme's read last found it: whose picture the person's own account is drawn with. */
+val LocalSignedInUser = compositionLocalOf<JsonObject?> { null }
 
 /** [enabled]: the owner's switch; [available]: the server can translate; [language]: the owner's; [agentLanguage]: the agents'. */
 data class AccountTranslation(val enabled: Boolean = false, val available: Boolean = false, val language: String = Translation.DEFAULT_LANGUAGE,
@@ -134,6 +136,7 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
     var translationVersion by remember(handle) { mutableLongStateOf(0L) }
     var promptOptimizer by remember(handle) { mutableStateOf(false) }
     var promptOptimizerVersion by remember(handle) { mutableLongStateOf(0L) }
+    var me by remember(handle) { mutableStateOf<JsonObject?>(null) }
     var restored by remember(handle) { mutableStateOf(false) }
     var resume by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -157,6 +160,7 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
             val optimizerVersion = promptOptimizerVersion
             try {
                 val user = ManagementApi(app.session, handle).get("users/me") as JsonObject
+                me = user
                 if (version == appearanceVersion) theme = (user["preferences"] as? JsonObject)?.text("theme") ?: "system"
                 if (langVersion == uiLanguageVersion) app.l10nStore.update(handle.account, UiLanguagePreference.fromStored((user["preferences"] as? JsonObject)?.text("uiLanguage")))
                 // A read that left before the switch was pressed does not take its answer back.
@@ -181,7 +185,7 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
             navigationBarStyle = SystemBarStyle.auto(LightScrim, DarkScrim) { dark })
         onDispose { }
     }
-    CompositionLocalProvider(LocalAppearanceChanged provides { appearanceVersion++; theme = it },
+    CompositionLocalProvider(LocalSignedInUser provides me, LocalAppearanceChanged provides { appearanceVersion++; theme = it },
         LocalUiLanguage provides uiLanguage, LocalUiLanguageChanged provides {
             uiLanguageVersion++
             handle?.let { account -> app.l10nStore.update(account.account, UiLanguagePreference.fromStored(it)) }

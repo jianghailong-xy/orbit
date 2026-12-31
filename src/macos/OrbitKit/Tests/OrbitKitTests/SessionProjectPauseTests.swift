@@ -122,6 +122,27 @@ final class SessionProjectPauseTests: XCTestCase {
         XCTAssertFalse(try row().line.pauseGlyph)
     }
 
+    /// The sessions page draws its card from the summary alone: the row's words and calls.
+    func testThePageReadsTheSameLineAndCallsOffTheSummary() throws {
+        func summary(_ status: ProjectStatus = .open, reason: String? = nil, fuse: ProjectSidebarFuse = .notPaused) -> ProjectSummary {
+            ProjectSummary(id: "p1", title: "P", status: status, buckets: ProjectBuckets(running: 0),
+                           startedAt: "2026-11-18T10:00:00Z", startedAtRead: true,
+                           pausedAt: reason == nil ? nil : ago(120), pausedReason: reason, fuse: fuse)
+        }
+        let cases: [(ProjectSummary, String, [SessionProjectResumeCall])] = [
+            (summary(reason: "OWNER"), "Paused · 2h", [.owner]),
+            (summary(reason: "COORDINATOR_ENDED"), "Coordinator ended", [.owner]),
+            (summary(fuse: fuseOpen), "Paused at the daily limit · 6/6 today", [.fuse(episodeId: "e1")]),
+        ]
+        for (project, text, calls) in cases {
+            let pause = try XCTUnwrap(SessionProjectPause(project))
+            XCTAssertEqual(pause.line(project, now: now).text, text)
+            XCTAssertEqual(pause.resumeCalls, calls)
+        }
+        XCTAssertNil(SessionProjectPause(summary()))
+        XCTAssertNil(SessionProjectPause(summary(.done, reason: "OWNER")), "a closed project is not paused")
+    }
+
     // MARK: toasts
 
     func testToastWords() {

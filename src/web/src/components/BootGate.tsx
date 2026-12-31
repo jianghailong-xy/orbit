@@ -1,8 +1,9 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useMatch } from 'react-router-dom';
 import { useI18n } from '../lib/locale';
 import { getToken } from '../api';
+import { loadsWorkspace } from '../lib/bootScope';
 import { routeId } from '../lib/idCodec';
 import { servesPublicHome } from '../lib/publicHome';
 import {
@@ -30,9 +31,11 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { Button } from './ui/Button';
 import { Result } from './ui/Result';
 
-// Routes that render their own loaders and have no first-screen data to wait on. The privacy policy,
+// Routes that open at once: they render their own loaders and wait on nothing, not even the setup check. A page left off
+// this list still loads no workspace (lib/bootScope.ts); its splash, the logo alone, holds until its own first reads land. The privacy policy,
 // the account deletion page and the client download page open on any deployment — even one still waiting for its first-run setup.
-const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download'];
+// The preview handoff (/preview/open) only trades the sign-in for a grant and leaves for the preview.
+const BYPASS = ['/login', '/enroll', '/setup', '/team-invite', '/join', '/privacy', '/delete-account', '/delete-data', '/download', '/preview/open'];
 // The public share page (/s/<token>) is signed-out and self-loading — never gate it behind
 // the splash or the setup-status check.
 // The help center reads signed out too, and loads its own pages.
@@ -47,10 +50,11 @@ const setBootProgress = (pct: number) => {
   const fill = document.getElementById('boot-fill');
   if (fill) fill.style.width = `${bootShown}%`;
 };
-const finishBoot = () => {
+export const finishBoot = () => {
   setBootProgress(100);
-  document.documentElement.removeAttribute('data-boot');
   const boot = document.getElementById('boot');
+  if (document.documentElement.getAttribute('data-boot') === 'app') boot?.classList.add('bar');
+  document.documentElement.removeAttribute('data-boot');
   if (!boot) return;
   boot.classList.add('hide');
   setTimeout(() => boot.remove(), 320);
@@ -152,13 +156,19 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  * the session folders and projects are known, the console could read its list in the wrong shape and
  * then read it again.
  *
+ * All of that is for the pages that open the workspace (lib/bootScope.ts). Any other page — Settings, a handoff —
+ * pre-warms nothing: it mounts at once, behind a splash that is only the logo, which lifts once its own reads have landed.
+ *
  * Only the authenticated app pre-warms. A signed-out visitor on a real route instead
  * waits on a single check — setup-status — so a fresh, zero-user deployment can be routed
  * to first-run /setup before any page renders. The bypass routes (login/enroll/setup)
  * pass straight through. The decision is latched on mount, so the 4s/15s background
  * refetches and later in-app navigations never bring the splash back.
+ *
+ * `opening` is false when the person has switched account in an open tab (accounts/AccountRoot): the splash is long gone,
+ * so the pages fill in as any page does.
  */
-export function BootGate({ children }: { children: React.ReactNode }) {
+export function BootGate({ children, opening = true }: { children: React.ReactNode; opening?: boolean }) {
   const { ready: localeReady } = useI18n();
   const loc = useLocation();
   const sessionMatch = useMatch('/sessions/:id');
@@ -176,7 +186,12 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const [needsSetupCheck] = useState(() => !hasToken && !onBypass);
   // Hold the splash for any non-bypass route — signed-in to pre-warm the first screen,
   // signed-out to resolve setup-status before routing.
-  const [gated] = useState(() => !onBypass);
+  const [gated] = useState(() => opening && !onBypass);
+  // Whether this page opens the workspace, latched like the rest: only then is there anything to pre-warm, and a bar to show.
+  const [workspacePage] = useState(() => gated && hasToken && loadsWorkspace(loc.pathname));
+  useLayoutEffect(() => {
+    if (workspacePage) document.documentElement.setAttribute('data-boot', 'app');
+  }, [workspacePage]);
   // The deep-link the very first paint must cover, latched on mount so later in-app
   // navigations (and the background refetches) never re-gate the splash.
   const [deep] = useState<DeepLink | null>(() => {
@@ -213,7 +228,7 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   // stream on every event. The scoped list below is the page's own read (one page of the Open list, or of
   // its listing), so left on it would be a second read of it per event, each one computing the account's
   // list version.
-  const warm = gated && hasToken && !booted;
+  const warm = workspacePage && !booted;
 
   // Every query below reuses the shared factory keys (lib/queries) so the data the splash
   // pre-warms lands under the exact keys the page/console then read from cache.
@@ -318,6 +333,8 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const [waitsForChat, setWaitsForChat] = useState(false);
   if (needsSetupCheck) {
     checks = [setupStatus.isFetched];
+  } else if (!workspacePage) {
+    checks = [];
   } else if (deep?.kind === 'session') {
     const resolved = sessionDetail.isFetched;
     checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved, drawerRead];

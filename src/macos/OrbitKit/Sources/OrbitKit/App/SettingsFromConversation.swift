@@ -133,6 +133,8 @@ public enum SettingsFromConversation {
         "defaultModels": OrbitL10n.Sessions.approvalSettingsDefaultModels,
         "defaultEffort": OrbitL10n.Sessions.approvalSettingsDefaultEffort,
         "coordinatorLivenessWindowSeconds": OrbitL10n.Sessions.approvalSettingsLivenessWindow,
+        // The DingTalk bot's own setting, not a preference.
+        "dingtalkSessionModel": OrbitL10n.Sessions.approvalSettingsDingTalkModel,
     ]
 
     /// The URL scheme for links to a Settings row (`orbit-settings:<key or anchor>`).
@@ -224,6 +226,10 @@ public enum SettingsFromConversation {
                 return models.keys.sorted().map { "\($0): \(models[$0]?.asString ?? "")" }.joined(separator: ", ")
             }
             return l10n.t(OrbitL10n.Common.none)
+        case "dingtalkSessionModel":
+            // The server names the key or pool and the engine: `Company gateway · Claude Code`.
+            guard let label = value["label"]?.stringValue else { return l10n.t(OrbitL10n.Settings.dingtalkSessionModelWorkspace) }
+            return "\(label) · \(value["model"]?.stringValue ?? l10n.t(OrbitL10n.Settings.providersDefaultModel))"
         case "subagentBlockedProviders":
             if case .array(let providers) = value, !providers.isEmpty {
                 return providers.compactMap(\.asString).joined(separator: ", ")

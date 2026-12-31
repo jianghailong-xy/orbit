@@ -159,9 +159,11 @@ function memoryPrisma(db: Tables, beforeInsert?: () => void) {
           .map((identity) => pick(identity, wanted.select));
       } else if (key === 'avatar') {
         answer.avatar = null;
-      } else if (key === 'clientVersions' || key === 'personalAccessTokens' || key === 'emailOutbox') {
+      } else if (key === 'clientVersions' || key === 'emailOutbox') {
         // The Users list's last activity and welcome email: no app or access token of these accounts has been used, and none has a welcome email row.
         answer[key] = [];
+      } else if (key === 'personalAccount') {
+        answer[key] = { personalAccessTokens: [] };
       } else if (wanted === true) {
         answer[key] = user[key];
       } else {

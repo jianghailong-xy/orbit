@@ -14,6 +14,9 @@ import { backoffMs, dingtalkTiming, type DingTalkTiming } from './dingtalk-timin
 /** Sends of one message that DingTalk refuses before it is given up on, and tries to draw a card as settled. */
 export const DINGTALK_OUTBOX_MAX_ATTEMPTS = 12;
 
+/** The alert_key of the notice that a group began to use the bot, before the group's id. It is sent with alerts off too: the owner was not asked. */
+export const GROUP_OPENED_KEY = 'group-opened-';
+
 /** Messages this process sends at once. */
 const AT_ONCE = 20;
 
@@ -22,7 +25,7 @@ const MAX_REPLY_BYTES = 15_000;
 
 /** A claimed row's columns. */
 const CLAIMED = Prisma.sql`o."id", o."app_id" AS "appId", o."session_id" AS "sessionId", o."conversation_id" AS "conversationId",
-  o."staff_id" AS "staffId", o."title", o."url", o."approval_id" AS "approvalId", o."text", o."attempts",
+  o."staff_id" AS "staffId", o."title", o."url", o."alert_key" AS "alertKey", o."approval_id" AS "approvalId", o."text", o."attempts",
   EXISTS (
     SELECT 1 FROM "dingtalk_thread" AS g
     WHERE g."app_id" = o."app_id" AND g."conversation_id" = o."conversation_id" AND g."session_id" = o."session_id" AND g."is_group"
@@ -41,6 +44,7 @@ interface ClaimedRow {
   /** An alert's own; null for a reply and a card. */
   title: string | null;
   url: string | null;
+  alertKey: string | null;
   /** A card's. */
   approvalId: string | null;
   text: string;
@@ -56,12 +60,12 @@ const plainTitle = (heading: string): string => heading.replace(/[\s*#`]+/g, ' '
 const cutTo = (words: string, bytes: number, note: string): string =>
   `${Buffer.from(words).subarray(0, bytes).toString('utf8').replace(/\uFFFD$/, '')}${note}`;
 
-/** A reply or an alert as DingTalk shows it: whose it is, since sessions share the chat; the words; and the way to it in Orbit. */
-export function renderMessage(heading: string, text: string, url: string): { msgKey: string; msgParam: Record<string, unknown> } {
+/** A reply or an alert as DingTalk shows it: whose it is, since sessions share the chat; the words; and the way to it in Orbit, unless `url` is null. */
+export function renderMessage(heading: string, text: string, url: string | null): { msgKey: string; msgParam: Record<string, unknown> } {
   const title = plainTitle(heading) || 'Orbit';
   let words = text.trim();
   if (Buffer.byteLength(words) > MAX_REPLY_BYTES) words = cutTo(words, MAX_REPLY_BYTES, '\n\n… (cut short: the rest is in Orbit)');
-  return { msgKey: 'sampleMarkdown', msgParam: { title, text: `**${title}**\n\n${words}\n\n[Open in Orbit](${url})` } };
+  return { msgKey: 'sampleMarkdown', msgParam: { title, text: `**${title}**\n\n${words}${url === null ? '' : `\n\n[Open in Orbit](${url})`}` } };
 }
 
 /** The most a group message takes, title and Markdown together (`development/the-robot-sends-a-group-message`). */
@@ -201,7 +205,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
     let called = false;
     try {
       const app = await this.prisma.dingTalkApp.findUnique({
-        where: { id: row.appId }, select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true, ownerStaffId: true, enabled: true, alertsInDingTalk: true, approvalsInDingTalk: true },
+        where: { id: row.appId }, select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true, ownerStaffId: true, enabled: true, alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: true },
       });
       if (!app) return;
       const clientSecret = readableSecret(app.clientSecretEnc);
@@ -224,7 +228,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
         where: { id: row.approvalId, status: 'PENDING', session: { ownerId: app.ownerId } }, select: { toolName: true, input: true },
       });
       // Answered, or alerts turned off, before it went out: there is nothing left to say.
-      if ((row.approvalId !== null && !approval) || ((approval || row.title !== null) && !app.alertsInDingTalk)) {
+      if ((row.approvalId !== null && !approval) || ((approval || row.title !== null) && !app.alertsInDingTalk && !row.alertKey?.startsWith(GROUP_OPENED_KEY))) {
         await this.prisma.dingTalkOutbox.deleteMany({ where: { id: row.id } });
         return;
       }
@@ -234,7 +238,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
       }
       const sender = { clientId: app.clientId, clientSecret, robotCode: app.robotCode };
       const heading = row.title ?? (session ? session.title : null) ?? '';
-      const url = row.url ?? orbitUrl({ sessionId });
+      const url = app.showOrbit ? row.url ?? orbitUrl({ sessionId }) : null;
       const startedBy = approval && sessionId ? await this.startedBy(appId, app.ownerId, sessionId) : null;
       called = true;
       const result = row.isGroup
@@ -269,7 +273,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
     }
   }
 
-  /** DingTalk says the bot or the group is gone: the group starts nothing more until its owner connects it again. */
+  /** DingTalk says the bot or the group is gone: the group starts nothing more until the bot is mentioned there again, or its owner connects it. */
   private async groupGone(appId: string, conversationId: string, clientId: string, code: string): Promise<void> {
     const { count } = await this.prisma.dingTalkChatRoute.updateMany({
       where: { appId, conversationId, enabled: true }, data: { enabled: false, disabledReason: 'BOT_REMOVED' },

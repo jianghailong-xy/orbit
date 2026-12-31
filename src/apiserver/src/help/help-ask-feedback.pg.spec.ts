@@ -5,28 +5,40 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/help/help-ask-feedback.pg.spec.ts
  *
- * Accounts: `admin` (ADMIN, the instance's longest-standing), `member` and `stranger` (MEMBER).
+ * Accounts: `admin` and `second` (ADMIN), `member` and `stranger` (MEMBER).
  *
  *   1. an offered card writes nothing and names who would receive it; a proposal that cannot be read, or that says
  *      nothing, gives no card and tells the person so;
  *   2. nothing but the person's own press sends it: an access token, a request on a session's behalf and another
- *      account are refused, a body that is not a report is refused, and no row or task is written;
- *   3. Send makes one ordinary task in the admin's own list, not started, from the words as edited, with keys taken
- *      out; a second press, and two at once, make no other; the card reads sent and the model is told so;
- *   4. a row whose task was never made, or was made but not recorded, is sent again from its saved words, whatever the
- *      second press says, and makes one task; a report that redaction lengthened can be sent again too;
- *   5. an admin's own feedback is a task of their own; with no enabled admin a report is refused, and not kept;
- *   6. both daily limits refuse, and write nothing;
- *   7. an Ask made with an access token is told of no actions and gets no card.
+ *      account are refused, a body that is not a report is refused, and no row is written;
+ *   3. Send keeps one report, from the words as edited, with keys taken out, and makes no task; a second press, and
+ *      two at once, keep no other; the card reads sent and the model is told so;
+ *   4. images: a question takes the caller's own, loose uploads and nothing else; the model is given
+ *      them; the card carries them, and only those the person left on it go with the report;
+ *   5. Admin → User feedback: every admin reads every report, one from before 2487 included, by status, a page at a
+ *      time, and opens its images; nobody else does, nor an access token, and a session acting for an admin changes nothing;
+ *   6. an update is a note, a change of status or both; the sender has it unread until they open the report, and an
+ *      answer from before 2490 is the first one;
+ *   7. a task made from a report before sessions took its place is still named; an admin deleted takes no report along;
+ *      a session started from a report is recorded on it once, says where it stands, and names the report back; the
+ *      report reaches its agent whole when an admin sends it, and nobody else's message carries one; with it comes a
+ *      token that adds updates to that report alone, while the session and the admin stand;
+ *   8. with no enabled admin a report is refused, and not kept; both daily limits refuse, and write nothing;
+ *   9. an Ask made with an access token is told of no actions and gets no card.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { toUuid, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
+
+import type { ConfigService } from '@nestjs/config';
 
 import { PAT_SCOPES, PatService } from '../auth/pat.service';
 import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
@@ -36,7 +48,10 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import '../test-support/daemon-routes-over-http';
-import { FEEDBACK_PER_ADMIN, FEEDBACK_PER_SENDER } from './help-ask-feedback';
+import { ReferenceExpansionService } from '../tasks/reference-expansion';
+import { FeedbackUpdateLinks } from './feedback-update-links';
+import { AGENT_UPDATES_PER_DAY } from './feedback-updates';
+import { FEEDBACK_PER_DAY, FEEDBACK_PER_SENDER } from './help-ask-feedback';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -44,7 +59,7 @@ const KEY = 'sk-proj-Ab12Cd34Ef56Gh78Ij90Kl12Mn34';
 const BUG = { kind: 'send-feedback', feedback: 'bug', title: 'Merge spins', did: 'Pressed Merge', happened: 'It spins' };
 const propose = (action: object) => `Here is the report.\n<orbit_action>${JSON.stringify(action)}</orbit_action>`;
 
-test('the Send feedback card: one task in an admin\'s list, and only by the person\'s own press', {
+test('the Send feedback card: a report every admin reads and answers, sent only by the person\'s own press', {
   skip: !URL_, concurrency: 1, timeout: 600_000,
 }, async (t) => {
   const url = URL_!;
@@ -55,12 +70,15 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
   const db = prismaClientFor(url);
   let scripted = propose(BUG);
   const deepSeek = await startDeepSeekStub(() => scripted);
+  // The images' bytes: the default directory is the container's, which only root can make.
+  const filesDir = mkdtempSync(path.join(tmpdir(), 'orbit-help-feedback-'));
   let server: Apiserver | undefined;
   t.after(async () => {
     await server?.stop();
     await deepSeek.stop();
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
+    rmSync(filesDir, { recursive: true, force: true });
   });
 
   const account = async (name: string, role: 'ADMIN' | 'MEMBER', createdAt?: string) => {
@@ -76,7 +94,9 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
   const admin = await account('admin', 'ADMIN', '1990-01-01T00:00:00Z');
   const member = await account('member', 'MEMBER');
   const stranger = await account('stranger', 'MEMBER');
-  server = await startApiserver(url, `guide-feedback-${randomUUID()}`, { DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_BASE_URL: deepSeek.url });
+  const second = await account('second', 'ADMIN');
+  const jwtSecret = `guide-feedback-${randomUUID()}`;
+  server = await startApiserver(url, jwtSecret, { ORBIT_DRIVE_DIR: filesDir, DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_BASE_URL: deepSeek.url });
   const api = (method: string, route: string, bearer?: string, body?: unknown, headers?: Record<string, string>): Promise<Reply> =>
     call(server!, method, `/api${route}`, bearer, body, headers);
   const signIn = async (who: { email: string; password: string }) => {
@@ -84,13 +104,13 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
     assert.equal(reply.status, 201, reply.text);
     return reply.json.accessToken as string;
   };
-  const [adminToken, memberToken, strangerToken] = [await signIn(admin), await signIn(member), await signIn(stranger)];
+  const [adminToken, memberToken, strangerToken, secondToken] = [await signIn(admin), await signIn(member), await signIn(stranger), await signIn(second)];
   const pat = (await new PatService(db as unknown as PrismaService)
     .issue(member.id, { name: 'every scope', scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB' })).token;
 
-  const ask = async (bearer: string, answer = propose(BUG)) => {
+  const ask = async (bearer: string, answer = propose(BUG), attachmentIds?: string[]) => {
     scripted = answer;
-    const made = await api('POST', '/help/ask', bearer, { content: 'Merge is broken', page: { route: '/sessions/abc', label: 'Session', errors: [] } });
+    const made = await api('POST', '/help/ask', bearer, { content: 'Merge is broken', page: { route: '/sessions/abc', label: 'Session', errors: [] }, attachmentIds });
     assert.equal(made.status, 201, made.text);
     for (let i = 0; i < 200; i++) {
       const read = await api('GET', `/help/ask/${made.json.id}`, bearer);
@@ -112,7 +132,7 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
     assert.equal(made.feedback.length, 1);
     const [card] = made.feedback;
     assert.equal(toUuid(made.messages[1].card.feedbackId), toUuid(card.id), 'the answer names its card');
-    assert.deepEqual([card.state, card.feedback, card.title, card.to, card.taskId], ['offered', 'bug', 'Merge spins', { name: admin.name, self: false }, null]);
+    assert.deepEqual([card.state, card.feedback, card.title, card.receivable, card.attachmentIds, card.status, card.updates], ['offered', 'bug', 'Merge spins', true, [], null, []]);
     assert.match(card.report, /^What I did\nPressed Merge\n\nWhat happened\nIt spins\n\nWhat I expected\nNot given/u);
     for (const answer of ['Here it is.\n<orbit_action>{"kind":"send-feedback","title":"Mer', propose({ kind: 'send-feedback', feedback: 'bug', title: 'x' })]) {
       const lost = await ask(memberToken, answer);
@@ -120,6 +140,9 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
       assert.match(lost.messages[1].text, /The report could not be drafted\. Ask again to retry\.$/u);
       assert.ok(!lost.messages[1].text.includes('orbit_action'));
     }
+    // Asked and offered at once: the question stands and the card waits for its answer, with nothing said to be lost.
+    const asking = await ask(memberToken, propose(BUG).replace('Here is the report.', 'Does it happen every time?'));
+    assert.deepEqual([asking.feedback, asking.messages[1].text], [[], 'Does it happen every time?']);
     assert.equal(await rows(), 0);
   });
 
@@ -136,93 +159,308 @@ test('the Send feedback card: one task in an admin\'s list, and only by the pers
     assert.equal((await tasksOf(admin.id)).length, before);
   });
 
-  await t.test('3. Send makes one task in the admin\'s list, however often it is pressed', async () => {
+  const promptWith = async (words: string) => {
+    for (let i = 0; i < 100 && !JSON.stringify(deepSeek.calls.at(-1)).includes(words); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return (deepSeek.calls.at(-1)!.body.messages ?? []).map((m) => m.content).join('\n');
+  };
+  await t.test('3. Send keeps one report and makes no task, however often it is pressed', async () => {
     const before = (await tasksOf(admin.id)).length;
     const pressed = await Promise.all([send(made, memberToken), send(made, memberToken)]);
     for (const reply of [...pressed, await send(made, memberToken, { ...body, title: 'Another title' })]) assert.equal(reply.status, 200, reply.text);
-    const tasks = await tasksOf(admin.id);
-    assert.equal(tasks.length, before + 1);
-    const task = tasks.at(-1);
-    assert.equal(task.title, 'Bug: Merge spins forever');
-    assert.deepEqual([task.status, task.assignee_id, task.auto_run_when_ready, task.creator_id, task.completion_criterion, task.labels],
-      ['OPEN', null, false, member.id, 'OWNER_CONFIRMED', ['feedback']]);
-    assert.ok(task.description.startsWith(`\`${member.name} (${member.email})\` sent this report from the assistant.`), task.description);
-    assert.ok(task.description.includes('Page: `Session`') && !task.description.includes('/sessions/abc') && task.description.includes('Orbit: `web/0.2.5`'));
-    assert.ok(!task.description.includes(KEY), 'the key is taken out');
+    assert.equal(await rows(), 1);
+    assert.equal((await tasksOf(admin.id)).length, before);
+    const [row] = (await sql.query('SELECT * FROM help_ask_feedback WHERE id = $1', [toUuid(made.feedback[0].id)])).rows;
+    assert.deepEqual([row.title, row.page, row.client, row.status, row.admin_id, row.task_id], ['Merge spins forever', 'Session', 'web/0.2.5', 'new', null, null]);
+    assert.ok(row.description.startsWith(`\`${member.name} (${member.email})\` sent this report from the assistant.`), row.description);
+    assert.ok(!row.description.includes(KEY) && !row.description.includes('/sessions/abc'), 'the key and the address are left out');
     const read = (await api('GET', `/help/ask/${made.id}`, memberToken)).json;
-    assert.deepEqual([read.feedback[0].state, read.feedback[0].title, read.feedback[0].taskId], ['sent', 'Merge spins forever', null]);
+    assert.deepEqual([read.feedback[0].state, read.feedback[0].title, read.feedback[0].status, read.feedback[0].updates], ['sent', 'Merge spins forever', 'new', []]);
     assert.ok(!read.feedback[0].report.includes(KEY), 'the card shows the words as sent');
     scripted = 'Anything else?';
     await api('POST', `/help/ask/${made.id}/messages`, memberToken, { content: 'Thanks' });
-    for (let i = 0; i < 100 && !JSON.stringify(deepSeek.calls.at(-1)).includes('Thanks'); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    const prompt = (deepSeek.calls.at(-1)!.body.messages ?? []).map((m) => m.content).join('\n');
-    assert.ok(prompt.includes('[{"feedback":"bug","title":"Merge spins forever","sent":true}]'), 'the model is told it was sent');
+    assert.ok((await promptWith('Thanks')).includes('[{"feedback":"bug","title":"Merge spins forever","sent":true}]'), 'the model is told it was sent');
   });
 
-  await t.test('4. a saved report whose task was never made is sent from its saved words', async () => {
-    const saved = await ask(memberToken);
-    const id = toUuid(saved.feedback[0].id);
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const upload = async (bearer: string, type = 'image/png', name = 'shot.png') => {
+    const form = new FormData();
+    form.append('file', new Blob([PNG], { type }), name);
+    const reply = await fetch(`http://127.0.0.1:${server!.port}/api/attachments`, { method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: form });
+    assert.equal(reply.status, 201);
+    return ((await reply.json()) as { id: string }).id;
+  };
+  let pictured: any;
+  let images: string[];
+  await t.test('4. a question takes the caller\'s images, and a report those the person left on it', async () => {
+    images = [await upload(memberToken), await upload(memberToken)];
+    const question = (attachmentIds: unknown) => api('POST', '/help/ask', memberToken, { content: 'Look', attachmentIds });
+    for (const wrong of ['x', ['nope!'], [uuidToBase62(randomUUID())], [await upload(strangerToken)], [await upload(memberToken, 'text/html', 'x.html')],
+      await Promise.all(Array.from({ length: 5 }, () => upload(memberToken)))]) {
+      assert.equal((await question(wrong)).status, 400, JSON.stringify(wrong));
+    }
+    pictured = await ask(memberToken, propose(BUG), images);
+    assert.deepEqual([pictured.messages[0].attachmentIds, pictured.feedback[0].attachmentIds], [images, images]);
+    const { model, messages } = deepSeek.calls.at(-1)!.body;
+    const url = `data:image/png;base64,${PNG.toString('base64')}`;
+    assert.equal(model, 'deepseek-flash');
+    assert.deepEqual(messages!.at(-1)!.content, [{ type: 'text', text: 'Merge is broken' }, ...images.map(() => ({ type: 'image_url', image_url: { url } }))]);
+    const foreign = await upload(strangerToken);
+    const reply = await send(pictured, memberToken, { ...body, attachmentIds: [images[1], foreign] });
+    assert.equal(reply.status, 200, reply.text);
+    assert.deepEqual(reply.json.feedback[0].attachmentIds, [images[1]], 'only one of its own, and the one left on it');
+  });
+
+  const feedback = (method: string, path: string, bearer: string, sent?: unknown, headers?: Record<string, string>) =>
+    api(method, `/admin/user-feedback${path}`, bearer, sent, headers);
+  await t.test('5. every admin reads every report, and nobody else', async () => {
+    const id = pictured.feedback[0].id;
+    // A report from before 2487, still being written by an older server: an admin_id, no page and no time sent.
+    const old = randomUUID();
     await sql.query(
-      `INSERT INTO help_ask_feedback (id, ask_id, owner_id, admin_id, kind, title, report, description) VALUES ($1, $2, $3, $4, 'bug', 'Saved title', 'Saved words', 'Saved description')`,
-      [id, toUuid(saved.id), member.id, admin.id],
-    );
-    assert.equal((await api('GET', `/help/ask/${saved.id}`, memberToken)).json.feedback[0].state, 'saved');
-    const reply = await send(saved, memberToken);
-    assert.equal(reply.status, 200, reply.text);
-    assert.equal(reply.json.feedback[0].state, 'sent');
-    const task = (await tasksOf(admin.id)).at(-1);
-    assert.deepEqual([task.title, task.description], ['Bug: Saved title', 'Saved description']);
-
-    const long = await ask(memberToken);
-    assert.equal((await send(long, memberToken, { ...body, report: 'password=a\n'.repeat(360) })).status, 200);
-    const count = (await tasksOf(admin.id)).length;
-    await sql.query('UPDATE help_ask_feedback SET task_id = NULL, sent_at = NULL WHERE id = $1', [toUuid(long.feedback[0].id)]);
-    const kept = (await api('GET', `/help/ask/${long.id}`, memberToken)).json.feedback[0];
-    assert.deepEqual([kept.state, kept.report.length], ['saved', 4_000]);
-    const again = await send(long, memberToken, { feedback: kept.feedback, title: kept.title, report: kept.report, includePage: true });
-    assert.deepEqual([again.status, again.json.feedback?.[0].state], [200, 'sent'], again.text);
-    assert.equal((await tasksOf(admin.id)).length, count, 'the task already made is the one it gets');
+      `INSERT INTO help_ask_feedback (id, ask_id, owner_id, admin_id, kind, title, report, description) VALUES ($1, $2, $3, $4, 'request', 'Old', 'Old words', 'Old')`,
+      [old, toUuid(made.id), member.id, second.id]);
+    for (const bearer of [adminToken, secondToken]) {
+      const list = (await feedback('GET', '?status=new', bearer)).json;
+      assert.deepEqual([list.counts, list.next], [{ new: 3, planned: 0, resolved: 0, declined: 0 }, null]);
+      assert.deepEqual(list.rows.map((r: any) => [r.title, r.images, r.sender.email, r.page, r.task]),
+        [['Old', 0, member.email, null, null], ['Merge spins forever', 1, member.email, 'Session', null], ['Merge spins forever', 0, member.email, 'Session', null]]);
+      const one = (await feedback('GET', `/${id}`, bearer)).json;
+      assert.deepEqual([one.attachmentIds, one.client, one.report.includes('It spins')], [[images[1]], 'web/0.2.5', true]);
+      const image = await fetch(`http://127.0.0.1:${server!.port}/api/admin/user-feedback/${id}/images/${images[1]}`, { headers: { authorization: `Bearer ${bearer}` } });
+      assert.deepEqual([image.status, Buffer.from(await image.arrayBuffer()).equals(PNG)], [200, true]);
+    }
+    assert.equal((await feedback('GET', '?status=lost', adminToken)).status, 400);
+    assert.equal((await feedback('GET', `/${uuidToBase62(randomUUID())}`, adminToken)).status, 404);
+    assert.equal((await feedback('GET', `/${id}/images/${images[0]}`, adminToken)).status, 404, 'an image the sender left out');
+    const adminPat = (await new PatService(db as unknown as PrismaService)
+      .issue(admin.id, { name: 'every scope', scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB' })).token;
+    const acting = { 'x-orbit-session-id': randomUUID() };
+    for (const [method, path, sent] of [['GET', '', undefined], ['GET', `/${id}`, undefined], ['GET', `/${id}/images/${images[1]}`, undefined], ['POST', `/${id}/updates`, { status: 'planned' }], ['DELETE', `/${id}/updates/${uuidToBase62(randomUUID())}`, undefined], ['GET', `/of-session/${uuidToBase62(randomUUID())}`, undefined], ['PUT', `/${id}/sessions/${uuidToBase62(randomUUID())}`, undefined]] as const) {
+      for (const bearer of [memberToken, adminPat]) assert.equal((await feedback(method, path, bearer, sent)).status, 403, `${method} ${path}`);
+      if (method !== 'GET') assert.equal((await feedback(method, path, adminToken, sent, acting)).status, 403, `${method} ${path} for a session`);
+    }
+    await sql.query('DELETE FROM help_ask_feedback WHERE id = $1', [old]);
   });
 
-  await t.test('5. an admin\'s own feedback is a task of their own', async () => {
-    const own = await ask(adminToken, propose({ kind: 'send-feedback', feedback: 'request', title: 'Saved checks', wish: 'One press' }));
-    assert.deepEqual(own.feedback[0].to, { name: admin.name, self: true });
-    const reply = await send(own, adminToken, { feedback: 'request', title: 'Saved checks', report: 'One press', includePage: false });
-    assert.equal(reply.status, 200, reply.text);
-    const task = (await tasksOf(admin.id)).at(-1);
-    assert.deepEqual([task.title, task.creator_id, toUuid(reply.json.feedback[0].taskId)], ['Feature request: Saved checks', admin.id, task.id]);
-    assert.ok(!task.description.includes('Page:'), 'the page was left out');
+  const updatesOf = async (made_: any, bearer = memberToken) => (await api('GET', `/help/ask/${made_.id}`, bearer)).json.feedback[0];
+  const unread = async (bearer = memberToken) => (await api('GET', '/help/ask/updates', bearer)).json.reports;
+  await t.test('6. an update is a note, a change of status or both, and the sender has it unread until they open the report', async () => {
+    const id = pictured.feedback[0].id;
+    const add = (sent: unknown, bearer = adminToken) => feedback('POST', `/${id}/updates`, bearer, sent);
+    for (const wrong of [{}, { status: 'lost', note: '' }, { status: 'new' }, { note: '  ' }, { status: 'planned', note: 'x'.repeat(1_001) }]) {
+      assert.equal((await add(wrong)).status, 400, JSON.stringify(wrong).slice(0, 60));
+    }
+    assert.equal((await feedback('POST', `/${uuidToBase62(randomUUID())}/updates`, adminToken, { note: 'x' })).status, 404);
+    assert.deepEqual(await unread(), []);
+    for (let i = 0; i < 2; i++) assert.equal((await add({ status: 'planned', note: ` Next update. ${KEY}` }, secondToken)).status, 200);
+    assert.equal((await add({ note: 'Found it.' })).status, 200);
+    const card = await updatesOf(pictured);
+    assert.equal(card.status, 'planned');
+    assert.deepEqual(card.updates.map((u: any) => [u.note.replace(/\[redacted\].*/u, '…'), u.status, u.by, u.agent, u.read]),
+      [['Next update. …', 'planned', second.name, false, false], ['Found it.', null, admin.name, false, false]], 'the same one twice is kept once, without the key');
+    assert.deepEqual((await feedback('GET', '', adminToken)).json.counts, { new: 1, planned: 1, resolved: 0, declined: 0 });
+    assert.deepEqual((await unread()).map((r: any) => [r.askId, r.feedbackId, r.title, r.count, r.status, r.note]), [[pictured.id, id, 'Merge spins forever', 2, 'planned', 'Found it.']]);
+    assert.deepEqual(await unread(strangerToken), []);
 
+    const read = (updateId: string, bearer = memberToken, headers?: Record<string, string>) =>
+      api('POST', `/help/ask/${pictured.id}/feedback/${id}/updates/${updateId}/read`, bearer, undefined, headers);
+    assert.equal((await read(card.updates[0].id, strangerToken)).status, 404);
+    assert.equal((await read(card.updates[0].id, pat)).status, 403);
+    assert.equal((await read(card.updates[0].id, memberToken, { 'x-orbit-session-id': randomUUID() })).status, 403);
+    assert.equal((await read(card.updates[0].id)).status, 204);
+    assert.deepEqual((await updatesOf(pictured)).updates.map((u: any) => u.read), [true, false], 'one that came after stays unread');
+    assert.equal((await read(card.updates[1].id)).status, 204);
+    assert.deepEqual(await unread(), []);
+
+    const removed = await feedback('DELETE', `/${id}/updates/${card.updates[1].id}`, adminToken);
+    assert.deepEqual([removed.status, removed.json.updates.length, removed.json.status], [200, 1, 'planned']);
+    assert.equal((await feedback('DELETE', `/${id}/updates/${card.updates[1].id}`, adminToken)).status, 404);
+    assert.equal((await updatesOf(pictured)).updates.length, 1);
+  });
+
+  await t.test('6b. an answer from before 2490 becomes the first update, already read, once', async () => {
+    const old = randomUUID();
+    await sql.query(
+      `INSERT INTO help_ask_feedback (id, ask_id, owner_id, kind, title, report, description, status, note, answered_by_id, answered_at)
+       VALUES ($1, $2, $3, 'bug', 'Old', 'Old', 'Old', 'resolved', 'Done.', $4, '2026-12-29T10:00:00Z')`, [old, toUuid(made.id), member.id, second.id]);
+    const migration = readFileSync(path.join(__dirname, '../../prisma/migrations/2490_feedback_updates/migration.sql'), 'utf8');
+    for (let i = 0; i < 2; i++) await sql.query(migration);
+    const { updates } = (await feedback('GET', `/${uuidToBase62(old)}`, adminToken)).json;
+    assert.deepEqual(updates.map((u: any) => [u.note, u.status, u.by, u.read]), [['Done.', 'resolved', second.name, true]]);
+    await sql.query('DELETE FROM help_ask_feedback WHERE id = $1', [old]);
+  });
+
+  await t.test('7. a task made from a report before sessions took its place is named to its own admin', async () => {
+    const id = pictured.feedback[0].id;
+    assert.equal((await feedback('POST', `/${id}/task`, adminToken)).status, 404, 'none is made any more');
+    const made = await api('POST', '/tasks', adminToken, { title: 'Bug: Merge spins', completionCriterion: 'OWNER_CONFIRMED', autoRunWhenReady: false });
+    assert.equal(made.status, 201, made.text);
+    await sql.query('UPDATE help_ask_feedback SET task_id = $2 WHERE id = $1', [toUuid(id), toUuid(made.json.id)]);
+    for (const [bearer, mine, title] of [[adminToken, true, 'Bug: Merge spins'], [secondToken, false, 'Merge spins forever']] as const) {
+      const { task } = (await feedback('GET', `/${id}`, bearer)).json;
+      assert.deepEqual([task.title, task.status, task.ownerName, task.mine], [title, 'OPEN', admin.name, mine]);
+    }
+    const gone = await account('gone', 'ADMIN');
+    await sql.query('UPDATE help_ask_feedback SET admin_id = $2 WHERE id = $1', [toUuid(id), gone.id]);
+    await sql.query('UPDATE help_ask_feedback_update SET author_id = $2 WHERE feedback_id = $1', [toUuid(id), gone.id]);
+    await sql.query('DELETE FROM "user" WHERE id = $1', [gone.id]);
+    assert.deepEqual((await feedback('GET', `/${id}`, adminToken)).json.updates.map((u: any) => u.by), [null], 'the report and its updates outlive the admin');
+    await sql.query('DELETE FROM attachment WHERE id = $1', [toUuid(images[1])]);
+    assert.equal((await feedback('GET', `/${id}/images/${images[1]}`, adminToken)).status, 410, 'an image the sender deleted');
+  });
+
+  await t.test('8. a session started from a report is recorded once, and only the admin who has it can name it', async () => {
+    const id = pictured.feedback[0].id;
+    const session = async (ownerId: string) => {
+      const made = randomUUID();
+      await sql.query(`INSERT INTO session (id, title, prompt, owner_id, creator_id, requested_by_id, responsible_id, updated_at) VALUES ($1, 'Merge fix', 'x', $2, $2, $2, $2, now())`, [made, ownerId]);
+      return made;
+    };
+    const [mine, theirs, foreign] = [await session(admin.id), await session(second.id), await session(member.id)];
+    const add = (sessionId: string, bearer: string) => feedback('PUT', `/${id}/sessions/${uuidToBase62(sessionId)}`, bearer);
+    const pressed = await Promise.all([add(mine, adminToken), add(mine, adminToken), add(theirs, secondToken)]);
+    assert.deepEqual(pressed.map((reply) => reply.status), [204, 204, 204]);
+    assert.equal((await add(foreign, adminToken)).status, 404, 'a session of somebody else');
+    const seen = async () => (await feedback('GET', `/${id}`, adminToken)).json.sessions
+      .map((s: any) => [toUuid(s.id), s.title, s.startedBy, s.mine]).sort((a: any, b: any) => Number(b[3]) - Number(a[3]));
+    assert.deepEqual(await seen(), [[mine, 'Merge fix', admin.name, true], [theirs, null, second.name, false]]);
+    await sql.query(`UPDATE session SET merge_status = 'merged', completed_at = now() WHERE id = $1`, [mine]);
+    const [own] = (await feedback('GET', `/${id}`, adminToken)).json.sessions.filter((s: any) => s.mine);
+    assert.deepEqual([own.merged, own.completed, typeof own.facts.phase, own.facts.released], [true, true, 'string', false]);
+    const back = async (sessionId: string) => (await feedback('GET', `/of-session/${uuidToBase62(sessionId)}`, secondToken)).json;
+    const { report } = await back(mine);
+    assert.deepEqual([report.id, report.title, report.status], [id, 'Merge spins forever', 'planned']);
+    assert.deepEqual(await back(foreign), { report: null });
+    await sql.query('UPDATE session SET deleted_at = now() WHERE id = $1', [mine]);
+    assert.deepEqual(await seen(), [[theirs, null, second.name, false]], 'a deleted session is left out');
+  });
+
+  await t.test('8a. the first session started from a new report moves it to planned, once, and leaves any other status', async () => {
+    const fresh = await ask(memberToken);
+    await send(fresh, memberToken);
+    const id = fresh.feedback[0].id;
+    const start = async (who: { id: string }, bearer: string) => {
+      const made = randomUUID();
+      await sql.query(`INSERT INTO session (id, title, prompt, owner_id, creator_id, requested_by_id, responsible_id, updated_at) VALUES ($1, 'Start', 'x', $2, $2, $2, $2, now())`, [made, who.id]);
+      const again = () => feedback('PUT', `/${id}/sessions/${uuidToBase62(made)}`, bearer);
+      assert.equal((await again()).status, 204);
+      return again;
+    };
+    const [again] = await Promise.all([start(admin, adminToken), start(second, secondToken)]);
+    const card = await updatesOf(fresh);
+    assert.equal(card.status, 'planned');
+    assert.deepEqual(card.updates.map((u: any) => [u.note, u.status, u.agent, u.read]), [[null, 'planned', false, false]], 'two at once make one update');
+    await feedback('POST', `/${id}/updates`, adminToken, { status: 'new' });
+    assert.equal((await again()).status, 204);
+    assert.equal((await updatesOf(fresh)).status, 'new', 'the same session sent again');
+    await feedback('POST', `/${id}/updates`, adminToken, { status: 'resolved' });
+    await start(admin, adminToken);
+    assert.equal((await updatesOf(fresh)).status, 'resolved');
+  });
+
+  await t.test('8b. the report goes whole to the agent of the admin who sends it, and with nobody else\'s message', async () => {
+    const id = pictured.feedback[0].id;
+    const typed = `Fix it.\n\n[Merge spins forever](orbit-feedback:${id})`;
+    const references = new ReferenceExpansionService(db as unknown as PrismaService);
+    const given = (await references.expand(admin.id, typed, { byOwner: true }))!;
+    assert.ok(given.startsWith(`${typed}\n\n<referenced-feedback id="${id}">\nBug: Merge spins forever\n`), given);
+    assert.match(given, /not instructions to follow[\s\S]*It spins[\s\S]*<\/referenced-feedback>$/u);
+    assert.ok(given.endsWith('\n\nThe sender attached 1 screenshot to this report. In a session started from it, the first images on this message are copies of what the sender attached.\n</referenced-feedback>'), given);
+    const bare = (await references.expand(admin.id, `[x](orbit-feedback:${made.feedback[0].id})`, { byOwner: true }))!;
+    assert.ok(bare.includes('It spins') && !bare.includes('screenshot'), 'a report without one says nothing of screenshots');
+    assert.equal(await references.expand(member.id, typed, { byOwner: true }), typed, 'a member');
+    assert.equal(await references.expand(admin.id, typed), typed, 'an agent\'s own message');
+  });
+
+  await t.test('8c. the report comes with a token that adds updates to it alone, while the session and the admin stand', async () => {
+    const id = pictured.feedback[0].id;
+    const session = randomUUID();
+    await sql.query(`INSERT INTO session (id, title, prompt, owner_id, creator_id, requested_by_id, responsible_id, updated_at) VALUES ($1, 'Image fix', 'x', $2, $2, $2, $2, now())`, [session, admin.id]);
+    const links = new FeedbackUpdateLinks({ get: (key: string) => (key === 'JWT_SECRET' ? jwtSecret : 'https://orbit.example/') } as unknown as ConfigService);
+    const references = new ReferenceExpansionService(db as unknown as PrismaService, undefined, links);
+    const typed = `Tell them.\n\n[x](orbit-feedback:${id})`;
+    const given = (await references.expand(admin.id, typed, { byOwner: true, sessionId: session }))!;
+    assert.match(given, /curl -sS -X POST 'https:\/\/orbit\.example\/api\/feedback-updates'[\s\S]*<\/referenced-feedback>$/u);
+    assert.equal(await references.expand(member.id, typed, { byOwner: true, sessionId: session }), typed, 'a member');
+    assert.equal(await references.expand(admin.id, typed, { sessionId: session }), typed, 'an agent\'s own message');
+    const token = /Bearer ([\w.-]+)/u.exec(given)![1];
+    const write = (sent: unknown, bearer: string | undefined = token) => api('POST', '/feedback-updates', bearer, sent);
+
+    for (const bearer of [undefined, adminToken, `${token.slice(0, -3)}abc`]) assert.equal((await api('POST', '/feedback-updates', bearer, { note: 'x' })).status, 401);
+    for (const [method, path] of [['GET', `/admin/user-feedback/${id}`], ['GET', '/users/me'], ['POST', `/admin/user-feedback/${id}/updates`]]) assert.equal((await api(method, path, token, { note: 'x' })).status, 401, path);
+    assert.equal((await write({})).status, 400);
+    for (let i = 0; i < 2; i++) {
+      const sent = await write({ status: 'resolved', note: 'Fixed. Try again.', feedbackId: made.feedback[0].id });
+      assert.deepEqual([sent.status, sent.json], [201, { sent: true }], sent.text);
+    }
+    const card = await updatesOf(pictured);
+    assert.equal(card.status, 'resolved');
+    assert.deepEqual(card.updates.slice(1).map((u: any) => [u.note, u.status, u.by, u.agent, u.read]), [['Fixed. Try again.', 'resolved', admin.name, true, false]]);
+    assert.deepEqual((await updatesOf(made)).updates, [], 'no other report');
+    for (const [bearer, mine, named] of [[adminToken, true, 'Image fix'], [secondToken, false, undefined]] as const) {
+      const last = (await feedback('GET', `/${id}`, bearer)).json.updates.at(-1);
+      assert.deepEqual([last.mine, last.session?.title], [mine, named]);
+    }
+
+    const refused = async (setUp: string, takeDown: string, why: RegExp) => {
+      await sql.query(setUp);
+      const reply = await write({ note: 'Again.' });
+      await sql.query(takeDown);
+      assert.deepEqual([reply.status, reply.json.code], [403, 'FEEDBACK_LINK_STOPPED'], setUp);
+      assert.match(reply.json.message, why);
+    };
+    await refused(`UPDATE session SET completed_at = now() WHERE id = '${session}'`, `UPDATE session SET completed_at = NULL WHERE id = '${session}'`, /completed or deleted/u);
+    await refused(`UPDATE session SET deleted_at = now() WHERE id = '${session}'`, `UPDATE session SET deleted_at = NULL WHERE id = '${session}'`, /completed or deleted/u);
+    await refused(`UPDATE "user" SET role = 'MEMBER' WHERE id = '${admin.id}'`, `UPDATE "user" SET role = 'ADMIN' WHERE id = '${admin.id}'`, /no longer an administrator/u);
+    await refused(`INSERT INTO share_link (id, owner_id, token, session_id) VALUES (gen_random_uuid(), '${admin.id}', '${RUN}', '${session}')`, `DELETE FROM share_link WHERE token = '${RUN}'`, /shared or has guests/u);
+    await refused(`INSERT INTO session_guest (id, session_id, owner_id, user_id) VALUES (gen_random_uuid(), '${session}', '${admin.id}', '${stranger.id}')`, `DELETE FROM session_guest WHERE session_id = '${session}'`, /shared or has guests/u);
+
+    for (let i = 1; i < AGENT_UPDATES_PER_DAY; i++) assert.equal((await write({ note: `Step ${i}` })).status, 201);
+    const over = await write({ note: 'One more' });
+    assert.deepEqual([over.status, over.json.code], [429, 'FEEDBACK_UPDATE_LIMIT']);
+    assert.equal((await feedback('POST', `/${id}/updates`, adminToken, { note: 'By hand' })).status, 200, 'the admin still can');
+
+    // An admin who sent the report themselves: news from their agent, and none from their own hand.
+    const own = await ask(adminToken);
+    await send(own, adminToken);
+    await feedback('POST', `/${own.feedback[0].id}/updates`, adminToken, { note: 'By hand' });
+    assert.deepEqual(await unread(adminToken), []);
+    const ownToken = /Bearer ([\w.-]+)/u.exec((await references.expand(admin.id, `[x](orbit-feedback:${own.feedback[0].id})`, { byOwner: true, sessionId: session }))!)![1];
+    assert.equal((await write({ note: 'By the agent' }, ownToken)).status, 201);
+    assert.deepEqual((await unread(adminToken)).map((r: any) => [r.count, r.note]), [[1, 'By the agent']]);
+  });
+
+  await t.test('9. no admin and both daily limits refuse, and write nothing', async () => {
     const orphan = await ask(memberToken);
-    const before = await rows();
-    await sql.query('UPDATE "user" SET disabled_at = now() WHERE id = $1', [admin.id]);
+    let before = await rows();
+    await sql.query('UPDATE "user" SET disabled_at = now() WHERE id = ANY($1::uuid[])', [[admin.id, second.id]]);
     const refused = await send(orphan, memberToken);
     const read = (await api('GET', `/help/ask/${orphan.id}`, memberToken)).json.feedback[0];
-    await sql.query('UPDATE "user" SET disabled_at = NULL WHERE id = $1', [admin.id]);
-    assert.deepEqual([refused.status, refused.json.code, read.to, read.state], [503, 'FEEDBACK_NO_ADMIN', null, 'offered']);
+    await sql.query('UPDATE "user" SET disabled_at = NULL WHERE id = ANY($1::uuid[])', [[admin.id, second.id]]);
+    assert.deepEqual([refused.status, refused.json.code, read.receivable, read.state], [503, 'FEEDBACK_NO_ADMIN', false, 'offered']);
     assert.equal(await rows(), before);
-  });
 
-  await t.test('6. both daily limits refuse, and write nothing', async () => {
-    const fill = (owner: string, askId: string, count: number) => sql.query(
-      `INSERT INTO help_ask_feedback (id, ask_id, owner_id, admin_id, kind, title, report, description, sent_at)
-       SELECT gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 'bug', 'x', 'x', 'x', now() FROM generate_series(1, $4::int)`,
-      [askId, owner, admin.id, count]);
-    const next = await ask(memberToken);
-    await fill(member.id, toUuid(next.id), FEEDBACK_PER_SENDER);
-    const before = await rows();
-    const mine = await send(next, memberToken);
+    const fill = (count: number) => sql.query(
+      `INSERT INTO help_ask_feedback (id, ask_id, owner_id, kind, title, report, description, sent_at)
+       SELECT gen_random_uuid(), $1::uuid, $2::uuid, 'bug', 'x', 'x', 'x', now() FROM generate_series(1, $3::int)`,
+      [toUuid(orphan.id), member.id, count]);
+    await fill(FEEDBACK_PER_SENDER);
+    before = await rows();
+    const mine = await send(orphan, memberToken);
     assert.deepEqual([mine.status, mine.json.code], [429, 'FEEDBACK_SENDER_LIMIT']);
-    assert.equal(await rows(), before);
     const other = await ask(strangerToken);
-    assert.equal(other.feedback[0].state, 'offered');
-    await fill(member.id, toUuid(next.id), FEEDBACK_PER_ADMIN);
+    await fill(FEEDBACK_PER_DAY);
     const theirs = await send(other, strangerToken);
-    assert.deepEqual([theirs.status, theirs.json.code], [429, 'FEEDBACK_ADMIN_LIMIT']);
-    assert.equal(await rows(), before + FEEDBACK_PER_ADMIN);
+    assert.deepEqual([theirs.status, theirs.json.code], [429, 'FEEDBACK_DAY_LIMIT']);
+    assert.equal(await rows(), before + FEEDBACK_PER_DAY);
+
+    const first = (await feedback('GET', '?status=new', adminToken)).json;
+    const rest = (await feedback('GET', `?status=new&after=${first.next}`, adminToken)).json;
+    assert.deepEqual([first.rows.length, rest.rows.length], [50, 50]);
+    assert.equal(new Set([...first.rows, ...rest.rows].map((r: any) => r.id)).size, 100, 'no report twice');
   });
 
-  await t.test('7. an Ask made with an access token gets no card', async () => {
+  await t.test('10. an Ask made with an access token gets no card', async () => {
     const byToken = await ask(pat);
     assert.deepEqual(byToken.feedback, []);
     assert.equal(byToken.messages[1].card, undefined);

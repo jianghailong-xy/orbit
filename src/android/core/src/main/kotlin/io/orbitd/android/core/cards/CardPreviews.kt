@@ -280,18 +280,21 @@ object CardPreviews {
                 if (pressed == CardVerb.REJECT_CRITERIA) CardRecord(decisionRecorded, CardRecord.Icon.REFUSED, byYou(Sessions.approvalRecordRefused),
                     base?.let { l10n.t(Sessions.approvalRecordSealStays, mapOf("seal" to shortSeal(it, l10n))) })
                 else CardRecord(decisionRecorded, CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordApproved),
-                    response.text("resultingSeal")?.let { resulting -> base?.let { 
+                    response.text("resultingSeal")?.let { resulting -> base?.let {
                         l10n.t(Sessions.approvalRecordResealed, mapOf("from" to shortSeal(it, l10n), "to" to shortSeal(resulting, l10n))) } })
             }
         }
     }
 
-    /** "You started the project on 3 criteria" (web `acceptanceConfirmedLine`). */
-    fun startedLine(count: Int, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalReceiptStarted, mapOf("count" to count))
+    /** "You started the project on 3 criteria" (web `acceptanceConfirmedLine`). [name] is the team's member who did, where not the reader. */
+    fun startedLine(count: Int, l10n: OrbitL10n = englishWords, name: String? = null) =
+        if (name != null) l10n.t(Sessions.approvalReceiptStartedByMember, mapOf("name" to name, "count" to count))
+        else l10n.t(Sessions.approvalReceiptStarted, mapOf("count" to count))
 
     /** "You confirmed 7 criteria · 1 new, 6 unchanged" (web `acceptanceReconfirmedLine`): [changes] null says the count alone. */
-    fun reconfirmedLine(count: Int, changes: JsonObject?, l10n: OrbitL10n = englishWords): String {
-        val line = l10n.t(Sessions.approvalReceiptConfirmed, mapOf("count" to count))
+    fun reconfirmedLine(count: Int, changes: JsonObject?, l10n: OrbitL10n = englishWords, name: String? = null): String {
+        val line = if (name != null) l10n.t(Sessions.approvalReceiptConfirmedByMember, mapOf("name" to name, "count" to count))
+            else l10n.t(Sessions.approvalReceiptConfirmed, mapOf("count" to count))
         if (changes == null) return line
         val moved = listOf("added" to Sessions.approvalReceiptMovedNew, "stricter" to Sessions.approvalReceiptMovedStricter,
             "revised" to Sessions.approvalReceiptMovedChanged, "removed" to Sessions.approvalReceiptMovedRemoved)
@@ -315,10 +318,13 @@ object CardPreviews {
     fun receiptWordsGone(n: Int, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalReceiptNotKeptGone, mapOf("count" to n))
 
     /** Under a record whose words were kept, once some have moved: which, by number. */
-    fun receiptMovedNote(ordinals: List<Int>, l10n: OrbitL10n = englishWords): String {
+    fun receiptMovedNote(ordinals: List<Int>, l10n: OrbitL10n = englishWords, name: String? = null): String {
         val sorted = ordinals.sorted()
-        return if (sorted.size == 1) l10n.t(Sessions.approvalReceiptMovedOne, mapOf("ordinal" to sorted[0]))
-        else l10n.t(Sessions.approvalReceiptMovedMany, mapOf("ordinals" to sorted.dropLast(1).joinToString(", "), "last" to sorted.last()))
+        val by = if (name != null) mapOf("name" to name) else emptyMap()
+        return if (sorted.size == 1) l10n.t(if (name != null) Sessions.approvalReceiptMovedOneByMember else Sessions.approvalReceiptMovedOne,
+            by + mapOf("ordinal" to sorted[0]))
+        else l10n.t(if (name != null) Sessions.approvalReceiptMovedManyByMember else Sessions.approvalReceiptMovedMany,
+            by + mapOf("ordinals" to sorted.dropLast(1).joinToString(", "), "last" to sorted.last()))
     }
 
     /** "Seal d49d35d7511e": the last line of the fold. */
@@ -328,7 +334,7 @@ object CardPreviews {
      * The fold a recorded [confirmation] opens to, or null when it lists no criteria (an older server, or none read): absent
      * `criteria` ⇒ none, absent `wordingRecorded` ⇒ false, absent `changes` ⇒ no change rows (web `AcceptanceReceiptFold`).
      */
-    fun receipt(confirmation: JsonObject?, count: Int, seal: String?, l10n: OrbitL10n = englishWords): AcceptanceReceipt? {
+    fun receipt(confirmation: JsonObject?, count: Int, seal: String?, l10n: OrbitL10n = englishWords, name: String? = null): AcceptanceReceipt? {
         val items = confirmation?.objects("criteria").orEmpty().takeIf { it.isNotEmpty() } ?: return null
         val changes = confirmation?.obj("changes")
         val added = changes?.objects("added").orEmpty()
@@ -352,7 +358,7 @@ object CardPreviews {
             val gone = items.count { it["text"] == null || it["text"] is JsonNull }
             l10n.t(Sessions.approvalReceiptNotKept) + if (gone > 0) receiptWordsGone(gone, l10n) else ""
         } else items.filter { it.text("since").let { s -> s == "EDITED" || s == "REMOVED" } }.mapNotNull { it.number("ordinal") }
-            .takeIf { it.isNotEmpty() }?.let { receiptMovedNote(it, l10n) }
+            .takeIf { it.isNotEmpty() }?.let { receiptMovedNote(it, l10n, name) }
         return AcceptanceReceipt(count, rows, criteria, note, receiptSeal(confirmation?.text("criteriaDigest") ?: seal.orEmpty(), l10n))
     }
 

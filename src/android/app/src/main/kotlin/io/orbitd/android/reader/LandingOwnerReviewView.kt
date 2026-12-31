@@ -28,6 +28,7 @@ import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 
@@ -362,7 +363,7 @@ internal fun DeclinedLandingReceipt(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(listOfNotNull("× ${reviewCopy.youDeclined}", time).joinToString(" · "), Modifier.weight(1f).testTag("$tag:title"),
+            Text(listOfNotNull("× ${reviewCopy.declinedBy(candidate, LocalAccounts.current.reader)}", time).joinToString(" · "), Modifier.weight(1f).testTag("$tag:title"),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
             StatusPill(reviewCopy.declined, muted, "$tag:status")
         }

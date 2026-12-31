@@ -40,11 +40,11 @@ const failed = (cls: string | null, code: string | null, error: string, extra: R
 
 const ACTIONS: SessionFailureAction[] = [
   'TRY_NOW', 'TURN_OFF_AUTO_RETRY', 'TRY_AGAIN', 'CONTINUE', 'CHAT_ABOUT_THIS', 'SWITCH_ACCOUNT_OR_MODEL', 'RETRY_ON_MODEL',
-  'OPEN_MACHINES_AND_MODELS', 'OPEN_THE_RUNNER', 'START_IT_AGAIN', 'EDIT_MESSAGE', 'VIEW_CHECK_OUTPUT', 'OPEN_THE_PREREQUISITE',
+  'OPEN_MACHINES_AND_MODELS', 'VIEW_KEY_AND_BALANCE', 'OPEN_THE_RUNNER', 'START_IT_AGAIN', 'EDIT_MESSAGE', 'VIEW_CHECK_OUTPUT', 'OPEN_THE_PREREQUISITE',
 ];
 const pressed = vi.fn();
 
-function draw(session: any, opts: { help?: Partial<AutoRetryHelp>; workRan?: boolean; apiKey?: boolean; without?: SessionFailureAction[]; useAnotherProvider?: () => void } = {}) {
+function draw(session: any, opts: { help?: Partial<AutoRetryHelp>; workRan?: boolean; apiKey?: boolean; keyBalance?: boolean; without?: SessionFailureAction[]; useAnotherProvider?: () => void } = {}) {
   pressed.mockClear();
   const presses = Object.fromEntries(
     ACTIONS.filter((id) => !opts.without?.includes(id)).map((id) => [id, () => pressed(id)]),
@@ -56,7 +56,7 @@ function draw(session: any, opts: { help?: Partial<AutoRetryHelp>; workRan?: boo
         <SessionFailureCard
           session={session}
           sessionId="35GExampleSession01"
-          names={{ provider: 'claude', engine: 'Claude Code', machine: 'studio-mac', account: 'Studio', apiKey: !!opts.apiKey }}
+          names={{ provider: 'claude', engine: 'Claude Code', machine: 'studio-mac', account: 'Studio', apiKey: !!opts.apiKey, keyBalance: opts.keyBalance }}
           workRan={!!opts.workRan}
           failedAt={new Date().toISOString()}
           help={{ provider: 'Claude', onArmAuto: (at) => pressed('ARM', at), onCancelAuto: () => pressed('CANCEL'), ...opts.help }}
@@ -112,6 +112,23 @@ describe('the failure card per class', () => {
     expect(c.card.querySelector('.failure-raw')!.textContent).toBe(HOLD);
     c.press('Use another provider');
     expect(another).toHaveBeenCalledOnce();
+  });
+
+  it('a key out of balance: its page first, the request id only under Show details', () => {
+    const said = 'Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)';
+    const session = failed('AUTH', 'ACCOUNT_ACTION_REQUIRED', said, {
+      failureReason: { class: 'AUTH', code: 'ACCOUNT_ACTION_REQUIRED', said, canRetry: true },
+    });
+    const c = draw(session, { apiKey: true, keyBalance: true });
+    expect(c).toMatchObject({
+      body: 'Claude said: "Insufficient Balance". Fix it in your Claude account, then retry.',
+      tone: 'amber', buttons: ['View key and balance', 'Try again'], primary: ['View key and balance'],
+      mark: ONE_MARK('Account needs action', 'amber'),
+    });
+    expect(c.card.querySelector('.failure-raw')!.textContent).toBe(said);
+    c.press('View key and balance');
+    expect(pressed).toHaveBeenCalledWith('VIEW_KEY_AND_BALANCE');
+    expect(draw(session, { apiKey: true }).buttons).toEqual(['Open Machines & models', 'Try again']);
   });
 
   it('a failure that only quotes the hold is not one', () => {

@@ -19,6 +19,7 @@ import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { LandingCandidateService } from './landing-candidate.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Owner doors for Agent-First Landing candidates (docs/design/agent-first-landing.md §7.1, §7.3,
@@ -40,6 +41,7 @@ export class LandingCandidateController {
   /** Observe landing candidates for a project, including read-derived `quiet`/`quietSeconds` (§7.3). */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get()
+  @Reads('actorId', 'ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -48,11 +50,12 @@ export class LandingCandidateController {
     @Query('followLineage') followLineage?: string,
   ) {
     return this.candidates.listLandings({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       projectId: id,
       candidateId,
       state: state?.trim() || undefined,
       followLineage: followLineage === 'true' || followLineage === '1',
+      personId: user.actorId,
     });
   }
 
@@ -60,6 +63,7 @@ export class LandingCandidateController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post('candidates')
   @HttpCode(201)
+  @Reads('ownerId')
   submit(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -67,7 +71,7 @@ export class LandingCandidateController {
     @Body(PublicIdPipe.forFields('taskIds')) body: SubmitLandingCandidateBody,
   ) {
     return this.candidates.submitCandidate({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       projectId: id,
       caller: { kind: 'OWNER', actingSessionId: actingSessionId?.trim() },
       taskIds: body?.taskIds,
@@ -80,6 +84,7 @@ export class LandingCandidateController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':candidateId/approve')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   approve(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -88,7 +93,8 @@ export class LandingCandidateController {
     @Body() body: ApproveLandingCandidateBody,
   ) {
     return this.candidates.approveCandidate({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
+      actorId: user.actorId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -101,6 +107,7 @@ export class LandingCandidateController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':candidateId/decline')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -109,7 +116,8 @@ export class LandingCandidateController {
     @Body() body?: DeclineOrCancelLandingCandidateBody,
   ) {
     return this.candidates.declineCandidate({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
+      actorId: user.actorId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -125,6 +133,7 @@ export class LandingCandidateController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':candidateId/clear-injection')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   clearInjection(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -132,7 +141,8 @@ export class LandingCandidateController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
     return this.candidates.clearInjection({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
+      actorId: user.actorId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -143,6 +153,7 @@ export class LandingCandidateController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':candidateId/cancel')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   cancel(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -151,7 +162,8 @@ export class LandingCandidateController {
     @Body() body?: DeclineOrCancelLandingCandidateBody,
   ) {
     return this.candidates.cancelCandidateForOwner({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
+      actorId: user.actorId,
       projectId: id,
       candidateId,
       actingSessionId,

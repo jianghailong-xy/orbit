@@ -56,6 +56,7 @@ import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.projects.ProjectPageState
 import io.orbitd.android.projects.ProjectSettledCard
 import io.orbitd.android.projects.RequestedStartSheet
+import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.projects.StartProjectCopy
 import io.orbitd.android.projects.StartProjectWords
 import io.orbitd.android.projects.ProjectDoneWords
@@ -68,6 +69,7 @@ import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.realtime.PagePolls
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.taskprojects.writable
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.wiki.PageBar
 import io.orbitd.android.watch.WatchSessionSummary
@@ -76,13 +78,13 @@ import io.orbitd.android.watch.watchKey
 import io.orbitd.android.wiki.WikiDate
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 
 // A05-6's row and A05-7's page (iOS SessionProjectPage.swift): a project in its coordinator's place in a workspace's list, and the
@@ -211,7 +213,7 @@ internal fun rememberProjectSessionsButton(app: OrbitApplication, handle: Sessio
     if (projectId != null && !paused) {
         PagePoll(app, handle, PagePolls.PROJECT_EVENTS, projectId) {
             suspend fun read(view: String): List<DirectorySession> =
-                api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view, "projectId" to projectId, "includeLanding" to "1"))
+                api.sessions(listOf("view" to view, "projectId" to projectId, "includeLanding" to "1"))
             try {
                 val read = coroutineScope { val open = async { read("open") }; val completed = async { read("completed") }; open.await() + completed.await() }
                 val kept = app.trashing.without(read) { it.id }
@@ -448,7 +450,8 @@ private class ProjectSessionsState(initial: List<DirectorySession>) {
     var openItems by mutableStateOf<JsonObject?>(null)
     /** The project document, while the project may be done: what the page's ending is drawn from (`ProjectDone.drawsEnding`). */
     var done by mutableStateOf<JsonObject?>(null)
-    var confirmedAt by mutableStateOf<String?>(null)
+    /** The confirmation its criteria stand on, for one Orbit recorded done from them. */
+    var confirmation by mutableStateOf<JsonObject?>(null)
 }
 
 private enum class StartSheet { ASKED, OWN }
@@ -496,7 +499,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     val memberPolls = remember(handle, projectId) { Mutex() }
 
     suspend fun read(view: String): List<DirectorySession> =
-        api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view, "projectId" to projectId))
+        api.sessions(listOf("view" to view, "projectId" to projectId))
     /** Both lists; an older server may ignore projectId, so only the project's members are kept, and never one in Trash — nor one on
      * its way there (A05-9). A read that a session's release overlapped may be from before that session's move, so it is read again. */
     suspend fun loadMembers() {
@@ -560,13 +563,13 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
         if (row?.text("status") == "OPEN") { state.done = null; return }
         val doc = try { projects.document(projectId) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         if (doc != null) {
-            val confirmedAt = if (doc.text("doneBy") == "DERIVED") {
-                try { projects.confirmation(projectId)?.obj("confirmation")?.text("confirmedAt") }
+            val confirmation = if (doc.text("doneBy") == "DERIVED") {
+                try { projects.confirmation(projectId)?.obj("confirmation") }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { null }
             } else null
             state.done = doc
-            state.confirmedAt = confirmedAt
+            state.confirmation = confirmation
         }
     }
     LaunchedEffect(handle, projectId) {
@@ -695,7 +698,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                         .background(success.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                         .border(1.dp, success.copy(alpha = 0.3f), RoundedCornerShape(14.dp)).padding(12.dp)) {
-                        ProjectSettledCard(ending, "project-sessions-ending", confirmedAt = state.confirmedAt, enabled = app.canWrite(handle), onReopen = {
+                        ProjectSettledCard(ending, "project-sessions-ending", confirmedAt = state.confirmation?.text("confirmedAt"),
+                            confirmedById = state.confirmation?.text("confirmedById"), enabled = app.canWrite(handle), onReopen = {
                             try {
                                 projects.setStatus(projectId, "OPEN", "reopen:${ending.text("updatedAt")}")
                                 loadDone()
@@ -705,7 +709,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                             catch (failure: Exception) { "${ProjectDoneWords(l10n).notReopened} — ${failureReason(failure, l10n)}" }
                         })
                     }
-                } else ProgressCard(project, members, state, openStart = { startSheet = it })
+                } else ProgressCard(project, members, state, now, openStart = { startSheet = it },
+                    resume = { title, pause -> SessionActions(api, app) { app.realtime.refreshDirectory() }.resumeProject(projectId, title, pause) })
             }
             val mergeSlot = ProjectMergeTakeover.resolve(
                 candidates = listOfNotNull(merge.activeCandidate),
@@ -725,7 +730,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                         blockedBy = merge.current?.let { ProjectMergeCard.blockedByLine(it, integration, l10n) },
                         now = now,
                         mergeJob = mergeJob,
-                        mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed, l10n = l10n) }
+                        mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed, l10n = l10n,
+                            reader = LocalAccounts.current.reader) }
                             ?.firstOrNull { it.jobId == mergeJob?.text("jobId") }?.detail,
                         jobCount = (integration?.number("integratingCount") ?: 0) + (integration?.number("queuedCount") ?: 0),
                         abandon = { jobId -> landingDoor { projects.abandonJob(projectId, jobId) } },
@@ -765,6 +771,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                             now = now,
                             hasCoordinator = project?.text("coordinatorSessionId") != null,
                             loadEvidence = projects::evidencePicture,
+                            readLog = projects::landingLog,
                             compact = true,
                             callLabel = false,
                             review = landingReviewContext(projects, projectId, project, state.openItems, l10n) {
@@ -842,7 +849,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
 /** The progress card (iOS `progressCard`): the mini bar and "done/total done · running" — "Not started · N tasks" for a project
  * nobody has started — then the start. The landing left it on 2026-10-11 for a card of its own under it. */
 @Composable
-private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, state: ProjectSessionsState, openStart: (StartSheet) -> Unit) {
+private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, state: ProjectSessionsState, now: Instant, openStart: (StartSheet) -> Unit,
+    resume: (String, ProjectPause) -> Job) {
     val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).background(muted.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
@@ -851,7 +859,7 @@ private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, 
         val running = members.count { it.isRunning() }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (counts != null) {
-                ProjectProgressBar(counts, running, Modifier.width(66.dp))
+                ProjectProgressBar(counts, running, Modifier.width(66.dp), ProjectPause.of(project).paused)
                 val notStarted = project.text("status") == "OPEN" && ProjectDoc.started(project) == false
                 Text(if (notStarted) SessionProjectCopy.pageNotStarted(counts.total, l10n) else SessionProjectCopy.pageProgress(counts.done, counts.total, running, l10n),
                     Modifier.testTag("project-sessions-progress-line"), style = MaterialTheme.typography.labelMedium, color = muted)
@@ -859,6 +867,38 @@ private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, 
                 Modifier.testTag("project-sessions-progress-line"), style = MaterialTheme.typography.labelMedium, color = muted)
         }
         project?.let { StartProjectCopy.pageRow(it.text("status") ?: "UNKNOWN", ProjectDoc.started(it), state.openItems) }?.let { StartLine(it, state.integration, openStart) }
+        PausedLine(project, now, resume)
+    }
+}
+
+/** A paused project's line and its Resume, under the progress line where the start sits while nobody has started it (iOS
+ * `pausedLine`, web `SessionProjectPausedRow`): the row's own words and call. */
+@Composable
+private fun PausedLine(project: JsonObject?, now: Instant, resume: (String, ProjectPause) -> Job) {
+    val l10n = LocalOrbitL10n.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val scope = rememberCoroutineScope()
+    var resuming by remember { mutableStateOf(false) }
+    val pause = ProjectPause.of(project)
+    val line = pause.line(project?.obj("buckets")?.number("running") ?: 0, now, l10n) ?: return
+    // A limit pause whose episode the server did not name, and no pause of the owner's: nothing here lifts it.
+    if (pause.fuseEpisodeId == null && pause.pausedAt == null) return
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).testTag("project-sessions-paused"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(painterResource(R.drawable.ic_pause), null, Modifier.size(11.dp), tint = muted)
+                Text(line.text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+            // A daily-limit pause stops the coordinator only, so it does not claim this.
+            if (!pause.fusePaused) Text(ProjectPauseCopy.pausedDetail(0, l10n), Modifier.padding(start = 15.dp),
+                style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        Button(onClick = {
+            resuming = true
+            scope.launch { try { resume(project?.text("title").orEmpty(), pause).join() } finally { resuming = false } }
+        }, enabled = !resuming, modifier = Modifier.fillMaxWidth().testTag("project-sessions-resume")) {
+            Text(ProjectPauseCopy.resume(l10n), fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -882,7 +922,7 @@ private fun StartLine(row: StartProjectCopy.PageRow, integration: JsonObject?, o
                     }
                     // Directly into the main branch the start card opens with, off the integration read the landing line holds.
                     row.row.obj("startRequest")?.obj("settings")?.let {
-                        Text(SessionProjectCopy.startSuggestion(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), integration), l10n), Modifier.padding(start = 15.dp),
+                        Text(SessionProjectCopy.startSuggestion(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), integration), l10n, RunSettings.folderNotGit(integration)), Modifier.padding(start = 15.dp),
                             style = MaterialTheme.typography.labelMedium, color = muted)
                     }
                 }

@@ -123,7 +123,7 @@ beforeEach(() => {
       return settingsRequest({ state: 'DONE', resolvedAt: new Date(NOW).toISOString(), resolvedByUserId: 'me' });
     }
     if (path.endsWith('/decline')) {
-      return settingsRequest({ state: 'DECLINED', resolutionNote: (init?.body as { reason: string }).reason });
+      return settingsRequest({ state: 'DECLINED', resolvedByUserId: 'me', resolutionNote: (init?.body as { reason: string }).reason });
     }
     if (path === '/users/me/preferences') {
       me = { ...me, preferences: { ...(me.preferences as object), ...(init?.body as object) }, changedBy: {} };
@@ -166,6 +166,22 @@ describe('the SETTINGS_CHANGE card', () => {
     expect(words(card.querySelector('.settings-change-foot'))).toBe('Only these change. You can change them back in Settings.');
   });
 
+  it('names the key, engine and model of a change to the DingTalk bot, and no page', async () => {
+    const to = { engine: 'claude', provider: 'gateway', model: 'glm-5.3', label: 'Company gateway · Claude Code' };
+    const request = (from: unknown, next: unknown) => settingsRequest({
+      title: 'Change 1 setting?', payload: { changes: [{ key: 'dingtalkSessionModel', from, to: next, tier: 2 }] },
+    });
+    await mount(<OwnerRequestCard request={request(null, to)} now={NOW} />);
+    expect(words(host.querySelector('.settings-change-row'))).toBe(
+      "Model for the DingTalk bot's new sessions Same as the workspace → Company gateway · Claude Code · glm-5.3 Applies to new sessions only.",
+    );
+    expect(host.querySelector('.settings-change-path')).toBeNull();
+    await act(async () => root!.unmount());
+    host.remove();
+    await mount(<OwnerRequestCard request={request(to, { ...to, model: null })} now={NOW} />);
+    expect(words(host.querySelector('.settings-change-to'))).toBe('Company gateway · Claude Code · Default model');
+  });
+
   it('offers Save changes (Enter) and 💬 Chat about this, and never Always allow', async () => {
     await mount(<OwnerRequestCard request={settingsRequest()} now={NOW} />);
     expect(buttons()).toEqual(['Save changes Enter', '💬 Chat about this']);
@@ -192,12 +208,12 @@ describe('the SETTINGS_CHANGE card', () => {
     ]);
   });
 
-  it('Save changes posts apply-settings and folds to "✓ Changed 2 settings · Undo"; Undo restores each from', async () => {
+  it('Save changes posts apply-settings and folds to "✓ Changed 2 settings · by you · Undo"; Undo restores each from', async () => {
     await mount(<OwnerRequestCard request={settingsRequest()} now={NOW} />);
     await press(button('Save changes'));
     expect(writes).toEqual([{ path: `/owner-requests/${REQUEST_ID}/apply-settings`, method: 'POST', body: undefined }]);
     const folded = host.querySelector('.settings-change-folded.is-done')!;
-    expect(words(folded)).toBe('✓ Changed 2 settings · Undo View details');
+    expect(words(folded)).toBe('✓ Changed 2 settings · by you · Undo View details');
     expect(host.querySelector('.approval-card')).toBeNull();
 
     await press(button('Undo'));
@@ -206,7 +222,7 @@ describe('the SETTINGS_CHANGE card', () => {
       method: 'PATCH',
       body: { translationEnabled: false, translationLanguage: 'en' },
     });
-    expect(words(host.querySelector('.settings-change-folded'))).toBe('✓ Changed 2 settings · Undone View details');
+    expect(words(host.querySelector('.settings-change-folded'))).toBe('✓ Changed 2 settings · by you · Undone View details');
   });
 
   it('Enter saves the card', async () => {
@@ -233,7 +249,7 @@ describe('the SETTINGS_CHANGE card', () => {
       method: 'POST',
       body: { reason: 'Only the replies, not my messages.' },
     }]);
-    expect(words(host.querySelector('.settings-change-folded.is-declined'))).toBe('Declined View details');
+    expect(words(host.querySelector('.settings-change-folded.is-declined'))).toBe('Declined · by you View details');
   });
 
   it('a 409 SETTINGS_STALE folds the card to "This setting changed since it was proposed."', async () => {
@@ -255,20 +271,20 @@ describe('the SETTINGS_CHANGE card', () => {
   it('an answered card read back from the server is drawn folded, here and in the inbox summary', async () => {
     await mount(
       <>
-        <OwnerRequestCard request={settingsRequest({ state: 'DONE' })} now={NOW} />
-        <OwnerRequestResolved request={settingsRequest({ id: 'other', state: 'DECLINED' })} now={NOW} />
+        <OwnerRequestCard request={settingsRequest({ state: 'DONE', resolvedByUserId: 'me' })} now={NOW} />
+        <OwnerRequestResolved request={settingsRequest({ id: 'other', state: 'DECLINED', resolvedByUserId: 'me' })} now={NOW} />
       </>,
     );
     expect([...host.querySelectorAll('.settings-change-folded')].map(words)).toEqual([
-      '✓ Changed 2 settings · Undo View details',
-      'Declined View details',
+      '✓ Changed 2 settings · by you · Undo View details',
+      'Declined · by you View details',
     ]);
   });
 
   it('a saved card offers no Undo once the owner has changed those settings again', async () => {
     me = { ...me, changedBy: {} };
-    await mount(<OwnerRequestCard request={settingsRequest({ state: 'DONE' })} now={NOW} />);
-    expect(words(host.querySelector('.settings-change-folded'))).toBe('✓ Changed 2 settings View details');
+    await mount(<OwnerRequestCard request={settingsRequest({ state: 'DONE', resolvedByUserId: 'me' })} now={NOW} />);
+    expect(words(host.querySelector('.settings-change-folded'))).toBe('✓ Changed 2 settings · by you View details');
   });
 
   it.each(['DONE', 'DECLINED'] as const)('a %s card still says which settings and why, once opened', async (state) => {

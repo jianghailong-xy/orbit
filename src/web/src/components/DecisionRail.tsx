@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { t as englishT, type createTranslator, type EvidenceTranslation, type ProjectOpenItemRow } from '@orbit/shared';
+import { t as englishT, type createTranslator, type EvidenceGapClause, type EvidenceTranslation, type ProjectOpenItemRow } from '@orbit/shared';
 import type { SettlementQuestion } from '../lib/projectStart';
 import type { PendingCriteriaDecisionQueue, PendingCriteriaDecisionRow } from './CriteriaDecisionCard';
 import type { EvidenceTestReport } from '../lib/evidenceFiles';
@@ -194,6 +194,9 @@ export interface PendingDecisionRow {
   ageSeconds: number;
   claim: string;
   gaps: string[];
+  /** Which gaps leave a clause of the standard unproven, and the follow-up task for each
+   *  (`EvidenceGapClause`). Absent from an older server. */
+  gapClauses?: EvidenceGapClause[];
   citations: PendingDecisionCitation[];
   decidability: PendingDecisionDecidability;
   independence: PendingDecisionIndependence;
@@ -252,6 +255,8 @@ export interface RecordedDecisionRow {
   decidedAt: string;
   /** USER when the owner pressed the card; AGENT when a run of this session called the door. */
   decidedByType: string;
+  /** Who that was, under USER. */
+  decidedById?: string | null;
 }
 
 /** The strip's own name, for the reader of a screen reader and for a test asking "is it there". */

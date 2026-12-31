@@ -318,6 +318,8 @@ public struct RecordedEvidenceDecision: Codable, Equatable, Sendable, Identifiab
     /// Whether the version it answered cites a file: what its receipt goes by to offer that version's
     /// files. A server older than this field offers none, so nil reads as no.
     public let citesFiles: Bool?
+    /// Who decided, for `USER`.
+    public var decidedById: String? = nil
 
     public init(taskId: String, title: String, projectId: String?, evidenceRevision: String,
                 decision: EvidenceDecisionAnswer, note: String?, decidedAt: String,
@@ -901,11 +903,13 @@ public enum EvidenceDecisions {
     public static let receiptUnread = en.receiptUnread
     public static let receiptProvenance = "ORBIT"
 
-    /// Which version, and whether the owner or a run of the session answered it.
-    public static func receiptMeta(_ decided: RecordedEvidenceDecision, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    /// Which version, and which person or a run of the session answered it.
+    public static func receiptMeta(_ decided: RecordedEvidenceDecision, l10n: OrbitL10n = OrbitL10n(.en),
+                                   reader: TeamAccounts.Reader? = nil) -> String {
         let words = Words(l10n)
-        let byWho = l10n.t(decided.recordedByAgent ? OrbitL10n.Projects.evidenceReceiptByAgent
-                                                   : OrbitL10n.Projects.evidenceReceiptByYou)
+        let byWho = decided.recordedByAgent ? l10n.t(OrbitL10n.Projects.evidenceReceiptByAgent)
+            : l10n.decided(OrbitL10n.Projects.evidenceReceiptByYou, OrbitL10n.Projects.evidenceReceiptByMember,
+                           by: reader?.decidedBy(decided.decidedById, l10n: l10n))
         return "· \(words.rev(decided.evidenceRevision)) · \(byWho)"
     }
 

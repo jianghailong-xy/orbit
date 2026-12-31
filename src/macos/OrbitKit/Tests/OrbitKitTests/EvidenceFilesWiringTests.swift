@@ -120,14 +120,24 @@ final class EvidenceFilesWiringTests: XCTestCase, WiringTestCase {
                        "a picture is read past the bitmap test, through `evidencePicture`")
     }
 
-    /// A press on a tile: a picture opens the viewer, any other file with bytes is saved, one with no
-    /// bytes does neither.
+    /// A press on a tile: a picture opens the viewer, a Markdown file its reader, any other file with bytes
+    /// is saved, one with no bytes does none of these.
     func testAPressOnATile() throws {
         let views = try repoSource(Self.viewsPath)
         let tile = try section(views, from: "let picture = EvidenceFiles.isPicture(file) && !store.isNotPicture(file.id)",
                                to: "// MARK: - the viewer")
         XCTAssertLessThan(try offset(of: "if EvidenceFiles.isGone(file) {", in: tile), try offset(of: "Button {", in: tile))
-        XCTAssertTrue(tile.contains("if picture { onView(file) } else { onSave(file) }"))
+        XCTAssertTrue(tile.contains("if picture { onView(file) } else if markdown { onRead(file) } else { onSave(file) }"))
+    }
+
+    /// Only Markdown reaches a reader, as Markdown: neither reader is ever handed another kind here.
+    func testOnlyMarkdownReachesTheReader() throws {
+        let views = try repoSource(Self.viewsPath)
+        XCTAssertTrue(views.contains("let markdown = EvidenceFiles.isMarkdown(file)"))
+        XCTAssertTrue(views.contains("source: .attachment(id: file.id), kind: .markdown)"))
+        XCTAssertTrue(views.contains("let preview = TextFilePreview(data: data, fileName: name), preview.isMarkdown"))
+        XCTAssertTrue(views.contains(".textFilePreview($reading, app: app)"))
+        XCTAssertTrue(views.contains(".sheet(item: $reading) { FilePreviewDialogSheet(file: $0) }"))
     }
 
     /// A row's tiles start level, though a picture has no caption and a file beside it does.

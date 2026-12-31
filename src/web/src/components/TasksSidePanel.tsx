@@ -6,6 +6,7 @@ import {
   CheckOutlined,
   ClockCircleOutlined,
   CloudOutlined,
+  DatabaseOutlined,
   DesktopOutlined,
   DownloadOutlined,
   ExclamationCircleFilled,
@@ -17,7 +18,6 @@ import {
   MenuUnfoldOutlined,
   MoonOutlined,
   MoreOutlined,
-  OrderedListOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   SettingOutlined,
@@ -43,7 +43,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type {
@@ -52,6 +52,7 @@ import type {
   RunnerAccountRemoveState,
   RunnerBetaHeld,
   RunnerClaudeAccountSwapState,
+  RunnerMemberLogin,
   RunnerEngineHealth,
   RunnerEngineUpdateDismissals,
   RunnerAgentFix,
@@ -73,6 +74,7 @@ import { WebPushOffer } from './WebPushOffer';
 import { useDriveEnabled } from '../lib/driveSwitch';
 import { SIDEBAR_WIDTH_KEY, DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH } from '../lib/sidebarWidth';
 import { managedFirst, managedRowOf, useManagedRunner, useManagedRunnerId } from '../lib/managedRunner';
+import { machineHolder, type TeamPerson } from '../lib/teamMachines';
 import { routeId, encodeId } from '../lib/idCodec';
 import { setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
 import { SharedWithMeGroup } from './SharedWithMe';
@@ -117,7 +119,14 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
-import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
+import { feedbackUnreadCount, feedbackUnreadQuery } from '../lib/help/helpAsk';
+import { userFeedbackListQuery } from '../lib/help/userFeedback';
+import { availableResourcePages } from '../pages/settings/settingsIndex';
+import { RESOURCE_ICONS } from './settings/resourceIcons';
+import { useManagesAccount, useTeam } from '../lib/accounts';
+import { useTeamSetup } from '../lib/teamSetup';
+import { AccountMark, teamVars } from './accounts/AccountMark';
+import { useAccountSwitcher } from './accounts/AccountSwitcher';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -170,7 +179,7 @@ export function handleProjectsShortcut(
 interface TopNavItem {
   key: string;
   icon: ReactNode;
-  labelKey: 'common.navProjects' | 'common.navTasks' | 'common.navScheduled' | 'common.navWiki' | 'common.navDrive';
+  labelKey: 'common.navProjects' | 'common.navTasks' | 'common.navScheduled' | 'common.navWiki' | 'common.navDrive' | 'settings.teamStartNav';
   shortcut?: string;
 }
 
@@ -198,6 +207,9 @@ const TOP: TopNavItem[] = [
   // shortcut: nothing in Files waits on the owner. Its Trash and earlier versions are reached from inside it.
   { key: 'drive', icon: <SidebarNavIcon name="files" />, labelKey: 'common.navDrive' },
 ];
+
+/** Above the rest for a team's owners and admins, until the team is set up (lib/teamSetup). */
+const GET_STARTED: TopNavItem = { key: 'get-started', icon: <SidebarNavIcon name="getStarted" />, labelKey: 'settings.teamStartNav' };
 
 // Whether the user collapsed the panel to its icon rail; persisted like the width.
 const SIDEBAR_COLLAPSED_KEY = 'orbit:sidebar-collapsed';
@@ -341,6 +353,13 @@ export interface Runner {
    *  (docs/claude-region-check-contract.md §6). null/undefined for a runner that does not check, one
    *  no check has decided yet, or an older control plane: never gated, drawn as before. */
   region?: RunnerRegionView | null;
+  /** What the runner's page says where other members' agents run on the machine too; null where only its person's do.
+   *  Absent from an older server. */
+  sharedNotice?: string | null;
+  /** The member a team's Cloud Machine is assigned to, null while it is nobody's. Absent on every other runner. */
+  assignedTo?: TeamPerson | null;
+  /** The sign-ins members have on a team's runner, for its owners and admins alone. */
+  memberLogins?: RunnerMemberLogin[];
 }
 
 interface Workspace {
@@ -428,6 +447,15 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const avatar = useQuery(avatarQuery(me.data?.avatarUpdatedAt));
   const { mode, setMode } = useThemeMode();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  // The reports nobody has answered yet, as Admin's own User feedback row counts them: the avatar's blue dot, and the
+  // number on the menu's Admin row. No control-plane event announces a report, so it is polled, and read as the menu opens.
+  const isAdmin = me.data?.role === 'ADMIN';
+  const feedbackReports = useInfiniteQuery({
+    ...userFeedbackListQuery('new'),
+    enabled: isAdmin,
+    refetchInterval: 5 * 60_000,
+  });
+  const unansweredFeedback = feedbackReports.data?.pages[0].counts.new;
   // The Wiki's amber count: what waits on the owner across every space — the proposals in Review and
   // what each plan waits for (design §12.3.3) — the number the Wiki head's Activity badge shows, from the
   // same function. Its own key root, so the control plane's `wiki.changed` refresh reaches it and nothing
@@ -438,7 +466,16 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // an entry that led to a refusal would be worse than none.
   // Nor a Files row on a server without Drive (ORBIT_DRIVE_ENABLED), nor while that is still being read.
   const drive = useDriveEnabled();
-  const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));
+  const teamUnfinished = useTeamSetup()?.unfinished === true;
+  const topItems = [
+    ...(teamUnfinished ? [GET_STARTED] : []),
+    ...TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled)),
+  ];
+  const resourcePages = availableResourcePages({
+    drive: drive.enabled,
+    sandboxes: me.data?.sandboxesAvailable === true,
+    services: me.data?.servicesAvailable === true,
+  });
 
   // The open workspace comes from /workspaces/<id>; behind a /sessions/<id> link, resolve
   // it from that session so its row highlights there too. The session query reuses
@@ -453,6 +490,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const settingUpRunnerId = routeId(useMatch('/runners/:id/new')?.params.id);
   const sessionId = routeId(useMatch('/sessions/:id')?.params.id);
   const narrow = useIsMobile();
+  const team = useTeam();
+  const manages = useManagesAccount();
+  const switcher = useAccountSwitcher(onNavigate);
   const sessionQ = useQuery({
     ...sessionQuery(sessionId),
     // Keep the previous session's data while the next one loads so activeWorkspaceId
@@ -577,6 +617,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // The guide's panel (lib/guide): its ✦ entrance sits in the footer below, beside the avatar.
   const { open: guideOpen, toggleGuide } = useGuide();
   const guideAvailable = useGuideAvailable();
+  const guideUnread = feedbackUnreadCount(useQuery({ ...feedbackUnreadQuery(), enabled: guideAvailable }).data);
+  const guideLabel = guideUnread > 0 ? t('common.guideTitleUnread', { count: guideUnread }) : t('common.guideTitle');
   const toggleCollapsed = useCallback(() => {
     if (folded && !kept) {
       setUnfolded((u) => !u);
@@ -645,10 +687,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const orderedWorkspaces = useMemo(() => orderWorkspaces(workspaces.data ?? []), [workspaces.data]);
   // The online machines no workspace is on yet, each a row after the workspaces that opens its new
   // session page, where its setup card is (board rule 9). Not before the list is known: every machine
-  // would read as bare until it lands.
+  // would read as bare until it lands. In a team, only for who may make a workspace: its owners and admins.
   const bareMachines = useMemo(
-    () => (workspaces.isSuccess ? machinesToSetUp(runners.data ?? [], workspaces.data, accountManaged?.status) : []),
-    [runners.data, workspaces.data, workspaces.isSuccess, accountManaged],
+    () => (manages && workspaces.isSuccess ? machinesToSetUp(runners.data ?? [], workspaces.data, accountManaged?.status) : []),
+    [manages, runners.data, workspaces.data, workspaces.isSuccess, accountManaged],
   );
 
   // Each drop is saved at once, the machine cards' way: the rows (and their ⌘N) move immediately,
@@ -910,7 +952,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   return (
     <aside
       className={`app-nav${open ? ' open' : ''}${collapsed ? ' collapsed' : ''}${resizing ? ' resizing' : ''}`}
-      style={{ width: collapsed ? undefined : sidebarWidth }}
+      data-team={team ? '' : undefined}
+      style={{ ...teamVars(team), width: collapsed ? undefined : sidebarWidth }}
     >
       <div className="tp-brand">
         <span className="tp-brand-logo">
@@ -1224,7 +1267,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           side="top"
           align="start"
           open={accountMenuOpen}
-          onOpenChange={setAccountMenuOpen}
+          onOpenChange={(next) => {
+            setAccountMenuOpen(next);
+            if (next && isAdmin) void feedbackReports.refetch();
+          }}
           popupClassName="tp-account-menu"
           items={[
             {
@@ -1251,6 +1297,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               onSelect: () => navigate('/settings/profile'),
             },
             { type: 'separator', key: 'identity' },
+            ...switcher.items,
             {
               key: 'appearance',
               icon: <BgColorsOutlined />,
@@ -1291,9 +1338,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               popupClassName: 'tp-account-submenu',
             },
             // Every machine, a level down with its state, as Settings lists them: there is no one Machines page to
-            // open, so the row picks one. With none yet it is the way to add the first.
-            machineList.length > 0
-              ? {
+            // open, so the row picks one. With none yet it is the way to add the
+            // first, for whoever may add one.
+            ...(machineList.length > 0
+              ? [{
                   key: 'machines',
                   icon: <DesktopOutlined />,
                   label: (
@@ -1313,6 +1361,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                       const ready = managedRow ? managedRow.tone === 'ready' : runner.online;
                       // Orbit Cloud, pinned first with its blue cloud icon, no divider before your own machines.
                       const cloud = index === 0 && !!managedRunnerId && routeId(runner.id) === routeId(managedRunnerId);
+                      const holder = machineHolder(runner);
                       return {
                         key: `machine-${runner.id}`,
                         textValue: machineName(runner, managedRunnerId, t),
@@ -1336,32 +1385,36 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                                 {machineName(runner, managedRunnerId, t)}
                               </span>
                             )}
-                            {!ready && (
-                              <span className="tp-account-current-theme">{managedRow?.label ?? t('common.offline')}</span>
+                            {(!ready || holder) && (
+                              <span className="tp-account-current-theme">
+                                {holder ? [holder, ready ? null : managedRow?.label ?? t('common.offline')].filter(Boolean).join(' · ') : managedRow?.label ?? t('common.offline')}
+                              </span>
                             )}
                           </span>
                         ),
                         onSelect: () => navigate(`/settings/machines/${encodeId(runner.id)}`),
                       };
                     }),
-                    { type: 'separator' as const, key: 'machines-add-separator' },
-                    {
-                      key: 'machines-add',
-                      // Its + leads, in the machines' icon column, so the words start where their names do; the end column
-                      // is the machines' state alone (docs/mocks/machine-menu-icons/02-add-machine-align, A).
-                      textValue: t('settings.addMachine'),
-                      label: (
-                        <span className="tp-account-machine-os">
-                          <PlusOutlined aria-hidden />
-                          {t('settings.addMachine')}
-                        </span>
-                      ),
-                      onSelect: () => navigate('/settings/machines/new'),
-                    },
+                    ...(manages ? [
+                      { type: 'separator' as const, key: 'machines-add-separator' },
+                      {
+                        key: 'machines-add',
+                        // Its + leads, in the machines' icon column, so the words start where their names do; the end column
+                        // is the machines' state alone (docs/mocks/machine-menu-icons/02-add-machine-align, A).
+                        textValue: t('settings.addMachine'),
+                        label: (
+                          <span className="tp-account-machine-os">
+                            <PlusOutlined aria-hidden />
+                            {t('settings.addMachine')}
+                          </span>
+                        ),
+                        onSelect: () => navigate('/settings/machines/new'),
+                      },
+                    ] : []),
                   ],
                   popupClassName: 'tp-account-submenu',
-                }
-              : {
+                }]
+              : manages ? [{
                   key: 'machines',
                   icon: <DesktopOutlined />,
                   label: (
@@ -1371,31 +1424,29 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     </span>
                   ),
                   onSelect: () => navigate('/settings/machines/new'),
-                },
-            // Model routing, one step from anywhere: its end column says how routing runs now, Off or the Optimize For
-            // it routes by (absent means on, and Balance).
-            {
-              key: 'model-routing',
-              icon: <OrderedListOutlined />,
-              textValue: t(MODEL_ROUTING_PAGE.labelKey),
-              label: (
-                <span className="tp-account-appearance-label">
-                  <span>{t(MODEL_ROUTING_PAGE.labelKey)}</span>
-                  <span className="tp-account-current-theme">
-                    {me.data?.preferences?.modelRouting === false
-                      ? t('common.off')
-                      : t(
-                          me.data?.preferences?.optimizeFor === 'cost'
-                            ? 'settings.optimizeCost'
-                            : me.data?.preferences?.optimizeFor === 'intelligence'
-                              ? 'settings.optimizeIntelligence'
-                              : 'settings.optimizeBalance',
-                        )}
-                  </span>
-                </span>
-              ),
-              onSelect: () => navigate(MODEL_ROUTING_PAGE.path),
-            },
+                }] : []),
+            // Settings' Resources pages, a level down (docs/mocks/account-menu-resources, A). No row where the server has none.
+            ...(resourcePages.length > 0
+              ? [
+                  {
+                    key: 'resources',
+                    icon: <DatabaseOutlined />,
+                    label: t('settings.groupResources'),
+                    children: resourcePages.map((page) => ({
+                      key: page.path,
+                      textValue: t(page.labelKey),
+                      label: (
+                        <span className="tp-account-machine-os">
+                          {RESOURCE_ICONS[page.path]}
+                          {t(page.labelKey)}
+                        </span>
+                      ),
+                      onSelect: () => navigate(page.path),
+                    })),
+                    popupClassName: 'tp-account-submenu',
+                  },
+                ]
+              : []),
             // Native client downloads (Mac, iPhone/iPad, Android), one click from the account menu.
             {
               key: 'download-apps',
@@ -1419,12 +1470,18 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             // User management, for admins only. It opens a settings page as the row above does, so
             // it sits in that row's group. The menu opens from the collapsed rail's avatar too, so
             // Admin stays reachable with the panel collapsed.
-            ...(me.data?.role === 'ADMIN'
+            ...(isAdmin
               ? [
                   {
                     key: 'admin',
                     icon: <TeamOutlined />,
-                    label: t('common.navAdmin'),
+                    textValue: t('common.navAdmin'),
+                    label: (
+                      <span className="tp-account-appearance-label">
+                        <span>{t('common.navAdmin')}</span>
+                        {unansweredFeedback ? <span className="settings-nav-count">{unansweredFeedback}</span> : null}
+                      </span>
+                    ),
                     onSelect: () => navigate('/admin'),
                   },
                 ]
@@ -1442,28 +1499,37 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             <button
               type="button"
               className={`tp-user-trigger ${accountMenuOpen ? 'open' : ''}`}
-              aria-label={t('common.accountMenu', { name: me.data?.name || me.data?.email || t('settings.groupProfile') })}
+              aria-label={`${t('common.accountMenu', { name: team?.name || me.data?.name || me.data?.email || t('settings.groupProfile') })}${switcher.waitingElsewhere ? '. Something is waiting on you in another account' : switcher.waitingHere ? '. Something is waiting on you' : ''}${unansweredFeedback ? `. ${t('admin.navUserFeedback')}: ${unansweredFeedback}` : ''}`}
             >
-              <Avatar
-                size={32}
-                src={avatar.data}
-                icon={<UserOutlined />}
-                style={{ background: 'var(--brand)', flex: 'none' }}
-              />
-              {me.data && (
-                <span className="tp-user-name">{me.data.name || me.data.email}</span>
+              {/* Whose account this is: the person in their own, the team while in one (docs/mocks/team-accounts 1). */}
+              <span className="tp-user-mark">
+                {team ? (
+                  <AccountMark account={team} size={32} />
+                ) : (
+                  <Avatar
+                    size={32}
+                    src={avatar.data}
+                    icon={<UserOutlined />}
+                    style={{ background: 'var(--brand)', flex: 'none' }}
+                  />
+                )}
+                {unansweredFeedback ? <span className="tp-user-feedback-dot" aria-hidden /> : null}
+              </span>
+              {(team || me.data) && (
+                <span className="tp-user-name">{team?.name || me.data?.name || me.data?.email}</span>
               )}
+              {(switcher.waitingElsewhere || switcher.waitingHere) && <span className="account-dot" data-elsewhere="" aria-hidden />}
             </button>
           }
         />
         {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
-            closing the guide's own panel. On the collapsed rail it stacks under the avatar. Not drawn on a server
+            closing the guide's own panel. On the collapsed rail it stacks above the avatar. Not drawn on a server
             with no guide (no DeepSeek key, lib/guideSwitch). */}
-        {guideAvailable && <Tooltip content={t('common.guideTitle')}>
+        {guideAvailable && <Tooltip content={guideLabel}>
           <button
             type="button"
             className={`tp-guide${guideOpen ? ' active' : ''}`}
-            aria-label={t('common.guideTitle')}
+            aria-label={guideLabel}
             aria-pressed={guideOpen}
             onClick={() => {
               toggleGuide();
@@ -1471,6 +1537,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             }}
           >
             <span aria-hidden>✦</span>
+            {guideUnread > 0 && <span className="tp-guide-unread" aria-hidden />}
           </button>
         </Tooltip>}
       </div>

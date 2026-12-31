@@ -2,6 +2,7 @@ import { INTEGRATION_CLAIM_STALE_MS, LANDING_STEP_SANDBOX_CAPABILITY } from '@or
 import { Prisma } from '@prisma/client';
 
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
+import { onlyPersonSql, runnersTakingSql, runnerWorksForSql } from '../runners/added-runner';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { canonicalRepoUrlSql } from './project-criterion-landing';
 import {
@@ -15,8 +16,8 @@ import {
  *
  * A job runs on its source session's runner, in that session's checkout: a landing reads the work the session left
  * there. PREPARE_CANDIDATE and LAND_CANDIDATE on a REMOTE codebase read nothing local — they fetch the refs they work
- * from and push the ones they write — so any other runner of the job's owner with a ready checkout of the repository
- * may run them too. Pinned like the rest, a candidate whose coordinator's runner is offline would hold its repository's
+ * from and push the ones they write — so any other runner that takes the job (`jobRunnersSql`) with a ready checkout of
+ * the repository may run them too. Pinned like the rest, a candidate whose coordinator's runner is offline would hold its repository's
  * line against every candidate behind it.
  *
  * The claim (runner-api/integration-job-relay.ts), the runners a new job wakes, what keeps a linked runner reconciling
@@ -83,6 +84,14 @@ export function jobCheckoutSql(runnerId: Prisma.Sql, job: string, codebase: stri
     )`;
 }
 
+/**
+ * The runners that take the job: its account's own, and a member's own one added to that team, which until it is open
+ * takes only what its person asked for and still answers for (runners/added-runner.ts).
+ */
+export function jobRunnersSql(job: string, session: string): Prisma.Sql {
+  return runnersTakingSql(Prisma.sql`${Prisma.raw(job)}."owner_id"`, onlyPersonSql(Prisma.raw(session)));
+}
+
 /** Whether the source session's own runner would claim a candidate job now, a fast-lane slot of it being free. */
 export function sourceRunnerFreeSql(session: string): Prisma.Sql {
   return Prisma.sql`EXISTS (
@@ -91,6 +100,7 @@ export function sourceRunnerFreeSql(session: string): Prisma.Sql {
         JOIN "runner" source_runner ON source_runner."id" = source_machine."runner_id"
        WHERE source_machine."id" = ${sessionWorkspaceMachineIdSql(Prisma.raw(session))}
          AND ${runnerClaimsJobsSql('source_runner')}
+         AND ${runnerWorksForSql(Prisma.sql`source_runner."id"`, session)}
          AND (SELECT count(*)
                 FROM "project_integration_job" busy
                WHERE busy."runner_id" = source_runner."id"
@@ -106,7 +116,7 @@ export function otherRunnerClaimsJobSql(job: string, codebase: string, session: 
       SELECT 1
         FROM "runner" other_runner
        CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`other_runner."id"`, job, codebase, session)} other_checkout
-       WHERE other_runner."owner_id" = ${Prisma.raw(job)}."owner_id"
+       WHERE other_runner."id" IN ${jobRunnersSql(job, session)}
          AND NOT other_checkout."own"
          AND ${runnerClaimsJobsSql('other_runner')}
          AND ${CANDIDATE_JOBS_CAPABILITY} = ANY(other_runner."capabilities"))`;
@@ -134,7 +144,7 @@ export async function runnersToWakeForJob(
       FROM "project_integration_job" j
       JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
       LEFT JOIN "session" s ON s."id" = j."session_id"
-      JOIN "runner" r ON r."owner_id" = j."owner_id"
+      JOIN "runner" r ON r."id" IN ${jobRunnersSql('j', 's')}
      CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`r."id"`, 'j', 'cb', 's')} checkout
      WHERE j."id" = ${jobId}::uuid
        AND (checkout."own"

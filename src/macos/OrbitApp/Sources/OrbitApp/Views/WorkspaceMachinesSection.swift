@@ -99,6 +99,9 @@ struct WorkspaceMachinesSection: View {
                         .foregroundStyle(status.tone == .error ? Color.red : status.tone == .off ? Color.secondary : Color.primary)
                 }
             }
+            if let assigned = runner.flatMap({ TeamMachines.listLine($0) }) {
+                Text(assigned).font(.orbitLabel).foregroundStyle(.secondary)
+            }
             if failed {
                 HStack {
                     Text(WorkspaceMachineRow.cloneFailure(machine.cloneError, l10n: l10n)).font(.orbitLabel).foregroundStyle(.red)
@@ -270,6 +273,9 @@ struct WorkspaceAttachSheet: View {
                         if let os = WorkspaceMachineRow.os(capabilities) {
                             Text(os).font(.orbitLabel).foregroundStyle(.secondary)
                         }
+                    }
+                    if let assigned = TeamMachines.listLine(runner) {
+                        Text(assigned).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
                     }
                     if !providers.isEmpty {
                         Text(providers.joined(separator: ", "))

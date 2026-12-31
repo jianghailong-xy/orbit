@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { isAccountEngine, type AccountEngine, type RunnerEngineHealth } from '@orbit/shared';
 import { ACCOUNT_ENGINES, engineKeepsAccounts } from '../common/runner-engines';
 import { turnStateFilter } from '../sessions/session-turn-state';
-import { ACCOUNT_CHOICE, accountsOn, type AccountRunner, type ActiveSessions } from './account';
+import { ACCOUNT_CHOICE, accountsOn, reportedAccount, type AccountRunner, type ActiveSessions } from './account';
 import { isBuiltinProvider } from './custom-provider';
 import { accountBeforeDispatch, runAccount, type AccountMove, type AccountWorkspace } from './plan-usage-accounts';
 import { recordedEngine } from './session-engine';
@@ -72,13 +72,10 @@ export async function activeSessionsOn(
     if (!runner || !isAccountEngine(engine) || !isBuiltinProvider(engine, session.providerBuiltin)) continue;
     if ((recordedEngine(session.engine) ?? engine) !== engine) continue;
     const column = ACCOUNT_CHOICE[engine];
-    const account = runAccount(
-      engine,
-      session.workspace?.env,
-      { [column]: session[column] ?? session.workspace?.[column] },
-      runner,
-      now,
-    );
+    const choice = session[column] ?? session.workspace?.[column];
+    // On a runner read for one member (loginsFor), a session that names none of their accounts is another's.
+    if (runner.noLoginFor && !reportedAccount(engine, choice, runner.engines)) continue;
+    const account = runAccount(engine, session.workspace?.env, { [column]: choice }, runner, now);
     const counts = counted.get(runner.id)![engine as AccountEngine]!;
     if (account) counts[account] = (counts[account] ?? 0) + 1;
   }

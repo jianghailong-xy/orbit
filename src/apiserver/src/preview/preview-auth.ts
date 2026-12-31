@@ -157,13 +157,36 @@ export function signPreviewTarget(key: Buffer, target: {
   return `${payload}.${mac}`;
 }
 
-export function stoppedPreviewHtml(sessionUrl: string): string {
+/** `startAgain`: the session lists the preview's sandbox, with its Start again button. */
+export function stoppedPreviewHtml(sessionUrl: string, startAgain: boolean): string {
   const href = escapeHtml(sessionUrl);
+  const how = startAgain
+    ? 'The sandbox is not running. Open its session in Orbit on the web, then choose Start again under Sandboxes.'
+    : 'It is not running. Ask an agent in Orbit to start it again.';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive"><title>Preview stopped · Orbit</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f5;color:#20211f;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:32rem;padding:3rem;text-align:center}h1{font-size:1.75rem;line-height:1.2}p{color:#62655f}a{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border-radius:.6rem;background:#20211f;color:#fff;text-decoration:none}</style>
-</head><body><main><h1>This preview is stopped</h1><p>The sandbox is not running. Open its Orbit session to start it again.</p><a href="${href}">Open the session</a></main></body></html>`;
+</head><body><main><h1>This preview is stopped</h1><p>${how}</p><a href="${href}">Open the session</a></main></body></html>`;
+}
+
+/** Shown before sign-in while a sandbox preview is queued, waking, connecting files or starting its app; reloads itself. */
+export function startingPreviewHtml(): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="3"><meta name="robots" content="noindex,nofollow,noarchive"><title>Preview starting · Orbit</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f5;color:#20211f;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:32rem;padding:3rem;text-align:center}h1{font-size:1.75rem;line-height:1.2}p{color:#62655f}</style>
+</head><body><main><h1>This preview is starting</h1><p>This page opens it when it is ready.</p></main></body></html>`;
+}
+
+/** Shown before sign-in when a sandbox preview could not start: names no reason, path or command. */
+export function failedPreviewHtml(sessionUrl: string): string {
+  const href = escapeHtml(sessionUrl);
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive"><title>Preview could not start · Orbit</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f5;color:#20211f;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:32rem;padding:3rem;text-align:center}h1{font-size:1.75rem;line-height:1.2}p{color:#62655f}a{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border-radius:.6rem;background:#20211f;color:#fff;text-decoration:none}</style>
+</head><body><main><h1>This preview could not start</h1><p>Open its session in Orbit to see why and try again.</p><a href="${href}">Open the session</a></main></body></html>`;
 }
 
 export function previewReportHtml(host: string): string {

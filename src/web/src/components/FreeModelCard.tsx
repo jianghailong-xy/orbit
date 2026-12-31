@@ -6,6 +6,7 @@ import {
 } from '../lib/freeModelTrial';
 import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
 import { Button } from './ui/Button';
+import { inAccount, useManagesAccount } from '../lib/accounts';
 import './FreeModelCard.css';
 
 /**
@@ -33,6 +34,7 @@ export function FreeModelCard({
   onConnecting?: (connecting: boolean) => void;
 }) {
   const { t } = useLocale();
+  const manages = useManagesAccount();
   const [connecting, setConnectingState] = useState(false);
   const [signingIn, setSigningIn] = useState<LoginEngine | null>(null);
   const setConnecting = (next: boolean) => {
@@ -90,10 +92,12 @@ export function FreeModelCard({
             </button>
           ))}
           {/* In a tab of its own, so the held message stays here; it runs once the key is seen. */}
-          <a className="fmc-option" href="/settings/providers/new" target="_blank" rel="noopener">
-            <span>{t('sessions.freeTrialAddKey')}</span>
-            <span className="fmc-option-meta">{t('sessions.freeTrialAddKeyMeta')}</span>
-          </a>
+          {manages && (
+            <a className="fmc-option" href={inAccount('/settings/providers/new')} target="_blank" rel="noopener">
+              <span>{t('sessions.freeTrialAddKey')}</span>
+              <span className="fmc-option-meta">{t('sessions.freeTrialAddKeyMeta')}</span>
+            </a>
+          )}
         </>
       )}
       <div className="fmc-buttons">

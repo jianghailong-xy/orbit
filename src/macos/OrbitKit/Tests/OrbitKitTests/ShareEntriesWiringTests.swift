@@ -176,6 +176,21 @@ final class ShareEntriesWiringTests: XCTestCase {
                        "macOS uses the web vector ⋯ while iOS keeps SF Symbol ellipsis")
     }
 
+    func testTheMacChatHeaderDrawsItsButtonsInTheSessionHeadersHand() throws {
+        let views = code(try appSource("Views/WikiChatViews.swift"))
+        let icon = try slice(views, from: "private struct WikiChatHeadIcon: View {", to: "\n}")
+        XCTAssertEqual(try branches(of: "SessionHeaderLineIcon(glyph: line)", in: views), ["os(macOS)"],
+                       "the Mac's header draws the vectors; an iPad keeps its system symbols")
+        XCTAssertTrue(icon.contains("private static let side: CGFloat = 30"))
+        XCTAssertTrue(icon.contains("private static let ink = WikiChatInk.text1"))
+        // A symbol with no vector would draw nothing on the Mac: every one a column's header names has its own.
+        let glyphs = code(try appSource("Views/SessionHeaderIcons.swift"))
+        for symbol in ["plus", "arrow.right", "xmark"] {
+            XCTAssertTrue(views.contains("headButton(\"\(symbol)\""), symbol)
+            XCTAssertTrue(glyphs.contains("= \"\(symbol)\""), symbol)
+        }
+    }
+
     func testTheIOSSessionMenuKeepsTrashAndPermanentDeletionSeparate() throws {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         // The menu's own items, up to the confirmation that hangs off it (iOS 26 anchors that panel

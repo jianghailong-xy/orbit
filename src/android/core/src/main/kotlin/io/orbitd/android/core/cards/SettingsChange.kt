@@ -88,6 +88,8 @@ object SettingsFromConversation {
         "coordinatorLivenessWindowSeconds" to Sessions.approvalSettingsLivenessWindow,
         "defaultModel" to Settings.providersDefaultModel, "defaultModels" to Sessions.approvalSettingsDefaultModels,
         "defaultEffort" to Sessions.approvalSettingsDefaultEffort,
+        // The DingTalk bot's own setting, not a preference.
+        "dingtalkSessionModel" to Sessions.approvalSettingsDingTalkModel,
     )
 
     /** Settings' route ids for the pages that hold rows (`SettingsScreen`). */
@@ -154,6 +156,11 @@ object SettingsFromConversation {
             "defaultModel" -> return value.str()?.takeIf { it.isNotEmpty() } ?: l10n.t(Common.none)
             "defaultModels" -> return (value as? JsonObject)?.takeIf { it.isNotEmpty() }
                 ?.let { models -> models.keys.sorted().joinToString(", ") { "$it: ${models[it]?.str().orEmpty()}" } } ?: l10n.t(Common.none)
+            // The server names the key or pool and the engine: `Company gateway · Claude Code`.
+            "dingtalkSessionModel" -> {
+                val label = (value as? JsonObject)?.get("label")?.str() ?: return l10n.t(Settings.dingtalkSessionModelWorkspace)
+                return "$label · ${value["model"]?.str() ?: l10n.t(Settings.providersDefaultModel)}"
+            }
             "subagentBlockedProviders" -> return (value as? JsonArray)?.mapNotNull { it.str() }?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: l10n.t(Common.none)
             "coordinatorLivenessWindowSeconds" -> (value as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.let { seconds ->
                 return when {

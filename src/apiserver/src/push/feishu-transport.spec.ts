@@ -22,7 +22,9 @@ import {
 } from './feishu-transport';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { PushService } from './push.service';
+import { FeishuChannel } from './feishu-chat-transport';
 import { releaseFactsOf } from '../common/session-release-shapes.fixture';
+import { serverTranslator } from '../common/server-locale';
 
 /** Neither APNs nor FCM: Feishu is the only channel. */
 const NO_DEVICES = { get: () => undefined } as unknown as ConfigService;
@@ -52,6 +54,7 @@ function fakeFeishu(prisma: unknown, target: FeishuTarget | null = TARGET) {
       posted.push({ spec, alert, card: alert ? renderFeishuCard(alert, { detail: t.detail, approvalsInFeishu: t.approvalsInFeishu, showOrbit: t.showOrbit, openUrl: spec.openUrl }) : null });
       return alert !== null;
     },
+    failureToldInChat: async () => false,
     joinApprovalStretch: async (_t: FeishuTarget, sessionId: string, approvalId: string) => {
       joined.push({ sessionId, approvalId });
     },
@@ -126,7 +129,7 @@ test('a settlement reaches Feishu: Finished / Failed, one card per settlement, a
           // The release facts its writer stores beside the status (plan step 4.8: the alert reads these).
           ...releaseFactsOf(status === RunStatus.FAILED ? 'failed' : 'finished work'),
           status, retryAt: null, completedAt: null, deletedAt: null,
-          error: 'provider error: overloaded', recapText: 'Tagged v1.2.3', owner: { preferences: prefs },
+          error: 'provider error: overloaded', recapText: 'Tagged v1.2.3', owner: { user: { preferences: prefs } },
         }),
       },
       conversationTurn: { findFirst: async () => ({ seq: 7 }) },
@@ -147,7 +150,7 @@ test('a settlement reaches Feishu: Finished / Failed, one card per settlement, a
     prefs = { notifySessionFinished: false };
     prisma.session.findUnique = async () => ({
       title: 'Ship the release', ownerId: OWNER, status, retryAt: null, completedAt: null, deletedAt: null,
-      error: null, recapText: null, owner: { preferences: prefs },
+      error: null, recapText: null, owner: { user: { preferences: prefs } },
     });
     await push.notifySessionSettled(sessionId);
     await push.feishuIdle();
@@ -291,7 +294,7 @@ test('every other kind reaches Feishu as its kind in words and its title', async
   assert.deepEqual(seen, [
     ['Mac mini', 'Engine signed out'],
     ['Mac mini', 'Claude is not available on this runner'],
-    ['Add the receipt', 'Problems found after you confirmed'],
+    ['Add the receipt', 'Problems found after this was confirmed'],
     ['Watch matched', 'Watch matched'],
     ['Nightly', 'Wakeup loop missed'],
     ['Nightly', 'Scheduled wakeup dropped'],
@@ -407,7 +410,7 @@ test('a transport that throws costs the devices nothing', async () => {
   const sessionId = randomUUID();
   const sent: string[] = [];
   const prisma = {
-    session: { findUnique: async () => ({ title: 'T', ownerId: OWNER, ...releaseFactsOf('finished work'), status: RunStatus.SUCCEEDED, retryAt: null, completedAt: null, deletedAt: null, error: null, recapText: null, owner: { preferences: {} } }) },
+    session: { findUnique: async () => ({ title: 'T', ownerId: OWNER, ...releaseFactsOf('finished work'), status: RunStatus.SUCCEEDED, retryAt: null, completedAt: null, deletedAt: null, error: null, recapText: null, owner: { user: { preferences: {} } } }) },
     conversationTurn: { findFirst: async () => { throw new Error('database gone'); } },
     deviceToken: { findMany: async () => [{ id: 'd', token: 'device', platform: 'ios', bundleId: 'io.orbitd.app', environment: 'sandbox', loginSessionId: null }] },
   };
@@ -544,4 +547,37 @@ test('an approval card of a session someone else started says who and where; the
 
   // A lookup that fails costs the card the line, not the card.
   assert.equal(await feishuStartedBy({ conversationTurn: { findFirst: async () => { throw new Error('gone'); } } } as never, TARGET, sessionId), null);
+});
+
+test('a failure the person reads in their own chat gets no card; in a team, only for whoever wrote there last', async () => {
+  const chain = { appId: 'cli_unit', chatId: 'oc', rootMessageId: 'om', openAccessOpenId: null as string | null, app: { platform: 'FEISHU' } };
+  const told = (over: { chain?: object | null; groups?: number; sentById?: string }, target = TARGET) => new FeishuTransport({
+    feishuThread: { findFirst: async () => (over.chain === undefined ? chain : over.chain) },
+    feishuChatRoute: { count: async () => over.groups ?? 0 },
+    conversationTurn: { findFirst: async () => ({ sentById: over.sentById ?? null }) },
+  } as never, {} as never, {} as never).failureToldInChat(target, randomUUID());
+  assert.equal(await told({}), true);
+  assert.equal(await told({ chain: null }), false, 'a session with no chain');
+  assert.equal(await told({ groups: 1 }), false, 'a group');
+  assert.equal(await told({ chain: { ...chain, openAccessOpenId: 'ou_bob' } }), false, "somebody else's chat");
+  const member = { ...TARGET, personId: 'mina' };
+  assert.equal(await told({ sentById: 'mina' }, member), true);
+  assert.equal(await told({ sentById: 'max' }, member), false, "another member's chat");
+
+  const posted: unknown[] = [];
+  const channel = (failureToldInChat: boolean) => new FeishuChannel({
+    failureToldInChat: async () => failureToldInChat, post: async (_t: unknown, spec: FeishuCardSpec) => { posted.push(spec.kind); return true; },
+  } as never, TARGET);
+  const alert = { sessionId: randomUUID(), sessionTitle: 'x', seq: 1, body: 'y' };
+  assert.equal(await channel(true).alert({ kind: 'failed', ...alert }), false);
+  assert.equal(await channel(true).alert({ kind: 'finished', ...alert }), true);
+  assert.equal(await channel(false).alert({ kind: 'failed', ...alert }), true);
+  assert.deepEqual(posted, ['finished', 'failed']);
+});
+
+test('problems after a confirmation are never said to be after the reader confirmed: another member may have', () => {
+  const en = serverTranslator('en');
+  assert.equal(en.t('server.pushConfirmationProblems', { count: 1 }), '1 problem found after this was confirmed');
+  assert.equal(en.t('server.pushConfirmationProblems', { count: 2 }), '2 problems found after this was confirmed');
+  assert.equal(serverTranslator('zh-Hans').t('server.pushConfirmationProblems', { count: 2 }), '确认后发现了 2 个问题');
 });

@@ -330,11 +330,21 @@ final class ProjectsWiringTests: XCTestCase {
         try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user, l10n: l10n)", "model.openSettings(page: .profile)",
                                    "AccountMenuLogic.appearanceTitle(l10n: l10n)", "AccountMenuLogic.ThemeChoice.allCases",
                                    "AccountMenuLogic.machinesTitle(l10n: l10n)", "AccountMenuLogic.addMachineTitle(l10n: l10n)",
-                                   "OrbitL10n.Settings.pageModelRouting", "model.openSettings(page: .routing)",
+                                   "SettingsMacPage.resources(model)", "OrbitL10n.Settings.groupResources", "model.openSettings(page: page)",
                                    "AccountMenuLogic.helpCenterTitle(l10n: l10n)", "model.helpCenterWebURL",
                                    "OrbitMenuAction(AppSection.settings.title(l10n: l10n)", "model.openSettings(page: .general)",
                                    "OrbitL10n.Auth.signOut", "role: .destructive"],
                           "the web-aligned account menu")
+        // The accounts stand between the profile and the rest; the foot itself is the person, or the team on screen.
+        try assertInOrder(footer, ["model.openSettings(page: .profile)", "accountMenuSections(model) { form = $0 }", "AccountMenuLogic.appearanceTitle(l10n: l10n)"],
+                          "the accounts in the menu")
+        XCTAssertTrue(footer.contains("if let team = accounts.team { AccountMark(account: team) } else { AccountAvatar(name: person) }"))
+        XCTAssertTrue(footer.contains(".orbitTooltip(collapsed ? display : \"\", side: .trailing)"), "the rail names it in a tooltip")
+        XCTAssertFalse(main.contains("Settings · Help"))
+        for mac in [main, code(try appSource("Views/CollapsedSidebarRail.swift"))] {
+            XCTAssertFalse(mac.contains("AccountSwitchRow"), "no account row at the top (owner ruling, 2026-12-30)")
+            XCTAssertTrue(mac.contains(".overlay(alignment: .top) { TeamColorLine() }"), "the team's colour line stays")
+        }
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
                        "no gear beside the account (owner ruling 3): Settings is in the menu, and ⌘,")
         XCTAssertTrue(footer.contains("for row in machines.rows"),
@@ -382,7 +392,9 @@ final class ProjectsWiringTests: XCTestCase {
         let shell = code(try appSource("Views/CompactShell.swift"))
         XCTAssertTrue(shell.contains("\nstruct NavigationDrawer: View {"), "MainView seats it, so it isn't private")
         let drawer = try slice(shell, from: "struct NavigationDrawer: View {", to: "private var actionBar: some View {")
-        XCTAssertTrue(drawer.contains("if !inSidebarColumn { drawerHeader }"), "the column draws no header of its own")
+        XCTAssertTrue(drawer.contains("if inSidebarColumn {\n                    AccountSwitchRow().padding(.horizontal, DrawerMetrics.hInset).background(drawerSurface)\n"
+                                      + "                } else {\n                    drawerHeader\n                }\n"),
+                      "the column draws the account row alone: the header is the phone's")
         XCTAssertTrue(drawer.contains("if inSidebarColumn { columnBar }"), "its header rides the column's bar")
         let app = code(try appSource("AppModel.swift"))
         let entry = try slice(app, from: "func openDrawerDestination(_ destination: DrawerDestination, inColumn: Bool) {",
@@ -568,6 +580,14 @@ final class ProjectsWiringTests: XCTestCase {
                        "LANDING precedes How it runs (At most, Pause) with zero Escalate after in LANDING")
         XCTAssertFalse(block.contains("escalationSetting("), "Escalate after is retired from LANDING")
 
+        // A folder that is not a git repository has nothing about landing to set.
+        XCTAssertTrue(block.contains("view.folderNotGit {"))
+        let notGit = try slice(view, from: "private func notGitSettingsSection(", to: "private func lineSetting(")
+        for part in ["runSettingsSummary(", "startRunNotGitCoordinator", "atMostSetting(", "pauseSetting("] {
+            XCTAssertTrue(notGit.contains(part), "the block lost \(part)")
+        }
+        XCTAssertFalse(notGit.contains("ProjectLandingSettingsView("))
+
         let sheet = try slice(view, from: "case .mainBranch:", to: "case .coordinatorChange:")
         XCTAssertTrue(sheet.contains("MainBranchPicker(current:"))
         XCTAssertTrue(sheet.contains("store.updateLandingPolicy("))
@@ -577,7 +597,7 @@ final class ProjectsWiringTests: XCTestCase {
         let pause = try slice(view, from: "private func pauseSetting(", to: "private func goalSection(")
         XCTAssertTrue(pause.contains("Button(paused ? RunSettings.resume : RunSettings.pause)"))
         XCTAssertTrue(pause.contains("store.setPaused(!paused)"))
-        XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main, l10n: l10n)"),
+        XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main,"),
                       "and what a pause stops is merges into the main branch the project stands on")
 
         // The writes: landing policy, integration fallback, concurrency limit, and pause/resume.

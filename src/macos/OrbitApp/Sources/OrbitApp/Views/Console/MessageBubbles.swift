@@ -733,10 +733,11 @@ struct AssistantBubbleView: View {
 /// The streaming counterpart of `MarkdownView`: renders the *completed* blocks (everything up to the
 /// last blank line) as Markdown and keeps the still-growing trailing block as plain text, so a
 /// paragraph only snaps into formatted Markdown once it ends — the behaviour requested for the live
-/// reply. This bounds the Markdown parse to block *completions* (a few per second) rather than
+/// reply. A code fence or a table still being written is drawn as the block it already is. This
+/// bounds the Markdown parse to block *completions* (a few per second) rather than
 /// re-parsing the whole message on every ~5Hz stream publish, which is the battery/heat reason the
 /// finalized swap in `MarkdownView` had degraded to fully-plain streaming. `splitStreamingMarkdown`
-/// guarantees `stable + tail == text`; the fonts (`orbitProse` ↔ SelectableText `.body`) and
+/// loses no character between its parts; the fonts (`orbitProse` ↔ SelectableText `.body`) and
 /// `ProseLayout.lineSpacing` match across the two halves, so a block snapping from plain to Markdown
 /// doesn't shift the layout. `base`/`ink` thread the iOS selectable-leaf styling like `MarkdownView`.
 private struct StreamingProse: View {
@@ -745,7 +746,8 @@ private struct StreamingProse: View {
     var ink: ProseInk = .transcript
 
     var body: some View {
-        let (stable, tail) = splitStreamingMarkdown(text)
+        let parts = splitStreamingMarkdown(text)
+        let (stable, tail, open) = (parts.stable, parts.tail, parts.open)
         #if os(macOS)
         let blockSpacing: CGFloat = 12
         #else
@@ -761,9 +763,13 @@ private struct StreamingProse: View {
                 MarkdownView(source: String(stable), base: base, ink: ink).equatable()
             }
             if !tail.isEmpty {
-                Text(tail)
+                // The newline before a block ends the paragraph; drawn, it would be an empty line.
+                Text(open.isEmpty || tail.last != "\n" ? tail : tail.dropLast())
                     .lineSpacing(ProseLayout.lineSpacing)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !open.isEmpty {
+                MarkdownView(source: String(open), base: base, ink: ink).equatable()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

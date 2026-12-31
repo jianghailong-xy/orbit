@@ -9,13 +9,22 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { PREVIEW_MOUNT_V1, PREVIEW_MOUNT_WAIT_MS } from '@orbit/shared';
 import type { ManagedSandboxRoute } from '@prisma/client';
 
 import type { NetworkPolicy } from './kube-client';
 import { decideExposePolicyAdmission, type ExposePolicyRow } from './managed-runner-admission';
 import { SANDBOX_NAMESPACE } from './managed-runner-profile';
 import type { PolicyAdmissionRequest } from './sandbox-mount-direct';
-import { accountPreviewsEnabled, buildExposePolicy, previewHost, previewView, sandboxOfExposePolicy } from './sandbox-preview';
+import {
+  accountPreviewsEnabled,
+  buildExposePolicy,
+  previewHost,
+  previewIsFailed,
+  previewView,
+  type PreviewSandboxContext,
+  sandboxOfExposePolicy,
+} from './sandbox-preview';
 
 const REPO = path.resolve(__dirname, '../../../..');
 const json = (relative: string) => JSON.parse(readFileSync(path.join(REPO, relative), 'utf8'));
@@ -149,7 +158,8 @@ test("a route is open only on the run its key is of, and its host survives a cli
   const started = new Date('2026-12-24T10:00:00.000Z');
   const route = {
     id: OTHER_SANDBOX, sandboxId: SANDBOX, serviceId: null, port: 5173, host: previewHost(SANDBOX, 5173, 'preview.invalid'), visibility: 'OWNER', publicUntil: null, publicUntilTurnedOff: false, publicBlockedAt: null, pendingPublicApproval: false,
-    createdBySessionId: null, lastIngressAt: null, revokedAt: null, peerPublicKey: 'a'.repeat(64), peerRunStartedAt: started, createdAt: started,
+    createdBySessionId: null, lastIngressAt: null, revokedAt: null, peerPublicKey: 'a'.repeat(64), peerRunStartedAt: started,
+    startCommand: null, startCwd: null, startFailure: null, startClaimId: null, startClaimUntil: null, createdAt: started,
   } satisfies ManagedSandboxRoute;
   const stateOf = (over: Partial<ManagedSandboxRoute>, sandbox: Parameters<typeof previewView>[1]) => previewView({ ...route, ...over }, sandbox).state;
   assert.equal(stateOf({}, { state: 'RUNNING', runStartedAt: started }), 'LIVE');
@@ -159,9 +169,164 @@ test("a route is open only on the run its key is of, and its host survives a cli
   for (const state of ['WAKING', 'QUEUED', 'SEEDING'] as const) assert.equal(stateOf({}, { state, runStartedAt: started }), 'STARTING', state);
   assert.equal(stateOf({ revokedAt: started }, { state: 'RUNNING', runStartedAt: started }), 'REVOKED');
 
+  const withCmd = previewView(
+    { ...route, startCommand: 'npm run preview', startCwd: '/work/web' },
+    { state: 'RUNNING', runStartedAt: started },
+  );
+  assert.deepEqual([withCmd.state, withCmd.command, withCmd.cwd, withCmd.failure], ['LIVE', 'npm run preview', '/work/web', null]);
+
+  const failedRoute: ManagedSandboxRoute = {
+    ...route,
+    peerPublicKey: null,
+    peerRunStartedAt: started,
+    startCommand: 'npm run preview',
+    startCwd: '/work/web',
+    startFailure: 'The preview app on port 5173 exited with code 1 before listening.',
+  };
+  assert.equal(previewIsFailed(failedRoute, { state: 'RUNNING', runStartedAt: started }), true);
+  const failedView = previewView(failedRoute, { state: 'RUNNING', runStartedAt: started });
+  assert.deepEqual(
+    [failedView.state, failedView.command, failedView.cwd, failedView.failure],
+    ['FAILED', 'npm run preview', '/work/web', failedRoute.startFailure],
+  );
+  const stoppedFailed = previewView(failedRoute, { state: 'STOPPED', runStartedAt: started });
+  assert.deepEqual([stoppedFailed.state, stoppedFailed.command, stoppedFailed.failure], ['STOPPED', 'npm run preview', null]);
+  const wokenFailed = previewView(failedRoute, { state: 'RUNNING', runStartedAt: new Date(started.getTime() + 1_000) });
+  assert.deepEqual([wokenFailed.state, wokenFailed.failure], ['STARTING', null]);
+
   const label = previewHost(SANDBOX, 65_535, 'preview.invalid').split('.')[0];
   assert.match(label, /^[a-z0-9-]{1,63}$/);
   assert.equal(label, `p-65535-${SANDBOX.replace(/-/g, '')}`);
   assert.equal(accountPreviewsEnabled({ preferences: {} }), true);
   assert.equal(accountPreviewsEnabled({ preferences: { previewsEnabled: false } }), false);
+});
+
+test("previewView reports every step and failure reason in section 3's tables, including a sleeping managed runner", () => {
+  const started = new Date('2026-12-30T02:00:00.000Z');
+  const ACCOUNT = '0196a3c4-1b2d-7e3f-8a4b-111111111111';
+  const SESSION = '0196a3c4-1b2d-7e3f-8a4b-222222222222';
+  const RUNNER = '0196a3c4-1b2d-7e3f-8a4b-333333333333';
+  const baseRoute: ManagedSandboxRoute = {
+    id: OTHER_SANDBOX,
+    sandboxId: SANDBOX,
+    serviceId: null,
+    port: 5173,
+    host: previewHost(SANDBOX, 5173, 'preview.invalid'),
+    visibility: 'OWNER',
+    publicUntil: null,
+    publicUntilTurnedOff: false,
+    publicBlockedAt: null,
+    pendingPublicApproval: false,
+    createdBySessionId: SESSION,
+    lastIngressAt: null,
+    revokedAt: null,
+    peerPublicKey: null,
+    peerRunStartedAt: null,
+    startCommand: 'npx vite --host 127.0.0.1 --port 5173',
+    startCwd: '/mnt/worktree/app',
+    startFailure: null,
+    startClaimId: null,
+    startClaimUntil: null,
+    createdAt: started,
+  };
+  const sessionOf = (managementState = 'READY', desiredState = 'RUNNING', capabilities: string[] = [PREVIEW_MOUNT_V1]): PreviewSandboxContext['runsForSession'] => ({
+    turnState: null,
+    finishedAt: null,
+    endReason: null,
+    completedAt: null,
+    archivedAt: null,
+    deletedAt: null,
+    ownerId: ACCOUNT,
+    assignedRunnerId: RUNNER,
+    assignedRunner: {
+      capabilities,
+      managedRunner: { desiredState, managementState },
+    },
+  });
+  const baseSandbox = (over: Partial<PreviewSandboxContext> = {}): PreviewSandboxContext => ({
+    accountId: ACCOUNT,
+    kind: 'LINUX',
+    state: 'RUNNING',
+    hasRun: true,
+    runStartedAt: started,
+    runsForSessionId: SESSION,
+    keptMountSessionId: SESSION,
+    keptMountId: 'm1',
+    keptMountState: 'WAITING',
+    keptMountSince: started,
+    keptMountReason: null,
+    account: { preferences: {}, user: { preferences: {} } },
+    execs: [],
+    runsForSession: sessionOf(),
+    ...over,
+  });
+
+  // Table 1 steps:
+  // 1. Stopped (runner asleep vs awake vs pre-release without wish)
+  const stoppedAsleep = previewView(baseRoute, baseSandbox({ state: 'STOPPED', runsForSession: sessionOf('SLEEPING', 'SLEEPING') }), started);
+  assert.deepEqual([stoppedAsleep.state, stoppedAsleep.runnerSleeping, stoppedAsleep.filesStep, stoppedAsleep.filesReason], ['STOPPED', true, undefined, undefined]);
+  const stoppedAwake = previewView(baseRoute, baseSandbox({ state: 'STOPPED', runsForSession: sessionOf('READY', 'RUNNING') }), started);
+  assert.equal(stoppedAwake.runnerSleeping, undefined);
+  const stoppedNoWish = previewView(baseRoute, baseSandbox({ state: 'STOPPED', keptMountSessionId: null, runsForSession: sessionOf('SLEEPING', 'SLEEPING') }), started);
+  assert.equal(stoppedNoWish.runnerSleeping, undefined);
+
+  // 2 & 3. Sandbox waits for room (QUEUED) and Sandbox wakes (WAKING)
+  assert.deepEqual(
+    [previewView(baseRoute, baseSandbox({ state: 'QUEUED' }), started).state, previewView(baseRoute, baseSandbox({ state: 'QUEUED' }), started).filesStep],
+    ['STARTING', undefined],
+  );
+  assert.deepEqual(
+    [previewView(baseRoute, baseSandbox({ state: 'WAKING' }), started).state, previewView(baseRoute, baseSandbox({ state: 'WAKING' }), started).filesStep],
+    ['STARTING', undefined],
+  );
+
+  // 4. Runner wakes
+  for (const mrState of ['SLEEPING', 'REQUESTED', 'PROVISIONING', 'STARTING', 'DRAINING']) {
+    const view = previewView(baseRoute, baseSandbox({ runsForSession: sessionOf(mrState, 'RUNNING') }), started);
+    assert.deepEqual([view.state, view.filesStep, view.filesReason], ['STARTING', 'WAKING_RUNNER', undefined], mrState);
+  }
+  // 5. Runner waits for a place
+  const waitingCap = previewView(baseRoute, baseSandbox({ runsForSession: sessionOf('WAITING_CAPACITY', 'RUNNING') }), started);
+  assert.deepEqual([waitingCap.state, waitingCap.filesStep], ['STARTING', 'RUNNER_WAITING_CAPACITY']);
+  // 6. Files being connected
+  const connecting = previewView(baseRoute, baseSandbox({ runsForSession: sessionOf('READY', 'RUNNING') }), started);
+  assert.deepEqual([connecting.state, connecting.filesStep], ['STARTING', 'CONNECTING_FILES']);
+  // 7. App starts (files CONNECTED, app not live yet)
+  const appStarting = previewView(baseRoute, baseSandbox({ keptMountState: 'CONNECTED', execs: [{ commandId: 'm1', sessionId: SESSION }] }), started);
+  assert.deepEqual([appStarting.state, appStarting.filesStep, appStarting.filesReason], ['STARTING', undefined, undefined]);
+  // 8. Live
+  const liveRoute: ManagedSandboxRoute = { ...baseRoute, peerPublicKey: 'b'.repeat(64), peerRunStartedAt: started };
+  const liveConnected = previewView(liveRoute, baseSandbox({ keptMountState: 'CONNECTED', execs: [{ commandId: 'm1', sessionId: SESSION }] }), started);
+  assert.deepEqual([liveConnected.state, liveConnected.filesStep, liveConnected.filesReason], ['LIVE', undefined, undefined]);
+  // 9. Files lost while live
+  const reconnecting = previewView(liveRoute, baseSandbox({ keptMountState: 'WAITING', keptMountSince: started }), started);
+  assert.deepEqual([reconnecting.state, reconnecting.filesStep, reconnecting.filesReason], ['LIVE', 'RECONNECTING_FILES', undefined]);
+
+  // Table 2 failure reasons:
+  const overdueAt = new Date(started.getTime() + PREVIEW_MOUNT_WAIT_MS);
+  // 1. The runner did not answer within three minutes
+  const noAnswer = previewView(baseRoute, baseSandbox({ runsForSession: sessionOf('SLEEPING', 'RUNNING') }), overdueAt);
+  assert.equal(noAnswer.filesReason, 'RUNNER_NO_ANSWER');
+  // 2. It got no free place in that time
+  const noPlace = previewView(baseRoute, baseSandbox({ runsForSession: sessionOf('WAITING_CAPACITY', 'RUNNING') }), overdueAt);
+  assert.equal(noPlace.filesReason, 'RUNNER_NO_CAPACITY');
+  // 3. The checkout is gone (shown ahead of app's own error)
+  const failedAppRoute: ManagedSandboxRoute = { ...baseRoute, peerRunStartedAt: started, startFailure: 'Exited with code 1' };
+  const checkoutGone = previewView(failedAppRoute, baseSandbox({ keptMountState: 'REFUSED', keptMountReason: 'CHECKOUT_GONE' }), started);
+  assert.deepEqual([checkoutGone.state, checkoutGone.filesReason, checkoutGone.failure], ['FAILED', 'CHECKOUT_GONE', 'Exited with code 1']);
+  // 4. Lost three times in ten minutes (also while live)
+  const lostWhileLive = previewView(liveRoute, baseSandbox({ keptMountState: 'REFUSED', keptMountReason: 'LOST_TOO_OFTEN' }), started);
+  assert.deepEqual([lostWhileLive.state, lostWhileLive.filesReason, lostWhileLive.failure], ['LIVE', 'LOST_TOO_OFTEN', null]);
+  // 5. Another mount is live (app not started -> state FAILED, failure null)
+  const otherMount = previewView(baseRoute, baseSandbox({ keptMountState: 'REFUSED', keptMountReason: 'OTHER_MOUNT', execs: [{ commandId: 'other', sessionId: SESSION }] }), started);
+  assert.deepEqual([otherMount.state, otherMount.filesReason, otherMount.failure], ['FAILED', 'OTHER_MOUNT', null]);
+  // 6. No saved settings, or nothing to wait for (public, read-write, self-hosted, moved, woken by another session, pre-release)
+  assert.equal(previewView(failedAppRoute, baseSandbox({ keptMountState: 'REFUSED', keptMountReason: 'NO_SETTINGS' }), started).filesReason, 'ASK_AGENT');
+  assert.equal(previewView(failedAppRoute, baseSandbox({ keptMountSessionId: null }), started).filesReason, 'ASK_AGENT');
+  assert.equal(previewView(failedAppRoute, baseSandbox({ runsForSessionId: '0196a3c4-1b2d-7e3f-8a4b-999999999999' }), started).filesReason, 'ASK_AGENT');
+  assert.equal(previewView({ ...failedAppRoute, visibility: 'PUBLIC', publicUntil: new Date(started.getTime() + 60_000) }, baseSandbox(), started).filesReason, 'ASK_AGENT');
+  assert.equal(previewView(failedAppRoute, baseSandbox({ runsForSession: sessionOf('READY', 'RUNNING', []) }), started).filesReason, 'ASK_AGENT');
+  // 7. The app itself fails (files connected -> no filesReason, only failure)
+  const appOnlyFail = previewView(failedAppRoute, baseSandbox({ keptMountState: 'CONNECTED', execs: [{ commandId: 'm1', sessionId: SESSION }] }), started);
+  assert.deepEqual([appOnlyFail.state, appOnlyFail.filesReason, appOnlyFail.failure], ['FAILED', undefined, 'Exited with code 1']);
 });

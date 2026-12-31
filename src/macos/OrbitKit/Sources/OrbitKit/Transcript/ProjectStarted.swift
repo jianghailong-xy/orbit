@@ -51,6 +51,8 @@ public struct ProjectStarted: Sendable, Equatable, Codable {
     /// Which of `settings` are not what the start was asked for, in card order — what the settings
     /// line marks, so the coordinator reading its own conversation can see what it did not ask for.
     public let differsFromRequest: [ProjectStartSettingKey]
+    /// Who started it.
+    public var confirmedById: String? = nil
 
     public init(by: ProjectStartedBy, projectId: String, projectTitle: String,
                 criteriaCount: Int? = nil, held: [ProjectStartedTask] = [], heldCount: Int? = nil,
@@ -81,6 +83,7 @@ public struct ProjectStarted: Sendable, Equatable, Codable {
                                                     forKey: .settings)) ?? nil,
                   differsFromRequest: (try? c.decodeIfPresent([ProjectStartSettingKey].self,
                                                               forKey: .differsFromRequest)) ?? [])
+        confirmedById = try c.decodeIfPresent(String.self, forKey: .confirmedById)
     }
 
     /// The card a `user` event's payload carries, or nil for every other turn.
@@ -110,11 +113,13 @@ public struct ProjectStarted: Sendable, Equatable, Codable {
         if case .array(let keys)? = card["differsFromRequest"] {
             differs = keys.compactMap(\.stringValue)
         }
-        return ProjectStarted(by: by, projectId: projectId, projectTitle: projectTitle,
+        var started = ProjectStarted(by: by, projectId: projectId, projectTitle: projectTitle,
                               criteriaCount: count(card["criteriaCount"]), held: held,
                               heldCount: count(card["heldCount"]),
                               settings: ProjectStartSettings.parse(card["settings"]),
                               differsFromRequest: ProjectStartSettingKey.known(differs))
+        started.confirmedById = card["confirmedById"]?.stringValue
+        return started
     }
 
     private static func count(_ value: JSONValue?) -> Int? {
@@ -237,10 +242,17 @@ public enum ProjectStartedCard {
     }
 
     /// Who started it and how, as the foot line opens.
-    public static func startedBy(_ card: ProjectStarted, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        if card.by == .switch { return l10n.t(OrbitL10n.Projects.startStartedBySwitch) }
-        guard let criteria = card.criteriaCount else { return l10n.t(OrbitL10n.Projects.startStartedByYou) }
-        return l10n.t(OrbitL10n.Projects.startStartedByConfirming, ["count": .number(criteria)])
+    public static func startedBy(_ card: ProjectStarted, l10n: OrbitL10n = OrbitL10n(.en),
+                                 reader: TeamAccounts.Reader? = nil) -> String {
+        let name = reader?.decidedBy(card.confirmedById, l10n: l10n)
+        if card.by == .switch {
+            return l10n.decided(OrbitL10n.Projects.startStartedBySwitch, OrbitL10n.Projects.startStartedBySwitchByMember, by: name)
+        }
+        guard let criteria = card.criteriaCount else {
+            return l10n.decided(OrbitL10n.Projects.startStartedByYou, OrbitL10n.Projects.startStartedByMember, by: name)
+        }
+        return l10n.decided(OrbitL10n.Projects.startStartedByConfirming, OrbitL10n.Projects.startStartedByMemberConfirming, by: name,
+                            ["count": .number(criteria)])
     }
 
     public static func showMore(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
@@ -261,8 +273,8 @@ public enum ProjectStartedCard {
 
     /// "Started by you, confirming 8 criteria · a notification, not an interruption · 3m ago".
     public static func meta(_ card: ProjectStarted, ts: String? = nil, now: Date = Date(),
-                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        var line = "\(startedBy(card, l10n: l10n)) · \(Words(l10n).notification)"
+                            l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        var line = "\(startedBy(card, l10n: l10n, reader: reader)) · \(Words(l10n).notification)"
         if let ts, let relative = RelativeTime.format(ts, now: now).map(l10n.agoWords) { line += " · \(relative)" }
         return line
     }

@@ -323,11 +323,14 @@ public enum MainCheckoutCopy {
         public var targetTitle: String?
         /// false in a Shared session, which has no branch of its own to mention.
         public var isolated: Bool
+        /// The reader's, for a clock time. Without one it is written in UTC and says so.
+        public var timeZone: TimeZone?
 
-        public init(sessionId: String? = nil, targetTitle: String? = nil, isolated: Bool = true) {
+        public init(sessionId: String? = nil, targetTitle: String? = nil, isolated: Bool = true, timeZone: TimeZone? = nil) {
             self.sessionId = sessionId
             self.targetTitle = targetTitle
             self.isolated = isolated
+            self.timeZone = timeZone
         }
     }
 
@@ -383,6 +386,16 @@ public enum MainCheckoutCopy {
         case "cherry-pick": return OrbitL10n.Projects.checkoutBlockedCherryPick
         default: return OrbitL10n.Projects.checkoutBlockedUnfinished
         }
+    }
+
+    /// BRANCH_HELD: "16:36" on the reader's clock, or "14:36 UTC".
+    private static func clockTime(_ iso: String, _ timeZone: TimeZone?) -> String? {
+        guard let date = RelativeTime.parse(iso) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        formatter.timeZone = timeZone ?? TimeZone(identifier: "UTC")
+        return formatter.string(from: date) + (timeZone == nil ? " UTC" : "")
     }
 
     private static func remoteOf(_ upstream: String?) -> String {
@@ -493,6 +506,17 @@ public enum MainCheckoutCopy {
         case "PUSH_FAILED":
             return line(.refused, t(P.checkoutPushFailed),
                         t(P.checkoutPushCouldnt, ["remote": .text(remoteOf(upstream)), "reason": .text(reason)]))
+        case "BRANCH_HELD":
+            let held = upstream.split(separator: "/", maxSplits: 1).last.map(String.init) ?? branch
+            let work: String
+            if r.heldFor?.private == true { work = t(P.checkoutHeldPrivate) }
+            else if let title = r.heldFor?.title { work = t(P.checkoutHeldWork, ["title": .text(title)]) }
+            else { work = t(P.checkoutHeldAnother) }
+            guard let until = r.heldUntil, let time = clockTime(until, view.timeZone) else {
+                return line(.refused, none, t(P.checkoutBranchHeld, ["branch": .text(held), "work": .text(work)]))
+            }
+            return line(.refused, none, t(P.checkoutBranchHeldUntil,
+                                          ["branch": .text(held), "work": .text(work), "time": .text(time)]))
         case "RESCUE_FAILED":
             return line(.refused, none, t(P.checkoutRescueFailed, ["reason": .text(reason)]))
         case "ACTION_FAILED":

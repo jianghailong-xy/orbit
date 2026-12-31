@@ -51,6 +51,8 @@ export interface MainCheckoutHost {
   move: (input: { root: string; fingerprint: string; files: string[]; targetSessionId: string }) => void;
   rescue: (input: { root: string; fingerprint: string }) => void;
   push: () => void;
+  /** The same push to a branch a landing holds (BRANCH_HELD). Absent for whoever may not insist on it. */
+  pushAnyway?: () => void;
   cancel: (requestId: string) => void;
   /** The form under a GIT_IDENTITY_MISSING line: saves git's name and email to the checkout's .git/config (set_identity),
    *  then, once that is done, sends `retry` again under a new requestId. Resolves with set_identity's own result, null

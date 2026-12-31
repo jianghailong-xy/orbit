@@ -55,20 +55,24 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
   });
   await verifyCoordinatorPgIdentity(sql);
 
-  const fixture = async () => {
+  const fixture = async (work = false) => {
     const w = await sandboxWorld(db, { previews: true });
     await w.sweepNow();
     assert.equal(await w.readiness?.refusal(), null, 'the fixture cluster is ready');
     const ownerId = await w.account();
+    if (work) {
+      w.sandbox.preview!.domain = 'orbitd.app';
+      await db.user.update({ where: { id: ownerId }, data: { signupSite: 'orbitd.work' } });
+    }
     const sessionId = await w.session(ownerId);
     const sandbox = await w.running(ownerId, sessionId);
-    await w.lifecycle.previews.expose({ accountId: ownerId, sandboxId: sandbox.id, sessionId, port: 3000 });
+    const view = await w.lifecycle.previews.expose({ accountId: ownerId, sandboxId: sandbox.id, sessionId, port: 3000 });
     w.cluster.mutate<Pod>('pods', sandboxRunPodName(sandbox.id), (pod) => { pod.status = { ...pod.status, podIP: '10.42.0.17' }; });
     const service = serviceFor(w);
     service.now = () => w.clock.now;
     const host = previewHost(sandbox.id, 3000, w.sandbox.preview!.domain);
     const route = await db.managedSandboxRoute.findUniqueOrThrow({ where: { host } });
-    return { w, ownerId, sessionId, sandbox, service, host, route };
+    return { w, ownerId, sessionId, sandbox, service, host, route, view };
   };
 
   const challenge = async (service: PreviewService, host: string, rt = '/app?tab=one') => {
@@ -155,6 +159,24 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     const loser = answers.find((answer) => answer.status === 'rejected') as PromiseRejectedResult;
     assert.equal(loser.reason.getStatus(), 401);
     assert.equal(await db.managedSandboxRouteAuthCode.count({ where: { codeHash: sha256(granted.code), consumedAt: { not: null } } }), 1);
+  });
+
+  await t.test('a work account gets the same route through the alias with independent browser credentials', async () => {
+    const f = await fixture(true);
+    const alias = previewHost(f.sandbox.id, 3000, 'orbitd.cn');
+    assert.equal(f.view.url, `https://${alias}`);
+    const views = await f.w.lifecycle.previews.viewsOf([f.sandbox]);
+    assert.equal(views.get(f.sandbox.id)?.[0].url, f.view.url);
+    const started = await challenge(f.service, alias);
+    assert.equal(new URL(started.location).origin, 'https://orbitd.work');
+    const granted = await grant(f.service, f.ownerId, alias, started.state);
+    assert.equal(new URL(granted.authorizationUrl).hostname, alias);
+    await refused(f.service.redeem(f.host, granted.code, started.state, started.nonce), 401);
+    const opened = await f.service.redeem(alias, granted.code, started.state, started.nonce);
+    if (opened.kind !== 'OPEN') assert.fail('expected the alias to open');
+    const request = { method: 'GET', accept: 'text/html', cookie: opened.cookie.split(';')[0] };
+    assert.equal((await f.service.authorize({ ...request, host: alias })).kind, 'ALLOW');
+    assert.equal((await f.service.authorize({ ...request, host: f.host })).kind, 'CHALLENGE');
   });
 
   await t.test('only the route owner’s cookie gets a signed target; tenant cookies survive, Orbit cookies do not, and WS Origin is checked', async () => {
@@ -287,7 +309,7 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     const adminId = await f.w.account();
     await db.user.update({ where: { id: adminId }, data: { role: 'ADMIN' } });
     const admin = new AdminController(db as unknown as PrismaService, undefined as never, undefined as never);
-    await admin.setDisabled({ userId: adminId, email: 'admin@preview.invalid', credential: { kind: 'LOGIN' } }, f.ownerId, { disabled: true });
+    await admin.setDisabled({ ownerId: adminId, actorId: adminId, email: 'admin@preview.invalid', credential: { kind: 'LOGIN' } }, f.ownerId, { disabled: true });
     assert.ok((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: f.route.id } })).revokedAt);
     await refused(f.service.authorize({ host: f.host, method: 'POST', accept: '*/*', cookie: undefined }), 404);
   });
@@ -319,6 +341,65 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.deepEqual([payload.routeId, payload.host, payload.reason, payload.details, payload.reporterIpHash], [f.route.id, f.host, 'phishing', 'asks for Orbit credentials', sha256('203.0.113.4')]);
     assert.match(f.service.reportReceivedPage().html, /Report received/);
   });
+
+  await t.test('starting and failed sandbox previews render their interstitial pages without sign-in and leak no command, path, name or reason', async () => {
+    const f = await fixture();
+    const secretTitle = 'Confidential Payroll Session';
+    const secretCmd = 'SECRET_KEY=topsecret123 npm run dev -- --port 3000';
+    const secretCwd = '/mnt/worktree/private-subdir';
+    const secretFailure = 'The preview app on port 3000 exited with code 1 before listening: ENOENT /mnt/worktree/private-subdir';
+    const secretPath = '/internal/admin-route?key=xyz';
+    await db.session.update({ where: { id: f.sessionId }, data: { title: secretTitle } });
+
+    // 1. STARTING (waking or waiting on app start on the current run): starting page, auto-reloading, no secrets.
+    await db.managedSandboxRoute.update({
+      where: { id: f.route.id },
+      data: { startCommand: secretCmd, startCwd: secretCwd, peerPublicKey: null, peerRunStartedAt: null, startFailure: null },
+    });
+    for (const state of ['QUEUED', 'WAKING', 'RUNNING'] as const) {
+      await db.managedSandbox.update({ where: { id: f.sandbox.id }, data: { state } });
+      const auth = await f.service.authorize({ host: f.host, method: 'GET', accept: 'text/html', cookie: undefined, rt: secretPath });
+      assert.equal(auth.kind, 'STOPPED', state);
+      assert.equal(auth.state, 'STARTING', state);
+      const page = await f.service.stoppedPage(f.host);
+      assert.equal(page.state, 'STARTING', state);
+      assert.match(page.html, /<meta http-equiv="refresh" content="3">/);
+      assert.match(page.html, /This preview is starting/);
+      assert.match(page.html, /This page opens it when it is ready\./);
+      for (const secret of [secretTitle, secretCmd, 'topsecret123', secretCwd, 'private-subdir', secretFailure, secretPath, 'admin-route']) {
+        assert.equal(page.html.includes(secret), false, `${state} starting page leaked ${secret}`);
+      }
+    }
+
+    // 2. FAILED (supervised command failed on this run): could-not-start page with session link, no secrets.
+    const sb = await db.managedSandbox.findUniqueOrThrow({ where: { id: f.sandbox.id } });
+    await db.managedSandboxRoute.update({
+      where: { id: f.route.id },
+      data: { peerPublicKey: null, peerRunStartedAt: sb.runStartedAt, startFailure: secretFailure },
+    });
+    await db.managedSandbox.update({
+      where: { id: f.sandbox.id },
+      data: { keptMountSessionId: f.sessionId, keptMountState: 'REFUSED', keptMountReason: 'CHECKOUT_GONE' },
+    });
+    const failedAuth = await f.service.authorize({ host: f.host, method: 'GET', accept: 'text/html', cookie: undefined, rt: secretPath });
+    assert.equal(failedAuth.kind, 'STOPPED');
+    assert.equal(failedAuth.state, 'FAILED');
+    const failedPage = await f.service.stoppedPage(f.host);
+    assert.equal(failedPage.state, 'FAILED');
+    assert.match(failedPage.html, /This preview could not start/);
+    assert.ok(failedPage.html.includes(failedPage.sessionUrl));
+    for (const secret of [secretTitle, secretCmd, 'topsecret123', secretCwd, 'private-subdir', secretFailure, 'ENOENT', 'CHECKOUT_GONE', secretPath, 'admin-route']) {
+      assert.equal(failedPage.html.includes(secret), false, `failed page leaked ${secret}`);
+    }
+  });
+
+  await t.test('grant answers 404 while the person has previewsEnabled turned off in Settings', async () => {
+    const f = await fixture();
+    await db.user.update({ where: { id: f.ownerId }, data: { preferences: { previewsEnabled: false } } });
+    await refused(f.service.grant(f.ownerId, { host: f.host }), 404);
+    await db.user.update({ where: { id: f.ownerId }, data: { preferences: {} } });
+    assert.ok((await f.service.grant(f.ownerId, { host: f.host })).authorizationUrl);
+  });
 });
 
 function serviceFor(w: SandboxWorld, limits = new PreviewRateLimiter()): PreviewService {
@@ -339,4 +420,3 @@ function wWithoutPodAddress(w: SandboxWorld, sandboxId: string): void {
     if (pod.status) delete pod.status.podIP;
   });
 }
-

@@ -73,6 +73,12 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.valueLabel("defaultPermissionMode", .string("acceptEdits")), "Accept Edits")
         XCTAssertEqual(SettingsFromConversation.valueLabel("subagentBlockedProviders", .array([])), "None")
         XCTAssertEqual(SettingsFromConversation.valueLabel("cardFreeTaskCreates", .int(3)), "3")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("dingtalkSessionModel", .null), "Same as the workspace")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("dingtalkSessionModel", .object([
+            "label": .string("Company gateway · Claude Code"), "model": .string("glm-5.3")])), "Company gateway · Claude Code · glm-5.3")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("dingtalkSessionModel", .object([
+            "label": .string("Company gateway · Claude Code"), "model": .null])), "Company gateway · Claude Code · Default model")
+        XCTAssertEqual(SettingsFromConversation.title("dingtalkSessionModel"), "Model for the DingTalk bot's new sessions")
         XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(300)), "5 min")
         XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(7_200)), "2 hours")
         XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(86_400)), "1 day")
@@ -282,6 +288,19 @@ final class SettingsFromConversationTests: XCTestCase {
                                    to: "private func openFileLink(")
         XCTAssertTrue(macHandler.contains("if let place = SettingsFromConversation.place(for: url), let app {"))
         XCTAssertTrue(macHandler.contains("app.openSettings(at: place)"))
+    }
+
+    /// The text view answers its own taps, so a team's invitation or page it did not know went to Safari.
+    func testTeamLinksInTextOpenThroughTheAppsDoor() throws {
+        let known = try slice(try appSource("OrbitLinkCards.swift"), from: "func isTeamLink(_ url: URL)", to: "\n    }\n")
+        XCTAssertTrue(known.contains("TeamAccounts.inviteToken(url) != nil"))
+        XCTAssertTrue(known.contains("TeamAccounts.page(of: url) != nil && url.host == baseURL?.host"))
+
+        let selectable = try appSource("Views/Console/SelectableText.swift")
+        let iosHandler = try slice(selectable, from: "|| app?.isTeamLink(url) == true {", to: "if DriveLogic.linkedEntryID(")
+        XCTAssertTrue(iosHandler.contains("self.app?.openOrbitLink(url,"))
+        let macHandler = try slice(selectable, from: "|| app.isTeamLink(url) {", to: "if ExternalLink.mayLeaveTheApp(url) {")
+        XCTAssertTrue(macHandler.contains("app.openOrbitLink(url,"))
     }
 
     func testMacModelRoutingAndSettingsAnchorScrollHooksAreWired() throws {

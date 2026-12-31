@@ -63,40 +63,111 @@ public func parseMarkdownBlocks(_ source: String) -> [MarkdownBlock] {
     return document.children.flatMap(blocks(from:))
 }
 
-/// Split a *streaming* Markdown string into the leading portion that's safe to render as Markdown
-/// now and the still-growing tail to keep as plain text until it completes. A block completes at a
-/// blank line, so everything up to the last top-level blank line is `stable`; the unfinished block
-/// after it stays in `tail`. Text inside an unclosed ``` / ~~~ fence is never complete, so an open
-/// fence keeps its own lines in `tail` too (otherwise a half-written fence would render as a code
-/// block, then reflow). `stable + tail == source` exactly, so the two halves render adjacently with
-/// no gap or dropped character. See `StreamingProse` (the streaming counterpart of `MarkdownView`).
-public func splitStreamingMarkdown(_ source: String) -> (stable: Substring, tail: Substring) {
-    var inFence = false
+/// A *streaming* Markdown string in the parts it is drawn in, in order. Together they are the source
+/// exactly, so they render adjacently with no gap or dropped character.
+public struct StreamingMarkdownParts: Equatable {
+    /// Completed blocks, safe to render as Markdown now.
+    public let stable: Substring
+    /// The block still growing, kept as plain text until it completes.
+    public let tail: Substring
+    /// A code fence or a table still being written, drawn as the block it already is: Markdown reads
+    /// either as running to the end of the text. Drawn as prose until it completed, the whole block
+    /// changed font and height at once and the transcript jumped.
+    public let open: Substring
+    /// What looks like a table's first line, while the `|---|` line that decides it is on its way, or
+    /// the bar a table's next row starts with, which Markdown reads as a paragraph below the table.
+    /// Not drawn: it would show its bars for a moment.
+    public let undecided: Substring
+}
+
+/// Split a *streaming* Markdown string (see `StreamingMarkdownParts`). A block completes at a blank
+/// line, and a fence at its closing line, so everything up to the last of those is `stable`. See
+/// `StreamingProse` (the streaming counterpart of `MarkdownView`).
+public func splitStreamingMarkdown(_ source: String) -> StreamingMarkdownParts {
+    var fence: (marker: FenceMarker, start: String.Index)?
+    var header: String.Index?             // a line that may be a table's first, or its next row's bar
+    var table: String.Index?              // the first line of the table being written
     var cut = source.startIndex           // end of the last completed block
     var lineStart = source.startIndex
     while lineStart < source.endIndex {
         let lineEnd = source[lineStart...].firstIndex(of: "\n") ?? source.endIndex
         let line = source[lineStart..<lineEnd]
-        let afterLine = lineEnd < source.endIndex ? source.index(after: lineEnd) : source.endIndex
-        if isFenceMarker(line) {
-            inFence.toggle()
-        } else if !inFence && isBlankLine(line) {
+        let ended = lineEnd < source.endIndex
+        let afterLine = ended ? source.index(after: lineEnd) : source.endIndex
+        if let open = fence {
+            if let marker = FenceMarker(line), marker.closes(open.marker) {
+                fence = nil
+                cut = afterLine
+            }
+        } else if let marker = FenceMarker(line), marker.opens {
+            if table != nil { cut = lineStart }   // a fence ends the table above it
+            (header, table) = (nil, nil)
+            fence = (marker, lineStart)
+        } else if isBlankLine(line), ended || header == nil {
             // A top-level blank line closes the block(s) before it: everything up to and including
             // this line's trailing newline is stable.
             cut = afterLine
+            (header, table) = (nil, nil)
+        } else if table == nil {
+            if let first = header, isTableDelimiter(line, ended: ended) {
+                if ended { (header, table) = (nil, first) }
+            } else {
+                header = isTableRow(line) ? lineStart : nil
+            }
+        } else if !ended, line.allSatisfy({ "| \t".contains($0) }) {
+            header = lineStart
         }
         lineStart = afterLine
     }
-    return (source[..<cut], source[cut...])
+    // Four columns in (a fence in a nested list item), the fence read on its own is an indented code
+    // block with its marks showing: it stays plain until it closes.
+    if let open = fence, open.marker.indent >= 4 { fence = nil }
+    let undecided = header ?? source.endIndex
+    let open = fence?.start ?? table ?? undecided
+    return StreamingMarkdownParts(stable: source[..<cut], tail: source[cut..<open],
+                                  open: source[open..<undecided], undecided: source[undecided...])
+}
+
+/// A line written as a table's row, with its leading bar. A table written without them is left to
+/// complete like any other block: its first line reads as prose.
+private func isTableRow(_ line: Substring) -> Bool {
+    line.prefix { $0 == " " }.count < 4 && line.first { $0 != " " } == "|"
+}
+
+/// The line under a table's first (`|---|:-:|`), or, while it is still being written, the start of one.
+private func isTableDelimiter(_ line: Substring, ended: Bool) -> Bool {
+    line.allSatisfy { "|:- \t\r".contains($0) } && (!ended || line.contains("-"))
 }
 
 private func isBlankLine(_ line: Substring) -> Bool {
     line.allSatisfy { $0 == " " || $0 == "\t" }
 }
 
-private func isFenceMarker(_ line: Substring) -> Bool {
-    let body = line.drop { $0 == " " || $0 == "\t" }
-    return body.hasPrefix("```") || body.hasPrefix("~~~")
+/// A line that starts with three or more backticks or tildes.
+private struct FenceMarker {
+    let mark: Character
+    let length: Int
+    let indent: Int
+    /// What follows the marks: the language on an opening line, nothing on a closing one.
+    let info: Substring
+
+    init?(_ line: Substring) {
+        let body = line.drop { $0 == " " || $0 == "\t" }
+        guard let mark = body.first, mark == "`" || mark == "~" else { return nil }
+        let info = body.drop { $0 == mark }
+        self.mark = mark
+        self.info = info
+        length = body.count - info.count
+        indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+        guard length >= 3 else { return nil }
+    }
+
+    /// Backticks followed by another backtick on the line are inline code, not a fence.
+    var opens: Bool { mark == "~" || !info.contains("`") }
+
+    func closes(_ opening: FenceMarker) -> Bool {
+        mark == opening.mark && length >= opening.length && info.allSatisfy(\.isWhitespace)
+    }
 }
 
 // MARK: - AST → block mapping

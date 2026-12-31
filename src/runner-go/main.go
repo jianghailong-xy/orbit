@@ -257,6 +257,7 @@ running it when the machine is idle. Disable the periodic check with ORBIT_NO_EN
 	"documents":     driveHelp, // the command's name while Drive was called Documents
 	"subagent":      subagentHelp,
 	"settings":      settingsHelp,
+	"chat-group":    chatGroupHelp,
 	"token":         tokenHelp,
 	"login":         loginHelp,
 	"logout":        logoutHelp,
@@ -532,6 +533,8 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		return runCLICommand("orbit "+args[0], args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdDriveCLI(args[1:], out) })
 	case "subagent":
 		return runCLICommand("orbit subagent", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdSubagentCLI(args[1:], out) })
+	case "chat-group":
+		return runCLICommand("orbit chat-group", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdChatGroupCLI(args[1:], out) })
 	case "settings":
 		return runCLICommand("orbit settings", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdSettingsCLI(args[1:], out) })
 	case "token":
@@ -1290,6 +1293,9 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 			return nil, fmt.Errorf("this OpenCode session has not been initialized yet")
 		}
 		cmd = engineCommand(providerOpenCode, "--session", meta.RuntimeSessionID)
+		if meta.NoMachineSetup {
+			cmd.Env = envWithValue(os.Environ(), "XDG_DATA_HOME", openCodeOrbitDataHome())
+		}
 	case providerAntigravity:
 		if meta.RuntimeSessionID == "" {
 			return nil, fmt.Errorf("this Antigravity session has no conversation yet")

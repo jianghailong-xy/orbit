@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ADD_BOT_PATH, BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
+import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, DOWNLOAD_FILE_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 
 /** `ws` as the fake uses it. Required rather than imported because the apiserver carries no typings for it. */
 interface WsSocket {
@@ -48,8 +48,11 @@ export interface FakeConnection {
 export interface FakeAnswer {
   status: number;
   contentType?: string;
-  body: string;
+  location?: string;
+  body: string | Buffer;
 }
+/** Where the fake serves the pictures of messages. */
+const FILES_PATH = '/files/';
 /** Where the fake takes what a sessionWebhook is posted. */
 const WEBHOOK_PATH = '/robot/sendBySession/';
 const json = (status: number, body: unknown): FakeAnswer => ({ status, body: JSON.stringify(body) });
@@ -101,13 +104,13 @@ export class FakeDingTalk {
   readonly nextGroupSends: (FakeAnswer | null)[] = [];
   /** The same for making a group, with a template or without. */
   readonly nextGroups: (FakeAnswer | null)[] = [];
-  /** The same for adding the bot to one. */
-  readonly nextBots: (FakeAnswer | null)[] = [];
   /** The same for creating a card, and for updating one. */
   readonly nextCards: (FakeAnswer | null)[] = [];
   readonly nextUpdates: (FakeAnswer | null)[] = [];
   /** The outTrackIds of the cards it delivered. */
   readonly cards = new Set<string>();
+  /** Pictures people sent, by download code: what fetching one is answered with, or the link given for it. A code that is not here has expired. */
+  readonly files = new Map<string, FakeAnswer | { link: string }>();
   /** The same for answers posted to a sessionWebhook. */
   readonly nextWebhooks: (FakeAnswer | null)[] = [];
   /** This many requests for a token get no answer: the connection is cut. */
@@ -270,7 +273,7 @@ export class FakeDingTalk {
     }
     const answer = this.everything ?? (failing === '503' ? json(503, { code: 'ServiceUnavailable', message: 'try later' }) : this.answer(request));
     if (answer === null) return;
-    res.writeHead(answer.status, { 'content-type': answer.contentType ?? 'application/json' });
+    res.writeHead(answer.status, { 'content-type': answer.contentType ?? 'application/json', ...(answer.location ? { location: answer.location } : {}) });
     res.end(answer.body);
   }
 
@@ -299,6 +302,16 @@ export class FakeDingTalk {
       if (next.length > 0) return next.shift()!;
       return json(200, { processQueryKey: `sent-${randomBytes(4).toString('hex')}`, ...(path === SEND_TO_USERS_PATH ? this.sendLists : {}) });
     }
+    if (path === DOWNLOAD_FILE_PATH) {
+      if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
+      const file = this.files.get(String(body.downloadCode));
+      if (!file) return json(400, { code: 'invalidParameter.robotCode.downloadCode', message: 'the download code is wrong or has expired' });
+      return json(200, { downloadUrl: 'link' in file ? file.link : `http://127.0.0.1:${this.port}${FILES_PATH}${String(body.downloadCode)}?Signature=${issue()}` });
+    }
+    if (path.startsWith(FILES_PATH)) {
+      const file = this.files.get(path.slice(FILES_PATH.length).split('?')[0]);
+      return file && 'body' in file ? file : json(404, {});
+    }
     // The old API takes the token in the URL, and answers 200 whatever it did.
     const old = path.startsWith(`${CREATE_GROUP_PATH}?`) ? new URL(path, 'http://fake').searchParams.get('access_token') ?? '' : null;
     if (old !== null || path === CREATE_TEMPLATE_GROUP_PATH) {
@@ -306,10 +319,6 @@ export class FakeDingTalk {
       if (this.nextGroups.length > 0) return this.nextGroups.shift()!;
       const id = `cid-${randomBytes(8).toString('hex')}==`;
       return old === null ? json(200, { open_conversation_id: id, chat_id: `chat-${id}` }) : json(200, { errcode: 0, errmsg: 'ok', openConversationId: id, chatid: `chat-${id}` });
-    }
-    if (path === ADD_BOT_PATH) {
-      if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
-      return this.nextBots.length > 0 ? this.nextBots.shift()! : json(200, { chatBotUserId: 'bot-user' });
     }
     if ((path === CREATE_CARD_PATH && method === 'POST') || (path === UPDATE_CARD_PATH && method === 'PUT')) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });

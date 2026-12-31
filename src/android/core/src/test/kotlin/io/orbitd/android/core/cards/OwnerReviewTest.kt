@@ -28,7 +28,7 @@ class OwnerReviewTest {
         assertTrue(bars.size >= 16)
         bars.forEach { case ->
             val review = assertNotNullReview(case["review"], case.text("case")!!)
-            assertEquals(case.text("case"), case.obj("bar"), OwnerReview.bar(review, OwnerReview.Place.valueOf(case.text("place")!!), utc).json())
+            assertEquals(case.text("case"), case.obj("bar"), OwnerReview.bar(review, OwnerReview.Place.valueOf(case.text("place")!!), clock = utc).json())
         }
     }
 

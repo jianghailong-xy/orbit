@@ -10,6 +10,7 @@ import {
   wikiSeeChangesTitle,
 } from '../lib/wikiChat';
 import { useLocale } from '../lib/locale';
+import { useDecidedBy } from '../lib/teamAccount';
 import { currentTranslator } from '../lib/localeState';
 
 /** The versions See changes shows after the one it opens on (comment design §12.2: at most four more). */
@@ -82,12 +83,14 @@ export function WikiSeeChanges({
 
 function WikiSeeChangesVersion({ version, earlier = false }: { version: WikiDocSectionVersionView; earlier?: boolean }) {
   useLocale();
+  // A version keeps nobody with it, so a team reads "a member".
+  const restorer = useDecidedBy()(null);
   // When it was written, as the document page says when a section was: `Nov 6, 10:47`, in the reader's zone.
   const when = wikiMonthDayTime(version.at);
   return (
     <div className={`wk-see-v${earlier ? ' earlier' : ''}`} data-version={version.id}>
       <div className="wk-see-cause">
-        {wikiSeeChangesCause(version)}
+        {wikiSeeChangesCause(version, undefined, restorer)}
         {when ? ` · ${when}` : ''}
       </div>
       <WikiSentenceRows rows={version.rows} />

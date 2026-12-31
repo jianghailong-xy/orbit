@@ -714,6 +714,8 @@ public struct WikiChatDraftView: Codable, Equatable, Sendable, Identifiable {
     public let replacedBy: String?
     public let decision: WikiChatDecision?
     public let decidedAt: String?
+    /// Who pressed it.
+    public var decidedById: String? = nil
     /// When the server queued a rewrite card's sections without a press (design §7.2, option A); nil otherwise.
     public let autoQueuedAt: String?
     /// Why an open rewrite card waits for a press though it is inside option A's other bounds; nil otherwise.
@@ -743,6 +745,7 @@ public struct WikiChatDraftView: Codable, Equatable, Sendable, Identifiable {
         replacedBy = try c.decodeIfPresent(String.self, forKey: .replacedBy)
         decision = try c.decodeIfPresent(WikiChatDecision.self, forKey: .decision)
         decidedAt = try c.decodeIfPresent(String.self, forKey: .decidedAt)
+        decidedById = try c.decodeIfPresent(String.self, forKey: .decidedById)
         autoQueuedAt = try c.decodeIfPresent(String.self, forKey: .autoQueuedAt)
         held = try c.decodeIfPresent(WikiChatRewriteHeld.self, forKey: .held)
         undoneAt = try c.decodeIfPresent(String.self, forKey: .undoneAt)

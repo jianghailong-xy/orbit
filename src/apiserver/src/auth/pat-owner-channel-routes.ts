@@ -45,6 +45,7 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /help/ask/:id/actions/:actionId/dismiss',
   // The Send feedback card (design §4.9): Send is the person's own press, and also refuses an acting session.
   'POST /help/ask/:id/feedback/:feedbackId',
+  'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',
@@ -57,6 +58,10 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // A preview's one-time owner code crosses to another origin: only the owner's LOGIN, never a token or acting session.
   'POST /previews/grant',
   'POST /sessions/:id/approvals/:approvalId/decision',
+  // The same decision on a card named by itself, for whoever answers one asked in a conversation they do not see
+  // (docs/team-design.md §7.3), and the list of those that wait on them.
+  'GET /account/approvals',
+  'POST /account/approvals/:approvalId/decision',
   // Run now (docs/mocks/queued-run-now decision E): starting a queued message over the runner's limit is a person's
   // act, so agents cannot skip the queue for themselves. It also refuses an acting session, RUN_NOW_OWNER_CHANNEL_ONLY.
   'POST /sessions/:id/run-now',
@@ -116,6 +121,14 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /projects/:id/landings/:candidateId/decline',
   'POST /projects/:id/landings/:candidateId/clear-injection',
   'POST /projects/:id/landings/:candidateId/cancel',
+  // Hold main (docs/landing-hold-design.md §5): nobody but the owner, or in a team an ADMIN or OWNER, starts, approves,
+  // declines or extends a hold, or lets an item go in first during one. Releasing one is also the responsible person's, and no token's.
+  'POST /projects/:id/landings/:candidateId/hold',
+  'POST /landing-holds/:id/approve',
+  'POST /landing-holds/:id/decline',
+  'POST /landing-holds/:id/extend',
+  'POST /landing-holds/:id/merge-first',
+  'POST /landing-holds/:id/release',
   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,
   // and a coordinator that wants work stopped reopens the task instead.

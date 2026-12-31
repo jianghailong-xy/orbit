@@ -31,6 +31,9 @@ export const MANAGED_RUNNER_DELETE_REFUSED = 'MANAGED_RUNNER_DELETE_REFUSED';
 /** The server decided this account is not given a managed runner (who is, is the server's decision). */
 export const MANAGED_RUNNER_NOT_ELIGIBLE = 'MANAGED_RUNNER_NOT_ELIGIBLE';
 
+/** A team has one managed runner for each of its seats, and they are all made. An admin can assign one of them. */
+export const MANAGED_RUNNER_SEATS_TAKEN = 'MANAGED_RUNNER_SEATS_TAKEN';
+
 /**
  * An administrator disabled the owner's account: its managed runner is not provisioned, woken or
  * kept running — a running one is put to sleep, its data kept — and every managed runner write is

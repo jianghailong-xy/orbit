@@ -63,9 +63,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import io.orbitd.android.R
+import io.orbitd.android.core.teams.AccountSummary
+import io.orbitd.android.directory.QueuedDiskLow
+import io.orbitd.android.teams.AccountSwitchRow
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Settings
-import io.orbitd.android.directory.QueuedDiskLow
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitDropdownMenu
@@ -281,13 +283,15 @@ fun DrawerPanel(header: @Composable () -> Unit, actions: @Composable () -> Unit,
 
 private val HEADER_HEIGHT = 66.dp
 
-/** iOS `drawerHeader`: the title and the search disc. */
+/** iOS `drawerHeader`: the title and the search disc, with the account the app is in between them for somebody in a team ([account] is
+ * null for anybody else). */
 @Composable
-fun DrawerHeader(onSearch: () -> Unit) {
+fun DrawerHeader(account: AccountSummary?, onSearch: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = DrawerMetrics.textLeading, end = DrawerMetrics.hInset, top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("Orbit", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+        Text("Orbit", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+        Box(Modifier.weight(1f).padding(end = 10.dp)) { account?.let { AccountSwitchRow(it) } }
         DrawerDisc(R.drawable.ic_search, l10n.t(Common.searchSessions), raised = false, onClick = onSearch)
     }
 }

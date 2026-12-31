@@ -5,6 +5,7 @@ import { Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import type { WorkViewer } from '../auth/work-visibility';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
 import { WorkspaceAliasInterceptor } from '../common/workspace-alias.interceptor';
 import { PrismaService } from '../prisma/prisma.service';
@@ -31,8 +32,8 @@ async function harness(t: { after: (fn: () => Promise<void>) => void }) {
   // What the app logs at ERROR, where ExceptionsHandler reports anything thrown on the way out.
   const errors: unknown[] = [];
   const sessions = {
-    openListVersion: async (ownerId: string) => {
-      assert.equal(ownerId, OWNER_ID);
+    openListVersion: async (viewer: WorkViewer) => {
+      assert.deepEqual(viewer, { ownerId: OWNER_ID, people: [OWNER_ID] });
       state.versions += 1;
       return state.version;
     },

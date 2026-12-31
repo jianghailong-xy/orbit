@@ -15,7 +15,7 @@ const engines = ['codex', 'claude'].map(engine => ({ engine, installed: true, au
 const pauses = { codex: { default: until } };
 /** The runner as the account helpers read it: these engines and pauses, nothing reported of its quota, no
  *  Default removed from Orbit. */
-const runner = { engines, accountPauses: pauses, defaultRemoved: [], planUsage: null };
+const runner = { engines, accountPauses: pauses, defaultRemoved: [], planUsage: null, noLoginFor: null };
 
 test('pause request requires an integer duration or explicit null', async () => {
   for (const invalid of [undefined, -1, 0, 10081, 1.5, '120', NaN]) {

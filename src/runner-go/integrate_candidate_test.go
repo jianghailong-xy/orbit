@@ -1294,12 +1294,24 @@ func TestLandCandidateLazyScratchWorktreeCheckout(t *testing.T) {
 	t.Parallel()
 	scopes, _ := orbitLandingScopes(t)
 
+	// Git on Windows lists a worktree with forward slashes and long names (C:/Users/runneradmin for RUNNER~1), so only
+	// the part of the path under the temporary directory, which is this test's own, is looked for.
+	registered := func(t *testing.T, repoRoot, scratch string) (bool, string) {
+		t.Helper()
+		own, err := filepath.Rel(os.TempDir(), scratch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := mustGit(t, repoRoot, "worktree", "list", "--porcelain")
+		return strings.Contains(list, filepath.ToSlash(own)), list
+	}
+
 	assertNoScratch := func(t *testing.T, repoRoot, scratch string) {
 		t.Helper()
 		if _, err := os.Stat(scratch); !os.IsNotExist(err) {
 			t.Fatalf("scratch worktree %s should not have been created (stat err = %v)", scratch, err)
 		}
-		if list := mustGit(t, repoRoot, "worktree", "list", "--porcelain"); strings.Contains(list, scratch) {
+		if found, list := registered(t, repoRoot, scratch); found {
 			t.Fatalf("scratch worktree %s was registered in git worktree list:\n%s", scratch, list)
 		}
 		// Cleanup must remain a safe no-op when scratch was never created.
@@ -1311,7 +1323,7 @@ func TestLandCandidateLazyScratchWorktreeCheckout(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(scratch, ".git")); err != nil {
 			t.Fatalf("expected lazily checked-out scratch worktree at %s: %v", scratch, err)
 		}
-		if list := mustGit(t, repoRoot, "worktree", "list", "--porcelain"); !strings.Contains(list, scratch) {
+		if found, list := registered(t, repoRoot, scratch); !found {
 			t.Fatalf("expected scratch worktree %s in git worktree list:\n%s", scratch, list)
 		}
 	}

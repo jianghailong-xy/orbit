@@ -21,6 +21,7 @@ import { buildCoordinatorDeliveryMessage } from './coordinator-judgment-opening'
 import { WakeFact, wakeIdempotencyKey } from './coordinator-wake';
 import { CoordinatorWakeService, WakeAuthorizer } from './coordinator-wake.service';
 import { derivedUuid } from './project-dispatch-identity';
+import { PROJECT_FOLDER_SELECT, projectFolderNotGit } from './project-criterion-landing';
 import { readDerivedProjectDoneReading, readStandingOwnerReopen } from './project-done-derived';
 import { conversationIsOver, sessionHasEnded } from './project-open-item';
 
@@ -608,7 +609,9 @@ export class CoordinatorDeliveryService {
         ? (await this.prisma.projectLandingPolicy.findUnique({
           where: { projectId: fact.projectId },
           select: { confirmedAt: true },
-        }))?.confirmedAt != null
+        }))?.confirmedAt != null && !projectFolderNotGit(await this.prisma.project.findUnique({
+          where: { id: fact.projectId }, select: PROJECT_FOLDER_SELECT,
+        }))
         : false;
     return buildCoordinatorDeliveryMessage(fact, project.title, reading, {
       escalationSeconds: project.exceptionEscalationSeconds,

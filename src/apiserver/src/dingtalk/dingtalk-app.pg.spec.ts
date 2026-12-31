@@ -62,8 +62,8 @@ const WRONG = `wrong-secret-${randomUUID()}`;
 const SECRETS = [X.clientSecret, X_ROTATED, Y.clientSecret, WRONG];
 
 const APP_KEYS = [
-  'alertsInDingTalk', 'approvalsInDingTalk', 'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'groupTemplateId', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'nextAttemptAt',
-  'ownerName', 'ownerStaffId', 'quotaExceededAt', 'secretUnreadable', 'undelivered', 'updatedAt',
+  'alertsInDingTalk', 'approvalsInDingTalk', 'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'groupTemplateId', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'liveReplies', 'newSessionModel', 'nextAttemptAt',
+  'ownerName', 'ownerStaffId', 'quotaExceededAt', 'secretUnreadable', 'showOrbit', 'undelivered', 'updatedAt',
 ];
 
 test('DingTalk apps: saved only once DingTalk trades the credentials, one account per Client ID, the secret never answered', {
@@ -221,13 +221,16 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
     assert.equal(decryptSecret(kept.client_secret_enc), X_ROTATED);
 
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: false }), { enabled: false }, 'switched off');
-    const both = { alertsInDingTalk: true, approvalsInDingTalk: true };
-    assertApp(await ask('PATCH', ROUTE, a.bearer, both), both, 'alerts and approvals on');
+    assertApp(await ask('GET', ROUTE, a.bearer), { showOrbit: true, liveReplies: false }, 'Orbit is shown until it is switched off, and replies come whole until that is switched on');
+    const both = { alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: false, liveReplies: true };
+    assertApp(await ask('PATCH', ROUTE, a.bearer, both), both, 'alerts and approvals on, Orbit hidden');
     // DingTalk's id can look like one of Orbit's, and is answered as it was given.
     const groupTemplateId = randomUUID();
     assertApp(await ask('PATCH', ROUTE, a.bearer, { groupTemplateId: ` ${groupTemplateId} ` }), { groupTemplateId, ...both }, 'a group template');
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: false }), { groupTemplateId }, 'left as it is');
-    assertApp(await ask('PUT', ROUTE, a.bearer, Y), { clientId: Y.clientId, ownerStaffId: null, ownerName: null, groupTemplateId: null, enabled: false, ...both }, 'another app');
+    await sql.query(`UPDATE dingtalk_app SET default_engine = 'claude', default_provider = 'a-key', default_model = 'm' WHERE owner_id = $1`, [a.id]);
+    const newSessionModel = { engine: 'claude', provider: 'a-key', model: 'm' };
+    assertApp(await ask('PUT', ROUTE, a.bearer, Y), { newSessionModel, clientId: Y.clientId, ownerStaffId: null, ownerName: null, groupTemplateId: null, enabled: false, ...both }, 'another app');
     assert.notEqual((await appRows())[0].id, row.id);
     assertApp(await ask('PUT', ROUTE, b.bearer, { ...X, clientSecret: X_ROTATED }), { clientId: X.clientId, enabled: true }, "the old Client ID, now B's");
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: true }), { enabled: true }, 'switched on');

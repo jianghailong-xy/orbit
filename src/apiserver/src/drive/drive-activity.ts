@@ -1,5 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { DriveActivityGroup, DriveActivityLine, DriveActivityOp, DriveActivityPage } from '@orbit/shared';
+import { visibleUnderSql } from '../auth/work-places';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { DRIVE_CURSOR_INVALID, drivePathsOf } from './drive.service';
 
@@ -18,7 +20,8 @@ import { DRIVE_CURSOR_INVALID, drivePathsOf } from './drive.service';
  *
  * An agent's write whose session was not kept (no session named, or one that is not the owner's on the runner it came
  * through) is nobody's and is left out; the owner's own writes are the group whose `sessionId` is null. Every read is by
- * the owner's id, and a session's title is read only for a session of the owner's.
+ * the owner's id, and a session's title is read only for a session of the owner's. In a team the files are everybody's
+ * and the conversations are not: one its reader does not see has no title here, and what it holds is not listed.
  *
  * Paged by whole days of the client's `tz`: a page is the newest days before `before` until it holds `GROUPS_PER_PAGE`
  * groups, so a group is never split across pages.
@@ -48,24 +51,25 @@ interface LineRow {
 export class DriveActivity {
   constructor(private readonly prisma: PrismaService) {}
 
-  async page(ownerId: string, options: { before?: string; tz?: string } = {}): Promise<DriveActivityPage> {
+  async page(reader: WorkReader, options: { before?: string; tz?: string } = {}): Promise<DriveActivityPage> {
     const tz = timeZoneOf(options.tz);
     let to = options.before === undefined ? null : beforeOf(options.before);
     const groups: DriveActivityGroup[] = [];
     for (let days = 0; ; days += 1) {
       const upper = to ?? new Date(Date.now() + 60_000);
-      const newest = await this.newest(ownerId, upper);
+      const newest = await this.newest(reader, upper);
       if (!newest) return { groups, nextBefore: null };
       if (to && (groups.length >= GROUPS_PER_PAGE || days >= DAYS_PER_PAGE)) return { groups, nextBefore: to.toISOString() };
       const [{ start }] = await this.prisma.$queryRaw<Array<{ start: Date }>>`
         SELECT (date_trunc('day', ${newest}::timestamptz AT TIME ZONE ${tz}::text) AT TIME ZONE ${tz}::text) AS "start"`;
-      groups.push(...await this.day(ownerId, start, upper));
+      groups.push(...await this.day(reader, start, upper));
       to = start;
     }
   }
 
   /** The time of the newest change of any kind before `to`, or null: each by its own (owner, time) index. */
-  private async newest(ownerId: string, to: Date): Promise<Date | null> {
+  private async newest(reader: WorkReader, to: Date): Promise<Date | null> {
+    const { ownerId } = viewerFrom(reader);
     const [row] = await this.prisma.$queryRaw<Array<{ at: Date | null }>>`
       SELECT GREATEST(
         (SELECT max("created_at") FROM "drive_version" WHERE "owner_id" = ${ownerId}::uuid AND "created_at" < ${to}),
@@ -77,13 +81,15 @@ export class DriveActivity {
         (SELECT max(h."created_at") FROM "drive_chat_held_change" h
            JOIN "drive_chat_change_group" g ON g."id" = h."group_id"
           WHERE g."session_id" IN (SELECT "id" FROM "session" WHERE "owner_id" = ${ownerId}::uuid AND "opened_by" = 'DRIVE_CHAT')
-            AND g."status" IN ('PENDING', 'APPLYING') AND h."owner_id" = ${ownerId}::uuid AND h."created_at" < ${to})
+            AND g."status" IN ('PENDING', 'APPLYING') AND h."owner_id" = ${ownerId}::uuid AND h."created_at" < ${to}
+            AND ${visibleUnderSql(reader, 'drive_chat_held_change', 'h')})
       ) AS "at"`;
     return row?.at ?? null;
   }
 
   /** The groups of the changes made in [from, to), newest first. */
-  private async day(ownerId: string, from: Date, to: Date): Promise<DriveActivityGroup[]> {
+  private async day(reader: WorkReader, from: Date, to: Date): Promise<DriveActivityGroup[]> {
+    const { ownerId } = viewerFrom(reader);
     const rows = await this.prisma.$queryRaw<LineRow[]>`
       WITH "chat" AS (
         SELECT "id" FROM "session" WHERE "owner_id" = ${ownerId}::uuid AND "opened_by" = 'DRIVE_CHAT'
@@ -151,6 +157,7 @@ export class DriveActivity {
        WHERE g."session_id" IN (SELECT "id" FROM "chat") AND g."status" IN ('PENDING', 'APPLYING')
          AND h."owner_id" = ${ownerId}::uuid AND h."state" = 'PENDING' AND h."kind" <> 'NEW_FOLDER'
          AND h."created_at" >= ${from} AND h."created_at" < ${to}
+         AND ${visibleUnderSql(reader, 'drive_chat_held_change', 'h')}
        GROUP BY g."session_id", 2, 4`;
     if (!rows.length) return [];
 
@@ -158,7 +165,7 @@ export class DriveActivity {
     const paths = await drivePathsOf(this.prisma, ownerId, folderIds);
     const sessionIds = [...new Set(rows.map((r) => r.session_id).filter((id): id is string => id !== null))];
     const sessions = sessionIds.length
-      ? await this.prisma.session.findMany({ where: { ownerId, id: { in: sessionIds } }, select: { id: true, title: true, openedBy: true } })
+      ? await this.prisma.session.findMany({ where: { ...seenWhere(reader, 'session'), id: { in: sessionIds } }, select: { id: true, title: true, openedBy: true } })
       : [];
     const sessionOf = new Map(sessions.map((s) => [s.id, s]));
 

@@ -3,6 +3,7 @@ import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AccountSandboxView, SandboxKind, SandboxPreviewView } from '@orbit/shared';
 import { exposeSandbox, grantPreview, listAccountSandboxesPage, sandboxUsage, stopSandbox, unexposeSandbox } from '../../api';
+import { roleAtLeast, useMayWork, useTeam } from '../../lib/accounts';
 import { copyText } from '../../lib/clipboard';
 import { AppLink } from '../../components/AppLink';
 import { SandboxOsIcon } from '../../components/SandboxOsIcon';
@@ -31,7 +32,10 @@ import {
   queuedLine,
   queuedPlaceLine,
   runWhen,
+  previewShowsTryAgain,
+  previewStatusLine,
   runningNowLine,
+  sandboxPreviewsNeedFastRefresh,
   SANDBOX_OS,
   sandboxResourceStrip,
   sandboxSizeLine,
@@ -120,7 +124,7 @@ export function SandboxesSettingsPage() {
     queryKey: [QUERY_KEY, 'account', 'active'],
     queryFn: () => listAccountSandboxesPage({ scope: 'active' }),
     // A stop or a wake takes seconds: read again soon while any sandbox is between states.
-    refetchInterval: (q) => (q.state.data?.items.some((row) => !SETTLED.has(row.state)) ? 3_000 : 30_000),
+    refetchInterval: (q) => (sandboxPreviewsNeedFastRefresh(q.state.data?.items) || q.state.data?.items.some((row) => !SETTLED.has(row.state)) ? 3_000 : 30_000),
   });
   const usage = useQuery({ queryKey: [QUERY_KEY, 'usage'], queryFn: sandboxUsage, refetchInterval: 60_000 });
   // The types this server has turned on; none from an apiserver that does not say.
@@ -517,6 +521,7 @@ function BillRow({
   onStop: () => unknown;
 }) {
   const { t, resolved: locale } = useLocale();
+  const canWork = useMayWork();
   const stopCopy = ephemeralStopCopy(row, t);
   const live = row.state === 'RUNNING';
   const metered = METERED.has(row.state);
@@ -552,7 +557,7 @@ function BillRow({
           <ShareBar coreHours={coreHours} largest={largest} />
           <span className="sandbox-bill-hours">{coreHoursLine(coreHours, t, locale)}</span>
           <span className="sandbox-account-stop">
-            {live && (
+            {canWork && live && (
               <Popconfirm
                 title={t('settings.sandboxesStopTitle')}
                 description={stopCopy ? t('settings.sandboxesStopEphemeralDesc', { copy: stopCopy }) : t('settings.sandboxesStopLinuxDesc')}
@@ -664,7 +669,7 @@ function SandboxRow({
   );
 }
 
-function ActivePreviewsSection({
+export function ActivePreviewsSection({
   rows,
   loaded,
   onRefresh,
@@ -675,6 +680,9 @@ function ActivePreviewsSection({
 }) {
   const { t, resolved: locale } = useLocale();
   const toast = useToast();
+  const team = useTeam();
+  const canManage = !team || roleAtLeast(team.role, 'ADMIN');
+  const canWork = useMayWork();
   const items = rows.flatMap((row) =>
     (row.previews ?? [])
       .filter((preview) => preview.state !== 'REVOKED')
@@ -706,6 +714,11 @@ function ActivePreviewsSection({
     },
     onError: (error: Error) => toast.error(error.message),
   });
+  const tryPreviewAgain = useMutation({
+    mutationFn: ({ sandboxId, port }: { sandboxId: string; port: number }) => exposeSandbox(sandboxId, { port }),
+    onSuccess: () => onRefresh(),
+    onError: (error: Error) => toast.error(error.message),
+  });
 
   return (
     <SettingsSection title={t('settings.sandboxesActivePreviews')}>
@@ -721,13 +734,8 @@ function ActivePreviewsSection({
               ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
               : t('settings.sandboxesPreviewOnlyYou');
             const title = purposeLine(row) ?? machineLabel(row, t);
-            const canOpen = preview.state !== 'STOPPED';
-            const stateLabel =
-              preview.state === 'LIVE'
-                ? t('settings.sandboxesPreviewStateLive')
-                : preview.state === 'STARTING'
-                  ? t('settings.sandboxesPreviewStateStarting')
-                  : t('settings.sandboxesPreviewStateStopped');
+            const canOpen = preview.state !== 'STOPPED' && preview.state !== 'FAILED';
+            const stateLabel = previewStatusLine(row, preview, t);
             return (
               <div key={preview.id} className="settings-row sandbox-account-preview-row" data-preview-id={preview.id}>
                 <div className="settings-row-main">
@@ -742,7 +750,7 @@ function ActivePreviewsSection({
                 <div className="settings-row-control sandbox-preview-actions">
                   <Button
                     size="small"
-                    disabled={!canOpen || openPreview.isPending}
+                    disabled={!canOpen || !canManage || openPreview.isPending}
                     onClick={() => openPreview.mutate(preview)}
                   >
                     {t('settings.sandboxesPreviewOpen')}
@@ -761,7 +769,7 @@ function ActivePreviewsSection({
                   </Button>
                   <Button
                     size="small"
-                    disabled={toggleVisibility.isPending}
+                    disabled={!canWork || toggleVisibility.isPending}
                     onClick={() =>
                       toggleVisibility.mutate({
                         sandboxId: row.id,
@@ -772,10 +780,19 @@ function ActivePreviewsSection({
                   >
                     {isPublic ? t('settings.sandboxesPreviewMakePrivate') : t('settings.sandboxesPreviewMakePublic')}
                   </Button>
+                  {previewShowsTryAgain(preview) && (
+                    <Button
+                      size="small"
+                      disabled={!canWork || tryPreviewAgain.isPending}
+                      onClick={() => tryPreviewAgain.mutate({ sandboxId: row.id, port: preview.port })}
+                    >
+                      {t('settings.sandboxesPreviewTryAgain')}
+                    </Button>
+                  )}
                   <Button
                     size="small"
                     danger
-                    disabled={removePreview.isPending}
+                    disabled={!canWork || removePreview.isPending}
                     onClick={() => removePreview.mutate({ sandboxId: row.id, port: preview.port })}
                   >
                     {t('settings.sandboxesPreviewRemove')}

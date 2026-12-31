@@ -190,7 +190,8 @@ export function updateWikiSpace(spaceId: string, body: WikiSpaceUpdate): Promise
 /** What makes a wiki: its name, its repository, and its maintenance from the start. */
 export interface WikiSpaceCreate {
   title: string;
-  repoUrl: string;
+  /** Left out for a workspace with no repository: the wiki is then that workspace's own. */
+  repoUrl?: string;
   maintenance: NonNullable<WikiSpaceUpdate['maintenance']>;
 }
 

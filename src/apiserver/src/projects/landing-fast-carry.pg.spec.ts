@@ -310,8 +310,21 @@ test('a checked candidate is carried onto a target that moved without touching w
     const childId = fastCarriedCandidateId(a.id);
     assert.deepEqual(held.fastCarry, { baseSha: a.base, candidateRef: candidateHoldingRef(childId) });
     const carry = carryOf(a, held);
+    const holdId = randomUUID();
+    const round = { candidateId: a.id, kind: 'FIRST', startedAt: new Date().toISOString(), endedAt: null, result: null };
+    await prisma.landingHold.create({
+      data: {
+        id: holdId, ownerId, repoKey: line.repoUrl, branchRef: 'refs/heads/main', projectId: a.project.projectId, rootCandidateId: a.id,
+        candidateId: a.id, state: 'HELD', requestedAt: new Date(), approvedAt: new Date(), takingAt: new Date(), heldAt: new Date(),
+        limitMinutes: 60, expiresAt: new Date(Date.now() + 3_600_000),
+        figures: { rounds: [round] },
+      },
+    });
     const answer = await attest(held, carry);
     assert.deepEqual(answer, { candidateId: childId, candidateRef: candidateHoldingRef(childId) });
+    const hold = await prisma.landingHold.findUniqueOrThrow({ where: { id: holdId } });
+    assert.deepEqual([hold.state, hold.candidateId], ['HELD', childId], 'its hold on the branch goes on with the carried one');
+    assert.deepEqual(hold.figures, { rounds: [round] }, 'and so does its round: nothing is checked again');
 
     // The checked candidate has left the line, and is otherwise what it was: its plan and receipts included.
     const parent = await rowOf(a.id);
@@ -380,6 +393,9 @@ test('a checked candidate is carried onto a target that moved without touching w
     await assert.rejects(settle(held, landedBody(checked)), refusedWith('INVALID_RESULT'));
     const { answer: landed } = await settle(held, landedBody(child));
     assert.deepEqual([(await rowOf(childId)).state, (await rowOf(childId)).landedSha], ['LANDED', carry.candidateCommitSha]);
+    const { figures } = await prisma.landingHold.findUniqueOrThrow({ where: { id: holdId } });
+    const [ran, ...more] = (figures as { rounds: Array<Record<string, unknown>> }).rounds;
+    assert.deepEqual([ran!.candidateId, ran!.result, more], [a.id, 'LANDED', []], 'the round it was checked in has landed');
     const [receipt, ...others] = await prisma.sessionMergeReceipt.findMany({ where: { id: { in: landed.receiptIds } } });
     assert.deepEqual([others, receipt!.taskId, receipt!.result, receipt!.targetShaBefore, receipt!.targetShaAfter], [
       [], a.project.taskId, 'MERGED', carry.toBaseSha, carry.candidateCommitSha,

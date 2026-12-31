@@ -85,7 +85,7 @@ private fun resetsWhen(atMs: Long, nowMs: Long, l10n: OrbitL10n, zone: ZoneId = 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, console: SessionConsole, detail: JsonObject,
-    events: List<RunEvent>, fresh: Boolean, chat: () -> Unit, openMachines: () -> Unit, openRunner: (String) -> Unit,
+    events: List<RunEvent>, fresh: Boolean, chat: () -> Unit, openMachines: () -> Unit, openKey: (String) -> Unit, openRunner: (String) -> Unit,
     openTask: (String) -> Unit, jumpToTurn: (String) -> Unit) {
     val l10n = LocalOrbitL10n.current
     val reason = SessionFailure.reasonOf(detail)
@@ -110,12 +110,15 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
     val resetAtMs = if (cls == "PROVIDER_LIMIT") EngineErrors.parseQuotaResetAt(error, failedAtMs ?: now) ?: retryAt else null
     // The session runs on a configured key or pool, fixed in the provider's account, rather than on the engine's own sign-in.
     val apiKey = console.provider !in ProviderEngines.ALL_ENGINES
+    // The key whose page shows the balance of the account that was refused.
+    var balanceKey by remember(detail.text("id")) { mutableStateOf<String?>(null) }
+    if (cls == "AUTH" && apiKey) LaunchedEffect(detail.text("id"), console.provider) { balanceKey = console.balanceKeyId() }
     // Read at composition, so the card recomputes when the runner and providers land: they name the machine, the account and
     // a configured key on the card.
     val runnerName = console.runnerName
     val providerLabel = console.providers.firstOrNull { it.string("slug") == console.provider }?.string("label")
     val undelivered = console.showsUndelivered
-    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel, undelivered, l10n) {
+    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel, balanceKey, undelivered, l10n) {
         SessionFailureCopy.card(SessionFailureCopy.Input(
             reason = reason, error = error,
             provider = SessionFailureCopy.providerName(console.provider, providerLabel, l10n),
@@ -123,6 +126,7 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
             machine = runnerName,
             account = if (apiKey) null else runnerName,
             apiKey = apiKey,
+            keyBalance = apiKey && balanceKey != null,
             retrying = retrying,
             // A message lost before its echo is the last one, and nothing ran after it.
             workRan = !undelivered && SessionFailure.workRan(events, error, detail.text("engineStartedAt")),
@@ -194,6 +198,7 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
             SessionFailureCopy.Action.SWITCH_ACCOUNT_OR_MODEL -> choosingProvider = true
             SessionFailureCopy.Action.RETRY_ON_MODEL -> nextModel?.string("value")?.let(console::retryOnModel)
             SessionFailureCopy.Action.OPEN_MACHINES_AND_MODELS -> openMachines()
+            SessionFailureCopy.Action.VIEW_KEY_AND_BALANCE -> balanceKey?.let(openKey)
             SessionFailureCopy.Action.OPEN_THE_RUNNER -> runnerId?.let(openRunner)
             SessionFailureCopy.Action.START_IT_AGAIN -> taskId?.let { task -> scope.launch {
                 starting = true; said = null

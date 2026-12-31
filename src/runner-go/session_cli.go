@@ -30,7 +30,8 @@ Usage:
   orbit session send SESSION_ID (--message TEXT | --message-file -) [--client-turn-id ID] [--resume-if-ended] [--expect-reply [--reply-options JSON] [--reply-within-seconds N]] [--json]
   orbit session reply REQUEST_ID (--message TEXT | --message-file - | --option N | --answers-json FILE) [--json]
   orbit session interrupt SESSION_ID [--message TEXT | --message-file -] [--client-turn-id ID] [--json]
-  orbit session merge SESSION_ID [--target-branch BRANCH] [--wait-seconds N] [--json]
+  orbit session merge SESSION_ID [--target-branch BRANCH] [--wait-seconds N] [--include-newer] [--json]
+  orbit session merge-cancel SESSION_ID [--json]
   orbit session merge-receipt SESSION_ID --result RESULT --source-sha SHA --target-branch BRANCH [options]
   orbit session merge-receipts SESSION_ID [--limit N] [--json]
   orbit session end SESSION_ID [--json]
@@ -233,7 +234,7 @@ request is not a promise the engine stopped: the transcript's "interrupt" event 
 	"merge": `orbit session merge — merge a session's worktree branch
 
 Usage:
-  orbit session merge SESSION_ID [--target-branch BRANCH] [--wait-seconds N] [--json]
+  orbit session merge SESSION_ID [--target-branch BRANCH] [--wait-seconds N] [--include-newer] [--json]
 
 Without --wait-seconds the merge is QUEUED and the reply says only that. With it, the reply
 waits for the outcome and carries the merge receipt itself — result, landed, the target tip it
@@ -242,8 +243,20 @@ its next heartbeat, which ticks every 30 seconds, so a wait shorter than that re
 outcome yet" even for a merge that goes on to succeed; 60 is a sane floor. A wait that runs out
 says so and names the operation, so read it later with: orbit session merge-receipts SESSION_ID
 
+When a landing holds the target branch, the merge waits in its line and the reply is outcome
+QUEUED_BEHIND_HOLD at once, with or without --wait-seconds: Orbit merges the commit it names when
+its turn comes. --include-newer lets such a merge include the commits made since it was queued,
+without losing its place; 'orbit session merge-cancel' takes it out of the line.
+
 As yourself this is the Merge menu's door: a --target-branch you name becomes the workspace's
 default target, as a pick there does.
+`,
+	"merge-cancel": `orbit session merge-cancel — take a merge that waits behind a hold out of the line
+
+Usage:
+  orbit session merge-cancel SESSION_ID [--json]
+
+Nothing is merged and the branch is not touched. Refused with NO_QUEUED_MERGE when nothing waits.
 `,
 	"end": `orbit session end — end and park a session
 
@@ -405,6 +418,8 @@ func cmdSessionCLI(args []string, in io.Reader, out io.Writer) error {
 		return cliSessionInterrupt(args[1:], in, out, ctx)
 	case "merge":
 		return cliSessionMerge(args[1:], out, ctx)
+	case "merge-cancel":
+		return cliSessionMergeCancel(args[1:], out, ctx)
 	case "merge-receipt":
 		return cliSessionMergeReceipt(args[1:], out, ctx)
 	case "merge-receipts":
@@ -1064,6 +1079,7 @@ func cliSessionMerge(args []string, out io.Writer, ctx cliOrchestrationContext) 
 	fs := newCLIFlagSet("orbit session merge")
 	targetBranch := fs.String("target-branch", "", "merge target branch")
 	waitSeconds := fs.Int("wait-seconds", 0, "wait this many seconds for the outcome and print the receipt")
+	includeNewer := fs.Bool("include-newer", false, "let a merge that waits behind a hold include the commits made since")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(rest); err != nil {
 		return err
@@ -1088,6 +1104,13 @@ func cliSessionMerge(args []string, out io.Writer, ctx cliOrchestrationContext) 
 	t, err := sessionCommandTransport(ctx)
 	if err != nil {
 		return err
+	}
+	if *includeNewer {
+		raw, err := t.queuedMerge(ctx.sessionID, ctx.token, id, "include-newer")
+		if err != nil {
+			return fmt.Errorf("include newer commits: %w", err)
+		}
+		return writeCLIRawJSON(out, raw, *jsonOut)
 	}
 	raw, err := t.mergeSession(ctx.sessionID, ctx.token, id, body, mergeCallTimeout(*waitSeconds))
 	if err != nil {
@@ -1216,6 +1239,22 @@ func cliSessionMergeReceipts(args []string, out io.Writer, ctx cliOrchestrationC
 		return fmt.Errorf("list merge receipts: %w", err)
 	}
 	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+func cliSessionMergeCancel(args []string, out io.Writer, ctx cliOrchestrationContext) error {
+	id, jsonOut, err := parseSessionTargetArgs("orbit session merge-cancel", args)
+	if err != nil {
+		return err
+	}
+	t, err := sessionCommandTransport(ctx)
+	if err != nil {
+		return err
+	}
+	raw, err := t.queuedMerge(ctx.sessionID, ctx.token, id, "cancel")
+	if err != nil {
+		return fmt.Errorf("cancel queued merge: %w", err)
+	}
+	return writeCLIRawJSON(out, raw, jsonOut)
 }
 
 func cliSessionEnd(args []string, out io.Writer, ctx cliOrchestrationContext) error {

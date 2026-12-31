@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { ProjectLandingCandidateDto } from '@orbit/shared';
+import { encodeId } from './idCodec';
 import { rightSlot } from './rightSlot';
 
 /**
@@ -17,10 +18,17 @@ export interface OpenLanding {
   onOpenSession?: (sessionId: string) => void;
 }
 
-let current: OpenLanding | null = null;
+type PanelState = OpenLanding & { watchPath?: string };
+let current: PanelState | null = null;
+
+/** Keep the panel mounted on the source page until navigation to the verifier commits. */
+export function watchLandingSession(id: string): void {
+  if (current) set({ ...current, watchPath: `/sessions/${encodeId(id)}` });
+}
+
 const listeners = new Set<() => void>();
 
-function set(next: OpenLanding | null): void {
+function set(next: PanelState | null): void {
   current = next;
   for (const listener of listeners) listener();
 }
@@ -38,14 +46,16 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-const read = (): OpenLanding | null => current;
+const read = (): PanelState | null => current;
 
 /** The landing open over this page, or null. Read by the shell, which forgets it once the page is left. */
 export function useOpenLanding(): OpenLanding | null {
   const { pathname } = useLocation();
   const open = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
-    if (current && current.pathname !== pathname) set(null);
+    if (current && current.pathname !== pathname) {
+      set(current.watchPath === pathname ? { ...current, pathname, watchPath: undefined } : null);
+    }
   }, [pathname]);
-  return open?.pathname === pathname ? open : null;
+  return open?.pathname === pathname || open?.watchPath === pathname ? open : null;
 }

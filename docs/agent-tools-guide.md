@@ -1,6 +1,6 @@
 # How agents use Orbit
 
-> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.16.0, operation catalogue 1.14.0 and primer 1.8.3.
+> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.17.0, operation catalogue 1.15.0 and primer 1.8.4.
 
 This is the person's side of the [Orbit Agent Contract](orbit-agent-contract.md): what an agent in an Orbit session does with Orbit, and why. The agent learns the same rules from its primer, its tools' descriptions and the `guide` tool. The web console and the macOS app show this guide in **Agent tools**: a session's More actions → Agent tools, and Workspace settings → Agent environment → Agent tools, beside what that session or workspace is actually given. The same rows make the playbooks skill Orbit gives Claude Code and Codex, and a test holds this file, the apps' copy and the skill to them.
 
@@ -234,7 +234,7 @@ orbit task create-batch --tasks-file - --idempotency-key issues-txt-part-1 --rec
 
 ## Workflows: the guide's recipes
 
-The recipes the `guide` tool hands an agent (guide 1.4.0), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
+The recipes the `guide` tool hands an agent (guide 1.5.0), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
 
 ### `task-create` — Record one piece of work the user wants kept, followed up or done later
 
@@ -281,7 +281,8 @@ Try asking: *"How does this project's work get verified and landed?"* · *"Land 
 | 2? | `project_request_start` | `orbit project request-start` | owner | Before Start: suggest a landingPolicy with the start request; the owner reviews it on the card and seals it when they press Start. |
 | 3? | `landing_policy_propose_change` | `orbit project landing-propose` | owner | After Start the policy is the owner's: propose a change with a reason, and nothing changes until they confirm it. |
 | 4? | `landing_submit_candidate` | `orbit project landing-submit` | none | Submit DONE tasks (or explicit commits) as one Landing Candidate. Orbit prepares the tree (PREPARE_CANDIDATE), the Policy Gate plans and runs the checks (LANDING_STEP_SHELL and agent checks), judges them, and lands it (LAND_CANDIDATE) or asks the owner first. |
-| 5? | `project_landing_get` | `orbit project landings` | none | Follow a candidate: its state, Inspection Plan, each step's status and liveness, skipped checks, gate verdict and landed SHA, beside the landingPolicy. |
+| 5? | `landing_hold_request` | `orbit project landing-hold-request` | owner | When Orbit says the same landing started over twice because the branch moved: ask the owner to hold the branch for it. Nothing is held until they approve; end it early with landing_hold_release. |
+| 6? | `project_landing_get` | `orbit project landings` | none | Follow a candidate: its state, Inspection Plan, each step's status and liveness, skipped checks, gate verdict and landed SHA, beside the landingPolicy. |
 
 **Done when:** project_landing_get shows the candidate LANDED with its landedSha, or a terminal state with the gate's summary saying why.
 
@@ -399,25 +400,25 @@ Try asking: *"Which agent should run this?"*
 
 **Done when:** The agent receipt's id and status, once the owner's card answer allowed it.
 
-### `sandbox` — Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job
+### `sandbox` — Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job. Or show the user a web app at a link they can open
 
-Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Check this on a machine with Postgres."*
+Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Check this on a machine with Postgres."* · *"Build me a web app I can open on my phone."* · *"I want to see my changes as I edit."*
 
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
-| 1? | `sandbox_list` | `orbit sandbox list` | none | A sandbox you already made may be running, or stopped and wakeable: read before creating another. |
-| 2 | `sandbox_create` | `orbit sandbox create` | none | purpose is required: the owner's title. Answers RESOLVING; woken when RUNNING or FAILED. seed checkout copies into /work (C:\work on Windows, /Users/orbit/work on macOS). |
+| 1? | `sandbox_list` | `orbit sandbox list` | none | Look for a running or wakeable sandbox before creating one. |
+| 2 | `sandbox_create` | `orbit sandbox create` | none | purpose is required: the owner's title. Answers RESOLVING; woken when RUNNING or FAILED. For a web app preview leave seed out. seed checkout copies into /work (C:\work on Windows, /Users/orbit/work on macOS). |
 | 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
 | 4? | `sandbox_mount` | `orbit sandbox mount` | none | Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command. |
 | 5 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
-| 6? | `sandbox_expose` | `orbit sandbox expose` | none | Expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL; bind any address including 127.0.0.1 and verify with `orbit sandbox exec <id> -- curl localhost:<port>`. |
+| 6? | `sandbox_expose` | `orbit sandbox expose` | none | Show the user a web app: expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL, with the command that starts the app. The recipes are in the rules. |
 | 7? | `sandbox_unexpose` | `orbit sandbox unexpose` | none | Close an exposed preview port and tear down its active connections. |
 | 8? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
 | 9? | `sandbox_unmount` | `orbit sandbox unmount` | none | End the mount while the sandbox keeps running. |
-| 10 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done. Linux files are kept until the purge date. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Android apps and data are discarded. |
+| 10 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done, but not while the user is to open its preview: stopping it stops the link. Linux files are kept until the purge date. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Android apps and data are discarded. |
 | 11? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
 
-**Done when:** bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.
+**Done when:** bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped. For a web app: sandbox_expose returned a url with state LIVE, the user has that url, and the sandbox is left running.
 
 #### Worktree mounts
 
@@ -425,7 +426,7 @@ By the owner's decision, mounts from a Mac are not supported for now.
 
 `/mnt/worktree` is the session's worktree on its runner, read and written over the sandbox's connection. Use it to read code, to edit a modest number of files, and to build and test with caches and outputs on the sandbox's volume.
 
-What this exposes. Untrusted root code in the sandbox can change the worktree. What it writes may be run by the session's engine on the runner without a human step (outside the denied paths above). It may be committed by the turn-end auto-commit and land. It may run on the user's machine. Secrets in the worktree, such as .env, are readable by it, and since the sandbox reaches the public internet, it can send them anywhere. What it writes is also read by the session's agent, so it can carry instructions meant to steer the agent. The mount is slower than the sandbox's own disk: a change is answered once the sandbox has queued it and reaches the runner behind it, a command's exit waits until its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes about twice as long as on the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
+What this exposes. Untrusted root code in the sandbox can change the worktree. What it writes may be run by the session's engine on the runner without a human step (outside the denied paths above). It may be committed by the turn-end auto-commit and land. It may run on the user's machine. Secrets in the worktree, such as .env, are readable by it, and since the sandbox reaches the public internet, it can send them anywhere. What it writes is also read by the session's agent, so it can carry instructions meant to steer the agent. The mount is slower than the sandbox's own disk: a change is answered once the sandbox has queued it and reaches the runner behind it, a command's exit waits until its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes about twice as long as on the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree. While Orbit keeps a preview's mount, the programs in that sandbox and the account's other sessions can go on reading those files through it, also with nobody at work in the session.
 
 The mount is slower than the sandbox's own disk; the sandbox_mount tool's description gives the lab figures. A Cloud runner may carry the mount straight to the sandbox and falls back to the relay within about 5 s if that drops.
 
@@ -505,7 +506,7 @@ In the order each engine puts them in front of its model, with the role it reads
 | 1 | Claude Code's system prompt *(unless the workspace replaces it)* | System | The engine | The engine's own. |
 | 2 | This workspace's base instructions *(when the workspace sets base instructions)* | System | The workspace | In place of Claude Code's own system prompt (--system-prompt). |
 | 3 | This workspace's runtime instructions *(when the workspace has instructions)* | System · appended | The workspace | Appended to the system prompt (--append-system-prompt), before Orbit's. |
-| 4 | Orbit's runtime instructions | System · appended | Orbit | The primer 1.8.3, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them. |
+| 4 | Orbit's runtime instructions | System · appended | Orbit | The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them. |
 | 5 | CLAUDE.md files | Project context | The repository | Put by Claude Code at the top of your first message, as a reminder that they override its defaults. Orbit neither reads nor changes them. |
 | 6 | Your messages | User | You | With the task or project context Orbit attaches to them. |
 | 7 | Orbit MCP server instructions | System message | Orbit | The primer again, in the system message Claude Code adds after your first message, beside the environment and the list of skills. |
@@ -520,11 +521,11 @@ In the order each engine puts them in front of its model, with the role it reads
 | 3 | Orbit playbooks · orbit-playbooks | On demand | Orbit | Listed among Codex's skills by name and description; its recipes are read only when the agent opens it, and nothing depends on it. |
 | 4 | AGENTS.md files | Project context | The repository | Read by Codex from the checkout. Orbit neither reads nor changes them. |
 | 5 | This workspace's runtime instructions *(when the workspace has instructions; Codex 0.135 and later)* | Developer | The workspace | Application context, just before Orbit's. |
-| 6 | Orbit's runtime instructions *(Codex 0.135 and later)* | Developer | Orbit | The primer 1.8.3, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them. |
+| 6 | Orbit's runtime instructions *(Codex 0.135 and later)* | Developer | Orbit | The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them. |
 | 7 | This workspace's runtime instructions *(when the workspace has instructions; Codex 0.125 to 0.134)* | Developer | The workspace | In the same developer message as Orbit's, before them. |
-| 8 | Orbit's runtime instructions *(Codex 0.125 to 0.134)* | Developer | Orbit | The primer 1.8.3, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction. |
+| 8 | Orbit's runtime instructions *(Codex 0.125 to 0.134)* | Developer | Orbit | The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction. |
 | 9 | This workspace's runtime instructions *(when the workspace has instructions; Codex before 0.125)* | User · turn input | The workspace | In the same block as Orbit's, before them. |
-| 10 | Orbit's runtime instructions *(Codex before 0.125)* | User · turn input | Orbit | The primer 1.8.3, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input. |
+| 10 | Orbit's runtime instructions *(Codex before 0.125)* | User · turn input | Orbit | The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input. |
 | 11 | Your messages | User | You | Codex's own base instructions put your message ahead of a skill or a repository file. |
 | 12 | Orbit MCP server instructions | With the tools | Orbit | Shown with Orbit's tools, cut to their first 250 characters; the runtime instructions above carry the whole primer either way. |
 
@@ -552,14 +553,14 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Family | Tools |
 | --- | --- |
 | Tasks (21) | `task_attribution`, `task_batch_pin`, `task_comment`, `task_confirmation_return`, `task_confirmation_review`, `task_create`, `task_create_batch`, `task_delete`, `task_dependency_add`, `task_dependency_graph`, `task_dependency_remove`, `task_evidence_decide`, `task_evidence_list`, `task_evidence_submit`, `task_get`, `task_labels`, `task_list`, `task_progress_report`, `task_reopen`, `task_start`, `task_update` |
-| Projects (28) | `criterion_check_report`, `criterion_check_start`, `criterion_confirm`, `criterion_confirmation_withdraw`, `integration_abandon`, `integration_observe`, `integration_request_promotion`, `integration_retry`, `integration_skip_merge_check`, `landing_policy_propose_change`, `landing_submit_candidate`, `open_item_resolve`, `policy_gate_amend_plan`, `policy_gate_record_verdict`, `policy_gate_submit_plan`, `project_blocker_resolve`, `project_create`, `project_crossings`, `project_delete`, `project_get`, `project_integration_get`, `project_landing_get`, `project_request_done`, `project_request_reopen`, `project_request_start`, `project_ruling_record`, `project_update`, `verifier_report_step_result` |
+| Projects (30) | `criterion_check_report`, `criterion_check_start`, `criterion_confirm`, `criterion_confirmation_withdraw`, `integration_abandon`, `integration_observe`, `integration_request_promotion`, `integration_retry`, `integration_skip_merge_check`, `landing_hold_release`, `landing_hold_request`, `landing_policy_propose_change`, `landing_submit_candidate`, `open_item_resolve`, `policy_gate_amend_plan`, `policy_gate_record_verdict`, `policy_gate_submit_plan`, `project_blocker_resolve`, `project_create`, `project_crossings`, `project_delete`, `project_get`, `project_integration_get`, `project_landing_get`, `project_request_done`, `project_request_reopen`, `project_request_start`, `project_ruling_record`, `project_update`, `verifier_report_step_result` |
 | Task lists (6) | `tasklist_create`, `tasklist_delete`, `tasklist_get`, `tasklist_list`, `tasklist_propose_dag`, `tasklist_update` |
 | Schedules (12) | `condition_get`, `schedule_create`, `schedule_delete`, `schedule_end`, `schedule_get`, `schedule_list`, `schedule_pause`, `schedule_resume`, `schedule_run_now`, `schedule_run_report`, `schedule_run_stop`, `schedule_update` |
 | Waits (6) | `task_await`, `watch_cancel`, `watch_create`, `watch_get`, `watch_list`, `watch_update` |
 | Drive (10) | `drive_delete`, `drive_get`, `drive_list`, `drive_move`, `drive_put`, `drive_sync`, `file_fetch`, `file_list`, `file_pin`, `file_upload` |
 | SubAgents (1) | `subagent_rate` |
 | Background jobs (5) | `bg_kill`, `bg_list`, `bg_output`, `bg_run`, `schedule_wakeup` |
-| Questions for you (7) | `ask_owner`, `notify`, `request_owner_action`, `settings_get`, `settings_propose`, `task_request_confirmation`, `withdraw_owner_request` |
+| Questions for you (8) | `ask_owner`, `chat_group_create`, `notify`, `request_owner_action`, `settings_get`, `settings_propose`, `task_request_confirmation`, `withdraw_owner_request` |
 | Wiki (6) | `wiki_draft`, `wiki_get`, `wiki_note`, `wiki_propose`, `wiki_read`, `wiki_search` |
 | Orbit Cloud browser (4) | `browser_clear_logins`, `browser_open`, `browser_request_sign_in`, `browser_status` |
 | Orbit Cloud sandboxes (10) | `sandbox_create`, `sandbox_delete`, `sandbox_expose`, `sandbox_extend`, `sandbox_list`, `sandbox_mount`, `sandbox_stop`, `sandbox_unexpose`, `sandbox_unmount`, `sandbox_wake` |
@@ -567,7 +568,7 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Providers (7) | `model_tier_add`, `model_tier_list`, `provider_create`, `provider_delete`, `provider_list`, `provider_test`, `provider_update` |
 | Merge receipts (3) | `merge_receipt`, `merge_receipts`, `project_merge_evidence` |
 | Guide (1) | `guide` |
-| Sessions, agents and runners (30) | `agent_create`, `agent_delete`, `agent_list`, `agent_machine_attach`, `agent_machine_detach`, `agent_machine_list`, `agent_machine_reorder`, `agent_machine_update`, `agent_update`, `project_ensure_coordinator`, `project_send`, `runner_delete`, `runner_engine_install`, `runner_engine_install_status`, `runner_list`, `runner_worktree_reclaim`, `session_await`, `session_complete`, `session_create`, `session_delete`, `session_end`, `session_get`, `session_interrupt`, `session_list`, `session_merge`, `session_move`, `session_reply`, `session_search`, `session_send`, `session_turns` |
+| Sessions, agents and runners (31) | `agent_create`, `agent_delete`, `agent_list`, `agent_machine_attach`, `agent_machine_detach`, `agent_machine_list`, `agent_machine_reorder`, `agent_machine_update`, `agent_update`, `project_ensure_coordinator`, `project_send`, `runner_delete`, `runner_engine_install`, `runner_engine_install_status`, `runner_list`, `runner_worktree_reclaim`, `session_await`, `session_complete`, `session_create`, `session_delete`, `session_end`, `session_get`, `session_interrupt`, `session_list`, `session_merge`, `session_merge_cancel`, `session_move`, `session_reply`, `session_search`, `session_send`, `session_turns` |
 
 ## The playbooks skill
 

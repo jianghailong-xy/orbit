@@ -8,8 +8,10 @@ import { Subscription } from 'rxjs';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { PENDING_WAKEUP, RESUME_WATCH, SANDBOX_ON_ITS_WAY } from '../common/session-working';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { hiddenFromAll } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { readHeldBranches } from '../projects/landing-hold-line';
 import { legacySessionStatusSql } from '../sessions/session-legacy-words';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import {
@@ -211,6 +213,8 @@ export function watchHintFor(
 
 interface WatchRow {
   ownerId: string;
+  /** Whose the session it wakes is, or null for a watch that wakes none. */
+  observers: Array<string | null> | null;
   state: string;
   mode: string;
   action: string;
@@ -569,6 +573,7 @@ export class WatchEvaluatorService implements OnModuleInit, OnModuleDestroy {
       ownerId = null;
       const [watch] = await tx.$queryRaw<WatchRow[]>`
         SELECT "owner_id" AS "ownerId", "state", "mode", "action", "predicate",
+               (SELECT ARRAY[o."requested_by_id", o."responsible_id"] FROM "session" o WHERE o."id" = "watch"."observer_session_id") AS "observers",
                "predicate_version" AS "predicateVersion", "generation",
                "debounce_seconds" AS "debounceSeconds", "wake_budget" AS "wakeBudget", "holding",
                "window_opened_at" AS "windowOpenedAt", "window_closes_at" AS "windowClosesAt",
@@ -582,7 +587,8 @@ export class WatchEvaluatorService implements OnModuleInit, OnModuleDestroy {
       }
       ownerId = watch.ownerId;
       const targets = await readTargets(tx, watchId);
-      const decision = decide(watch, targets, await readFacts(tx, targets), this.reconcileIntervalMs);
+      const hidden = await hiddenFromAll(tx, watch.ownerId, watch.observers ?? [], targets.map((target) => target.resourceId));
+      const decision = decide(watch, targets, await readFacts(tx, targets), hidden, this.reconcileIntervalMs);
       const matchId = await this.land(tx, watchId, watch, decision);
       gone = decision.targetStates.filter((change) => change.state === 'GONE').length;
       adopted = decision.match !== null && matchId === null;
@@ -685,7 +691,7 @@ async function readTargets(tx: Prisma.TransactionClient, watchId: string): Promi
  * and `running_bg_job_activity`, which the runner's job reports keep; nothing a job printed is read.
  * SESSION_QUIESCENT also reads the work running outside a turn (`engine_turn_active`, `running_subagents`)
  * and what is armed to wake the session (`retry_at`, its RESUME_SESSION watches, its pending wake-ups), in
- * the SQL forms of common/session-working.ts.
+ * the SQL forms of common/session-working.ts. A hold is read with whether anything holds its branch.
  */
 async function readFacts(tx: Prisma.TransactionClient, targets: readonly TargetRow[]): Promise<Map<string, OwnedFact>> {
   const ids = (kind: WatchTargetKind) =>
@@ -748,6 +754,9 @@ async function readFacts(tx: Prisma.TransactionClient, targets: readonly TargetR
       facts.set(`SESSION:${id}`, { ...session, kind: 'SESSION', jobs: sessionJobsOf(runningBgJobs, runningBgJobActivity) });
     }
   }
+  for (const hold of await readHeldBranches(tx, ids('LANDING_HOLD'))) {
+    facts.set(`LANDING_HOLD:${hold.id}`, { kind: 'LANDING_HOLD', ownerId: hold.ownerId, status: hold.state, branchHeld: hold.branchHeld });
+  }
   return facts;
 }
 
@@ -755,6 +764,7 @@ function decide(
   watch: WatchRow,
   targets: readonly TargetRow[],
   facts: ReadonlyMap<string, OwnedFact>,
+  hidden: ReadonlySet<string>,
   reconcileIntervalMs: number,
 ): WatchDecision {
   const now = watch.now.getTime();
@@ -802,9 +812,9 @@ function decide(
     target,
     fact: target.state === 'GONE' ? undefined : facts.get(`${target.kind}:${target.resourceId}`),
   }));
-  // Contract §7: permission is rechecked where it is used. A target that is no longer the owner's
-  // ends the watch as REVOKED before anything about that target is written down.
-  if (observed.some(({ fact }) => fact && fact.ownerId !== watch.ownerId)) return end('REVOKED', []);
+  // Contract §7: permission is rechecked where it is used. A target that is no longer the owner's, or that the people
+  // whose session waits on it no longer see, ends the watch as REVOKED before anything about that target is written down.
+  if (observed.some(({ target, fact }) => fact && (fact.ownerId !== watch.ownerId || hidden.has(target.resourceId)))) return end('REVOKED', []);
 
   // Contract §4: a deleted target is recorded GONE and leaves the set; it never counts as satisfied.
   const gone = observed

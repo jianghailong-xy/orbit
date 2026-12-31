@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MainCheckoutActionAnswer, MainCheckoutActionPost, MainCheckoutView } from '@orbit/shared';
 import { getMainCheckout, postMainCheckoutAction } from '../api';
+import { enterAccount, setAccounts } from '../lib/accounts';
 import type { MainCheckoutHost, MainCheckoutTarget } from '../lib/mainCheckout';
 import { useMainCheckoutController, type MainCheckoutControllerOptions } from './MainCheckoutDrawer';
 
@@ -382,6 +383,65 @@ describe('the main checkout review drawer (board 02)', () => {
     serve(() => viewOf({}, { actionsSupported: false }));
     await openDrawer({ actionsSupported: false });
     expect(document.querySelector('.mck-drawer-foot')).toBeNull();
+  });
+});
+
+describe('a push to a held branch', () => {
+  const refused = (body: MainCheckoutActionPost): MainCheckoutActionAnswer => ({
+    requestId: body.requestId, status: 'finished',
+    result: {
+      requestId: body.requestId, kind: 'push', root: '/root/orbit', finishedAt: new Date().toISOString(), status: 'refused', code: 'BRANCH_HELD',
+      branch: 'main', upstream: 'origin/main', heldFor: { projectId: 'P', candidateId: 'C', title: 'Implement team accounts', private: false },
+    } as never,
+  });
+  const sent = () => postMock.mock.calls.map((c) => c[1] as MainCheckoutActionPost);
+  const pressPushAnyway = () => act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Push anyway')!.click());
+
+  it('sends the same push again as a new request over the hold; busy, it shows the server\'s message and can be sent once more', async () => {
+    serve(() => viewOf());
+    postMock.mockImplementation(async (_ws, body) => {
+      if (body.overrideHold) throw new Error('Something is being merged into main right now. Try again in a moment.');
+      return refused(body);
+    });
+    await openDrawer();
+    await act(async () => host!.push());
+    await waitFor(() => !!document.querySelector('.mck-push-anyway'), 'Push anyway');
+    await pressPushAnyway();
+    await waitFor(() => sent().length === 2, 'the second push');
+    await settle();
+    const [first, again] = sent();
+    const { requestId: firstId, ...asked } = first!;
+    const { requestId: againId, ...insisted } = again!;
+    expect(insisted).toEqual({ ...asked, overrideHold: true });
+    expect(againId).not.toBe(firstId);
+    expect(JSON.stringify(toast.error.mock.calls)).toContain('Something is being merged into main right now.');
+    expect(document.querySelector('.mck-push-anyway')).not.toBeNull();
+  });
+
+  it('asks in a dialog where there is no conversation to write the line into', async () => {
+    serve(() => viewOf());
+    postMock.mockImplementation(async (_ws, body) => refused(body));
+    await openDrawer({ sessionId: undefined, sessionBranch: undefined });
+    await act(async () => host!.push());
+    await waitFor(() => !!document.querySelector('.orbit-confirm'), 'the question');
+    const asked = document.querySelector('.orbit-confirm')!.textContent!;
+    expect(asked).toContain('main is held for “Implement team accounts”.');
+    expect(asked).toContain('A push moves main, so “Implement team accounts” may have to start its checks over.');
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.orbit-confirm button')].find((b) => b.textContent === 'Push anyway')!.click());
+    await waitFor(() => sent().length === 2, 'the second push');
+    expect(sent()[1]).toMatchObject({ kind: 'push', overrideHold: true });
+  });
+
+  it('is offered to a team\'s admins and not to its members', async () => {
+    serve(() => viewOf());
+    for (const [role, offered] of [['ADMIN', true], ['MEMBER', false]] as const) {
+      setAccounts([{ id: 'T', kind: 'TEAM', name: 'Acme', slug: 'acme', role, memberCount: 2, waitingCount: 0 }]);
+      enterAccount({ id: 'T', kind: 'TEAM', name: 'Acme', slug: 'acme', role, memberCount: 2, waitingCount: 0 });
+      await openDrawer();
+      expect(!!host!.pushAnyway).toBe(offered);
+    }
+    setAccounts(null);
+    enterAccount(null);
   });
 });
 

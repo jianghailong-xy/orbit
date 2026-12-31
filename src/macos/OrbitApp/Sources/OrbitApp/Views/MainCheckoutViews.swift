@@ -261,7 +261,7 @@ struct MainCheckoutResultRow: View {
         let target = result.targetSessionId.flatMap { app.session(id: $0) }
         let line = MainCheckoutCopy.resultLine(result, view: .init(sessionId: console.sessionID,
                                                                    targetTitle: target?.title,
-                                                                   isolated: ctx.isolated),
+                                                                   isolated: ctx.isolated, timeZone: .current),
                                               l10n: l10n)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {

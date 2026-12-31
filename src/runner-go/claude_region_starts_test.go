@@ -49,6 +49,8 @@ exit 2`)
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+filepath.Dir(git))
+	// The runner asks the CLI for its version once per process: whichever test comes first would count that as a start.
+	withClaudeSpawnVersion(t, "2.1.300")
 	previous := commitMsgEngine
 	commitMsgEngine = providerClaude
 	t.Cleanup(func() { commitMsgEngine = previous })

@@ -26,6 +26,8 @@ import io.orbitd.android.core.cards.SettingPlace
 import io.orbitd.android.core.cards.SettingsChangeCopy
 import io.orbitd.android.core.cards.SettingsChangeEntry
 import io.orbitd.android.core.cards.SettingsFromConversation
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
@@ -52,6 +54,7 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
     var declining by remember(request.id) { mutableStateOf(false) }
     var reason by remember(request.id) { mutableStateOf("") }
     var busy by remember(request.id) { mutableStateOf(false) }
+    val answersHere = LocalCardAnswerer.current == null
     var failure by remember(request.id) { mutableStateOf<String?>(null) }
     fun decline(why: String) {
         busy = true; failure = null
@@ -67,11 +70,12 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
         Text(l10n.t(Sessions.approvalSettingsFoot), Modifier.testTag("$tag:foot"), style = MaterialTheme.typography.labelMedium, color = secondary)
         failure?.let { Text("${l10n.t(Sessions.ownerRequestNotRecorded)}: $it", Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.error) }
+        AnswersToStrip()
         if (declining) {
             OutlinedTextField(reason, { reason = it.take(2000) }, Modifier.fillMaxWidth().testTag("$tag:reason"),
                 placeholder = { Text(l10n.t(Sessions.approvalSettingsDeclinePlaceholder)) }, minLines = 2, maxLines = 6)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { decline(reason.trim()) }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy) {
+                Button(onClick = { decline(reason.trim()) }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy && answersHere) {
                     Text(l10n.t(Sessions.ownerRequestDecline))
                 }
                 TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) { Text(l10n.t(Sessions.ownerRequestKeepIt)) }
@@ -86,8 +90,8 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
                     else failure = OwnerRequestStore.message(error, l10n)
                     busy = false
                 }
-            }, Modifier.testTag("$tag:primary"), enabled = !busy) { Text(l10n.t(Sessions.approvalSaveChanges), fontWeight = FontWeight.Bold) }
-            OutlinedButton(onClick = { declining = true }, Modifier.testTag("$tag:chat"), enabled = !busy) { Text(l10n.t(Sessions.approvalChatEmoji)) }
+            }, Modifier.testTag("$tag:primary"), enabled = !busy && answersHere) { Text(l10n.t(Sessions.approvalSaveChanges), fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = { declining = true }, Modifier.testTag("$tag:chat"), enabled = !busy && answersHere) { Text(l10n.t(Sessions.approvalChatEmoji)) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
@@ -160,7 +164,7 @@ private fun SettingsChangeOutcome(request: OwnerRequest, store: OwnerRequestStor
         Row(Modifier.fillMaxWidth().testTag("$tag:resolved").padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_x_circle), null, Modifier.size(16.dp), tint = secondary)
-            Text(l10n.t(Sessions.ownerRequestDeclined), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall)
+            Text(outcomeAndWho(l10n.t(Sessions.ownerRequestDeclined), request), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall)
         }
         return
     }
@@ -173,7 +177,7 @@ private fun SettingsChangeOutcome(request: OwnerRequest, store: OwnerRequestStor
     val undo = SettingsFromConversation.undoBody(request, account)
     Row(Modifier.fillMaxWidth().testTag("$tag:resolved").padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).size, l10n), Modifier.testTag("$tag:outcome"),
+        Text(outcomeAndWho(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).size, l10n), request), Modifier.testTag("$tag:outcome"),
             style = MaterialTheme.typography.bodySmall)
         if (undone) {
             Text("·", color = secondary)

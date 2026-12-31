@@ -56,7 +56,8 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         // comes back on the turn back to landscape — macOS keeps its source list.
         // The height counts the keyboard back in, and only a change the shell did not make is the reader's (`IPadSidebar`).
         assertOrder(shell, ["return IPadSidebar.isPortrait(", "verticalInsets: insets.top + insets.bottom)",
-                            "portrait = now\n            refold()\n        }\n        #endif",
+                            "FullScreenCoverHold.shared.holdBriefly()\n            portrait = now\n            refold()\n        }",
+                            ".onChange(of: splitShape) { _, _ in FullScreenCoverHold.shared.holdBriefly() }",
                             ".onChange(of: columnVisibility) { _, now in",
                             "guard (now == .all) != sidebarShows else { return }",
                             "if FullScreenCoverHold.shared.holding {",
@@ -357,7 +358,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
     func testTheCardIsTheWebsCard() throws {
         let views = code(try appSource("Views/WikiChatViews.swift"))
         let card = try slice(views, from: "struct WikiDraftCardView: View {", to: "struct WikiDraftEditForm: View {")
-        assertOrder(card, ["let look = WikiChatLogic.cardLook(card, l10n: l10n)", "let face = WikiChatLogic.cardFace(card, l10n: l10n)",
+        assertOrder(card, ["let look = WikiChatLogic.cardLook(card, l10n: l10n, reader: app?.teamReader)", "let face = WikiChatLogic.cardFace(card, l10n: l10n)",
                            "stateLine(look)", "if let note = look.note {", "if look.inReview {", "Button(note) { open(.review) }",
                            "Text(note)", "if card.tainted {", "if let heading = face.heading {", "if isOpen {", "fields(face)",
                            "buttons(look)", "if let failed {", "if let result = WikiChatLogic.resultLook(card, l10n: l10n) {",
@@ -446,7 +447,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
                               "case .failed:", "nothing(WikiChatCopy.seeChangesFailed(l10n))", "case .none:",
                               "nothing(WikiChatCopy.seeChangesNone(l10n))", "case .shown(let current, let earlier):",
                               "WikiChatCopy.earlierChanges(earlier.count, l10n: l10n)", "await chat.loadVersions(",
-                              "Text(WikiChatLogic.seeChangesCause(version, l10n: l10n))", "let rows = WikiChatLogic.changedRows(version.rows)",
+                              "Text(WikiChatLogic.seeChangesCause(version, l10n: l10n, reader: app?.teamReader))", "let rows = WikiChatLogic.changedRows(version.rows)",
                               "Text(WikiChatCopy.seeChangesSame(l10n))"], "See changes")
         let sheet = try slice(views, from: "struct WikiSeeChangesSheet: View {", to: "private struct WikiSeeChangesSection: View {")
         assertOrder(sheet, ["WikiChatCopy.seeChangesTitle(target.sections[0].place, l10n: l10n)", "chat.markSeen(card)"], "See changes' sheet")

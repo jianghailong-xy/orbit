@@ -140,6 +140,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
     { keep: async () => [], discard: async () => undefined } as never,
     sessions,
     push,
+    {} as never,
   );
 
   const a = await account(db);
@@ -460,7 +461,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
       internals.registerChain = async () => undefined;
       internals.recordActivity = async () => undefined;
       await begin(which);
-      await internals.reply(app, { credential: null }, `ev-${randomUUID()}`,
+      await internals.reply(app, { ownerId: a.ownerId, actorId: a.ownerId, credential: null }, `ev-${randomUUID()}`,
         { messageId: `om_${randomUUID()}`, chatId: 'oc_chat', rootId: 'om_root', parentId: null, text: WORDS }, WORDS);
       const turns = await turnsOn(target);
       if (which === 'failed') {

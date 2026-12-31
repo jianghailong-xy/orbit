@@ -143,7 +143,7 @@ owner 在会话里要求了，agent 发卡，owner 当场一按；owner 没要�
 
 | | 规则 |
 |---|---|
-| 谁能发 | 所在 workspace 有 `repo_url`、这个仓库没有在用的 wiki 的会话。字段只有 `why`（必填）和 `ifUnanswered`；`title`、仓库都由服务端从会话的 workspace 读出，agent 不写 |
+| 谁能发 | 所在 workspace 的仓库没有在用的 wiki 的会话；workspace 没有 `repo_url` 时看 workspace 自己（2026-12-27 起），下面各行的「仓库」都换成这个 workspace，标题用它的名字。字段只有 `why`（必填）和 `ifUnanswered`；`title`、仓库都由服务端从会话的 workspace 读出，agent 不写 |
 | 标题 | 服务端写：`Create a wiki for <repo name>?`；锁屏标题 `Create a wiki?` |
 | 卡上写什么 | 仓库（`github.com/…/lfs-builder`）、读哪个 workspace（发卡会话的 workspace，runner 离线时标 `offline`）、维护设置的默认值（`8 runs a day`、`last 14 days`）、agent 的 `why` |
 | 按钮 | `Create wiki`（主按钮，按卡上的值建）· `Change settings…`（打开 Create wiki 表单，预选这个 workspace）· `Not for this repository`（拒绝） |

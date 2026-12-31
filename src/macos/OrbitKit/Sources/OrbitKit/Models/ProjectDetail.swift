@@ -240,6 +240,8 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     public let derivedDone: ProjectDerivedDone?
     /// Who recorded it done — the owner in person, or Orbit — and when; nil while it is not.
     public let doneBy: ProjectDoneBy?
+    /// Who pressed Record, for a project its owner recorded done.
+    public var doneById: String? = nil
     public let doneAt: String?
     /// The gaps the owner accepted when they recorded it done.
     public let acceptedGaps: [AcceptedGap]
@@ -259,7 +261,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
                            derivedDone: derivedDone, doneBy: doneBy, doneAt: doneAt,
                            acceptedGaps: acceptedGaps, upstreamRef: integration?.upstreamRef,
                            projectID: id,
-                           criteriaMovedOut: followUps.criteriaMovedOut, translation: translation)
+                           criteriaMovedOut: followUps.criteriaMovedOut, translation: translation, doneById: doneById)
     }
 
     /// Whether the project has been started, read off `startedAt` and off nothing else — not off
@@ -315,7 +317,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, title, status, goal, instructions, createdAt, updatedAt,
              configRevision, coordinatorSessionId, coordinatorWorkspaceId, acceptanceCriteriaItems, integration, tasksByStatus,
-             blockers, startedAt, pausedAt, maxConcurrentTasks, derivedDone, doneBy, doneAt,
+             blockers, startedAt, pausedAt, maxConcurrentTasks, derivedDone, doneBy, doneById, doneAt,
              acceptedGaps, settingChanges, translation
         case counts = "_count"
     }
@@ -347,6 +349,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
         self.derivedDone = derivedDone
         doneBy = try? c.decodeIfPresent(ProjectDoneBy.self, forKey: .doneBy)
         doneAt = try? c.decodeIfPresent(String.self, forKey: .doneAt)
+        doneById = (try? c.decodeIfPresent(String.self, forKey: .doneById)) ?? nil
         acceptedGaps = ((try? c.decodeIfPresent([AcceptedGap].self, forKey: .acceptedGaps)) ?? nil) ?? []
         followUps = (try? ProjectDoneFollowUpFields(from: decoder)) ?? ProjectDoneFollowUpFields()
         // Each record decoded on its own: one this build cannot read is left out rather than taking
@@ -380,6 +383,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(derivedDone, forKey: .derivedDone)
         try c.encodeIfPresent(doneBy, forKey: .doneBy)
         try c.encodeIfPresent(doneAt, forKey: .doneAt)
+        try c.encodeIfPresent(doneById, forKey: .doneById)
         if !acceptedGaps.isEmpty { try c.encode(acceptedGaps, forKey: .acceptedGaps) }
         try c.encodeIfPresent(settingChanges, forKey: .settingChanges)
         try c.encodeIfPresent(translation, forKey: .translation)
@@ -695,6 +699,8 @@ public struct ProjectIntegrationJob: Codable, Equatable, Sendable {
     public let runnerName: String?
     /// `OWNER` or `COORDINATOR` when this run reruns a failed or timed-out one; nil otherwise.
     public let retriedBy: String?
+    /// Who pressed Retry, for a run `OWNER` asked for again.
+    public var retryRequestedByUserId: String? = nil
     public let timedOut: Bool
     /// How long the current step may go without a report; nil while queued.
     public let limitSeconds: Int?
@@ -780,6 +786,7 @@ public struct ProjectIntegrationJob: Codable, Equatable, Sendable {
         heartbeatAt = try c.decodeIfPresent(String.self, forKey: .heartbeatAt)
         runnerName = try c.decodeIfPresent(String.self, forKey: .runnerName)
         retriedBy = try c.decodeIfPresent(String.self, forKey: .retriedBy)
+        retryRequestedByUserId = (try? c.decodeIfPresent(String.self, forKey: .retryRequestedByUserId)) ?? nil
         timedOut = try c.decodeIfPresent(Bool.self, forKey: .timedOut) ?? false
         limitSeconds = try c.decodeIfPresent(Int.self, forKey: .limitSeconds)
         retryable = try c.decodeIfPresent(Bool.self, forKey: .retryable) ?? false
@@ -894,6 +901,10 @@ public struct ProjectIntegrationView: Codable, Equatable, Sendable {
     /// `project/<title slug>-<8 chars of the id>`. Equals `ref` once the line is on a project
     /// branch. Nil from a server that predates it.
     public var defaultProjectBranch: String? = nil
+    /// The project's folder is known not to be a git repository, and nothing landed for it: Orbit
+    /// merges nothing there, so no client draws a setting about landing. False from a server that
+    /// predates it.
+    public var folderNotGit: Bool = false
 
     public init(line: IntegrationLine? = nil, ref: String? = nil, upstreamRef: String? = nil,
                 upstreamChosenAt: String? = nil, lastMainBranch: ProjectLastMainBranch? = nil,
@@ -966,6 +977,7 @@ public struct ProjectIntegrationView: Codable, Equatable, Sendable {
         inFlightJobs = try? c.decodeIfPresent([ProjectIntegrationJob].self, forKey: .inFlightJobs)
         deliveryMode = (try? c.decodeIfPresent(DeliveryMode.self, forKey: .deliveryMode)) ?? nil
         defaultProjectBranch = (try? c.decodeIfPresent(String.self, forKey: .defaultProjectBranch)) ?? nil
+        folderNotGit = ((try? c.decodeIfPresent(Bool.self, forKey: .folderNotGit)) ?? nil) ?? false
     }
 
     /// The project branch as a client names it: the line's own ref once it is on one, else the

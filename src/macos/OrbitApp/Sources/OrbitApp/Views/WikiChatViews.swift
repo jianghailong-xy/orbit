@@ -518,9 +518,7 @@ struct WikiChatPanel: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             if wide {
-                // The web's `.wk-chat-ib`: 28 square, `--text-2`, no fill until the pointer is over it.
-                WikiChatHeadIcon(systemImage: symbol,
-                                 foreground: disabled ? WikiChatInk.text4 : WikiChatInk.text2)
+                WikiChatHeadIcon(systemImage: symbol, disabled: disabled)
             } else {
                 Image(systemName: symbol)
                     .font(.orbitBarGlyph)
@@ -536,18 +534,33 @@ struct WikiChatPanel: View {
     }
 }
 
-/// The web's `.wk-chat-ib` (macOS's `MacMenuIconTrigger`, which iOS does not build): a 28 square glyph in
-/// `--text-2`, `--bg-hover` under the pointer.
+/// The web's `.wk-chat-ib`, no fill until the pointer is over it: on a Mac the session header's 18pt glyph in a 30
+/// square, `--text-1` (docs/mocks/macos-chat-header-icons); on an iPad a system symbol in a 28 square, `--text-2`.
 private struct WikiChatHeadIcon: View {
     let systemImage: String
-    let foreground: Color
+    let disabled: Bool
     @State private var hovering = false
 
+    #if os(macOS)
+    private static let side: CGFloat = 30
+    private static let ink = WikiChatInk.text1
+    #else
+    private static let side: CGFloat = 28
+    private static let ink = WikiChatInk.text2
+    #endif
+
+    @ViewBuilder private var glyph: some View {
+        #if os(macOS)
+        if let line = SessionHeaderLineIcon.Glyph(rawValue: systemImage) { SessionHeaderLineIcon(glyph: line) }
+        #else
+        Image(systemName: systemImage).font(.orbitProse)
+        #endif
+    }
+
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.orbitProse)
-            .foregroundStyle(foreground)
-            .frame(width: 28, height: 28)
+        glyph
+            .foregroundStyle(disabled ? WikiChatInk.text4 : Self.ink)
+            .frame(width: Self.side, height: Self.side)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(hovering ? WikiChatInk.bgHover : Color.clear))
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -1617,6 +1630,7 @@ enum WikiDraftCardTarget: Equatable {
 /// that did not go said; and, once applied, the line its rewrite reads with Settings, Try again or See changes.
 struct WikiDraftCardView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let card: WikiChatDraftView
     var busy = false
     var focused = false
@@ -1628,7 +1642,7 @@ struct WikiDraftCardView: View {
     private var isOpen: Bool { card.state == .draft || card.state == .changed }
 
     var body: some View {
-        let look = WikiChatLogic.cardLook(card, l10n: l10n)
+        let look = WikiChatLogic.cardLook(card, l10n: l10n, reader: app?.teamReader)
         let face = WikiChatLogic.cardFace(card, l10n: l10n)
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
@@ -2053,12 +2067,13 @@ private struct WikiSeeChangesSection: View {
 /// One kept write: why, how many sentences and when, then the rows it changed.
 private struct WikiSeeChangesVersion: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let version: WikiDocSectionVersion
     var earlier = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(WikiChatLogic.seeChangesCause(version, l10n: l10n))
+            Text(WikiChatLogic.seeChangesCause(version, l10n: l10n, reader: app?.teamReader))
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(earlier ? Color.secondary : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)

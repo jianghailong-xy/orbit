@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { AgentProvider } from '@orbit/shared';
-import { ACCOUNT_DISABLED, DisabledAccounts } from '../auth/disabled-accounts';
+import { ACCOUNT_DISABLED, ACCOUNT_STATE, accountOff, DisabledAccounts } from '../auth/disabled-accounts';
 import { sha256 } from '../common/crypto.util';
 import { isHeld } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
@@ -546,7 +546,7 @@ export class PoolLoginGatewayService {
         session: {
           select: {
             finishedAt: true, ownerId: true, provider: true, poolCodexAccountId: true, poolKeyId: true,
-            completedAt: true, deletedAt: true, owner: { select: { disabledAt: true } },
+            completedAt: true, deletedAt: true, owner: { select: ACCOUNT_STATE },
             engine: true, model: true, cancelRequestedAt: true, endReason: true,
           },
         },
@@ -582,7 +582,7 @@ export class PoolLoginGatewayService {
     if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
     // Asked last, as the runner credential asks it: the token itself is good, and works again once the
     // account is enabled.
-    if (session.owner.disabledAt) return ACCOUNT_DISABLED;
+    if (accountOff(session.owner)) return ACCOUNT_DISABLED;
     return {
       poolId: row.poolId,
       poolLabel: pool.label,

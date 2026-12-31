@@ -1,4 +1,5 @@
 import { Injectable, Logger, MessageEvent } from '@nestjs/common';
+import { repliesForReader } from './reply-translation';
 import { Prisma } from '@prisma/client';
 import { GUEST_TURNS_CHANGED_FRAME, RunEventType } from '@orbit/shared';
 import {
@@ -92,7 +93,7 @@ export class ViewerStreamService {
     sessionId: string,
     audience: ViewerAudience,
     access: ViewerAccess,
-    opts: { sinceSeq?: string; maxPayload?: number; ownTurns?: () => Promise<unknown>; head?: () => Promise<Head> },
+    opts: { guestId?: string; sinceSeq?: string; maxPayload?: number; ownTurns?: () => Promise<unknown>; head?: () => Promise<Head> },
   ): Observable<MessageEvent> {
     const key = `${audience.kind}:${sessionId}`;
     // The door's own `events?after=` header when it says more than the shared one (the guest's permission mode).
@@ -115,9 +116,11 @@ export class ViewerStreamService {
       `,
     ).pipe(
       concatMap((rows): Observable<StreamedEvent> => {
-        if (cursor === undefined) return from([...rows].reverse());
-        if (rows.length > SSE_GAP_CAP) return of(resyncEvent());
-        return from(rows);
+        if (cursor === undefined) rows.reverse();
+        else if (rows.length > SSE_GAP_CAP) return of(resyncEvent());
+        return from(repliesForReader(this.prisma, sessionId, opts.guestId, undefined, { events: rows })).pipe(
+          concatMap((page) => page.events),
+        );
       }),
     );
     // A head trigger is noticed on the raw live feed, before the projection drops it; so is a queue change.

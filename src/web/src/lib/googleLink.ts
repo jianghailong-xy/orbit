@@ -36,7 +36,7 @@ export function newCodeVerifier(): string {
 
 /** The S256 challenge of a verifier (RFC 7636 §4.2). */
 export async function codeChallengeOf(verifier: string): Promise<string> {
-  if (!crypto.subtle) throw new Error('Connecting Google needs this page to be opened over HTTPS');
+  if (!crypto.subtle) throw new Error('Confirming with Google needs this page to be opened over HTTPS');
   return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
 }
 
@@ -65,6 +65,47 @@ export async function confirmGoogleLink(ticket: string): Promise<{ signInMethods
     method: 'POST',
     body: { ticket, codeVerifier },
   });
+}
+
+/** Where this tab keeps the verifier of a Set password in flight. */
+export const GOOGLE_PASSWORD_VERIFIER_KEY = 'orbit_google_password_verifier';
+
+/**
+ * Set password, for an account without one (§5.4): Google confirms the person first, by the same trip
+ * Connect Google makes. The page comes back with a ticket the new password is sent with.
+ */
+export async function startGooglePassword(): Promise<void> {
+  const verifier = newCodeVerifier();
+  const codeChallenge = await codeChallengeOf(verifier);
+  sessionStorage.setItem(GOOGLE_PASSWORD_VERIFIER_KEY, verifier);
+  const { authorizationUrl } = await api<{ authorizationUrl: string }>('/auth/google/password', {
+    method: 'POST',
+    body: { codeChallenge },
+  });
+  location.assign(authorizationUrl);
+}
+
+/** The verifier of the Set password this tab started, taken out as it is read; null when it started none. */
+export function takeGooglePasswordVerifier(): string | null {
+  const verifier = sessionStorage.getItem(GOOGLE_PASSWORD_VERIFIER_KEY);
+  sessionStorage.removeItem(GOOGLE_PASSWORD_VERIFIER_KEY);
+  return verifier;
+}
+
+/** What the profile page says when Google sends a Set password back with `google_password_error` (§4.2). */
+export function googlePasswordError(code: string): string {
+  switch (code) {
+    case 'GOOGLE_CANCELLED':
+      return 'You cancelled at Google — no password was set.';
+    case 'GOOGLE_FLOW_EXPIRED':
+      return 'Confirming with Google took too long or was finished in another browser — try again.';
+    case 'GOOGLE_ACCOUNT_MISMATCH':
+      return "That isn't the Google account you sign in to Orbit with — try again and choose that one.";
+    case 'GOOGLE_NOT_CONFIGURED':
+      return 'Google sign-in is turned off on this server.';
+    default:
+      return "Google didn't confirm it's you — try again.";
+  }
 }
 
 /** What the profile page says when Google sends it back with `google_error` instead of a ticket (§4.2). */

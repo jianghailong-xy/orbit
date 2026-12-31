@@ -20,11 +20,13 @@ struct SessionRunStartCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(SessionRunStart.title(l10n), systemImage: "exclamationmark.triangle.fill")
+            Label(card.title ?? SessionRunStart.title(l10n), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange).font(.orbitProse.bold())
             VStack(alignment: .leading, spacing: 4) {
-                Text(card.why).font(.orbitLabel.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+                if !card.why.isEmpty {
+                    Text(card.why).font(.orbitLabel.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !card.body.isEmpty || card.link != nil {
                     Text(bodyText).font(.orbitLabel).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -46,7 +48,7 @@ struct SessionRunStartCardView: View {
             // card's three (board 03) — in the card's order, the order they are read in.
             FlowLayout(spacing: 8) {
                 ForEach(card.actions.filter(drawable), id: \.kind) { action in
-                    if action.primary {
+                    if action.primary || card.cause == .waitingForSignIn {
                         Button(action.label) { press(action) }
                             .buttonStyle(.borderedProminent)
                             .disabled(busy(action))

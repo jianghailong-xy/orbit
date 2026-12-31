@@ -26,11 +26,17 @@ func sessionMoveRef(id string) string {
 	return "refs/orbit/session-move/" + publicID(id)
 }
 
-// Keep network operations inside the server's release wait. Do not forward git
-// stderr (which can include remote URLs and credentials) to the move dialog.
-const moveGitTimeout = 30 * time.Second
+// The push has to fit in the server's 45 s release wait. The fetch is part of the
+// new machine's own 10 minutes (moveCheckoutWaitMs) and leaves half of them to
+// the checkout. Do not forward git stderr (which can include remote URLs and
+// credentials) to the move dialog: it goes to this machine's log, redacted.
+const (
+	movePushTimeout  = 30 * time.Second
+	moveFetchTimeout = 5 * time.Minute
+)
 
 func moveGitError(operation string, err error) string {
+	logln("session move — could not", operation+":", moveGitDetail(err))
 	switch {
 	case errors.Is(err, errGitAuthFailed):
 		return "Could not " + operation + " because authentication with origin failed."
@@ -39,6 +45,12 @@ func moveGitError(operation string, err error) string {
 	default:
 		return "Could not " + operation + ". Check the workspace's origin and permissions."
 	}
+}
+
+// moveGitDetail is what git said, on one line and without the credentials it may have repeated.
+func moveGitDetail(err error) string {
+	said := redactGitMessage(strings.Join(strings.Fields(err.Error()), " "), nil)
+	return newIntegrationOutputRedactor().redact(said)
 }
 
 func pushReleasedSession(ctx context.Context, id string, job *ClaimedSession, release *RunFinalizeRequest) MoveSyncReport {
@@ -82,7 +94,7 @@ func pushMoveTip(ctx context.Context, wt *Worktree, ref string) (string, string)
 	if refusal := secretPushRefusal(repo, tip, "--remotes=origin"); refusal != "" {
 		return "", refusal
 	}
-	ctx, cancel := context.WithTimeout(ctx, moveGitTimeout)
+	ctx, cancel := context.WithTimeout(ctx, movePushTimeout)
 	defer cancel()
 	// A refused switch may have left a ref. Replace only the version we saw.
 	out, err := networkGitContext(ctx, repo, "ls-remote", "--refs", "origin", ref)
@@ -134,7 +146,7 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 		// Never rely on FETCH_HEAD: other sessions can fetch concurrently.
 		local := "refs/orbit/session-move-fetch/" + rand.Text()
 		defer git(repo, "update-ref", "-d", local)
-		fetchCtx, cancel := context.WithTimeout(ctx, moveGitTimeout)
+		fetchCtx, cancel := context.WithTimeout(ctx, moveFetchTimeout)
 		defer cancel()
 		if _, err := networkGitContext(fetchCtx, repo, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref+":"+local); err != nil {
 			return "", errors.New(moveGitError("fetch the session branch from origin", err))

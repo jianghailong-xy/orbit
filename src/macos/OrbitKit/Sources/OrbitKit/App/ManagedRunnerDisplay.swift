@@ -429,4 +429,13 @@ public enum ManagedRunnerLogic {
         guard let display else { return nil }
         return runnerCount == 0 || display.ensure ? display : nil
     }
+
+    /// The same in the account the app is in: `teamRole` is nil in a personal one, which reads as above. In a team, one
+    /// with no machine who can't have one is offered nothing here (`TeamMachines.seatsTaken` says why, to a member).
+    public static func onboarding(_ display: ManagedRunnerDisplay?, runnerCount: Int, status: ManagedRunnerStatus?,
+                                  teamRole: AccountRole?) -> ManagedRunnerDisplay? {
+        if let teamRole, status?.managementState == "NOT_PROVISIONED",
+           teamRole < .member || TeamMachines.seatsTaken(status, role: teamRole) != nil { return nil }
+        return onboarding(display, runnerCount: runnerCount)
+    }
 }

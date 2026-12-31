@@ -139,14 +139,17 @@ public enum WatchProjection {
     public static func targetNoun(_ watches: [Watch], count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let kinds = Set(watches.flatMap { $0.targets.map(\.waitedOn.targetKind) })
         typealias P = OrbitL10n.Projects
-        let noun = kinds.count != 1 ? P.watchNounTarget : (kinds.contains(.task) ? P.watchNounTask : P.watchNounSession)
-        return l10n.t(noun, ["count": .number(count)])
+        guard kinds.count == 1, let kind = kinds.first, kind != .unknown else {
+            return l10n.t(P.watchNounTarget, ["count": .number(count)])
+        }
+        return kindNoun(kind, count: count, l10n: l10n)
     }
 
     /// A kind's noun, counted: "task", "sessions".
     static func kindNoun(_ kind: WatchTargetKind, count: Int, l10n: OrbitL10n) -> String {
-        l10n.t(kind == .session ? OrbitL10n.Projects.watchNounSession : OrbitL10n.Projects.watchNounTask,
-               ["count": .number(count)])
+        typealias P = OrbitL10n.Projects
+        let noun = kind == .session ? P.watchNounSession : kind == .landingHold ? P.watchNounLandingHold : P.watchNounTask
+        return l10n.t(noun, ["count": .number(count)])
     }
 
     /// What one watch's condition asks for, over the targets its leaf can read: "all 4 tasks", "any
@@ -276,6 +279,8 @@ public enum WatchProjection {
                     P.watchLeafSessionJobNoOutputForMet)
         case .sessionQuiescent:
             return (P.watchLeafSessionQuiescentOne, P.watchLeafSessionQuiescentMany, P.watchLeafSessionQuiescentMet)
+        case .landingHoldFree:
+            return (P.watchLeafLandingHoldFreeOne, P.watchLeafLandingHoldFreeMany, P.watchLeafLandingHoldFreeMet)
         case .unknown: return nil
         }
     }
@@ -672,6 +677,7 @@ public enum WatchProjection {
         switch kind {
         case .session: return "\(l10n.t(OrbitL10n.Sessions.listSession)) \(id.prefix(8))"
         case .task: return "\(l10n.t(OrbitL10n.Sessions.ownerRequestTask)) \(id.prefix(8))"
+        case .landingHold: return kindNoun(kind, count: 1, l10n: l10n)
         case .unknown: return id
         }
     }

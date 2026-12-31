@@ -152,7 +152,7 @@ class TrashShellTest {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedOut }
         app().realtime.setNetwork(true, "fixture")
         runBlocking { NavShell.signIn(app().session) }
-        compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
+        compose.awaitSignedIn()
     }
     /** A wait that idles the UI on every look — the store's coroutines run on the main looper, which a condition that reads only the
      * store or the fixture would never let run — and, timed out, says where the store and the fixture stood. */

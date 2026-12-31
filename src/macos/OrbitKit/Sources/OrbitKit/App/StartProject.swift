@@ -73,6 +73,9 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
     public let mergeCheckCommand: String?
     /// Proposed Agent-First Landing policy (§10.3, §11.2); nil for legacy v1 requests.
     public let landingPolicy: ProjectLandingPolicyInput?
+    /// Recorded by a start whose project's folder is not a git repository: Orbit merges nothing there,
+    /// so a receipt says only how many tasks run at once.
+    public var folderNotGit: Bool? = nil
 
     public init(line: IntegrationLine?, projectBranchName: String? = nil, upstreamRef: String? = nil,
                 automatic: Bool? = nil, maxConcurrentTasks: Int, mergeCheckCommand: String? = nil,
@@ -114,6 +117,7 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
         landingCheckTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .landingCheckTimeoutSeconds)
         mergeCheckTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .mergeCheckTimeoutSeconds)
         landingPolicy = try? c.decodeIfPresent(ProjectLandingPolicyInput.self, forKey: .landingPolicy)
+        folderNotGit = try? c.decodeIfPresent(Bool.self, forKey: .folderNotGit)
     }
 
     /// The same reading for a payload carried as JSON rather than decoded — the `projectStarted`
@@ -144,7 +148,7 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
         case .null?, nil: check = nil
         default: return nil
         }
-        return ProjectStartSettings(line: line,
+        var parsed = ProjectStartSettings(line: line,
                                     projectBranchName: settings["projectBranchName"]?.stringValue,
                                     upstreamRef: settings["upstreamRef"]?.stringValue,
                                     automatic: automatic, maxConcurrentTasks: count,
@@ -153,6 +157,8 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
                                     landingCheckTimeoutSeconds: settings["landingCheckTimeoutSeconds"]?.intValue,
                                     mergeCheckTimeoutSeconds: settings["mergeCheckTimeoutSeconds"]?.intValue,
                                     landingPolicy: ProjectLandingPolicyInput.parse(settings["landingPolicy"]))
+        if case .bool(true)? = settings["folderNotGit"] { parsed.folderNotGit = true }
+        return parsed
     }
 }
 
@@ -376,6 +382,8 @@ public enum StartProject {
         /// How it runs for a request that named no line (P-M2, board D1): this one sentence in place
         /// of the line and its checks; the line is decided when the first task with commits is done.
         public var landsWhenCommits: String { w(OrbitL10n.Projects.startNoLine) }
+        /// …and for a folder that is not a git repository, why there is no such setting.
+        public var notGitHint: String { w(OrbitL10n.Projects.startRunNotGitHint) }
         /// The link under the plan, to the tasks it names.
         public var viewTasks: String { w(OrbitL10n.Projects.startViewTasks) }
         /// Beside it, while the plan is drawn as levels: the project page's task graph, full screen.
@@ -1147,6 +1155,9 @@ public struct StartSettingsDraft: Equatable, Sendable {
     /// the line, its main branch, its delivery and its landing check, and the press sends none of
     /// them. `line` then stands for the project branch that sentence names.
     public var linePending: Bool = false
+    /// The project's folder is not a git repository: nothing lands, so whatever was suggested about
+    /// landing is left out, and the card says why in place of `landsWhenCommits`. Always `linePending`.
+    public var folderNotGit: Bool = false
     /// The main branch by name, `refs/heads/` left off: what the Main branch row shows and the reader
     /// picks or types — nil for a project with no repository, which has no main branch to choose
     /// and no row.
@@ -1216,6 +1227,12 @@ public struct StartSettingsDraft: Equatable, Sendable {
     /// offered once that read says the server takes it: what the project already chose when that is
     /// the agent's way on a line that stays main, and otherwise Orbit's — the default (A-Q21).
     public init(_ settings: ProjectStartSettings, standing: ProjectIntegrationView? = nil) {
+        if standing?.folderNotGit == true {
+            self.init(line: .projectBranch, maxConcurrentTasks: settings.maxConcurrentTasks)
+            linePending = true
+            folderNotGit = true
+            return
+        }
         let repository = standing?.repository ?? ""
         let policy = settings.landingPolicy
         let resolvedUpstream: String?
@@ -1590,6 +1607,11 @@ public enum RunSettings {
                              l10n: OrbitL10n = OrbitL10n(.en)) -> [Part] {
         let words = Words(l10n)
         let tasks = settings.maxConcurrentTasks
+        // A folder that is not a git repository: nothing lands, so only how many run at once is left.
+        if settings.folderNotGit == true {
+            return [Part(key: .maxConcurrentTasks, text: countAtATime(tasks, l10n: l10n),
+                         differs: differs.contains(.maxConcurrentTasks))]
+        }
         let line: String
         if settings.line == nil {
             line = StartProject.Words(l10n).landsWhenCommits

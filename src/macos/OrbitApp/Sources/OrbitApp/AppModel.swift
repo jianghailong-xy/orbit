@@ -68,6 +68,7 @@ final class AppModel {
     // data
     var user: User? {
         didSet {
+            AccountReader.userID = user?.id
             refreshAvatar()
             if !adoptingCachedAccount || cachedUiLanguage == nil { rememberUiLanguage() }
         }
@@ -166,8 +167,8 @@ final class AppModel {
         guard let folderID = session.folderId, let workspaceID = session.agent?.id ?? session.agentId,
               folderIsOpenInPlace(folderID, in: workspaceID) else { return false }
         let view = sessionListView(for: workspaceID)
-        if view == .open { return session.effectiveLifecycleState == .open }
-        let scope = SessionListScope(agentID: workspaceID, view: view, folderID: folderID)
+        if view == .open, accounts.sessionScope == .mine { return session.effectiveLifecycleState == .open }
+        let scope = SessionListScope(agentID: workspaceID, view: view, folderID: folderID, whose: accounts.sessionScope)
         return agents?.pages(scope)?.holdsEntry(session.id) == true
     }
 
@@ -415,7 +416,7 @@ final class AppModel {
     /// last agent (see `loadAgentsThenLand`); a nil (navigation reset) must not erase the memory.
     var selectedAgentID: String? {
         didSet {
-            if let id = selectedAgentID { UserDefaults.standard.set(id, forKey: Self.lastAgentKey) }
+            if let id = selectedAgentID { UserDefaults.standard.set(id, forKey: lastAgentKey) }
             // The share sheet starts New session in the workspace last opened. Only over a loaded
             // list: an earlier write would replace the extension's sessions with none.
             if selectedAgentID != nil, selectedAgentID != oldValue, openListLoaded { writeShareSnapshot() }
@@ -490,6 +491,34 @@ final class AppModel {
         // open console, transcript, composer, or worktree bar.
         if let hit = observedSessionCell(for: id).session { return hit }
         return sessionDetails.resolve(id, preferring: agents?.agentSessions ?? [])
+    }
+
+    /// The work a conversation goes by, which says who sees it and who its cards answer to. Nil in a personal account.
+    func work(of sessionID: String) -> WorkRef? { session(id: sessionID).flatMap(WorkRef.init) }
+
+    /// The same for a project, as its list row says it.
+    func projectWork(_ id: String) -> WorkRef? {
+        let key = PublicID.storageKey(id)
+        guard let row = ((projects?.projects ?? []) + (projects?.teamProjects ?? [])).first(where: { PublicID.storageKey($0.id) == key }),
+              let standing = row.standing else { return nil }
+        return WorkRef(kind: .project, id: row.id, title: row.title, standing: standing)
+    }
+
+    /// Change who sees a piece of work, or who is in charge of it, and read again what says so. Answers why not, or nil.
+    func changeWork(_ change: (AccountsModel) async -> String?) async -> String? {
+        if let failure = await change(accounts) { return failure }
+        if let id = focusedConsoleSessionID {
+            if let api, let read = try? await api.session(id), self.api === api { sessionDetails.store(read) }
+            await consoleRegistry?.existing(id)?.rereadCards()
+        }
+        await reloadSessionLists()
+        await tasks?.refresh()
+        // Over another page the task on screen is not the Tasks section's to refresh.
+        if let tasks, !tasks.sectionActive, let id = tasks.selectedDetailID { _ = await tasks.loadDetail(id) }
+        await projects?.load()
+        await scheduled?.load()
+        await ownerRequests?.load()
+        return nil
     }
 
     /// Whether the row of the session with this storage key is the highlighted one, observing that
@@ -711,6 +740,10 @@ final class AppModel {
     /// Remembers the last agent you selected so a cold launch lands there instead of always the
     /// first agent in the list. Read in `loadAgentsThenLand`, written by `selectedAgentID`'s didSet.
     private static let lastAgentKey = "orbit.lastAgent"
+    /// Each team has its own workspaces, so its own last one.
+    private var lastAgentKey: String {
+        api?.account.map { "\(Self.lastAgentKey).\(PublicID.storageKey($0))" } ?? Self.lastAgentKey
+    }
 
 #if DEBUG
     /// Test-only: a screenshot gallery's Drive model.
@@ -762,6 +795,8 @@ final class AppModel {
         if let saved = UserDefaults.standard.string(forKey: Self.instanceKey),
            let url = ServerURL.normalize(saved) {
             instanceField = saved
+            // The account this device was last in, before the first request goes out.
+            tokenStore.setActingAccount(UserDefaults.standard.string(forKey: Self.lastAccountKey(url)), for: url)
             configure(url)
             if UserDefaults.standard.object(forKey: Self.signedInKey) != nil {
                 if UserDefaults.standard.bool(forKey: Self.signedInKey) {
@@ -792,7 +827,10 @@ final class AppModel {
         }
     }
 
-    /// Per-section shared stores (list + detail observe the same instance). Rebuilt per instance.
+    /// The accounts the person is in and what a team needs beside its lists. One for the app's whole life.
+    let accounts = AccountsModel()
+
+    /// Per-section shared stores (list + detail observe the same instance). Rebuilt per instance and per account.
     private(set) var tasks: TasksModel?
     /// The account's managed runner: its state in a managed workspace's console, and on Machines & models
     /// for an account with no runner yet. Inert without the server's capability.
@@ -902,6 +940,7 @@ final class AppModel {
         cachedUiLanguage = UiLanguageCache.preference(for: url)
         let client = APIClient(baseURL: url, tokenStore: tokenStore)
         api = client
+        accounts.enter(client)
         openListReader = OpenListReader(api: client)
         // One link-preview store for the app, with an age on its answers: a screen that stays open
         // asks for its cards again as it redraws, and only what has gone stale costs a request.
@@ -951,7 +990,7 @@ final class AppModel {
         // macOS has no APNs path, so a NOTIFY_USER watch that matched is announced from the refetch;
         // iOS already gets the server's push for it (PushService.notifyWatchMatched).
         watchesModel.onMatched = { [weak self] event in
-            if let self { self.notifications.post(Notifications.content(for: event, l10n: self.l10n)) }
+            if let self { self.notifications.post(Notifications.content(for: event, account: self.namedAccount, l10n: self.l10n)) }
         }
         #endif
         watches = watchesModel
@@ -994,7 +1033,7 @@ final class AppModel {
         scheduledChat = scheduledChatModel
         consoleRegistry = ConsoleRegistry(baseURL: url, tokenStore: tokenStore,
                                           store: ConsoleRegistry.defaultStore(for: url))
-        launchSnapshots = LaunchSnapshotStore.defaultStore(for: url)
+        launchSnapshots = LaunchSnapshotStore.defaultStore(for: url, account: client.account)
         machineSetups = [:]
         newWorkspaceRunners = []
         // A console's fleeting confirmations ("Merged into main", "Committed changes") ride the app's
@@ -1278,6 +1317,7 @@ final class AppModel {
             UserDefaults.standard.set(true, forKey: Self.signedInKey)
             UserDefaults.standard.set(email, forKey: Self.emailKey)
             user = try? await api!.me()
+            await openLastAccount(url)
             password = ""
             signedIn = true
         } catch {
@@ -1343,6 +1383,7 @@ final class AppModel {
             UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)
             UserDefaults.standard.set(true, forKey: Self.signedInKey)
             user = try? await api!.me()
+            await openLastAccount(url)
             password = ""
             signedIn = true
         } catch GoogleSignInError.cancelled {
@@ -1391,6 +1432,7 @@ final class AppModel {
             UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)
             UserDefaults.standard.set(true, forKey: Self.signedInKey)
             user = try? await api!.me()
+            await openLastAccount(url)
             password = ""
             signedIn = true
         } catch {
@@ -1428,6 +1470,43 @@ final class AppModel {
     }
 
     func logout() {
+        leaveAccount()
+        // The account's lists leave with it: the next launch here may be someone else's. A team's too.
+        launchSnapshots?.remove()
+        if let baseURL {
+            for account in [nil] + accounts.all.filter(\.isTeam).map(\.id) {
+                LaunchSnapshotStore.defaultStore(for: baseURL, account: account).remove()
+            }
+        }
+        // …and so does the share picker's: no snapshot is how the extension knows to say sign in.
+        removeShareSnapshot()
+        #if os(iOS)
+        disablePush()   // reads the access token, so before the store is cleared below
+        #endif
+        // Best-effort server-side revoke of the refresh token before we drop it locally. Capture the
+        // token by value and hand it to the async call so clearing the store below can't race the read.
+        if let baseURL, let api, let refreshToken = tokenStore.refreshToken(for: baseURL) {
+            Task { await api.revokeRefreshToken(refreshToken) }
+        }
+        if let baseURL {
+            tokenStore.setToken(nil, for: baseURL)
+            tokenStore.setRefreshToken(nil, for: baseURL)
+            // Which account this device was last in is kept (`lastAccountKey`): signing in opens it again.
+            tokenStore.setActingAccount(nil, for: baseURL)
+            UiLanguageCache.clearActive(server: baseURL)
+        }
+        accounts.clear()
+        cachedUiLanguage = nil
+        pendingUiLanguage = nil
+        user = nil
+        UserDefaults.standard.set(false, forKey: Self.signedInKey)
+        signedIn = false
+        refreshLocaleHooks()
+    }
+
+    /// Put down everything read of the account on screen: before a sign-out, and before another account of the same
+    /// person's is opened (`switchAccount`). The person stays signed in: what ends a sign-in is in `logout`.
+    private func leaveAccount() {
         apiGeneration &+= 1
         sessionCompletionConfirmation = nil
         renamingSessionID = nil
@@ -1463,10 +1542,6 @@ final class AppModel {
         launchSnapshotRestore?.cancel()
         launchSnapshotRestore = nil
         consoleRegistry?.reset()   // persist open transcripts, drop the warm cache
-        // The account's lists leave with it: the next launch here may be someone else's.
-        launchSnapshots?.remove()
-        // …and so does the share picker's: no snapshot is how the extension knows to say sign in.
-        removeShareSnapshot()
         // Cards read from this account are not ones to draw against the next: the store behind them
         // holds its answers, and a new sign-in builds a new one anyway.
         linkCards?.removeAll()
@@ -1476,30 +1551,13 @@ final class AppModel {
         github = nil
         githubLoadError = nil
         cloneLedger = CloneLedger()
-        #if os(iOS)
-        disablePush()   // reads the access token, so before the store is cleared below
-        #endif
-        // Best-effort server-side revoke of the refresh token before we drop it locally. Capture the
-        // token by value and hand it to the async call so clearing the store below can't race the read.
-        if let baseURL, let api, let refreshToken = tokenStore.refreshToken(for: baseURL) {
-            Task { await api.revokeRefreshToken(refreshToken) }
-        }
-        if let baseURL {
-            tokenStore.setToken(nil, for: baseURL)
-            tokenStore.setRefreshToken(nil, for: baseURL)
-            UiLanguageCache.clearActive(server: baseURL)
-        }
-        cachedUiLanguage = nil
-        pendingUiLanguage = nil
-        user = nil
-        UserDefaults.standard.set(false, forKey: Self.signedInKey)
-        signedIn = false
-        refreshLocaleHooks()
         machineSetups = [:]
         newWorkspaceRunners = []
         sharedWithMe = []
         sessions = []
         needsYouSessions = []
+        // Emptying the list was a look at it: what waits in the next account is taken as it stands, not announced.
+        needsYouSeen = nil
         seenApprovalsByAgent = [:]
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
@@ -1529,6 +1587,130 @@ final class AppModel {
         didWriteBadge = false
         lastNeedsYou = nil
     }
+
+    // MARK: accounts — the person's own and the teams they are in (docs/team-design.md, docs/mocks/team-accounts)
+
+    /// The account this device was last in on a server; nothing kept is the person's own.
+    private static func lastAccountKey(_ url: URL) -> String { "orbit.account.\(url.host ?? url.absoluteString)" }
+
+    /// The account to name on an alert, which only a person in more than one needs.
+    private var namedAccount: AccountSummary? { accounts.several ? accounts.current : nil }
+
+    /// Signed in: into the account this device was last in, where this person is still in it. A different person on the
+    /// same device is in their own.
+    private func openLastAccount(_ url: URL) async {
+        await accounts.load()
+        guard let last = UserDefaults.standard.string(forKey: Self.lastAccountKey(url)),
+              let team = accounts.all.first(where: { $0.isTeam && $0.isAccount(last) }) else { return }
+        tokenStore.setActingAccount(team.id, for: url)
+        configure(url)
+    }
+
+    /// Put another of the person's accounts on screen: its lists, its workspaces, its stream. Every request from here on
+    /// is of that account; one still in flight belongs to a client of the last and lands nowhere.
+    func switchAccount(to account: AccountSummary, say message: String? = nil) {
+        guard signedIn, let baseURL, account.id != accounts.current?.id else { return }
+        persistLaunchSnapshot()
+        leaveAccount()
+        let team = account.isTeam ? account.id : nil
+        tokenStore.setActingAccount(team, for: baseURL)
+        UserDefaults.standard.set(team, forKey: Self.lastAccountKey(baseURL))
+        configure(baseURL)
+        restoreLaunchSnapshot()
+        startPolling()
+        Task { await accounts.load() }
+        showToast(message ?? TeamAccounts.switched(to: account))
+    }
+
+    /// Do `open` in the account `match` picks, switching to it first where the app is in another. The accounts are read
+    /// when the one asked for is not among those held: a link may be to a team joined a moment ago elsewhere.
+    private func inAccount(_ match: @escaping (AccountSummary) -> Bool, _ open: @escaping @MainActor () -> Void) {
+        if let account = accounts.all.first(where: match) {
+            switchAccount(to: account)
+            open()
+            return
+        }
+        Task { @MainActor in
+            await accounts.load()
+            if let account = accounts.all.first(where: match) {
+                switchAccount(to: account)
+                open()
+            } else {
+                showToast("You are not in that account", tone: .error)
+            }
+        }
+    }
+
+    /// A page of a team, `/a/<slug>/…`: in that team, then the page. False where the address names no team.
+    func openTeamPage(_ url: URL) -> Bool {
+        guard signedIn, let page = TeamAccounts.page(of: url), let baseURL, page.url.host == baseURL.host else { return false }
+        inAccount({ $0.isTeam && $0.slug == page.slug }) { [weak self] in
+            if self?.openOrbitLink(page.url) == false { self?.openExternal(url) }
+        }
+        return true
+    }
+
+    /// An alert's action, in the account the alert is of. Allow, Deny and Reply answer from outside the app, so they
+    /// go to that account and leave the one on screen; anything that opens a page switches first.
+    func handle(_ intent: AppIntent, in account: String?) {
+        guard let account, let baseURL, accounts.current?.isAccount(account) != true else { return handle(intent) }
+        // Its own account names the person: acting there is acting in no team.
+        let own = user.map { PublicID.storageKey($0.id) } == PublicID.storageKey(account)
+        let team = own || accounts.all.contains { !$0.isTeam && $0.isAccount(account) } ? nil : account
+        let there = APIClient(baseURL: baseURL, tokenStore: tokenStore, account: team)
+        switch intent {
+        case let .approve(sessionID, behavior): Task { await approveAll(sessionID: sessionID, behavior: behavior, api: there) }
+        case let .reply(sessionID, text): Task { await reply(sessionID: sessionID, text: text, api: there) }
+        case .snoozeOwnerRequest: handle(intent)
+        default: inAccount({ $0.isAccount(account) }) { [weak self] in self?.handle(intent) }
+        }
+    }
+
+    /// The accounts, on the app's own tick. A team the person is no longer in is left for their own account.
+    private func refreshAccountsIfDue(force: Bool = false) async {
+        let was = accounts.team
+        if force { await accounts.load() } else { await accounts.refreshIfDue() }
+        guard accounts.actingID != nil, let own = accounts.all.first(where: { !$0.isTeam }),
+              !accounts.all.contains(where: { $0.isAccount(accounts.actingID) }) else { return }
+        leaveLostTeam(for: own, named: was?.name)
+    }
+
+    private func leaveLostTeam(for own: AccountSummary, named team: String?) {
+        guard let baseURL else { return }
+        // Nothing read of it is kept on this device.
+        launchSnapshots?.remove()
+        launchSnapshots = nil
+        leaveAccount()
+        tokenStore.setActingAccount(nil, for: baseURL)
+        UserDefaults.standard.removeObject(forKey: Self.lastAccountKey(baseURL))
+        configure(baseURL)
+        restoreLaunchSnapshot()
+        startPolling()
+        showToast("You are no longer in \(team ?? "that team")", subtitle: TeamAccounts.switched(to: own), tone: .info)
+    }
+
+    /// Leave the team on screen. Answers why it could not be left, or nil once it is.
+    func leaveTeam() async -> String? {
+        guard let team = accounts.team else { return nil }
+        if let failure = await accounts.leave() { return failure }
+        await accounts.load()
+        if let own = accounts.all.first(where: { !$0.isTeam }) { leaveLostTeam(for: own, named: team.name) }
+        return nil
+    }
+
+    /// Join the team an invitation link is for, and open it. Answers what went wrong.
+    func acceptInvite(_ token: String) async -> Error? {
+        guard let api else { return APIError.notConfigured }
+        do {
+            let team = try await api.acceptTeamInvite(token: token)
+            await accounts.load()
+            switchAccount(to: accounts.all.first { $0.id == team.id } ?? team, say: "Joined \(team.name)")
+            return nil
+        } catch { return error }
+    }
+
+    /// The invitation a link opened, on screen as a sheet until it is answered.
+    var teamInvite: TeamInviteLink?
 
     /// Reset navigation to the signed-out baseline. Navigation itself is one value, so this is
     /// `NavState()` and then only what is *not* a page: the agent the pane is on (whose memory
@@ -1561,7 +1743,7 @@ final class AppModel {
                 Task { @MainActor in self?.systemLocaleChanged() }
             }
         }
-        notifications.onIntent = { [weak self] intent in self?.handle(intent) }
+        notifications.onIntent = { [weak self] intent, account in self?.handle(intent, in: account) }
         #if os(macOS)
         // A Mac an older app enrolled runs a LaunchAgent that keeps its runner from updating
         // itself; rewrite it once, at launch.
@@ -1678,6 +1860,7 @@ final class AppModel {
         // absent from Open by definition. Refresh only that one focused fallback so a
         // remote lifecycle change or permanent deletion cannot leave a ghost console.
         await refreshFocusedSessionDetailIfNeeded()
+        await refreshAccountsIfDue()
         await watches?.refreshIfDue(live: controlPlaneLive)
         await ownerRequests?.refreshIfDue(live: controlPlaneLive)
         await refreshScheduledIfDue()
@@ -1898,7 +2081,7 @@ final class AppModel {
     /// stopping the stream for good. A 404 — a server without the stream — leaves polling in charge.
     private func runControlPlane() async {
         guard let baseURL, let api else { return }
-        let stream = URLSessionControlStream(baseURL: baseURL,
+        let stream = URLSessionControlStream(baseURL: baseURL, account: api.account,
                                              token: { [tokenStore] in await tokenStore.tokenAsync(for: baseURL) })
         let loop = ControlPlaneLoop(stream: stream,
                                     refreshSession: { await api.refreshSession() },
@@ -2590,6 +2773,9 @@ final class AppModel {
             return true
         } catch APIError.unauthorized {
             logout()
+        } catch where APIClient.refusalCode(error) == TeamAccounts.accountNotFound {
+            // The reader is no longer in this team: the accounts are read now, and it is left.
+            await refreshAccountsIfDue(force: true)
         } catch {
             // Transient — keep the last good list.
         }
@@ -2662,7 +2848,7 @@ final class AppModel {
             // worded alert for the same run.
             if case .finished = event { continue }
             #endif
-            notifications.post(Notifications.content(for: event, l10n: l10n))
+            notifications.post(Notifications.content(for: event, account: namedAccount, l10n: l10n))
         }
     }
 
@@ -2675,8 +2861,12 @@ final class AppModel {
     private func reconcileDeliveredApprovals(_ needsYou: Set<String>) {
         if needsYou != lastNeedsYou {
             lastNeedsYou = needsYou
-            // A server banner's thread id is the session's stored UUID; `needsYou` is list-spelled.
-            NotificationManager.removeDeliveredApprovals(where: { !needsYou.contains(PublicID.toPublic($0)) })
+            // A server banner's thread id is the session's stored UUID; `needsYou` is list-spelled. It is this
+            // account's list, so a banner of another account's is not its to take down.
+            let here = accounts.several ? accounts.current.map { PublicID.storageKey($0.id) } : nil
+            NotificationManager.removeDeliveredApprovals { session, account in
+                (here == nil || account == nil || account == here) && !needsYou.contains(PublicID.toPublic(session))
+            }
         }
     }
     #endif
@@ -2908,6 +3098,10 @@ final class AppModel {
                                         firstOnlineMachine: agents?.firstOnlineMachine)
     }
 
+    /// The sidebar's and the drawer's Set up rows. Setting one up makes a workspace, which in a team is an owner's or
+    /// admin's to do, so nobody else has the rows.
+    var machinesToSetUp: [MachineToSetUp] { accounts.manages ? agents?.machinesToSetUp ?? [] : [] }
+
     /// ⌘N, File ▸ New Session and the drawer's New session: open the draft composer for
     /// `currentAgentID`, navigating into the Agents section. Mirrors the "New session" button in
     /// `AgentPanes`, filing into the open user folder when one is showing for that workspace.
@@ -3071,6 +3265,15 @@ final class AppModel {
         selectedSection = .settings
     }
     #endif
+
+    /// A page of the team's part of Settings.
+    func openTeamSettings(_ page: TeamSettingsPage.Page) {
+        #if os(iOS)
+        nav.openSettings(at: page == .members ? .teamMembers : page == .visibility ? .teamVisibility : .teamPushing)
+        #else
+        openSettings(page: page == .members ? .teamMembers : page == .visibility ? .teamVisibility : .teamPushing)
+        #endif
+    }
 
     func openProviders() {
         #if os(iOS)
@@ -4050,7 +4253,7 @@ final class AppModel {
         Task { @MainActor [self] in
             do { _ = try await api.pauseProject(row.projectId) }
             catch {
-                showPauseRefusal(error, row: row, resuming: false)
+                showPauseRefusal(error, title: row.title, resuming: false)
                 return
             }
             await projects?.load()
@@ -4063,34 +4266,39 @@ final class AppModel {
     /// Resume: the daily limit's episode when that paused it, the owner's pause when that did, both
     /// when both. Neither raises the limit, and only the limit's says so in a toast.
     func resumeProject(_ row: SessionProjectRow) {
-        guard let api else { return }
-        let calls = row.resumeCalls
-        Task { @MainActor in
+        resumeProject(row.projectId, title: row.title, calls: row.resumeCalls)
+    }
+
+    /// The same press from the project's sessions page, which waits for it.
+    @discardableResult
+    func resumeProject(_ projectID: String, title: String, calls: [SessionProjectResumeCall]) -> Task<Void, Never>? {
+        guard let api else { return nil }
+        return Task { @MainActor in
             do {
                 for call in calls {
                     switch call {
-                    case .fuse(let episodeID): _ = try await api.resumeProjectFuse(projectID: row.projectId, episodeID: episodeID)
-                    case .owner: _ = try await api.resumeProject(row.projectId)
+                    case .fuse(let episodeID): _ = try await api.resumeProjectFuse(projectID: projectID, episodeID: episodeID)
+                    case .owner: _ = try await api.resumeProject(projectID)
                     }
                 }
             } catch {
-                showPauseRefusal(error, row: row, resuming: true)
+                showPauseRefusal(error, title: title, resuming: true)
                 await projects?.load()
                 return
             }
             await projects?.load()
             if calls.contains(where: { if case .fuse = $0 { return true } else { return false } }) {
-                showToast(SessionProjectCopy.Words(l10n).resumedTitle, subtitle: row.title,
+                showToast(SessionProjectCopy.Words(l10n).resumedTitle, subtitle: title,
                           detail: SessionProjectCopy.Words(l10n).resumedLimitNote, icon: "play.fill")
             }
         }
     }
 
-    private func showPauseRefusal(_ error: Error, row: SessionProjectRow, resuming: Bool) {
+    private func showPauseRefusal(_ error: Error, title: String, resuming: Bool) {
         var status: Int?
         var body: String?
         if case APIError.http(let code, let text) = error { status = code; body = text }
-        showToast(SessionProjectCopy.refusedTitle(resuming: resuming, l10n: l10n), subtitle: row.title,
+        showToast(SessionProjectCopy.refusedTitle(resuming: resuming, l10n: l10n), subtitle: title,
                   detail: SessionProjectCopy.refusedReason(status: status, body: body, resuming: resuming, l10n: l10n),
                   tone: .error)
     }
@@ -4538,6 +4746,8 @@ final class AppModel {
     /// conversation's settled card keeps.
     private(set) var projectSessionsDone: ProjectDoneSubject?
     private(set) var projectSessionsConfirmedAt: String?
+    /// Who confirmed them.
+    private(set) var projectSessionsConfirmedById: String?
 
     var projectSessionsColumn: SessionProjectAddress? { nav.projectSessionsColumn }
     var projectSessionsColumnDestination: SessionProjectAddress? { nav.projectSessionsColumnDestination }
@@ -4860,16 +5070,17 @@ final class AppModel {
         }
         let document = try? await api.projectCriteria(projectID: address.projectID)
         guard projectSessionsAddress == address, !Task.isCancelled, let document else { return }
-        let confirmedAt: String?
+        let confirmation: RecordedStandardSetConfirmation?
         if document.doneBy == .derived {
             let standing = try? await api.acceptanceConfirmation(projectID: address.projectID)
-            confirmedAt = standing?.confirmation?.confirmedAt
+            confirmation = standing?.confirmation
         } else {
-            confirmedAt = nil
+            confirmation = nil
         }
         guard projectSessionsAddress == address, !Task.isCancelled else { return }
         projectSessionsDone = document.doneSubject
-        projectSessionsConfirmedAt = confirmedAt
+        projectSessionsConfirmedAt = confirmation?.confirmedAt
+        projectSessionsConfirmedById = confirmation?.confirmedById
     }
 
     /// A member may belong to another Workspace. Carry its record into the console's cache, which
@@ -5986,6 +6197,15 @@ final class AppModel {
         push(.runnerEngine(runnerID: runnerID, engine: engine))
     }
 
+    /// One of the account's own keys' page, from outside Machines & models: over the machine's record, as an
+    /// engine's page goes. The keys are read first, because the page draws the key out of that list.
+    func openProviderKey(_ providerID: String, runnerID: String) async {
+        await agents?.loadOwnKeys()
+        route(to: .runner(runnerID))
+        push(.providerDetail(providerID: providerID))
+        await agents?.loadDeepSeekBalances()
+    }
+
     /// A task a route opened in Tasks, moved over its project's page once its row says it has one.
     ///
     /// Tasks' every-task scope is the tasks outside projects (2026-09-26), so a project's task routed
@@ -6288,7 +6508,7 @@ final class AppModel {
         let landing = LoadFailureLogic.defaultLanding(
             agents: agents.loadState,
             orderedAgentIDs: orderedAgents.map(\.id),
-            lastAgentID: UserDefaults.standard.string(forKey: Self.lastAgentKey),
+            lastAgentID: UserDefaults.standard.string(forKey: lastAgentKey),
             section: selectedSection,
             selectedAgentID: selectedAgentID,
             selectedSessionID: selectedAgentSessionID,
@@ -6388,6 +6608,7 @@ final class AppModel {
         let fillIn = snapshot.fillIn(accountAnswered: user != nil,
                                      workspacesAnswered: agents.loadState.hasLoaded,
                                      openListAnswered: openListAnswered)
+        accounts.restore(snapshot.accounts)
         guard !fillIn.isEmpty else { return }
         if let account = fillIn.user {
             adoptingCachedAccount = true
@@ -6396,7 +6617,7 @@ final class AppModel {
         }
         if let workspaces = fillIn.workspaces {
             let landing = snapshot.landingAgentID(
-                lastAgentID: UserDefaults.standard.string(forKey: Self.lastAgentKey))
+                lastAgentID: UserDefaults.standard.string(forKey: lastAgentKey))
             // Points the landing's list at its Open rows, which `adoptOpenList` then fills.
             agents.adoptLaunchSnapshot(workspaces, showing: landing)
             if let landing, selectedSection == .agents, selectedAgentID == nil,
@@ -6465,7 +6686,7 @@ final class AppModel {
         launchSnapshots.save(LaunchSnapshot(user: user, agents: agents.items,
                                             runnerNames: agents.runnerNames,
                                             runnerOrder: agents.runnerOrder,
-                                            openSessions: sessions))
+                                            openSessions: sessions, accounts: accounts.all))
     }
 
     func handle(_ intent: AppIntent) {
@@ -6509,8 +6730,8 @@ final class AppModel {
 
     /// A notification Allow/Deny decides every pending approval on that session (the
     /// notification doesn't carry a specific approval id).
-    private func approveAll(sessionID: String, behavior: ApprovalBehavior) async {
-        guard let api,
+    private func approveAll(sessionID: String, behavior: ApprovalBehavior, api other: APIClient? = nil) async {
+        guard let api = other ?? api,
               let pending = try? await api.approvals(sessionID: sessionID, status: "PENDING") else { return }
         for approval in pending {
             try? await api.decideApproval(sessionID: sessionID, approvalID: approval.id,
@@ -6518,8 +6739,8 @@ final class AppModel {
         }
     }
 
-    private func reply(sessionID: String, text: String) async {
-        guard let api else { return }
+    private func reply(sessionID: String, text: String, api other: APIClient? = nil) async {
+        guard let api = other ?? api else { return }
         _ = try? await api.sendTurn(sessionID: sessionID,
                                     SessionTurnRequest(clientTurnId: UUID().uuidString, content: text))
     }
@@ -6534,7 +6755,11 @@ final class AppModel {
 
     /// Write the OS badge (dock tile / app icon) and reconcile iOS delivered approval banners when
     /// the count changed or hasn't been written since launch, sign-in, or returning from background.
-    private func syncOSBadge(_ badge: String?, needsYou: Set<String>? = nil) {
+    ///
+    /// The number is what waits on the person in every account they are in, as the server's push says it.
+    private func syncOSBadge(_ here: String?, needsYou: Set<String>? = nil) {
+        let waiting = (Int(here ?? "") ?? 0) + accounts.waitingElsewhere
+        let badge = accounts.waitingElsewhere == 0 ? here : String(waiting)
         if !didWriteBadge || lastBadge != badge {
             didWriteBadge = true
             lastBadge = badge
@@ -6559,6 +6784,12 @@ final class AppModel {
         UNUserNotificationCenter.current().setBadgeCount(Int(badge ?? "") ?? 0)
         #endif
     }
+}
+
+/// `https://<server>/team-invite#<token>`, as a sheet's item.
+struct TeamInviteLink: Identifiable, Equatable {
+    let token: String
+    var id: String { token }
 }
 
 /// The project a new-session draft starts the next coordinator for (``AppModel/coordinatorDraftIntent``).

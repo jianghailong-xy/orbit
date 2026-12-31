@@ -24,6 +24,7 @@ import {
   ownerActionsFor,
   verificationOf,
 } from './landing-candidate';
+import type { CandidateHold } from './landing-hold-view';
 import { landedPicturesOf } from './landing-evidence-pictures';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
@@ -53,6 +54,7 @@ export interface LandingCandidateHydrationRow {
   needsOwnerReason?: string | null;
   declineReason?: string | null;
   declineReasonKind?: string | null;
+  decidedById?: string | null;
   ownerBrief?: string | null;
   planAmendCount?: number;
   queuedToLandAt?: Date | null;
@@ -71,6 +73,8 @@ export interface HydrateLandingCandidateDtosOptions {
   now?: Date;
   landingSessionIdById?: ReadonlyMap<string, string | null>;
   pullRequestById?: ReadonlyMap<string, NonNullable<ProjectLandingCandidateDto['pullRequest']>>;
+  /** What each says about a hold on its branch, for the one who reads (`candidateHolds`). */
+  holdById?: ReadonlyMap<string, CandidateHold>;
 }
 
 type HydrationPrisma = Pick<
@@ -499,6 +503,7 @@ export async function hydrateLandingCandidateDtos(
       needsOwnerReason: needsOwnerReasonOf(c.gateVerdict, c.needsOwnerReason),
       declineReason: c.state === 'DECLINED' ? (c.declineReason ?? null) : null,
       declineReasonKind: c.state === 'DECLINED' ? declineReasonKindOf(c.declineReasonKind) : null,
+      decidedById: c.state === 'DECLINED' ? (c.decidedById ?? null) : null,
       replacedByCandidateId: c.state === 'DECLINED' || c.state === 'SUPERSEDED' ? (replacements.get(c.id) ?? null) : null,
       pullRequestId: c.pullRequestId,
       pullRequest: c.pullRequestId ? (prById.get(c.pullRequestId) ?? null) : null,
@@ -524,6 +529,7 @@ export async function hydrateLandingCandidateDtos(
       fastCarryFromBaseSha: c.fastCarryFromBaseSha ?? null,
       candidatePatchDigest: c.candidatePatchDigest ?? null,
       approvalCarried: c.queuedBy === 'INHERITED_OWNER_APPROVAL' || (Boolean(c.fastCarried) && c.approvedAt != null),
+      ...options.holdById?.get(c.id),
     };
   });
 }

@@ -61,6 +61,10 @@ import {
   IntegrationJobRelay,
   integrationAbandonHttpError,
 } from './integration-job-relay';
+import { AgentViewer } from '../auth/agent-viewer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { viewerFrom, type WorkViewer } from '../auth/work-visibility';
+import { MakesWork } from '../auth/work-visibility.interceptor';
 
 /**
  * A project's durable context, read and written by `orbit project` and the `project_*` MCP tools
@@ -91,6 +95,7 @@ import {
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerProjectsController {
   constructor(
     private readonly projects: ProjectsService,
@@ -166,6 +171,7 @@ export class RunnerProjectsController {
    * here: `RunnerAuthGuard` takes the machine's own credential and nothing else — a minted token
    * reaches the session routes and only those.
    */
+  @MakesWork()
   @Post('projects')
   async createProject(
     @CurrentRunner() runner: Runner,
@@ -522,7 +528,7 @@ export class RunnerProjectsController {
     @Body() dto: UpdateProjectDto,
   ) {
     RunnerProjectsController.refuseGovernance(dto);
-    return this.projects.update(runner.ownerId, id, dto, sessionId);
+    return this.projects.update(runner.ownerId, id, dto, sessionId, undefined, undefined, runner);
   }
 
   /**
@@ -924,6 +930,7 @@ export class RunnerProjectsController {
     @Query('candidateId', PublicIdPipe) candidateId?: string,
     @Query('state') state?: string,
     @Query('followLineage') followLineage?: string,
+    @AgentViewer() viewer: WorkViewer = viewerFrom(runner.ownerId),
   ) {
     if (!this.landingCandidates) {
       throw new HttpException('landing candidates are not available on this server', 503);
@@ -932,6 +939,7 @@ export class RunnerProjectsController {
       ownerId: runner.ownerId,
       projectId: id,
       sessionId: sessionId?.trim(),
+      viewer,
       candidateId,
       state: state?.trim() || undefined,
       followLineage: followLineage === 'true' || followLineage === '1',

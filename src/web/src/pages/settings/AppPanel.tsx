@@ -13,6 +13,7 @@ import { Popconfirm } from '../../components/ui/Popconfirm';
 import { SidePanel } from '../../components/ui/SidePanel';
 import { Switch } from '../../components/ui/Switch';
 import { NARROW_SETTINGS_QUERY } from '../../components/settings/SettingsLayout';
+import { roleAtLeast, useMayWork, useTeam } from '../../lib/accounts';
 import { copyText } from '../../lib/clipboard';
 import { formatBinarySize } from '../../lib/drive';
 import { PANEL_BREAKPOINT, useSideFit } from '../../lib/panelLayout';
@@ -27,6 +28,7 @@ import { Fact, filePaths } from './appFacts';
 import {
   appProblem, AppStateBadge, Badge, coresText, isRestoring, listText, PartIcon, partKind, publicLabel, since, when,
 } from './appStatus';
+import { restoreUndoDescription, restoreUndoOfferFromService } from './restoreUndoCopy';
 
 const WEEK = 7 * 24 * 60 * 60_000;
 const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'RUNNING', 'CRASH_LOOP']);
@@ -67,11 +69,15 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
   });
 
   const problem = appProblem(service);
+  const team = useTeam();
+  const canManage = !team || roleAtLeast(team.role, 'ADMIN');
+  const canWork = useMayWork();
   const busy = action.isPending || service.state === 'STOPPING';
-  const settled = SETTLED_STATES.has(service.state) && !busy;
+  const settled = SETTLED_STATES.has(service.state) && !busy && canWork;
+  const canRestoreBackup = service.canRestore && canWork && !busy;
   const { restore } = service.backup;
   const button = (kind: 'start' | 'stop' | 'restart', label: string, states: ServiceState[]) => states.includes(service.state) && (
-    <Button size="small" disabled={busy} loading={action.isPending && action.variables === kind} onClick={() => action.mutate(kind)}>{label}</Button>
+    <Button size="small" disabled={busy || !canWork} loading={action.isPending && action.variables === kind} onClick={() => action.mutate(kind)}>{label}</Button>
   );
 
   const { width, resizing, handleProps } = usePanelWidth({
@@ -138,13 +144,13 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
               <Alert type="warning" title="The last restore failed" description={`${restore.failure ?? ''} The app’s data was not changed.`.trim()} />
             )}
 
-            <Address service={service} onChanged={onChanged} />
+            <Address service={service} canManage={canManage} onChanged={onChanged} />
             <Components service={service} />
-            <Backups service={service} canRestore={settled} onRestore={() => setDialog('restore')} onUndo={() => setDialog('undo')} />
+            <Backups service={service} canRestore={canRestoreBackup} onRestore={() => setDialog('restore')} onUndo={() => setDialog('undo')} />
             <Disk service={service} canGrow={settled} onGrow={() => setDialog('grow')} />
             <Versions service={service} canReturn={settled} onReturn={() => setDialog('return')} />
             <Logs service={service} />
-            <AppConfiguration service={service} onChanged={onChanged} onRestart={() => action.mutate('restart')} restarting={action.isPending} />
+            <AppConfiguration service={service} canManage={canManage} canWork={canWork} onChanged={onChanged} onRestart={() => action.mutate('restart')} restarting={action.isPending} />
 
             <section className="app-panel-section" data-section="controls">
               <div className="app-panel-heading">Controls</div>
@@ -152,7 +158,7 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
                 {button('start', 'Start app', ['STOPPED', 'FAILED', 'CRASH_LOOP', 'AWAITING_SECRETS'])}
                 {button('stop', 'Stop app', ['RUNNING', 'DEPLOYING', 'PROVISIONING', 'QUEUED', 'CRASH_LOOP'])}
                 {button('restart', 'Restart app', ['RUNNING', 'DEPLOYING', 'CRASH_LOOP'])}
-                <Button size="small" danger disabled={busy} onClick={() => setDialog('delete')}>Delete…</Button>
+                <Button size="small" danger disabled={busy || !canWork} onClick={() => setDialog('delete')}>Delete…</Button>
               </div>
             </section>
           </div>
@@ -172,7 +178,7 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
         open={dialog === 'undo'}
         onClose={close}
         title="Undo the last restore?"
-        description="The app’s data goes back to how it was just before the restore, and changes made since then are removed. The app is offline while this runs. Orbit saves the current data first, so you can undo this too for 7 days."
+        description={`The app’s data goes back to how it was just before the restore, and changes made since then are removed. ${restoreUndoDescription(restoreUndoOfferFromService(service), 'undo')}`}
         confirmText="Undo restore"
         danger
         onConfirm={async () => { await restoreService(service.id, { backupId: restore!.undoBackupId! }); await onChanged(); }}
@@ -221,7 +227,7 @@ function DeployFailure({ service }: { service: ServiceView }) {
   );
 }
 
-function Address({ service, onChanged }: Pick<Props, 'service' | 'onChanged'>) {
+function Address({ service, canManage = true, onChanged }: Pick<Props, 'service' | 'onChanged'> & { canManage?: boolean }) {
   const toast = useToast();
   const visibility = useMutation({
     mutationFn: ({ next, untilTurnedOff }: { next: 'owner' | 'public'; untilTurnedOff?: boolean }) => setServiceVisibility(service.id, next, untilTurnedOff),
@@ -248,7 +254,7 @@ function Address({ service, onChanged }: Pick<Props, 'service' | 'onChanged'>) {
           </div>
           <div className="app-panel-vis-row">
             <span>{isPublic ? publicLabel(service) : 'Only you, signed in to Orbit'}</span>
-            <Switch aria-label="Public" checked={isPublic} loading={visibility.isPending} disabled={service.publicBlocked}
+            <Switch aria-label="Public" checked={isPublic} loading={visibility.isPending} disabled={!canManage || service.publicBlocked}
               onCheckedChange={(on) => visibility.mutate({ next: on ? 'public' : 'owner' })} />
           </div>
           {service.publicBlocked ? (
@@ -267,7 +273,7 @@ function Address({ service, onChanged }: Pick<Props, 'service' | 'onChanged'>) {
                 description="Anyone with the URL can open it, with no end date, and search engines may list it. You can turn it off here at any time."
                 confirmText="Make public"
                 onConfirm={() => visibility.mutate({ next: 'public', untilTurnedOff: true })}
-                trigger={<Button size="small" disabled={noBackups || visibility.isPending}>Public until I turn it off</Button>}
+                trigger={<Button size="small" disabled={!canManage || noBackups || visibility.isPending}>Public until I turn it off</Button>}
               />
             </div>
           )}

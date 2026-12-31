@@ -22,6 +22,7 @@ function sessionRow(over: Partial<Row> = {}): Row {
   return {
     id: SESSION,
     ownerId: OWNER,
+    requestedById: OWNER,
     status: RunStatus.AWAITING_INPUT,
     cancelRequestedAt: null,
     deletedAt: null,

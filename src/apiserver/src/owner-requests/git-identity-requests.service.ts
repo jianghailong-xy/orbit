@@ -28,11 +28,13 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { queueLandingRetry } from '../projects/project-integration-job';
 import { RealtimeService } from '../realtime/realtime.service';
+import { runnerRefusal, runnersIn } from '../runners/added-runner';
 import { SessionsService } from '../sessions/sessions.service';
 import { gitIdentityPausedWrites, gitIdentityResumeSettled } from './git-identity';
 import { resumePromotionAfterGitIdentity } from '../projects/project-promotion.service';
 import { OWNER_REQUEST_NOT_PENDING } from './owner-request';
 import { OwnerRequestsService, type OwnerRequestClient, type OwnerRequestView } from './owner-requests.service';
+import { recordForTeam } from '../accounts/team-audit';
 
 /** The answer was refused before anything was sent: a blank or multi-line name or email. 400. */
 export const GIT_IDENTITY_INVALID = 'GIT_IDENTITY_INVALID';
@@ -104,6 +106,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
     id: string,
     given: { name?: unknown; email?: unknown },
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     const invalid = gitIdentityValueError('name', given?.name) ?? gitIdentityValueError('email', given?.email);
     if (invalid) throw new BadRequestException({ code: GIT_IDENTITY_INVALID, message: `${invalid} Nothing was saved.` });
@@ -123,7 +126,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
     }
     const payload = request.payload as unknown as GitIdentityPayload;
     const runner = await this.prisma.runner.findFirst({
-      where: { id: payload.runnerId, ownerId },
+      where: { id: payload.runnerId, ...runnersIn(ownerId) },
       select: { id: true, name: true, displayName: true, capabilities: true },
     });
     const runnerName = runner?.displayName ?? runner?.name ?? payload.runnerName;
@@ -135,19 +138,28 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
       });
     }
 
-    await this.saveOnRunner(ownerId, payload, runnerName, name, email);
+    const refused = await runnerRefusal(this.prisma, runner.id, ownerId, actorId);
+    if (refused) throw refused;
+
+    await this.saveOnRunner(ownerId, actorId, payload, runnerName, name, email);
 
     const now = new Date();
-    const settled = await withTransactionRetry(this.prisma, (tx) => tx.ownerRequest.updateMany({
-      where: { id, ownerId, kind: GIT_IDENTITY_KIND, state: 'PENDING' },
-      data: {
-        state: 'DONE',
-        resolvedAt: now,
-        resolvedByUserId: ownerId,
-        resolvedClient: client,
-        answer: { name, email } as Prisma.InputJsonValue,
-      },
-    }), loggedRetry(this.logger, 'gitIdentity.settle'));
+    const settled = await withTransactionRetry(this.prisma, async (tx) => {
+      const answered = await tx.ownerRequest.updateMany({
+        where: { id, ownerId, kind: GIT_IDENTITY_KIND, state: 'PENDING' },
+        data: {
+          state: 'DONE',
+          resolvedAt: now,
+          resolvedByUserId: actorId,
+          resolvedClient: client,
+          answer: { name, email } as Prisma.InputJsonValue,
+        },
+      });
+      if (answered.count > 0) {
+        await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: GIT_IDENTITY_KIND, cardId: id, name: runnerName });
+      }
+      return answered;
+    }, loggedRetry(this.logger, 'gitIdentity.settle'));
     // Answered twice at once: the identity is saved either way, and the first answer resumes the writes; whatever its
     // doors cannot take yet the sweep resumes.
     if (settled.count === 1) await this.resumePausedWrites(ownerId, id, now);
@@ -156,7 +168,9 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
   }
 
   /** Send set_identity to the runner and wait for its result. Throws, with nothing settled, unless it was saved. */
-  private async saveOnRunner(ownerId: string, payload: GitIdentityPayload, runnerName: string, name: string, email: string) {
+  private async saveOnRunner(
+    ownerId: string, actorId: string, payload: GitIdentityPayload, runnerName: string, name: string, email: string,
+  ) {
     const requestId = `git-identity:${randomUUID()}`;
     const requestedAt = new Date();
     const expiresAt = new Date(requestedAt.getTime() + this.timeoutMs);
@@ -177,6 +191,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
           ownerId,
           workspaceId: payload.workspaceId,
           runnerId: payload.runnerId,
+          askedById: actorId,
           root: payload.root,
           op: 'action',
           requestId,
@@ -241,7 +256,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
   async resumePausedWrites(ownerId: string, id: string, now: Date = new Date()): Promise<void> {
     const row = await this.prisma.ownerRequest.findFirst({
       where: { id, ownerId, kind: GIT_IDENTITY_KIND, state: 'DONE' },
-      select: { payload: true },
+      select: { payload: true, resolvedByUserId: true },
     });
     if (!row) return;
     const decided = new Map<number, GitIdentityResumed>();
@@ -250,7 +265,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
       const attempts = (write.resumed?.attempts ?? 0) + 1;
       let resumed: GitIdentityResumed;
       try {
-        const outcome = await this.resumeOne(ownerId, write);
+        const outcome = await this.resumeOne(ownerId, write, row.resolvedByUserId ?? ownerId);
         resumed = { at: now.toISOString(), outcome: outcome.settled ? 'SETTLED' : 'QUEUED', attempts,
           ...(outcome.settled ? { message: outcome.settled } : {}) };
       } catch (error) {
@@ -299,8 +314,8 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
     return waiting.length;
   }
 
-  /** Ask one paused write's own door again. `settled` names why there is nothing left to run; a refusal throws. */
-  private async resumeOne(ownerId: string, write: GitIdentityPausedWrite): Promise<{ settled?: string }> {
+  /** Ask one paused write's own door again, for whoever answered. `settled` names why there is nothing left to run; a refusal throws. */
+  private async resumeOne(ownerId: string, write: GitIdentityPausedWrite, answeredById: string): Promise<{ settled?: string }> {
     switch (write.kind) {
       case 'COMMIT': {
         const session = await this.prisma.session.findFirst({
@@ -324,15 +339,17 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
         if (session.mergeStatus === 'merged') return { settled: 'the session was merged meanwhile' };
         await this.sessions.mergeToMain(ownerId, write.sessionId!, write.mergeTarget ?? undefined, undefined, {
           ...(write.requestedBy ? { requestedBy: write.requestedBy } : {}),
+          ...(write.requestedById ? { requestedById: write.requestedById } : {}),
+          ...(write.pinnedSourceSha ? { pinnedSourceSha: write.pinnedSourceSha } : {}),
         });
         return {};
       }
       case 'LANDING':
-        return this.relandTask(ownerId, write);
+        return this.relandTask(ownerId, write, answeredById);
       case 'PROMOTION': {
         if (!write.promotionId || !write.jobId) return { settled: 'the paused promotion names no candidate' };
         const outcome = await withTransactionRetry(this.prisma, (tx) => resumePromotionAfterGitIdentity(tx, {
-          ownerId, promotionId: write.promotionId!, jobId: write.jobId!, reason: LANDING_RETRY_REASON, requestedByUserId: ownerId,
+          ownerId, promotionId: write.promotionId!, jobId: write.jobId!, reason: LANDING_RETRY_REASON, requestedByUserId: answeredById,
         }), loggedRetry(this.logger, 'gitIdentity.resumePromotion'));
         return outcome === 'QUEUED' ? {} : { settled: 'the merge candidate has moved on since it was paused' };
       }
@@ -345,7 +362,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
    * recording the stopped one it reruns and why. A landing that has moved on since — run again, or the task reopened —
    * is settled, not rerun.
    */
-  private async relandTask(ownerId: string, write: GitIdentityPausedWrite): Promise<{ settled?: string }> {
+  private async relandTask(ownerId: string, write: GitIdentityPausedWrite, answeredById: string): Promise<{ settled?: string }> {
     if (!write.taskId || !write.projectId || !write.jobId) return { settled: 'the paused landing names no task' };
     return withTransactionRetry(this.prisma, async (tx) => {
       const [task] = await tx.$queryRaw<Array<{ status: string }>>`
@@ -365,7 +382,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
         ownerId,
         projectId: write.projectId!,
         taskId: write.taskId!,
-        retry: { ofJobId: write.jobId!, failureClass: 'ERROR', reason: LANDING_RETRY_REASON, requestedByUserId: ownerId },
+        retry: { ofJobId: write.jobId!, failureClass: 'ERROR', reason: LANDING_RETRY_REASON, requestedByUserId: answeredById },
       });
       if (!queued) throw new Error('the landing could not be queued yet: the task has no work branch to hand the line');
       return {};

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnsweredBy, answersToMe, CardAnswer, WhereLine } from './accounts/WorkInCharge';
 import { useNavigate } from 'react-router-dom';
 import {
   SCHEDULE_COPY,
@@ -73,6 +74,7 @@ import { useScheduleChatHost } from '../lib/scheduleChatHost';
 import { useLocale } from '../lib/locale';
 import type { TranscriptInsert } from './Transcript';
 import './Scheduled.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -191,11 +193,16 @@ function CostsText({ runsPerWeek }: { runsPerWeek: number }): JSX.Element {
  * The create card (board 2/2 ①, and the draft's inspector in 1/2 ④): the read-back, When, Runs in, May, Costs and
  * Today, then Not now and Create. `layout: 'panel'` puts the first run under the rule, as the inspector does.
  */
-export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversation }: {
+interface ScheduleCreateCardProps {
   card: ScheduleCreateCard;
   layout?: 'chat' | 'panel';
   onOpenConversation?: () => void;
-}): JSX.Element {
+}
+export function ScheduleCreateCardView(props: ScheduleCreateCardProps): JSX.Element {
+  return <AnsweredBy decider={props.card.decider}><CreateCard {...props} /></AnsweredBy>;
+}
+
+function CreateCard({ card, layout = 'chat', onOpenConversation }: ScheduleCreateCardProps): JSX.Element {
   const { t } = useLocale();
   const decide = useCardDecision(card);
   const now = new Date();
@@ -248,19 +255,20 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
       </dl>
       <div className="sched-card-note">{card.notice ? scheduleNoticeWords(card.notice, t) : scheduleCreateNotice(null, t)}</div>
       {error ? <div className="sched-card-error" role="alert">{error}</div> : null}
+      {pending ? <WhereLine decider={card.decider} /> : null}
       {pending || onOpenConversation ? (
         <div className="sched-card-foot">
           {onOpenConversation ? (
             <button type="button" className="sched-link" onClick={onOpenConversation}>{t(C.actions.openConversation)}</button>
           ) : null}
           {pending && !isStale(decide.error) ? (
-            <>
+            <CardAnswer>
               <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>{t(C.actions.notNow)}</Button>
               <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
                 {t(C.actions.create)}
                 {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
               </Button>
-            </>
+            </CardAnswer>
           ) : null}
         </div>
       ) : null}
@@ -287,6 +295,10 @@ function SideText({ lead, detail, text, bold }: { lead: string; detail: string; 
  * Keep … declines.
  */
 export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard }): JSX.Element {
+  return <AnsweredBy decider={card.decider}><EnvelopeCard card={card} /></AnsweredBy>;
+}
+
+function EnvelopeCard({ card }: { card: ScheduleEnvelopeCard }): JSX.Element {
   const { t } = useLocale();
   const decide = useCardDecision(card);
   const detail = useQuery({ ...scheduleDetailQuery(card.scheduleId ?? ''), enabled: Boolean(card.scheduleId) });
@@ -343,6 +355,7 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
       {error ? <div className="sched-card-error" role="alert">{error}</div> : null}
       {pending && !isStale(decide.error) ? (
         <div className="sched-card-foot">
+          <CardAnswer>
           <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>
             {scheduleKeepLabel(widens, now, nowName, t)}
           </Button>
@@ -350,6 +363,7 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
             {t(C.actions.allow)}
             {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </Button>
+          </CardAnswer>
         </div>
       ) : null}
     </section>
@@ -383,6 +397,7 @@ function withTitleBold(text: string, title: string, onOpen?: () => void): ReactN
  */
 export function ScheduleRecordLine({ record }: { record: ScheduleChangeRecord }): JSX.Element {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const host = useScheduleChatHost();
@@ -399,7 +414,7 @@ export function ScheduleRecordLine({ record }: { record: ScheduleChangeRecord })
   return (
     <div className={`sched-record${undoable ? '' : ' is-undone'}`} data-schedule-record={record.revision}>
       <CalendarIcon />
-      <span>{withTitleBold(scheduleChangeLineText(record, {}, t), record.title, host ? open : undefined)}</span>
+      <span>{withTitleBold(scheduleChangeLineText(record, {}, t, decidedBy), record.title, host ? open : undefined)}</span>
       <span className="sched-record-doors">
         {record.undo ? (
           <button type="button" className="sched-link" disabled={!undoable || undo.isPending} onClick={() => undo.mutate()}>
@@ -457,7 +472,7 @@ export function scheduleCardPointers(
   t: TranslateFn = englishT,
 ): ScheduleCardPointer[] {
   return (cards?.cards ?? [])
-    .filter((card) => card.state === 'PENDING' && Number.isFinite(Date.parse(card.createdAt)))
+    .filter((card) => card.state === 'PENDING' && answersToMe(card) && Number.isFinite(Date.parse(card.createdAt)))
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
     .map((card) => {
       const title = card.title ?? '';

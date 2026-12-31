@@ -11,6 +11,7 @@ import {
   type WikiChatListPage,
   type WikiChatRow,
 } from '@orbit/shared';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { isSessionGenerating } from '../common/session-generating';
 import { isHeld } from '../common/session-release';
@@ -112,6 +113,8 @@ export class WikiChat {
     credential?: AuthCredential,
     /** The app the person opened it from (Session.openingSenderClient): first in the runner's queue. */
     senderClient?: TurnSenderClient,
+    /** The member whose chat it is. */
+    requestedById?: string,
   ): Promise<WikiChatCreateAnswer> {
     refuseActingSession(actingSessionId, 'making a wiki chat');
     const input = (body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
@@ -163,6 +166,7 @@ export class WikiChat {
     } as CreateSessionDto;
     const session = await this.sessions.create(ownerId, dto, {
       credential,
+      requestedById,
       openedBy: 'WIKI_CHAT',
       openingSenderClient: senderClient,
       translate: true,
@@ -217,19 +221,20 @@ export class WikiChat {
    * questions, and its cards (`wiki-chat-cards.ts`) — and one page of the chats (`chat.list.page`): those whose title
    * holds `q`, the one last spoken in first, each with its cards and its share of needsYou.
    */
-  async list(ownerId: string, spaceId: string, actingSessionId: string | null, page: WikiChatListPage = {}): Promise<WikiChatList> {
+  async list(reader: WorkReader, spaceId: string, actingSessionId: string | null, page: WikiChatListPage = {}): Promise<WikiChatList> {
+    const { ownerId } = viewerFrom(reader);
     refuseActingSession(actingSessionId, "reading where a space's chats run");
     const space = await this.requireSpace(ownerId, spaceId);
     const remembered = wikiSpaceSettings(space.settings).chat.workspaceId;
     const choices = await wikiChatChoices(this.prisma, ownerId, space);
     const chats = await this.prisma.session.findMany({
-      where: { ownerId, wikiChatSpaceId: space.id, deletedAt: null },
+      where: { ...seenWhere(reader, 'session'), wikiChatSpaceId: space.id, deletedAt: null },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: CHAT_SELECT,
     });
     const open = (chat: ChatSession) => isHeld(chat);
     // What an open chat waits on the owner for, as the session list counts it — the same rows, read by the same reader.
-    const listed = await this.sessions.listRowsByIds(ownerId, chats.filter(open).map((chat) => chat.id));
+    const listed = await this.sessions.listRowsByIds(reader, chats.filter(open).map((chat) => chat.id));
     const approvals = new Map(listed.map((row) => [row.id, row.pendingApprovals ?? 0]));
     // Every card of the space's chats not in Trash (contract `chat.fab.counts`), each read as its card read says it.
     const cards = await cardsOfChats(this.prisma, ownerId, chats.map((chat) => chat.id));

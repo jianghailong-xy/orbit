@@ -25,6 +25,14 @@ final class OwnerRequestDoorsWiringTests: XCTestCase, WiringTestCase {
         XCTAssertFalse(ios.contains("inboxPresented"), "the iOS shell still raises the sheet")
     }
 
+    // MARK: whose answer a card is
+
+    /// The project page's reopen row says who may answer, as the conversation's cards do (`TeamOwnerRequestCardsTests`).
+    func testTheProjectPagesReopenRowSaysWhoAnswers() throws {
+        let rows = try slice(try appSource("Views/ProjectsView.swift"), from: "private func projectReopenRows", to: "\n    }")
+        XCTAssertTrue(rows.contains(".answeredBy(request.decider, work: model.projectWork(document.id))"))
+    }
+
     // MARK: the link, the push action and the reminder share one door
 
     func testTheOwnerRequestDoorOpensTheAskingSessionOnItsRow() throws {

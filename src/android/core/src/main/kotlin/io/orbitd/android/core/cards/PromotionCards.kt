@@ -5,6 +5,7 @@ import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,7 +50,7 @@ data class PromotionReceipt(val promotion: JsonObject, val moment: String) {
  * re-checking the combined tree, or the step it has reached — and Cancel goes dead once the job is pushing, which the server refuses
  * to call back.
  */
-open class PromotionWords(val l10n: OrbitL10n) {
+open class PromotionWords(val l10n: OrbitL10n, private val reader: TeamAccounts.Reader? = null) {
     private fun t(key: String, vararg params: Pair<String, Any>) = l10n.t(key, mapOf(*params))
     val mergeToMain get() = mergeTo("main")
     /** The press, said of the branch the merge goes into — [mergeToMain] for a project on main (web's `mergeTo`). */
@@ -276,11 +277,15 @@ open class PromotionWords(val l10n: OrbitL10n) {
     /** The merging card's note: a stop asked for is not yet an outcome, else there is nothing to do. */
     fun mergingCardNote(view: JsonObject): String = if (cancelRequested(view)) cancelMayStillMerge else pageNothingToDo
 
+    /** Who pressed Merge: the reader, or the team's member who did. */
+    private fun byPerson(view: JsonObject): String =
+        reader?.decidedBy(merged(view)?.text("byUserId"), l10n)?.let { t(Projects.mergeByMember, "name" to it) } ?: t(Projects.mergeByYou)
+
     /** C's commit row: what landed, who merged it, and when. */
     fun mergedLine(view: JsonObject, now: Instant = Instant.now()): String {
         val merged = merged(view) ?: return t(Projects.promoteStateMerged)
         val time = merged.text("at")?.let { elapsed(it, now) }?.let { " · ${SpanWords.span(it, l10n)}" }.orEmpty()
-        val who = if (automatic(view)) byOrbit else t(Projects.mergeByYou)
+        val who = if (automatic(view)) byOrbit else byPerson(view)
         return "${merged.text("sha").orEmpty().take(7)} · ${t(Projects.promoteMergeOf, "source" to branch(view))} · $who$time"
     }
 
@@ -419,7 +424,7 @@ open class PromotionWords(val l10n: OrbitL10n) {
 
     /** The timeline row's second line: `8d5a868 · 2 tasks · by you`, or `· automatically`. */
     fun timelineDetail(view: JsonObject): String =
-        listOfNotNull(merged(view)?.text("sha")?.take(7), taskCount(view), t(if (automatic(view)) Projects.mergeAutomatically else Projects.mergeByYou)).joinToString(" · ")
+        listOfNotNull(merged(view)?.text("sha")?.take(7), taskCount(view), if (automatic(view)) t(Projects.mergeAutomatically) else byPerson(view)).joinToString(" · ")
 
     /** The receipt's `Now on main` row. */
     fun nowOnMainLine(view: JsonObject) = taskCount(view)

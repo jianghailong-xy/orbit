@@ -376,10 +376,11 @@ describe('ProjectAcceptanceCard', () => {
 
     // No second read of the DOCUMENT: the criteria render from the cache the project page filled.
     // And no other read beside it: the confirmation standing had an entry of its own here until
-    // its region left this card on 2026-09-11, so the card now holds exactly this one.
+    // its region left this card on 2026-09-11, so the card now holds exactly this one. (The team's
+    // members, who put a name to a decision, are an account's read and stay unread without a team.)
     expect(paint(qc)).toContain('The runner reconnects after a restart');
-    const keys = qc.getQueryCache().getAll().map((query) => JSON.stringify(query.queryKey));
-    expect(keys).toEqual([JSON.stringify(['project', PROJECT])]);
+    const keys = qc.getQueryCache().getAll().map((query) => query.queryKey).filter((key) => key[0] !== 'account');
+    expect(keys).toEqual([['project', PROJECT]]);
   });
 
   it('carries the process-versus-outcome note under the list', () => {

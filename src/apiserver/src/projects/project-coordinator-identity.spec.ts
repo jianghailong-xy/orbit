@@ -66,6 +66,7 @@ function makeService(fx: Fixture = {}) {
     // an account that never turned it on.
     user: { findUnique: async () => ({ preferences: {} }) },
     project: {
+      findUnique: async () => null,
       findFirst: async () =>
         fx.project === null
           ? null
@@ -155,8 +156,9 @@ test('a new project is created un-started, with its runtime row', async () => {
   // name. The whole insert for a new project is named here, which is what makes that a property of
   // the write rather than of this assertion.
   assert.deepEqual(Object.keys(f.projectWrites[0]).sort(), [
-    'goal', 'instructions', 'ownerId', 'runtime', 'title',
+    'goal', 'instructions', 'ownerId', 'requestedById', 'runtime', 'title', 'visibility',
   ]);
+  assert.equal(f.projectWrites[0].visibility, 'PRIVATE');
   // A client that still has the switch and names it on is accepted and writes the same insert; one
   // that names it off is refused, under either name, before anything is written.
   for (const name of ['coordinatorEnabled', 'automatic']) {

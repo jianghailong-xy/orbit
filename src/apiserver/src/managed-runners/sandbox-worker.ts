@@ -243,6 +243,9 @@ export class SandboxWorkerHost implements OnApplicationBootstrap, OnModuleDestro
   }
 
   async onModuleDestroy(): Promise<void> {
+    // Asked before the worker's stop, which waits for a pass that may itself be waiting for a canary.
+    const canaries = this.runtime?.readiness?.stop();
     await this.runtime?.worker.stop();
+    await canaries;
   }
 }

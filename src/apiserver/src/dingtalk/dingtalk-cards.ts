@@ -20,14 +20,14 @@ const TOO_LONG = 'This is cut short here, so it can only be answered in Orbit.';
 
 /**
  * An approval as the owner sees it in DingTalk (docs/design/dingtalk-bot.md §4): whose it is, what it asks, and the way to
- * it in Orbit, which every card has. Allow once and Deny are drawn for a tool call alone, only while the account answers
+ * it in Orbit, unless `url` is null ("Show Orbit in DingTalk" is off). Allow once and Deny are drawn for a tool call alone, only while the account answers
  * approvals in DingTalk, and only when the call is shown whole: nobody should allow what they cannot see. The call is drawn as
  * plain text, since its words are the agent's and Markdown could hide or dress some of them.
  */
 export function approvalCard(
   approval: { sessionTitle: string; startedBy?: string | null; toolName: string; input: unknown },
   answerHere: boolean,
-  url: string,
+  url: string | null,
 ): { summary: string; messages: CardMessages } {
   const kind = approvalClass(approval.toolName);
   const title = approval.sessionTitle.trim() || 'Orbit';
@@ -48,7 +48,7 @@ export function approvalCard(
         updateComponents: {
           surfaceId: SURFACE,
           components: [
-            { id: 'root', component: 'Column', gap: 8, children: ['title', ...(approval.startedBy ? ['started-by'] : []), 'asks', ...(input === null ? [] : ['input']), 'answer', 'open'] },
+            { id: 'root', component: 'Column', gap: 8, children: ['title', ...(approval.startedBy ? ['started-by'] : []), 'asks', ...(input === null ? [] : ['input']), 'answer', ...(url === null ? [] : ['open'])] },
             { id: 'title', component: 'CardHeader', title },
             ...(approval.startedBy ? [{ id: 'started-by', component: 'Text', variant: 'caption', text: approval.startedBy }] : []),
             { id: 'asks', component: 'Text', text: asks },
@@ -66,7 +66,7 @@ export function approvalCard(
               ]
               : [{ id: 'note', component: 'Text', variant: 'caption', text: note }]),
             // Not a Link: DingTalk refuses a card on which any `action` is a function call (§7.1).
-            { id: 'open', component: 'Markdown', content: `[Open in Orbit](${url})` },
+            ...(url === null ? [] : [{ id: 'open', component: 'Markdown', content: `[Open in Orbit](${url})` }]),
           ],
         },
       }),
@@ -99,3 +99,54 @@ export function approvalOutcome(
   const where = { DINGTALK: 'in DingTalk', FEISHU: 'in Feishu' }[approval.decidedCredentialKind ?? ''] ?? 'in Orbit';
   return `${what} ${where}${approval.decidedAt ? ` · ${approval.decidedAt.toISOString().slice(11, 16)} UTC` : ''}`;
 }
+
+const PROGRESS = 'progress';
+/** The most of a reply its card shows while it is written: the end of it, where the new words are. */
+const MAX_PROGRESS_CHARS = 4_000;
+const fences = (text: string): number => text.match(/^\s*```/gm)?.length ?? 0;
+
+/** The words so far, as the card shows them: when they are too many, from the start of a line on, and still as code if they were. */
+export function progressWords(text: string): string {
+  const from = text.length <= MAX_PROGRESS_CHARS ? 0 : text.indexOf('\n', text.length - MAX_PROGRESS_CHARS) + 1 || text.length - MAX_PROGRESS_CHARS;
+  return from === 0 ? text : `…\n\n${fences(text.slice(0, from)) % 2 === 1 ? '```\n' : ''}${text.slice(from)}`;
+}
+
+const words = (text: string) => ({ id: 'words', component: 'Markdown', content: progressWords(text) });
+const reply = (children: string[]) => ({ id: 'reply', component: 'Column', gap: 8, children });
+const progress = (components: Record<string, unknown>[]) => message({ updateComponents: { surfaceId: PROGRESS, components } });
+
+/** A reply while the agent writes it (docs/design/dingtalk-images-model-streaming.md §4): whose it is, and the words so far. */
+export function progressCard(sessionTitle: string, text: string): { summary: string; messages: CardMessages } {
+  const title = sessionTitle.trim() || 'Orbit';
+  return {
+    summary: `${title}: writing a reply`.slice(0, 200),
+    messages: [
+      message({ createSurface: { surfaceId: PROGRESS, catalogId: CATALOG } }),
+      progress([
+        { id: 'root', component: 'Column', gap: 8, children: ['title', 'reply'] },
+        { id: 'title', component: 'CardHeader', title },
+        reply(['words', 'state']),
+        words(text),
+        { id: 'state', component: 'Text', variant: 'caption', text: 'Writing…' },
+      ]),
+    ],
+  };
+}
+
+/** The card with the words there are now. */
+export const progressRedrawn = (text: string): CardMessages => [progress([words(text)])];
+
+/** How a progress card ends: its turn finished, ended in some other way, or goes on without it. */
+export type ProgressEnd = 'finished' | 'stopped' | 'working';
+const PROGRESS_ENDS: Readonly<Record<ProgressEnd, string>> = {
+  finished: 'Finished. The reply is sent as a message.',
+  stopped: 'Finished. Any reply is sent as a message.',
+  working: 'Still working. The reply is sent as a message.',
+};
+
+/** The card's last state. The words go only when the whole reply comes as a message; otherwise the last of them stay. */
+export const progressEnded = (end: ProgressEnd, text: string): CardMessages => [progress([
+  reply(end === 'finished' ? ['state'] : ['words', 'state']),
+  ...(end === 'finished' ? [] : [words(text)]),
+  { id: 'state', component: 'Text', variant: 'caption', text: PROGRESS_ENDS[end] },
+])];

@@ -11,14 +11,6 @@
     "regionPixels": 10
   },
   "masks": {
-    "following-1100x720-mac": [
-      [
-        410,
-        702,
-        330,
-        14
-      ]
-    ],
     "settings-feishu-1600x1000-web": [
       [
         590,
@@ -408,20 +400,6 @@
       ]
     ],
     "task-panel-run-card-1600x1000-web": [],
-    "following-withdrawn-1600x1000-mac": [
-      [
-        500,
-        918,
-        220,
-        22
-      ],
-      [
-        355,
-        522,
-        190,
-        22
-      ]
-    ],
     "task-panel-over-1600x1000-mac": [
       [
         975,
@@ -434,14 +412,6 @@
         88,
         22,
         24
-      ]
-    ],
-    "following-attention-1600x1000-mac": [
-      [
-        428,
-        560,
-        240,
-        20
       ]
     ],
     "task-panel-over-1100x720-mac": [
@@ -479,14 +449,6 @@
         832,
         88,
         22,
-        24
-      ]
-    ],
-    "following-withdrawn-1100x720-mac": [
-      [
-        355,
-        541,
-        190,
         24
       ]
     ]
@@ -764,72 +726,6 @@
       "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
-      "page": "following",
-      "text": "No difference left was listed for Following (progress bar fixed).",
-      "by": "scheduled/settings/machines 354BJRCc",
-      "status": "closed 2026-12-13: the row lists no difference"
-    },
-    {
-      "page": "following",
-      "text": "Progress read “0 finished”, “0 done” or “0 completed or trashed”; the web reads “0 met”. Now the web’s words (a new OrbitKit reading, WatchProjection.cardProgress).",
-      "by": "Following alignment 357y9fs9",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
-    },
-    {
-      "page": "following",
-      "text": "A session watch’s title read “When the session is completed or trashed”; the web says “is moved to Completed or Trash”. Now the web’s sentence (a new OrbitKit reading, WatchProjection.cardCondition).",
-      "by": "Following alignment 357y9fs9",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
-    },
-    {
-      "page": "following",
-      "text": "Expires said only how long is left; the web adds the date after it. Now “in 6d · Dec 9, 08:19 AM” (a new OrbitKit reading, WatchProjection.cardExpiry).",
-      "by": "Following alignment 357y9fs9",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
-    },
-    {
-      "page": "following",
-      "text": "The Watching badge had no dot before its word, as the web’s has. Now the web’s pill: dot, frame and tone.",
-      "by": "Following alignment 357y9fs9",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
-    },
-    {
-      "page": "following",
-      "text": "Stop was a plain bordered button, not the web’s red one. Now red words in a red frame, at the web’s size.",
-      "by": "Following alignment 357y9fs9",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
-    },
-    {
-      "page": "following",
-      "text": "At 1100 the header sentence stayed on one line where the web’s wraps to two. Now the page heads itself at the web’s 32 pt side padding and 14 pt type, and the sentence wraps where the web’s does.",
-      "by": "Following alignment 357y9fs9",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
-    },
-    {
-      "page": "following",
-      "text": "Title and cards sat about 5 pt low: the Mac’s title bar band is 5 pt taller than the web’s page padding (the shell’s, as on Projects). Now the page starts where the web’s does, and the title and the cards are within 2 pt of the web’s.",
-      "by": "Following six 35827u7v",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
-    },
-    {
-      "page": "following",
-      "text": "No shot compared the Needs attention and Triggered history cards, a watch over more than three targets, or a condition newer than OrbitKit’s grammar (the Mac called it “a condition this version of Orbit can’t show”). Now three pages shoot them (following-active, following-attention, following-history), the Mac draws the web’s problem banner and frame, Result row, delivery words and “+N more”, and OrbitKit reads the conditions of grammars 2 to 4 (the iPhone too).",
-      "by": "Following six 35827u7v",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zuCV)"
-    },
-    {
-      "page": "following-active",
-      "text": "“+N more” names the rest of the targets in the Watching row; the web’s also opens the card’s details in place. The Mac’s Details opens the watch’s own page instead of unfolding the card. Now both unfold the card in place under its footer, with the web’s sections (Targets with “now” and “changed”, each trigger with its snapshot, Deliveries, the id line) and its “Hide details” (page following-more; following-deliveries-open and following-withdrawn press Details).",
-      "by": "Following cards 3589zuCV",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 358Gy5Qk)"
-    },
-    {
-      "page": "following-history",
-      "text": "Not compared by any shot: a watch that resumes a session (the web links the session’s name in Then; the Mac prints it), and a delivery that is retrying, was withdrawn or was not delivered (the Mac says the web’s words; no seeded watch has one). Now pages following-resume, following-deliveries, following-deliveries-open and following-withdrawn shoot them, and the Mac links the resumed session’s name, read from its own row (a session moved to Completed is named too).",
-      "by": "Following cards 3589zuCV",
-      "status": "fixed 2026-12-03 after the owner’s ruling (task 358Gy5Qk)"
-    },
-    {
       "page": "settings",
       "text": "The Mac caps the content column at 860 pt; the web’s is wider at 1600.",
       "by": "Settings pages 357IEEfG",
@@ -993,7 +889,7 @@
     },
     {
       "page": "all",
-      "text": "Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).",
+      "text": "Not shot: dark mode on any page; the iPhone (its own check task 354BJRET).",
       "by": "all tasks",
       "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
@@ -1092,12 +988,6 @@
       "text": "Main’s OrbitMenu draws each link row’s trailing ⋯ and › differently (a 47×15 pt region at the row’s right end, 1100×720, parity run 48253583401).",
       "by": "after main 7d464f5 35BVkVcg",
       "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
-    },
-    {
-      "page": "following-deliveries-open",
-      "text": "The harness unfolded one of the two cards only, a different one at each size, as Vision misread the runner’s 1x picture; it now reads a 2x copy and opens both, as on the web (parity run 48253583401).",
-      "by": "after main 7d464f5 35BVkVcg",
-      "status": "fixed 2026-12-09 (task 35BVkVcg)"
     },
     {
       "page": "settings-workspace",

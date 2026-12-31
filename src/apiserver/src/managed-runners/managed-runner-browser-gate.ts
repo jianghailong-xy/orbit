@@ -2,6 +2,7 @@ import { Global, Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from './managed-runner-gate';
+import type { WhoseMachine } from './team-machines';
 
 /**
  * The managed runner browser switch (docs/runner-browser-design.md §2), read by the managed runner gate's table:
@@ -71,7 +72,14 @@ export class ManagedRunnerBrowserGateModule {}
  * runner writes it into the engine's environment as ORBIT_BROWSER=on, and `orbit mcp` and the CLI offer the browser
  * tools (browser_status and the ones after it) only then: off, they are absent rather than refused. The one place a
  * session learns whether the browser tools exist; their routes answer 404 by ManagedRunnerBrowserEnabledGuard.
+ *
+ * On a team's Cloud Machine they are its member's (team-machines.ts), so a session somebody else asked for there has none.
  */
-export function browserClaimFields(gate: Pick<ManagedRunnerBrowserGate, 'enabled'> | undefined): { browserEnabled?: true } {
-  return gate?.enabled ? { browserEnabled: true } : {};
+export function browserClaimFields(
+  gate: Pick<ManagedRunnerBrowserGate, 'enabled'> | undefined,
+  session: { requestedById: string | null; assignedRunner: { managedRunner: WhoseMachine | null } | null },
+): { browserEnabled?: true } {
+  const machine = session.assignedRunner?.managedRunner;
+  const theirs = machine?.owner.kind !== 'TEAM' || (machine.assignedToId !== null && machine.assignedToId === session.requestedById);
+  return gate?.enabled && theirs ? { browserEnabled: true } : {};
 }

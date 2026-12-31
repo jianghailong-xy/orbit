@@ -9,7 +9,8 @@
  *
  *   - a forked task is claimed as `SESSION_FORK`, SHA-valued on the snapshot, `RUNNER_LOCAL`, with the
  *     forking session's runner as its authority, and pins that snapshot; its retry pins the same one;
- *   - it gets a branch on a workspace whose worktrees are off, where an ordinary task gets none;
+ *   - it gets a branch on a workspace whose worktrees are off, as a bound project's task does, where a task
+ *     that pins nothing gets none;
  *   - FORK_SOURCE_NOT_REACHABLE at the task create door and FORK_RUNNER_NOT_ATTACHED at session dispatch;
  *   - FORK_IN_BOUND_PROJECT, at the create door and again when the binding came after the task;
  *   - task_update refuses both: a reassignment to another machine and a move into a bound project;
@@ -284,6 +285,24 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     const plainRun = await sessionRow((await startRun(w, plain.id)).id);
     assert.equal(plainRun.branch, null, 'the control: the same workspace gives an ordinary task no branch');
     assert.equal(plainRun.sourceState, 'UNBOUND');
+  });
+
+  await t.test('a bound project’s task gets a branch on a workspace with worktrees off; its codeless one does not', async () => {
+    const w = await seed('bound-branch');
+    await prisma.projectCodebase.create({
+      data: {
+        projectId: w.projectId, ownerId: w.ownerId, canonicalRepoUrl: 'https://github.com/acme/widgets',
+        upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main', refAuthority: 'REMOTE',
+      },
+    });
+    const work = await createForked(w, { title: 'Ordinary work', fork: undefined }) as { id: string };
+    const codeless = await createForked(w, { title: 'Read the report', fork: undefined, codeless: true }) as { id: string };
+    const workRun = await sessionRow((await startRun(w, work.id)).id);
+    assert.equal(workRun.sourceState, 'SELECTED');
+    assert.match(workRun.branch ?? '', /^orbit\//, 'the runner refuses a pinned run with no branch (WORKTREE_REQUIRED)');
+    const codelessRun = await sessionRow((await startRun(w, codeless.id)).id);
+    assert.equal(codelessRun.sourceState, 'UNBOUND');
+    assert.equal(codelessRun.branch, null, 'the workspace’s setting still decides a run that pins nothing');
   });
 
   await t.test('P3: the fork keeps the files its snapshot changed, and both details state SR18’s line', async () => {

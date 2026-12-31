@@ -60,7 +60,10 @@ struct ScheduleCardFoot: View {
     /// draft panel passes false: Return there belongs to what was just typed.
     var returnAllows = true
 
+    @Environment(\.cardAnswerer) private var answerer
+
     var body: some View {
+        if let answerer { AnswersToStrip(answerer: answerer).padding([.horizontal, .bottom], 14) }
         HStack(spacing: 0) {
             Button(action: onDecline) {
                 Text(decline).font(.orbitControl.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 11)
@@ -86,8 +89,8 @@ struct ScheduleCardFoot: View {
             .keyboardShortcut(returnAllows ? .defaultAction : nil)
             .accessibilityIdentifier("\(idPrefix)-allow")
         }
-        .disabled(busy)
-        .opacity(busy ? 0.6 : 1)
+        .disabled(busy || answerer != nil)
+        .opacity(busy || answerer != nil ? 0.6 : 1)
         .overlay(alignment: .top) { Divider() }
     }
 }
@@ -192,6 +195,7 @@ struct ScheduleCreateCardView: View {
                 Text(card.notice.map { ScheduleDisplay.noticeWords($0, l10n: l10n) }
                      ?? ScheduleDisplay.createNotice(findings: nil, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
+                if card.isPending { CardWhereLine(decider: card.decider) }
                 if let said {
                     Text(said).font(.orbitLabel).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
@@ -322,6 +326,7 @@ struct ScheduleEnvelopeCardView: View {
 /// where it was made. Undo goes through the door the record names; one already undone keeps its line.
 struct ScheduleRecordLineView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let record: ScheduleChangeRecord
     let undo: (() async -> String?)?
     let open: (() -> Void)?
@@ -332,7 +337,7 @@ struct ScheduleRecordLineView: View {
     @State private var said: String?
 
     var body: some View {
-        let parts = ScheduleDisplay.changeLineParts(record, l10n: l10n)
+        let parts = ScheduleDisplay.changeLineParts(record, l10n: l10n, reader: app?.teamReader)
         let undoable = ScheduleDisplay.recordUndoable(record) && !undone
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -666,6 +671,7 @@ struct ScheduleConsoleCard: View {
     @Environment(\.scheduledChatOpenSchedule) private var chatOpenSchedule
     let console: ConsoleModel
     let kind: DeliveredDecisionCard.Kind
+    private var work: WorkRef? { appModel.work(of: console.sessionID) }
 
     var body: some View {
         switch kind {
@@ -673,10 +679,12 @@ struct ScheduleConsoleCard: View {
             if let card = console.scheduleCard(requestID) {
                 if card.isCreate {
                     ScheduleCreateCardView(card: card, decide: { await decide(card, $0) })
+                        .answeredBy(card.decider, work: work)
                 } else {
                     let schedule = card.scheduleId.flatMap { appModel.scheduled?.schedule($0) }
                     ScheduleEnvelopeCardView(card: card, scheduleTitle: schedule?.title, ruleNow: schedule?.rule,
                                              decide: { await decide(card, $0) })
+                        .answeredBy(card.decider, work: work)
                         .task { if let id = card.scheduleId, schedule == nil { await appModel.scheduled?.loadDetail(id) } }
                 }
             }

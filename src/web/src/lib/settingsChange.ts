@@ -1,4 +1,5 @@
 import {
+  DINGTALK_SESSION_MODEL_SETTING,
   PERSONAL_SETTINGS,
   SETTING_ROWS,
   UI_LANGUAGES,
@@ -52,9 +53,12 @@ export const settingsChangeCopy = (t: TranslateFn = englishT) => ({
 
 export const SETTINGS_CHANGE_COPY = settingsChangeCopy();
 
+/** A setting a card can change: a preference, or the DingTalk bot's model for new sessions, which is the bot's own. */
+export type CardSettingKey = TieredSettingKey | typeof DINGTALK_SESSION_MODEL_SETTING;
+
 /** One change on a card, as the request's payload holds it (apiserver owner-requests/settings-change.ts). */
 export interface SettingsChangeEntry {
-  key: TieredSettingKey;
+  key: CardSettingKey;
   from: unknown;
   to: unknown;
   tier: SettingTier;
@@ -66,7 +70,8 @@ export function settingsChangesOf(payload: unknown): SettingsChangeEntry[] {
   if (!Array.isArray(changes)) return [];
   return changes.filter(
     (entry): entry is SettingsChangeEntry =>
-      !!entry && typeof entry === 'object' && isTieredSettingKey((entry as { key?: unknown }).key as string),
+      !!entry && typeof entry === 'object'
+      && ((entry as { key?: unknown }).key === DINGTALK_SESSION_MODEL_SETTING || isTieredSettingKey((entry as { key?: unknown }).key as string)),
   );
 }
 
@@ -100,7 +105,8 @@ export function settingPlaceTitle(place: Pick<SettingPlace, 'anchor' | 'title'>,
 }
 
 /** A key's title as the card shows it, row or not. */
-export function settingTitle(key: TieredSettingKey, t: TranslateFn = englishT): string {
+export function settingTitle(key: CardSettingKey, t: TranslateFn = englishT): string {
+  if (key === DINGTALK_SESSION_MODEL_SETTING) return t('sessions.approvalSettingsDingTalkModel');
   const row = SETTING_ROWS[key];
   if (row.anchor) return settingPlaceTitle({ anchor: row.anchor, title: row.title }, t);
   const rowless = ROWLESS_TITLES[key];
@@ -146,7 +152,8 @@ export function settingPathLabel(place: Pick<SettingPlace, 'anchor' | 'path'>, t
 }
 
 /** A key's place in Settings as the card names it, or null for a key with no Settings row (the composer's defaults). */
-export function keyPathLabel(key: TieredSettingKey, t: TranslateFn = englishT): string | null {
+export function keyPathLabel(key: CardSettingKey, t: TranslateFn = englishT): string | null {
+  if (key === DINGTALK_SESSION_MODEL_SETTING) return null;
   const row = SETTING_ROWS[key];
   return row.path && row.anchor ? settingPathLabel({ anchor: row.anchor, path: row.path }, t) : null;
 }
@@ -167,7 +174,7 @@ const MODE_LABELS: Readonly<Record<string, PlainMessageKey>> = {
 };
 
 /** A value as the Settings page shows it: `Chinese (Simplified)`, not `zh-Hans`; `On`, not `true`. */
-export function settingValueLabel(key: TieredSettingKey, value: unknown, t: TranslateFn = englishT): string {
+export function settingValueLabel(key: CardSettingKey, value: unknown, t: TranslateFn = englishT): string {
   const named = (labels: Readonly<Record<string, PlainMessageKey>>) => {
     const label = labels[value as string];
     return label ? t(label) : String(value);
@@ -194,6 +201,11 @@ export function settingValueLabel(key: TieredSettingKey, value: unknown, t: Tran
     case 'defaultModels': {
       const entries = Object.entries((value ?? {}) as Record<string, string>);
       return entries.length > 0 ? entries.map(([provider, model]) => `${provider}: ${model}`).join(', ') : t('common.none');
+    }
+    case DINGTALK_SESSION_MODEL_SETTING: {
+      // The server names the key or pool and the engine: `Company gateway · Claude Code`.
+      const choice = value as { label: string; model: string | null } | null;
+      return choice ? `${choice.label} · ${choice.model ?? t('settings.providersDefaultModel')}` : t('settings.dingtalkSessionModelWorkspace');
     }
     case 'subagentBlockedProviders':
       return Array.isArray(value) && value.length > 0 ? value.join(', ') : t('common.none');

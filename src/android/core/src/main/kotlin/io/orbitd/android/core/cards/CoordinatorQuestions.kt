@@ -2,6 +2,7 @@ package io.orbitd.android.core.cards
 
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -81,13 +82,15 @@ object CoordinatorQuestions {
     }
 
     /** The answer this device just sent, as the record the read will publish: the question it answered, what was chosen and written,
-     * and where the door says it went. */
-    fun answeredHere(row: JsonObject, option: Int?, text: String?, response: JsonObject?, at: Instant = Instant.now()): JsonObject = buildJsonObject {
+     * who sent it ([readerId]), and where the door says it went. */
+    fun answeredHere(row: JsonObject, option: Int?, text: String?, response: JsonObject?, at: Instant = Instant.now(),
+        readerId: String? = null): JsonObject = buildJsonObject {
         val moment = at.toString()
         put("itemId", row.text("itemId"))
         row.obj("question")?.let { put("question", it) }
         put("askedAt", row.text("waitingSince"))
         put("resolution", "ANSWERED"); put("resolvedBy", "USER"); put("resolvedAt", moment)
+        put("resolvedByUserId", readerId)
         putJsonObject("answer") {
             put("option", option?.let(::JsonPrimitive) ?: JsonNull)
             put("text", text?.trim()?.takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull)
@@ -131,10 +134,16 @@ object CoordinatorQuestions {
     fun waitingLine(record: JsonObject, l10n: OrbitL10n = englishWords): String? =
         if (withdrawn(record) || record.obj("delivery") != null) null else l10n.t(Sessions.approvalCoordinatorWaiting)
 
+    /** The member of a team who ended it, where that is not the reader. */
+    private fun member(record: JsonObject, l10n: OrbitL10n, reader: TeamAccounts.Reader?) = reader?.decidedBy(record.text("resolvedByUserId"), l10n)
+
     /** Who took a withdrawn question back. */
-    fun withdrewLine(record: JsonObject, l10n: OrbitL10n = englishWords): String? =
-        if (!withdrawn(record)) null
-        else l10n.t(if (record.text("resolvedBy") == "USER") Sessions.approvalCoordinatorYouWithdrew else Sessions.approvalCoordinatorItWithdrew)
+    fun withdrewLine(record: JsonObject, l10n: OrbitL10n = englishWords, reader: TeamAccounts.Reader? = null): String? = when {
+        !withdrawn(record) -> null
+        record.text("resolvedBy") != "USER" -> l10n.t(Sessions.approvalCoordinatorItWithdrew)
+        else -> member(record, l10n, reader)?.let { l10n.t(Sessions.approvalCoordinatorWithdrawnByMember, mapOf("name" to it)) }
+            ?: l10n.t(Sessions.approvalCoordinatorYouWithdrew)
+    }
 
     /** The reason it was withdrawn with, in quotes. */
     fun withdrawReasonLine(record: JsonObject): String? =
@@ -155,13 +164,29 @@ object CoordinatorQuestions {
     /** The note the sheet puts inside the chosen option, under "Your note". */
     fun note(record: JsonObject): String? = if (chosenOption(record) != null && !withdrawn(record)) words(record) else null
 
+    /** Over the note inside the chosen option: whose it is. */
+    fun noteLabel(record: JsonObject, l10n: OrbitL10n = englishWords, reader: TeamAccounts.Reader? = null): String =
+        member(record, l10n, reader)?.let { l10n.t(Sessions.approvalCoordinatorMemberNote, mapOf("name" to it)) }
+            ?: l10n.t(Sessions.approvalCoordinatorYourNote)
+
+    /** Over the read-only box of a question asked without options: whose answer it is. */
+    fun ownWordsLabel(record: JsonObject, l10n: OrbitL10n = englishWords, reader: TeamAccounts.Reader? = null): String =
+        member(record, l10n, reader)?.let { l10n.t(Sessions.ownerRequestMemberAnswer, mapOf("name" to it)) }
+            ?: l10n.t(Sessions.ownerRequestYourAnswer)
+
     /** The words under the ticked Other row, or in the read-only "Your answer" box of a question asked without options. */
     fun ownWords(record: JsonObject): String? = if (chosenOption(record) == null && !withdrawn(record)) words(record) else null
 
     /** The sheet footer's first line, where Send answer was: who ended it, and when. */
-    fun footerLine(record: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = englishWords): String {
-        val who = l10n.t(if (!withdrawn(record)) Sessions.approvalCoordinatorAnsweredByYou
-            else if (record.text("resolvedBy") == "USER") Sessions.approvalCoordinatorWithdrawnByYou else Sessions.approvalCoordinatorWithdrawnByCoordinator)
+    fun footerLine(record: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = englishWords,
+        reader: TeamAccounts.Reader? = null): String {
+        val name = member(record, l10n, reader)
+        val who = when {
+            withdrawn(record) && record.text("resolvedBy") != "USER" -> l10n.t(Sessions.approvalCoordinatorWithdrawnByCoordinator)
+            name != null -> l10n.t(if (withdrawn(record)) Sessions.approvalCoordinatorWithdrawnByMember else Sessions.approvalCoordinatorAnsweredByMember,
+                mapOf("name" to name))
+            else -> l10n.t(if (withdrawn(record)) Sessions.approvalCoordinatorWithdrawnByYou else Sessions.approvalCoordinatorAnsweredByYou)
+        }
         return time(record, now, zone)?.let { "$who · $it" } ?: who
     }
 

@@ -43,6 +43,8 @@ internal object ProjectShell {
     val calls = CopyOnWriteArrayList<String>()
     /** Whether anyone has started Launch, and what its open items hold (a start request, or nothing). */
     @Volatile var started = true
+    /** Launch's pause fields in its sidebar row (`"pausedAt":…`), which its Resume doors clear; null sends none, as an older server does. */
+    @Volatile var pause: String? = null
     @Volatile var startRequest = false
     /** The status the project-scoped session reads answer with, instead of their rows (Quiet's failure case). */
     @Volatile var quietStatus = 200
@@ -165,6 +167,8 @@ internal object ProjectShell {
     @Volatile var crossings: String? = null
     /** Launch's task rows (`projects/:id/tasks/page`), as a JSON array; null answers as before, with none. */
     @Volatile var tasks: String? = null
+    /** The Tasks page's Happening now rows (`tasks/active`), as a JSON array; its other rows are always none. */
+    @Volatile var activeTasks = "[]"
     /** Optional overrides for Agent-First project detail tests; defaults preserve every existing fixture. */
     @Volatile var projectTitle = "Launch"
     @Volatile var projectGoal = "Ship it."
@@ -197,7 +201,7 @@ internal object ProjectShell {
 
     fun reset() {
         now = Instant.now()
-        calls.clear(); started = true; startRequest = false; quietStatus = 200
+        calls.clear(); started = true; pause = null; startRequest = false; quietStatus = 200
         done = false; doneBy = "DERIVED"; doneCounts = true; completedMembers = emptySet()
         promotion = null; merged = "[]"; mergeCheck = false; mergeJobKind = "CHECK_PROMOTION"; holder = null; criteria = null; pressStatus = 200; mergeWaiting = false; bodies.clear()
         landTasks = null; plan = null; documentStatus = 200; holdDocument = null; landing = null; landingById = emptyMap(); landingTitle = null; inFlightJobs = null
@@ -211,7 +215,7 @@ internal object ProjectShell {
         // An earlier test's held request is dropped, never answered: answered now, it would write into this test's server state.
         trashed = emptySet(); holdDelete = null; holdMembers = null; attention = null
         quietAttention = null; coordinatorWorking = false
-        configRevision = null; maxConcurrentTasks = 2; crossings = null; tasks = null; coordEvents = null; coordMarkers = "[]"; onDecision = null; onMoveBatch = null
+        configRevision = null; maxConcurrentTasks = 2; crossings = null; tasks = null; activeTasks = "[]"; coordEvents = null; coordMarkers = "[]"; onDecision = null; onMoveBatch = null
         projectTitle = "Launch"; projectGoal = "Ship it."; projectTaskCount = 8; projectInstructions = null
         panorama = null; readyQueue = null; openItemsStatus = 200
         lineIdle = false; memberWaiting = true; coordinatorWaiting = false; waitingEvents = null; waitingAround = null; waitingApprovals = null; waitingReadsProject = false; plainWaiting = false
@@ -268,7 +272,7 @@ internal object ProjectShell {
 
     private fun sidebar() = """[${if (done) "" else """{"id":"$LAUNCH","title":"Launch","status":"OPEN","createdAt":"2026-10-01T00:00:00Z","buckets":{"running":2},
         "taskCounts":{"done":3,"failed":1,"total":8},"attention":{},"integration":{"line":"PROJECT_BRANCH","ref":"project/launch","activeJobCount":1},
-        "startedAt":${if (started) "\"2026-10-02T00:00:00Z\"" else "null"}},"""}
+        "startedAt":${if (started) "\"2026-10-02T00:00:00Z\"" else "null"}${pause?.let { ",$it" }.orEmpty()}},"""}
         {"id":"$QUIET","title":"Quiet","status":"OPEN","createdAt":"2026-10-01T00:00:00Z","buckets":{},"attention":{},"startedAt":"2026-10-02T00:00:00Z"}]"""
     /** The counts a server that lists its jobs counts: what the list says (running, then queued), else one running job. */
     private val listedJobs get() = inFlightJobs?.let { runCatching { Wire.json.parseToJsonElement(it).jsonArray }.getOrNull() }?.filterIsInstance<JsonObject>()
@@ -400,6 +404,8 @@ internal object ProjectShell {
             path == "sessions/$LANDING/landing/log" ->
                 if (landingLogStatus == 200) ok(landingLog) else ApiResponse(landingLogStatus, """{"message":"The log is unavailable"}""".encodeToByteArray())
             path == "tasks/t-landing" -> ok("""{"id":"t-landing","title":"$taskTitle"}""")
+            path == "tasks/page" -> ok("""{"items":[],"nextCursor":null}""")
+            path == "tasks/active" -> ok("""{"items":$activeTasks,"total":${Wire.json.parseToJsonElement(activeTasks).jsonArray.size}}""")
             path == "tasks/$TASK" && method == "GET" -> {
                 val answer = ok(task)
                 holdTask?.await()
@@ -421,6 +427,7 @@ internal object ProjectShell {
                 if (!done) ApiResponse(409, """{"code":"PROJECT_STILL_OPEN","message":"The project is still open."}""".encodeToByteArray())
                 else { completedMembers = setOf(COORD, WORKER, WAITING); ok("""{"completed":3}""") }
             path == "projects/sidebar" -> ok(sidebar())
+            method == "POST" && path.startsWith("projects/$LAUNCH/") && path.endsWith("/resume") -> { pause = null; ok("{}") }
             path == "projects" -> ok("""[$project,{"id":"$QUIET","title":"Quiet","status":"OPEN","createdAt":"2026-10-01T00:00:00Z"${
                 quietAttention?.let { ""","attention":$it""" }.orEmpty()}}]""")
             path == "projects/$LAUNCH" && method == "PATCH" && configRevision != null -> authorize(api.body?.decodeToString().orEmpty())

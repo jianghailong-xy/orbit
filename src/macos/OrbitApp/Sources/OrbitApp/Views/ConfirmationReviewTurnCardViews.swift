@@ -171,13 +171,17 @@ struct YouConfirmedCardView: View {
     private var tone: Color { .green }
 
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
+
+    /// Who confirmed it, nil where the reader did.
+    private var name: String? { app?.teamReader?.decidedBy(card.decidedById, l10n: l10n) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.orbitMeta).foregroundStyle(tone)
-                Text(OwnerConfirmations.Words(l10n).youConfirmed)
+                Text(OwnerConfirmations.Words(l10n).confirmed(by: name))
                     .font(.orbitLabel.weight(.semibold)).foregroundStyle(tone)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -198,7 +202,7 @@ struct YouConfirmedCardView: View {
                     .font(.orbitProse.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(OwnerConfirmations.Words(l10n).answersSentToReviewer)
+            Text(OwnerConfirmations.Words(l10n).answersSentToReviewer(by: name))
                 .font(.orbitMeta).foregroundStyle(.secondary)
             ForEach(Array(card.answers.enumerated()), id: \.offset) { _, answer in
                 VStack(alignment: .leading, spacing: 1) {
@@ -209,7 +213,7 @@ struct YouConfirmedCardView: View {
                         .font(.orbitSubtext.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                     if answer.notShown {
-                        Text(OwnerConfirmations.Words(l10n).answerNotShown)
+                        Text(OwnerConfirmations.Words(l10n).answerNotShown(to: name))
                             .font(.orbitMeta).foregroundStyle(.orange)
                     }
                 }

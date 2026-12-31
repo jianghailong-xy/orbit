@@ -33,7 +33,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { toUuid } from '@orbit/shared';
+import { MAIN_CHECKOUT_GIT_CAPABILITY, toUuid } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -52,6 +52,7 @@ import { PAT_FORBIDDEN_REASONS, type PatForbiddenReason } from './pat-scope.deco
 import { PAT_SCOPES, PatService } from './pat.service';
 import { call, startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
 import { WORD_SELECT, wordOf } from '../test-support/session-word';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -150,6 +151,8 @@ test('the owner channel refuses a personal access token door by door and field b
   server = await startApiserver(url, jwtSecret, {
     ORBIT_WIKI: 'on', PROVIDER_SECRET_KEY: `owner-channel-secrets-${RUN}`,
     NODE_OPTIONS: `--require ${servicesOn}`, SPEC_BUILD_DIR: path.resolve(__dirname, '..'), SPEC_SERVICE_DEPLOYMENT: SERVICE_DEPLOYMENT,
+    // It would end the holds the doors below are knocked on with: no landing stands behind them.
+    ORBIT_DISABLE_LANDING_REAPER: '1',
   });
   const api = (method: string, path: string, bearer: string, body?: unknown): Promise<Reply> =>
     call(server!, method, `/api${path}`, bearer, body);
@@ -321,6 +324,17 @@ test('the owner channel refuses a personal access token door by door and field b
   const cardForASession = await scheduleCard();
   const cardState = async (id: string) => (await db.scheduleChangeRequest.findUniqueOrThrow({ where: { id } })).state;
 
+  /** A hold of a landing nothing runs for, on a branch of its own. */
+  const hold = async (state: 'REQUESTED' | 'HELD') => {
+    const [candidateId, now] = [nobody(), new Date()];
+    return (await db.landingHold.create({ data: {
+      ownerId: userId, repoKey: `https://git.invalid/${candidateId}`, branchRef: 'refs/heads/main', projectId: anyProject,
+      rootCandidateId: candidateId, candidateId, state, requestedAt: now,
+      requestFacts: { checkMinutes: 60, movesDuringChecks: 2, movesLast24Hours: 5, defaultLimitMinutes: 90, maxLimitMinutes: 180 },
+      ...(state === 'HELD' ? { approvedAt: now, approvedById: userId, limitMinutes: 90, takingAt: now, heldAt: now, expiresAt: new Date(now.getTime() + 90 * 60_000) } : {}),
+    } })).id;
+  };
+
   const doors: Door[] = [
     {
       route: 'POST /owner-requests/:id/secret', path: `/owner-requests/${secretToSubmit}/secret`,
@@ -362,6 +376,8 @@ test('the owner channel refuses a personal access token door by door and field b
       route: 'POST /help/ask/:id/feedback/:feedbackId', path: `/help/ask/${nobody()}/feedback/${nobody()}`,
       body: { feedback: 'bug', title: 'x', report: 'x', includePage: false }, login: 404,
     },
+    // The sender's own unread mark; help-ask-feedback.pg.spec.ts reads updates for real.
+    { route: 'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read', path: `/help/ask/${nobody()}/feedback/${nobody()}/updates/${nobody()}/read`, login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {
@@ -397,6 +413,8 @@ test('the owner channel refuses a personal access token door by door and field b
       body: { behavior: 'allow' },
       login: 404,
     },
+    { route: 'GET /account/approvals', path: '/account/approvals', login: 200 },
+    { route: 'POST /account/approvals/:approvalId/decision', path: `/account/approvals/${nobody()}/decision`, body: { behavior: 'allow' }, login: 404 },
     // Session guests (docs/session-guests-design.md §3): the People list, inviting by email, removing.
     // Run now: this session's runner never beat, so the door itself refuses the login, 409 RUN_NOW_REFUSED (a free slot
     // would not start it); queued-run-now.pg.spec.ts presses it for real.
@@ -558,6 +576,36 @@ test('the owner channel refuses a personal access token door by door and field b
       path: `/projects/${anyProject}/landings/${nobody()}/cancel`,
       login: 404,
     },
+    // Hold main (docs/landing-hold-design.md §5). Holds are switched off in this server, so nothing starts; what a login's
+    // start and approval write is landing-hold-access.pg.spec.ts's.
+    {
+      route: 'POST /projects/:id/landings/:candidateId/hold',
+      path: `/projects/${anyProject}/landings/${nobody()}/hold`,
+      body: { limitMinutes: 60 },
+      login: 404,
+    },
+    {
+      route: 'POST /landing-holds/:id/approve',
+      path: `/landing-holds/${await hold('REQUESTED')}/approve`,
+      body: { limitMinutes: 60 },
+      login: 409,
+    },
+    {
+      // Its repository is not switched on, which a login is told once it is let through.
+      route: 'POST /landing-holds/:id/merge-first',
+      path: `/landing-holds/${await hold('HELD')}/merge-first`,
+      body: { kind: 'SESSION_MERGE', id: sessionId },
+      login: 409,
+    },
+    ...(await Promise.all((['decline', 'extend', 'release'] as const).map(async (verb): Promise<Door> => {
+      const id = await hold(verb === 'decline' ? 'REQUESTED' : 'HELD');
+      return {
+        route: `POST /landing-holds/:id/${verb}`,
+        path: `/landing-holds/${id}/${verb}`,
+        login: 200,
+        observe: () => db.landingHold.findUniqueOrThrow({ where: { id } }),
+      };
+    }))),
     // The two doors that take work off the line without retrying it (§2.2 J-T8, J-T10). The ids
     // name nothing, so a login is answered not-found — the point held here is that the token is
     // refused before either door is reached.
@@ -1027,6 +1075,32 @@ test('the owner channel refuses a personal access token door by door and field b
       assert.equal(refused.json.code, 'PROJECT_ALWAYS_AUTOMATIC');
       assert.equal(await titled(title), 0, `${JSON.stringify(off)}: no project was made`);
     }
+  });
+
+  await t.test("POST /workspaces/:id/main-checkout/actions: a token's overrideHold is refused whole and queues nothing, and so is a request that acts for a session; without it the token pushes; a login's is taken", async () => {
+    const root = '/srv/owner-channel';
+    const checkout = {
+      root, state: 'dirty', branch: 'main', paths: [], agentIds: [workspaceId], head: 'a'.repeat(40), upstream: 'origin/main',
+      ahead: 1, behind: 0, fileCount: 0, truncated: false, fingerprint: `mc1:${'a'.repeat(40)}:${'b'.repeat(64)}`,
+    };
+    await db.runner.update({ where: { id: runnerId }, data: {
+      status: 'ONLINE', lastHeartbeatAt: new Date(), capabilities: [MAIN_CHECKOUT_GIT_CAPABILITY], capabilitiesReportedAt: new Date(),
+      repoHealth: [checkout],
+    } });
+    await db.workspace.update({ where: { id: workspaceId }, data: { workDir: root } });
+    await reconcileMachineFromWorkspace(db, workspaceId);
+    const at = `/workspaces/${workspaceId}/main-checkout/actions`;
+    const push = () => ({ kind: 'push', root, fingerprint: checkout.fingerprint, requestId: randomUUID() });
+    const queued = () => db.mainCheckoutRequest.count({ where: { ownerId: userId } });
+
+    for (const overrideHold of [true, false]) refusedFields(await api('POST', at, token, { ...push(), overrideHold }), ['overrideHold']);
+    const acting = await call(server!, 'POST', `/api${at}`, login, { ...push(), overrideHold: true }, { 'x-orbit-session-id': sessionId });
+    assert.deepEqual([acting.status, acting.json.code], [403, 'LANDING_HOLD_OWNER_CHANNEL_ONLY'], acting.text);
+    assert.equal(await queued(), 0);
+
+    assert.equal(ok(await api('POST', at, token, push()), "a token's push").json.status, 'pending');
+    await db.mainCheckoutRequest.updateMany({ where: { ownerId: userId }, data: { state: 'finished', finishedAt: new Date(), result: {} } });
+    assert.equal(ok(await api('POST', at, login, { ...push(), overrideHold: true }), "a login's push").json.status, 'pending');
   });
 
   /** A space's settings, as the owner reads them. */

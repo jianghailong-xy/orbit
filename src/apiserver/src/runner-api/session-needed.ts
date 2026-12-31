@@ -22,6 +22,7 @@ import { sessionTurnStateSql } from '../sessions/session-turn-state';
  *   an approval card being read        a PENDING approval, which a takeover collects (reapApprovalsOfReplacedSupervisor)
  *   an end to honour                   cancel_requested_at
  *   a Merge or Commit to run           merge_status or commit_status 'pending'
+ *   a Merge waiting for a held branch  merge_held_at: it still goes in from this checkout's branch
  *   an import not finished             import_source_cwd
  *
  * Every column a takeover clears is one of these, so a session it would clean up after is never left out: the census in
@@ -57,6 +58,7 @@ export function sessionNeededSql(alias: string, options: { queuedTurnIsNoReason?
     OR cardinality(${s}."running_subagents") > 0
     OR ${s}."cancel_requested_at" IS NOT NULL
     OR ${s}."merge_status" = 'pending'
+    OR ${s}."merge_held_at" IS NOT NULL
     OR ${s}."commit_status" = 'pending'
     OR ${s}."import_source_cwd" IS NOT NULL
     OR EXISTS (
@@ -98,13 +100,13 @@ export const ATTACH_SESSION_IDS_MAX = 200;
  */
 export async function readAttachSessionIds(
   prisma: Pick<PrismaService, '$queryRaw'>,
-  runner: { id: string; ownerId: string },
+  runnerId: string,
   supervised: readonly string[],
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT s."id"::text AS "id"
     FROM "session" s
-    WHERE s."assigned_runner_id" = ${runner.id}::uuid AND s."owner_id" = ${runner.ownerId}::uuid
+    WHERE s."assigned_runner_id" = ${runnerId}::uuid
       AND s."kind" = 'CONVERSATION'
       AND ${sessionNeededSql('s', { queuedTurnIsNoReason: true })}
       AND s."id" <> ALL(${[...supervised]}::uuid[])
@@ -143,7 +145,7 @@ export const TAKEOVER_COLUMNS: Record<string, { inP: string } | { outside: strin
   },
 
   'session.id': { outside: 'identity' },
-  'session.owner_id': { outside: 'identity: the reclaim reads the runner owner\'s sessions alone' },
+  'session.owner_id': { outside: 'identity: whose session it is, which on a runner added to a team is not always the runner owner\'s' },
   'session.assigned_runner_id': { outside: 'scope: the reclaim reads the calling runner\'s sessions alone' },
   'session.provider_builtin': { outside: 'which engine runs the session, not work for one' },
   'session.inbox_lease_owner': {

@@ -13,6 +13,7 @@ import {
 } from '../providers/custom-provider';
 import { accountOnRunner, DEFAULT_ACCOUNT } from '../providers/account';
 import { dispatchKeyRow } from '../providers/engine-provider';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { withKeyGatewayToken } from '../providers/key-gateway';
 import { codexPoolUnavailableReason } from '../providers/codex-login';
 import { keyCanRun as poolKeyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
@@ -24,6 +25,8 @@ import { modelWindowRefusal } from '../tasks/model-routing';
 import { quotaTiming } from '../tasks/task-route-decision';
 import { mintSubagentPoolLoginToken, sharedPoolExecRow, sharedPoolKeyCandidates } from '../providers/shared-pool';
 import { sessionEngine } from '../providers/session-engine';
+import { sharedPoolScope } from '../providers/usable-pools';
+import { WORK_PEOPLE } from '../auth/work-people';
 import type { QueueService } from '../queue/queue.service';
 import { ADMIN_ONLY_PROVIDER_ERROR, PROVIDER_UNAVAILABLE_ERROR } from './runner-provider-support';
 
@@ -65,6 +68,7 @@ export async function sessionProviderExec(
       id: true,
       envChangedAt: true,
       ownerId: true,
+      ...WORK_PEOPLE,
       model: true,
       provider: true,
       providerBuiltin: true,
@@ -88,12 +92,14 @@ export async function sessionProviderExec(
       assignedRunner: {
         select: {
           runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
-          planUsage: true,
+          planUsage: true, ...RUNNER_LOGINS,
         },
       },
     },
   });
   if (!read) return {};
+  // With the logins of the one who asked for the session, a SubAgent's among it (runner-logins.ts).
+  const runner = read.assignedRunner && loginsFor(read.assignedRunner, read);
   const session = target
     ? {
       ...read,
@@ -183,12 +189,12 @@ export async function sessionProviderExec(
       antigravityAccount: session.antigravityAccount ?? session.workspace?.antigravityAccount,
       kimiAccount: session.kimiAccount ?? session.workspace?.kimiAccount,
       cursorAccount: session.cursorAccount ?? session.workspace?.cursorAccount,
-      runner: session.assignedRunner,
+      runner,
     });
   } catch (error) {
     // Every refusal it makes is of the credential: gone, disabled, on a runtime no engine speaks,
-    // one this session's engine cannot run, or with no models — which last two the claim and the reclaim say
-    // in their own words.
+    // one this session's engine cannot run, with no models, or no login of its requester's — which last three the
+    // claim and the reclaim say in their own words.
     if (!(error instanceof BadRequestException)) throw error;
     const refusal = error.getResponse() as { code?: string; message?: string };
     return {
@@ -198,7 +204,7 @@ export async function sessionProviderExec(
   // The account the child runs on, as the exec resolved it: the runner's own sign-in is 'default', which an id the
   // runner does not report falls back to as well.
   const account = engine === AgentProvider.CLAUDE && isBuiltinProvider(session.provider, session.providerBuiltin)
-    ? (accountOnRunner(engine, claudeAccount, session.assignedRunner, session.workspace?.env)?.id ?? DEFAULT_ACCOUNT)
+    ? (accountOnRunner(engine, claudeAccount, runner, session.workspace?.env)?.id ?? DEFAULT_ACCOUNT)
     : undefined;
   return { exec, customRow, envChangedAt: read.envChangedAt, ...(poolMember ? { poolMember } : {}), ...(account ? { account } : {}) };
 }
@@ -229,7 +235,7 @@ export interface PoolMemberUsageReader {
  * (choosePoolMember: the member with room whose window resets soonest, else the one spent the least); a Codex
  * pool's as a claim chooses a session's credential (choosePoolCredential: an account that can run, else one of
  * its API keys), and only for `engine` codex. Refused, with why, for a slug that names no pool of the owner's own
- * — a shared Codex pool somebody else made included — or a pool none of whose members can run.
+ * — a shared Codex pool, and a team's, included — or a pool none of whose members can run.
  */
 export async function subagentPoolMember(
   tx: Prisma.TransactionClient,
@@ -250,8 +256,8 @@ export async function subagentPoolMember(
       members: { where: { ownerId }, orderBy: { provider: { slug: 'asc' } }, select: { provider: true, pausedUntil: true } },
     },
   });
-  if (!pool && (await tx.providerPool.count({ where: { slug, engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } } })) > 0) {
-    return { refusal: `${slug} is a shared Codex pool another account made; a SubAgent runs only on a pool of its owner's own` };
+  if (!pool && (await tx.providerPool.count({ where: { slug, ...sharedPoolScope(ownerId) } })) > 0) {
+    return { refusal: `${slug} is a shared Codex pool; a SubAgent runs only on a pool of one person's own` };
   }
   if (!pool) return { refusal: `${slug} names no provider or account pool this account has` };
   if (pool.engine === AgentProvider.CODEX) {

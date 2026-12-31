@@ -1,0 +1,19 @@
+# On each k3s node with Ceph-CSI's rbd-nbd volumes (docs/self-hosting.md, "Ceph-CSI"). /etc/default/ceph-csi-metrics
+# holds NODE, the Kubernetes node name, and LIVENESS_URL.
+[Unit]
+Description=Ceph-CSI node plugin and rbd-nbd metrics for node-exporter
+
+[Service]
+EnvironmentFile=/etc/default/ceph-csi-metrics
+ExecStart=/usr/local/sbin/ceph-csi-metrics ${NODE} ${LIVENESS_URL} /var/lib/ceph-csi-metrics/ceph-csi.prom
+StateDirectory=ceph-csi-metrics
+Restart=always
+RestartSec=15
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

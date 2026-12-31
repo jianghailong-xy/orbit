@@ -1,5 +1,7 @@
 package io.orbitd.android.core.schedule
 
+import io.orbitd.android.core.teams.CardDecider
+import io.orbitd.android.core.teams.WorkStanding
 import kotlinx.serialization.json.*
 
 // Scheduled tasks (docs/scheduled-tasks-design.md §9.1): the shapes the REST doors answer with
@@ -202,6 +204,8 @@ data class ScheduleView(
     val pausedAt: String? = null,
     /** A WHEN rule's condition and its newest reading; null for a timed schedule. */
     val condition: ScheduleConditionReading? = null,
+    /** In a team: who sees it and who is in charge. */
+    val standing: WorkStanding? = null,
 ) {
     companion object {
         fun parse(json: JsonElement?): ScheduleView? {
@@ -242,6 +246,7 @@ data class ScheduleView(
                 lastRun = ScheduleRunView.parse(o["lastRun"]),
                 pausedAt = o.scheduleText("pausedAt"),
                 condition = ScheduleConditionReading.parse(o["condition"]),
+                standing = WorkStanding.of(o),
             )
         }
     }
@@ -318,6 +323,8 @@ data class ScheduleChangeRecord(
     val askedText: String? = null,
     val createdAt: String = "2026-11-14T10:00:00.000Z",
     val undo: ScheduleUndoDoor? = null,
+    /** The person whose Allow applied it; null for a change no card asked about, and from a server that predates it. */
+    val allowedByUserId: String? = null,
 ) {
     val id: String get() = "$scheduleId@$revision"
 
@@ -337,6 +344,7 @@ data class ScheduleChangeRecord(
                 askedText = o.scheduleText("askedText"),
                 createdAt = o.scheduleText("createdAt") ?: "",
                 undo = ScheduleUndoDoor.parse(o["undo"]),
+                allowedByUserId = o.scheduleText("allowedByUserId"),
             )
         }
     }
@@ -522,6 +530,8 @@ data class ScheduleCard(
     val notice: String? = null,
     val proposed: JsonObject? = null,
     val envelope: ScheduleCardEnvelope? = null,
+    /** In a team, the member the card answers to. */
+    val decider: CardDecider? = null,
 ) {
     val isCreate: Boolean get() = kind == "CREATE"
     val isPending: Boolean get() = state == "PENDING"
@@ -551,6 +561,7 @@ data class ScheduleCard(
                 notice = o.scheduleText("notice"),
                 proposed = o.scheduleObject("proposed"),
                 envelope = ScheduleCardEnvelope.parse(o["envelope"]),
+                decider = CardDecider.of(o),
             )
         }
     }

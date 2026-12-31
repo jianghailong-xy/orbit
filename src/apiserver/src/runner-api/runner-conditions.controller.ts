@@ -11,9 +11,11 @@ import { PublicIdPipe } from '../common/public-id';
 import { ConditionsService } from '../conditions/conditions.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerConditionsController {
   constructor(private readonly conditions: ConditionsService) {}
 

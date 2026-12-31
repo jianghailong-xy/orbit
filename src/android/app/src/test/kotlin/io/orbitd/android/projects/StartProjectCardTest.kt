@@ -54,18 +54,20 @@ class StartProjectCardTest {
     private var viewed = 0
 
     private fun card(request: StartProjectCopy.Request, asked: Boolean, hasCoordinator: Boolean = true, maxConcurrent: Int? = null,
-        standing: StartProjectCopy.Standing = StartProjectCopy.Standing.LIVE, chat: (() -> Unit)? = null, graph: DependencyGraph? = null) {
+        standing: StartProjectCopy.Standing = StartProjectCopy.Standing.LIVE, chat: (() -> Unit)? = null, graph: DependencyGraph? = null,
+        integration: kotlinx.serialization.json.JsonObject? = null) {
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             // Keyed: a second setContent reuses this composition.
             var draft by androidx.compose.runtime.remember(request, maxConcurrent) {
-                val opened = StartProjectCopy.Draft.of(request.settings)
+                val opened = StartProjectCopy.Draft.of(request.settings, integration)
                 mutableStateOf(maxConcurrent?.let { opened.copy(maxConcurrentTasks = it) } ?: opened)
             }
             Box(Modifier.fillMaxSize()) {
                 StartProjectCard(project, "Runner 页整页改版", asked, if (asked) "56m ago" else null, request, criteria,
                     graph?.let { StartProjectCopy.planView(it, it.taskCount) } ?: plan, hasCoordinator, draft,
                     { draft = it }, standing, enabled = true, starting = false, error = null, tag = tag, startTag = "$tag-confirm",
-                    onStart = { started++ }, onViewTasks = { viewed++ }, onChatAbout = chat, graph = graph)
+                    onStart = { started++ }, onViewTasks = { viewed++ }, onChatAbout = chat, graph = graph,
+                    notGit = RunSettings.folderNotGit(integration))
             }
         } } }
         compose.waitForIdle()
@@ -220,6 +222,18 @@ class StartProjectCardTest {
         shows(RunSettings.automaticSays(null, false))
         compose.onNodeWithTag("$tag-confirm").into().assertIsEnabled().performClick()
         assertEquals(1, started)
+    }
+
+    @Test fun aFolderThatIsNotAGitRepositoryHasNothingAboutLandingToSet() {
+        val request = request()
+        val view = kotlinx.serialization.json.buildJsonObject { put("folderNotGit", kotlinx.serialization.json.JsonPrimitive(true)) }
+        card(request.copy(settings = request.settings.copy(line = "MAIN")), asked = true, integration = view)
+        compose.onNodeWithText("This folder is not a git repository", substring = true).into().assertIsDisplayed()
+        for (row in listOf(RunSettings.tasksLandOn, RunSettings.mainBranch, RunSettings.delivery, StartProjectCopy.landsWhenATaskCommits)) {
+            compose.onNodeWithText(row).assertDoesNotExist()
+        }
+        val body = StartProjectCopy.body(request, StartProjectCopy.Draft.of(request.settings, view), "item")
+        for (key in listOf("line", "upstreamRef", "deliveryMode", "landingPolicy")) assertEquals(null, body[key])
     }
 
     @Test fun aRequestThatNoLongerStandsIsDimmedWithStartDeadAndSaysWhy() {

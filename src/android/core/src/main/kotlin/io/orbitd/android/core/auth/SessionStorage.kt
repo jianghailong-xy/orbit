@@ -33,13 +33,23 @@ interface EmailStore {
     suspend fun forget(server: String)
 }
 
-data class AccountKey(val server: String, val userId: String)
+/** Which account of a person this device last had open on a server, kept through sign-out: signing in opens it again. */
+interface LastAccountStore {
+    /** A team's id, or null for the person's own account. */
+    suspend fun load(server: String, userId: String): String?
+    suspend fun save(server: String, userId: String, accountId: String?)
+}
+
+/** Whose requests and stored data these are: a person on a server, in the team [accountId] or, with null, in their own account. */
+data class AccountKey(val server: String, val userId: String, val accountId: String? = null)
 enum class DataKind { DRAFT, CACHE }
 
 /** Only AuthSession exposes reads/writes to pages, after checking the current session handle. */
 interface SessionDataStore {
     suspend fun read(account: AccountKey, kind: DataKind, key: String): ByteArray?
     suspend fun write(account: AccountKey, kind: DataKind, key: String, bytes: ByteArray)
+    /** Drops what is kept of one account; a store that cannot tell them apart drops them all. */
+    suspend fun clear(account: AccountKey) = clearAll()
     suspend fun clearAll()
 }
 

@@ -23,6 +23,8 @@ struct WatchingCardStack: View {
     @Environment(\.opensTasksOverPage) private var overPage
     let sessionID: String
     @State private var open = false
+    /// The open list's rows at their own height; nil until they are first laid out.
+    @State private var rowsHeight: CGFloat?
 
     /// Tasks created here's row: the pill column, so the titles start under each other, and its height.
     private static let statusColumn: CGFloat = 70
@@ -116,14 +118,18 @@ struct WatchingCardStack: View {
 
     // MARK: - opened
 
-    /// Each watch's targets, plus a stale reminder when needed. Natural height where the band has
-    /// room; where it hasn't, a capped list that scrolls inside and never shrinks below its floor.
+    /// Each watch's targets, plus a stale reminder when needed: as tall as its rows up to the cap, then
+    /// it scrolls inside, and never below its floor. The height is measured, not a `ViewThatFits` choice,
+    /// which left a blank strip under the composer (`BackgroundTrayView`).
     private func list(_ summary: WatchSessionSummary, now: Date) -> some View {
-        ViewThatFits(in: .vertical) {
+        let targets = summary.watches.reduce(0) { $0 + WatchProjection.stripTargets(of: $1).count }
+        let height = rowsHeight ?? CGFloat(targets) * Self.rowHeight
+        return ScrollView {
             watches(summary, now: now)
-            ScrollView { watches(summary, now: now) }
-                .frame(minHeight: Self.listFloor, maxHeight: Self.listCap)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(minHeight: min(height, Self.listFloor), maxHeight: min(height, Self.listCap))
     }
 
     private func watches(_ summary: WatchSessionSummary, now: Date) -> some View {
@@ -195,7 +201,7 @@ struct WatchingCardStack: View {
         switch target.targetKind {
         case .session: return .session(target.targetResourceId)
         case .task: return .task(target.targetResourceId)
-        case .unknown: return nil
+        case .landingHold, .unknown: return nil
         }
     }
 
@@ -215,7 +221,7 @@ private func targetName(_ target: WatchTarget, model: AppModel) -> String? {
     switch target.targetKind {
     case .session: return model.session(id: target.targetResourceId)?.title
     case .task: return model.tasks?.item(target.targetResourceId)?.title
-    case .unknown: return nil
+    case .landingHold, .unknown: return nil
     }
 }
 

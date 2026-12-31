@@ -29,7 +29,7 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
   const oldKey = process.env.DEEPSEEK_API_KEY;
   process.env.DEEPSEEK_API_KEY = 'unused';
   const ask = new HelpAsk(prisma as PrismaService, null!, HelpLibrary.load());
-  const controller = new HelpAskController(ask, null!, null!, null!);
+  const controller = new HelpAskController(ask, null!, null!, null!, null!);
   let answers = 0;
   // Stop at the boundary to account reads and the paid model call.
   Object.assign(ask, { answerLater: () => { answers++; } });
@@ -45,7 +45,7 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
       assert.deepEqual(before.origin, { surface: 'drawer', objectKind: 'machine', objectId: 'm123', failureKind: 'runner.offline' });
       assert.equal(before.stuckRetry + before.stuckGithub + before.stuckAdmin, 0);
       await assert.rejects(ask.recordStuck(other, id, 'retry'), { status: 404 });
-      const user = { userId: owner } as Parameters<typeof controller.recordStuck>[0];
+      const user = { ownerId: owner, actorId: owner } as Parameters<typeof controller.recordStuck>[0];
       await controller.recordStuck(user, id, { choice: 'retry' });
       await controller.recordStuck(user, id, { choice: 'retry' });
       assert.throws(() => controller.recordStuck(user, id, { choice: 'github' } as unknown as HelpAskStuckBody), { status: 400 });

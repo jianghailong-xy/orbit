@@ -20,6 +20,7 @@ import {
   type ShellInspectionStep,
   type ShellStepSandboxSpec,
 } from '@orbit/shared';
+import { personOf, WORK_PEOPLE } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -42,6 +43,7 @@ import {
 } from './landing-candidate';
 import { failAsVerificationIncompleteInTx, unfinishedStepNames } from './landing-owner-reach';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
+import { followCandidateInTx } from './landing-hold';
 import { settleCandidateLanding } from './landing-session';
 import {
   LandingVerifierService,
@@ -448,7 +450,7 @@ export class PolicyGateService {
     const [project, codebase, bundle] = await Promise.all([
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
-        select: { id: true, title: true, coordinatorWorkspaceId: true },
+        select: { id: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
@@ -475,6 +477,7 @@ export class PolicyGateService {
 
     return this.spawnPolicyGateSession({
       ownerId,
+      requestedById: personOf(project),
       workspaceId: project.coordinatorWorkspaceId,
       plannedSessionId,
       title,
@@ -1386,6 +1389,7 @@ export class PolicyGateService {
           data: { state: 'FAILED', failureCode, settledAt: now },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         const openItemId = await this.openCandidateExceptionItemInTx(tx, {
           ownerId: candidate.ownerId,
           projectId: candidate.projectId,
@@ -1606,7 +1610,7 @@ export class PolicyGateService {
       readProjectLandingPolicy(this.prisma, ownerId, candidate.projectId),
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
-        select: { id: true, title: true, coordinatorWorkspaceId: true },
+        select: { id: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
@@ -1706,6 +1710,7 @@ export class PolicyGateService {
       const modelSeed = await resolvePolicyGateModelSeed(this.prisma, project.id, project.coordinatorWorkspaceId);
       await this.spawnPolicyGateSession({
         ownerId,
+        requestedById: personOf(project),
         workspaceId: project.coordinatorWorkspaceId,
         plannedSessionId: freshSessionId,
         title: `Policy Gate (Judging) · ${project.title}`.slice(0, 120),
@@ -1847,6 +1852,7 @@ export class PolicyGateService {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         const firstFailedShellJobId = steps.find((s) => s.status === 'FAILED' && s.integrationJobId)?.integrationJobId ?? null;
         const opened = await openCandidateFailureItemInTx(tx, {
           ownerId: candidate.ownerId,
@@ -1955,6 +1961,7 @@ export class PolicyGateService {
                 needsOwnerReason: 'OWNER_JUDGMENT',
                 queuedToLandAt: candidate.queuedToLandAt ?? now,
                 queuedBy: 'INHERITED_OWNER_APPROVAL',
+                decidedById: origin.approvedByUserId,
                 approvedPatchDigest: origin.approvedPatchDigest,
                 approvedPolicyRevision: origin.approvedPolicyRevision,
                 approvedRiskLevel: plan!.riskLevel,
@@ -2004,6 +2011,7 @@ export class PolicyGateService {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         const opened = coordinatorFirst
           ? await openCandidateNeedsOwnerItemInTx(tx, {
               ownerId: candidate.ownerId,
@@ -2077,6 +2085,7 @@ export class PolicyGateService {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         return {
           candidateId: candidate.id,
           landingId: candidate.landingId,
@@ -2114,6 +2123,7 @@ export class PolicyGateService {
           queuedBy: passMode.kind,
           ...(inheritedOrigin
             ? {
+                decidedById: inheritedOrigin.approvedByUserId,
                 approvedPatchDigest: inheritedOrigin.approvedPatchDigest,
                 approvedPolicyRevision: inheritedOrigin.approvedPolicyRevision,
                 approvedRiskLevel: plan!.riskLevel,
@@ -2322,6 +2332,7 @@ export class PolicyGateService {
         },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id, now);
       const openItemId = await this.openCandidateExceptionItemInTx(tx, {
         ownerId: candidate.ownerId,
         projectId: candidate.projectId,
@@ -2432,6 +2443,7 @@ export class PolicyGateService {
         data: { state: 'FAILED', failureCode: 'GATE_SESSION_FAILED', settledAt: now },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id, now);
       const openItemId = await this.openCandidateExceptionItemInTx(tx, {
         ownerId: candidate.ownerId,
         projectId: candidate.projectId,
@@ -2755,6 +2767,7 @@ export class PolicyGateService {
 
   private async spawnPolicyGateSession(input: {
     ownerId: string;
+    requestedById?: string;
     workspaceId: string;
     plannedSessionId: string;
     title: string;
@@ -2780,6 +2793,7 @@ export class PolicyGateService {
         },
         {
           id: input.plannedSessionId,
+          requestedById: input.requestedById,
           dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
           runSource: SessionRunSource.PROJECT_COORDINATOR,
           promptByOrbit: true,

@@ -17,6 +17,8 @@ struct SettingsMacThisMacPage: View {
                 control: control,
                 accountEmail: model.user?.email,
                 displayName: control.resolvedDisplayName(in: model.runners?.runners ?? []),
+                mayConnect: model.accounts.manages,
+                teamName: model.accounts.team?.name,
                 onOpenMachinePage: onOpenMachinePage
             )
         } else {
@@ -64,6 +66,9 @@ struct RunnerControlPane: View {
     let control: RunnerControl
     let accountEmail: String?
     let displayName: String
+    /// Connecting this Mac adds a machine to the account, which in a team is an owner's or admin's to do.
+    let mayConnect: Bool
+    let teamName: String?
     var onOpenMachinePage: ((String) -> Void)? = nil
 
     @State private var enrollName: String
@@ -76,10 +81,13 @@ struct RunnerControlPane: View {
 
     init(control: RunnerControl, accountEmail: String? = nil,
          displayName: String? = nil,
+         mayConnect: Bool = true, teamName: String? = nil,
          onOpenMachinePage: ((String) -> Void)? = nil) {
         self.control = control
         self.accountEmail = accountEmail
         self.displayName = displayName ?? control.config?.name ?? control.defaultRunnerName
+        self.mayConnect = mayConnect
+        self.teamName = teamName
         self.onOpenMachinePage = onOpenMachinePage
         _enrollName = State(initialValue: control.defaultRunnerName)
         _proxyEnabled = State(initialValue: control.proxyConfig.isEnabled)
@@ -115,8 +123,15 @@ struct RunnerControlPane: View {
         SettingsMacPageBody {
             if control.hasLocalRunner {
                 connectedSections
-            } else {
+            } else if mayConnect {
                 connectSections
+            } else {
+                if let teamName {
+                    Label(TeamAccounts.adminOnly(teamName), systemImage: "lock.fill")
+                        .font(.orbitSubtext).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                LaunchAtLoginMacSection(runnerConnected: false)
             }
         }
         .task {

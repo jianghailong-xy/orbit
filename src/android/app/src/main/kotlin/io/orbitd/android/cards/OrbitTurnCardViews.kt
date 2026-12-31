@@ -36,6 +36,7 @@ import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.personWords
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
@@ -77,7 +78,7 @@ internal fun OrbitTurnCardView(card: InteractionCard, event: RunEvent?, open: (S
         ) {
             TaskTitle(source.text("title"), source.text("taskId"), open)
             val session = source.text("bySessionId").takeIf { source.text("by") == "SESSION" }
-            Text(linked(OrbitTurnCards.sentBackPrefix(source), OrbitTurnCards.sentBackBy(source), session?.let { "orbit-session:$it" }, open),
+            Text(linked(OrbitTurnCards.sentBackPrefix(source), OrbitTurnCards.sentBackBy(source, LocalAccounts.current.reader), session?.let { "orbit-session:$it" }, open),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             source.text("note")?.takeIf { it.isNotBlank() }?.let { Quote("“$it”") }
             if (undelivered) Undelivered()
@@ -101,7 +102,7 @@ internal fun OrbitTurnCardView(card: InteractionCard, event: RunEvent?, open: (S
                     }
                 }
             }
-            StateText(OrbitTurnCards.runQuestionState(shown))
+            StateText(OrbitTurnCards.runQuestionState(shown, reader = LocalAccounts.current.reader))
             if (!OrbitTurnCards.answered(shown)) shown.text("runSessionId")?.let { OpenTaskSession(it, open) }
             if (undelivered) Undelivered()
             event?.let { BlockFold("${card.key}:told", it, OrbitTurnCards.coordinatorTold) }

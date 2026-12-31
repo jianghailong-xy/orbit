@@ -1,6 +1,7 @@
 package io.orbitd.android.wiki
 
 import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.i18n.generated.Wiki
 import io.orbitd.android.core.i18n.generated.Common
@@ -42,6 +43,7 @@ import io.orbitd.android.directory.LoadingMessage
 import io.orbitd.android.directory.StatusMessage
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.toast.OrbitToasts
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -335,7 +337,7 @@ private fun MarkBar(detail: WikiEntryDetail, banner: WikiModeLogic.Banner, now: 
     val current = detail.history.maxByOrNull { it.revision ?: 0 }
     val verification = detail.verification
     val line = WikiModeLogic.checkedLine(verification?.verdict, verification?.model, entry.tainted == true,
-        current?.let { historyWord(it.authorKind, l10n) }, current?.createdAt?.let { WikiDate.relative(it, now, l10n = l10n) }, verification?.evidence, l10n = l10n)
+        current?.let { historyWord(it, l10n, LocalAccounts.current.reader) }, current?.createdAt?.let { WikiDate.relative(it, now, l10n = l10n) }, verification?.evidence, l10n = l10n)
     val tone = WikiPalette.color(banner.tone)
     Row(Modifier.fillMaxWidth().background(if (banner.tone == WikiTone.AMBER) WikiPalette.amberWash else tone.copy(alpha = if (banner.tone == WikiTone.MUTED) 0.08f else 0.12f),
         RoundedCornerShape(10.dp)).padding(10.dp).testTag("wiki-entry-mark"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -351,8 +353,8 @@ private fun MarkBar(detail: WikiEntryDetail, banner: WikiModeLogic.Banner, now: 
 }
 
 /** Who wrote a revision, in the History section's own words. */
-private fun historyWord(kind: String?, l10n: OrbitL10n = wikiEnL10n) = when (kind) {
-    "owner" -> WikiCopy.historyConfirmedBy(l10n); "maintenance" -> WikiCopy.historyMaintenance(l10n); "system" -> WikiCopy.historySystem(l10n)
+internal fun historyWord(revision: WikiRevision, l10n: OrbitL10n = wikiEnL10n, reader: TeamAccounts.Reader? = null) = when (revision.authorKind) {
+    "owner" -> WikiCopy.historyConfirmedBy(l10n, reader?.decidedBy(revision.authorUserId, l10n)); "maintenance" -> WikiCopy.historyMaintenance(l10n); "system" -> WikiCopy.historySystem(l10n)
     else -> WikiCopy.historyProposedBy(l10n)
 }
 
@@ -443,7 +445,7 @@ private fun HistoryRow(revision: WikiRevision, next: WikiRevision?, now: Instant
         Text(WikiCopy.revision(revision.revision ?: 0, l10n = l10n), Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), CircleShape)
             .padding(horizontal = 6.dp, vertical = 2.dp), style = WikiType.mono.copy(fontSize = WikiType.meta.fontSize, fontWeight = FontWeight.SemiBold))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(historyWord(revision.authorKind, l10n), style = WikiType.prose.copy(fontWeight = FontWeight.SemiBold))
+            Text(historyWord(revision, l10n, LocalAccounts.current.reader), style = WikiType.prose.copy(fontWeight = FontWeight.SemiBold))
             if (meta.isNotEmpty()) Text(meta, style = WikiType.label, color = WikiPalette.secondary)
         }
     }

@@ -149,7 +149,8 @@ public enum MachinesAndModels {
     /// signed in is no line, as the web's machine card draws it nothing: the machine's own page says so, and
     /// signs it in. `workspaces` are the account's, each on every machine it is attached to.
     public static func attention(runners: [Runner], workspaces: [Agent], memberPools: [ProviderPool],
-                                 ownPools: [ProviderPool], now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> [Attention] {
+                                 ownPools: [ProviderPool], now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en),
+                                 team: Bool = false) -> [Attention] {
         let offline = runners.filter { $0.online != true }.map { runner -> Attention in
             let machine = RunnerPageFormat.displayName(runner)
             return Attention(kind: .offline(runnerID: runner.id), line: offlineLine(machine: machine, l10n: l10n),
@@ -159,12 +160,20 @@ public enum MachinesAndModels {
         }
         let noCli = runners.filter { $0.online == true }.compactMap { runner -> Attention? in
             let key = PublicID.storageKey(runner.id)
+            let inTeam = team || runner.assignedTo != nil
+            if inTeam, runner.assignedTo != nil, !TeamMachines.isReaders(runner) { return nil }
             guard let engines = RunnerAttention.noCliSignedIn(runner, workspaces: workspaces.filter {
                 $0.attachedRunnerIDs.contains { PublicID.storageKey($0) == key }
             }) else { return nil }
             let machine = RunnerPageFormat.displayName(runner)
-            return Attention(kind: .noCliSignedIn(runnerID: runner.id), line: noCliLine(machine: machine, l10n: l10n),
-                             names: [machine], detail: RunnerAttention.noCliSignedInDetail(engines, l10n: l10n))
+            let installed = RunnerAttention.noCliSignedInDetail(engines, l10n: l10n)
+            let names = engines.map(\.displayName)
+            let listed = names.count == 1 ? "\(names[0]) is installed here."
+                : "\(RunnerPageCopy.runnerNamesTwo(first: names.dropLast().joined(separator: ", "), second: names.last ?? "")) are installed here."
+            return Attention(kind: .noCliSignedIn(runnerID: runner.id),
+                             line: inTeam ? "\(machine): you're not signed in here" : noCliLine(machine: machine, l10n: l10n),
+                             names: [machine],
+                             detail: inTeam ? "\(RunnerAttention.teamNotSignedInDetail) \(listed)" : installed)
         }
         // Draining for its update while something of the reader's waits on it: GET /runners sends
         // drainWaiting only then (D3).

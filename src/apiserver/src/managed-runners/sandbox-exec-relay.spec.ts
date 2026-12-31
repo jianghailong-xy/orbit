@@ -123,7 +123,7 @@ async function rig(t: { after(fn: () => unknown): void }, request: ExecRequest, 
   const server = http.createServer();
   const wss = new WS.WebSocketServer(EXEC_WS_OPTIONS);
   server.on('upgrade', (req, socket, head) => {
-    const relay = new ExecRelay(deps, sandbox, request, null, () => undefined, request.op === 'unmount' ? { execId: 'row-1', mountId: MOUNT } : null, null, direct);
+    const relay = new ExecRelay(deps, sandbox, request, null, () => undefined, request.op === 'unmount' ? { execId: 'row-1', mountId: MOUNT, asked: true } : null, null, direct);
     wss.handleUpgrade(req, socket as Duplex, head, (ws) => void relay.start(ws));
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));

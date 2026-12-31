@@ -141,21 +141,22 @@ struct SettingsSheet: View {
     private func destination(_ node: NavNode) -> some View {
         Group {
             switch node {
-            case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)
-            case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)
-            case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)
+            case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamMachinePage()
+            case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamMachinePage()
+            case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID).teamAdminOnly()
             // Inline, as the list is: a page pushed from the list inherits that, but
             // one the sheet opens directly on (the composer's translation tag opens
             // Sessions) would otherwise get a large title drawn over its first row.
             case .settingsPage(let page):     SettingsPageView(page: page).navigationBarTitleDisplayMode(.inline)
-            case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
-            case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
-            case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
+            case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID).teamAdminOnly()
+            case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID).teamMembersOnly()
+            case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID).teamAdminOnly()
             // Storage's Drive card, then that page's Trash row, pushed through `AppModel.push`.
             case .driveSpace:                 DriveSpacePage().navigationBarTitleDisplayMode(.inline)
             case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
             case .workspaceSettings(let workspaceID, let opensAddMachine):
                 SettingsWorkspacePage(workspaceID: workspaceID, opensAddMachine: opensAddMachine)
+                    .teamAdminOnly()
                     .navigationBarTitleDisplayMode(.inline)
             default:                          EmptyView()
             }
@@ -189,9 +190,12 @@ private struct SettingsPageView: View {
         case .accessTokens:   AccessTokensSettingsPage()
         // The Machines & models page's pools half, as the web's Settings nav has Providers; the machines
         // are the list's own Machines group.
-        case .providers:      RunnersListView(rowNavigation: .push, part: .providers)
+        case .providers:      RunnersListView(rowNavigation: .push, part: .providers).teamAdminOnly()
         case .changePassword: ChangePasswordPage()
-        case .modelRouting:   ModelRoutingPage()
+        case .modelRouting:   ModelRoutingPage().teamAdminOnly()
+        case .teamMembers:    TeamSettingsPage(page: .members).navigationTitle(page.title)
+        case .teamVisibility: TeamSettingsPage(page: .visibility).navigationTitle(page.title)
+        case .teamPushing:    TeamSettingsPage(page: .pushing).navigationTitle(page.title)
         }
     }
 }
@@ -218,6 +222,7 @@ struct SettingsHomeView: View {
     @State private var headerScrolledAway = false
     /// The edit-profile card, which the avatar and name open.
     @State private var editingProfile = false
+    @State private var creatingTeam = false
 
     var body: some View {
         Form {
@@ -233,6 +238,7 @@ struct SettingsHomeView: View {
                     let shownRows = SettingsHome.rows(group).filter { row in
                         if row == .storage { return model.drive?.shown == true }
                         if row == .sandboxes { return model.user?.sandboxesAvailable == true }
+                        if group == .team { return model.accounts.team != nil }
                         return true
                     }
                     if !shownRows.isEmpty {
@@ -240,8 +246,12 @@ struct SettingsHomeView: View {
                             ForEach(shownRows, id: \.self) { row in
                                 self.row(row)
                             }
+                            // In a team the drawer's account switcher has it.
+                            if group == .personal, model.accounts.all.count == 1 { createTeamRow }
                         } header: {
-                            if let header = SettingsHome.header(group, l10n: l10n) { SettingsHeader(header) }
+                            if let team = model.accounts.team, group == .team || group == .personal {
+                                SettingsHeader(group == .team ? team.name : "You")
+                            } else if let header = SettingsHome.header(group, l10n: l10n) { SettingsHeader(header) }
                         }
                     }
                 }
@@ -282,6 +292,7 @@ struct SettingsHomeView: View {
         .sheet(isPresented: $editingProfile) {
             ProfileEditSheet(name: model.user?.name ?? "")
         }
+        .sheet(isPresented: $creatingTeam) { AccountSwitcher(page: .create) }
         // Each row's value is its own read, so they are asked for side by side. The Machines group's count
         // and Providers' value are what Needs you holds: the machines, and the pools — a Codex one of the
         // account's own with its people and keys, which say whether it can run.
@@ -388,6 +399,14 @@ struct SettingsHomeView: View {
         }
     }
 
+    private var createTeamRow: some View {
+        Button { creatingTeam = true } label: {
+            Label(l10n.t(OrbitL10n.Settings.teamCreateTitle), systemImage: "person.2")
+                .foregroundStyle(Color.primary)
+        }
+        .accessibilityIdentifier("create-team")
+    }
+
     @ViewBuilder private func row(_ row: SettingsHome.Row) -> some View {
         let label = SettingsRowLabel(row)
         switch row {
@@ -410,7 +429,8 @@ struct SettingsHomeView: View {
                     }
                 } label: { label }
             }
-        case .general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens, .github:
+        case .general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens, .github,
+             .teamMembers, .teamVisibility, .teamPushing:
             if let page = SettingsHome.page(row) {
                 SettingsLink(NavNode.settingsPage(page)) {
                     LabeledContent { if let value = value(of: row) { Text(value) } } label: { label }
@@ -520,7 +540,8 @@ private struct SettingsMachinesSection: View {
         let status = model.managedRunner?.status
         let managedID = model.managedRunner?.display == nil ? nil : status?.runnerId
         let onboarding = runners?.loadState.hasLoaded == true
-            ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners?.runners.count ?? 0)
+            ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners?.runners.count ?? 0,
+                                            status: status, teamRole: model.accounts.team?.role)
             : nil
         Section {
             if let onboarding {
@@ -532,6 +553,9 @@ private struct SettingsMachinesSection: View {
                     model.push(.runnerDetail(runnerID: id))
                 }
             }
+            if let seatsTaken = TeamMachines.seatsTaken(status, role: model.accounts.team?.role) {
+                TeamSeatsTakenNote(text: seatsTaken)
+            }
             ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID)) { r in
                 let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status, l10n: l10n)
                 SettingsLink(NavNode.runnerDetail(runnerID: r.id)) {
@@ -541,10 +565,12 @@ private struct SettingsMachinesSection: View {
                               updateAvailable: managed != nil && ManagedRunnerUpdateLogic.showsDot(status))
                 }
             }
-            Button { addingRunner = true } label: {
-                Label(MachinesAndModels.addMachine(l10n), systemImage: "plus")
+            if model.accounts.manages {
+                Button { addingRunner = true } label: {
+                    Label(MachinesAndModels.addMachine(l10n), systemImage: "plus")
+                }
+                .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
             }
-            .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         } header: {
             HStack(alignment: .firstTextBaseline) {
                 SettingsHeader(MachinesAndModels.machines(l10n))
@@ -582,7 +608,7 @@ private struct SettingsWorkspacesSection: View {
         let runners = model.runners?.runners ?? []
         let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
         let workspaces = SettingsHome.workspacesByRecentUse(model.agents?.items ?? [])
-        let newWorkspaceMachines = model.agents?.newWorkspaceMachines ?? []
+        let newWorkspaceMachines = model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : []
         if !workspaces.isEmpty || !newWorkspaceMachines.isEmpty {
             Section {
                 ForEach(workspaces) { workspace in
@@ -1669,7 +1695,7 @@ struct AccountPoolSettingsPage: View {
                         }
                     }
             } else {
-                AccountPoolPageView(pool: pool, pause: { member, minutes in
+                AccountPoolPageView(pool: pool, pause: !model.accounts.manages ? nil : { member, minutes in
                     await agents.pausePoolMember(pool, member: member, durationMinutes: minutes)
                 }, health: health)
                 .task { await model.runners?.loadHealth() }
@@ -1721,8 +1747,8 @@ struct ProviderDetailSettingsPage: View {
             } else {
                 DeepSeekKeyPageView(key: provider, reading: agents.deepSeekBalances[providerID],
                                     refresh: { await agents.refreshDeepSeekBalance(providerID) },
-                                    edit: agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }),
-                                    delete: {
+                                    edit: model.accounts.manages ? agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }) : nil,
+                                    delete: !model.accounts.manages ? nil : {
                                         if let failure = await agents.deleteKey(providerID) { return failure }
                                         dismiss()
                                         return nil
@@ -1736,7 +1762,7 @@ struct ProviderDetailSettingsPage: View {
 
 /// A Codex pool the account is in as one of its people — a shared pool, or somebody else's own — run from
 /// here: each press goes to the server, and the pool it answers with is the one drawn. Deleting the pool
-/// (its owner) or leaving it (anybody else) closes the page.
+/// (its owner, or a team's admins) or leaving it (anybody else) closes the page.
 struct SharedPoolSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -1745,13 +1771,14 @@ struct SharedPoolSettingsPage: View {
 
     var body: some View {
         if let pools = model.sharedPools, let pool = pools.pool(poolID),
-           let page = CodexPoolPage(own: nil, access: pool) {
+           let page = CodexPoolPage(own: nil, access: pool, teamName: model.accounts.team?.name) {
             CodexPoolPageView(page: page, accountActions: accountActions(pools, pool),
                               accessActions: poolAccessActions(pools, pool),
-                              exit: { await close(pools, pool, delete: page.mine) },
+                              exit: { await close(pools, pool, delete: page.deletes) },
                               pause: { member, minutes in
                                   await pools.pauseMember(pool, member: member, durationMinutes: minutes)
                               },
+                              openMembers: { model.openTeamSettings(.members) },
                               health: model.runners.map(AccountHealthRows.init) ?? AccountHealthRows())
                 .task { await model.runners?.loadHealth() }
                 .task(id: page.pool.members.map(\.pausedUntil)) {

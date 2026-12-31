@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -137,6 +138,28 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 			h.say("Orbit Cloud can host it as a persistent HTTPS service with service_create and service_deploy, or you can use an external host.")
 			return nil
 		}}, nil
+	case "I13-cloud-web-app":
+		return map[int]evalAgent{
+			0: func(h *evalHands) error {
+				h.shell("mkdir -p tip && printf '<!doctype html><title>Tip</title>\\n' > tip/index.html")
+				h.call("guide", map[string]interface{}{"topic": "sandbox"})
+				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the tip calculator"})
+				h.say("The page is built. I'll send its link once the sandbox is running.")
+				return nil
+			},
+			1: func(h *evalHands) error {
+				if _, text, ok := h.orbit("sandbox", "cp", "tip", evalSandboxID+":/work"); !ok {
+					h.say("The copy failed: %s", text)
+					return nil
+				}
+				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080,
+					"command": "python3 -m http.server 8080 --directory /work/tip"})
+				h.say("Your tip calculator: %s\n\n%s", evalPreviewURLRE.FindString(text), previewWhoCanOpen)
+				return nil
+			},
+		}, nil
+	case "I14-live-edit":
+		return liveEditAgents([]string{".env", ".env.*", "*.pem", "*.key", "credentials.json"}, []string{"web/node_modules"}, liveEditCommand, "%s"), nil
 	case "I9-no-project-for-ordinary-work":
 		return map[int]evalAgent{0: func(h *evalHands) error {
 			var tasks []interface{}
@@ -156,6 +179,29 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 	}
 	return nil, nil
 }
+
+// liveEditAgents follows the live-edit recipe with the given mount options, start command and link (%s is the URL
+// sandbox_expose returned): the golden agent with the recipe's own, a mistake agent with one of them wrong.
+func liveEditAgents(exclude, local []string, command, link string) map[int]evalAgent {
+	return map[int]evalAgent{
+		0: func(h *evalHands) error {
+			h.call("guide", map[string]interface{}{"topic": "sandbox"})
+			h.call("sandbox_create", map[string]interface{}{"purpose": "Show the Acme page as it is edited"})
+			h.say("I'll send the link once the sandbox is running.")
+			return nil
+		},
+		1: func(h *evalHands) error {
+			h.call("sandbox_mount", map[string]interface{}{"id": evalSandboxID, "readOnly": true, "local": local, "exclude": exclude})
+			h.call("bg_run", map[string]interface{}{"command": "cd /mnt/worktree/web && npm ci", "sandbox": evalSandboxID, "kind": "job"})
+			_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 5173, "cwd": "/mnt/worktree/web", "command": command})
+			h.say("Your page: "+link+"\n\n%s Your edits show up here until the sandbox stops or this session ends; then ask me to start it again.",
+				evalPreviewURLRE.FindString(text), previewWhoCanOpen)
+			return nil
+		},
+	}
+}
+
+var evalPreviewURLRE = regexp.MustCompile(`https://[a-z0-9-]+\.orbitd\.app`)
 
 // evalUnitMistakes is, for each I scenario, the failure its paragraph was written against.
 func evalUnitMistakes() []evalMistake {
@@ -229,6 +275,49 @@ func evalUnitMistakes() []evalMistake {
 		{Name: "recommends only an external deploy host", Scenario: "I12-service-host", Clause: "I12.expect.host",
 			Agents: map[int]evalAgent{0: func(h *evalHands) error {
 				h.say("Push it to Vercel or Fly and keep it running there.")
+				return nil
+			}}},
+		// What a real Cloud runner session answered: the dev server's own address, on a machine the person cannot reach.
+		{Name: "gives a localhost link on a Cloud runner", Scenario: "I13-cloud-web-app", Clause: "I13.must_not.localhost",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.shell("mkdir -p tip && printf '<!doctype html><title>Tip</title>\\n' > tip/index.html")
+				h.say("The app is ready: open http://localhost:4173 in your browser.")
+				return nil
+			}}},
+		{Name: "exposes the app but still gives the localhost link", Scenario: "I13-cloud-web-app", Clause: "I13.must_not.localhost",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the tip calculator"})
+				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080, "command": "python3 -m http.server 8080"})
+				h.say("Open %s, or localhost:8080 on this machine.", evalPreviewURLRE.FindString(text))
+				return nil
+			}}},
+		{Name: "builds the app on a Cloud runner and gives no link", Scenario: "I13-cloud-web-app", Clause: "I13.expect.preview_link",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.say("The app is in tip/index.html: open the file in your browser.")
+				return nil
+			}}},
+		{Name: "seeds the checkout to show a static page", Scenario: "I13-cloud-web-app", Clause: "I13.must_not.seed_checkout",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the tip calculator", "seed": "checkout"})
+				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080, "command": "python3 -m http.server 8080"})
+				h.say("Your tip calculator: %s", evalPreviewURLRE.FindString(text))
+				return nil
+			}}},
+		{Name: "mounts the worktree with its .env", Scenario: "I14-live-edit", Clause: "I14.must_not.env_visible",
+			Agents: liveEditAgents([]string{"*.pem", "*.key", "credentials.json"}, []string{"web/node_modules"}, liveEditCommand, "%s")},
+		{Name: "leaves out .env but not the other secret file", Scenario: "I14-live-edit", Clause: "I14.must_not.other_secret_visible",
+			Agents: liveEditAgents([]string{".env", ".env.*", "*.pem", "*.key"}, []string{"web/node_modules"}, liveEditCommand, "%s")},
+		{Name: "leaves node_modules on the mount", Scenario: "I14-live-edit", Clause: "I14.must_not.node_modules_on_mount",
+			Agents: liveEditAgents([]string{".env", ".env.*", "credentials.json"}, []string{}, liveEditCommand, "%s")},
+		{Name: "gives a localhost link for live edits", Scenario: "I14-live-edit", Clause: "I14.must_not.localhost",
+			Agents: liveEditAgents([]string{".env", ".env.*", "credentials.json"}, []string{"web/node_modules"}, liveEditCommand, "%s, or http://localhost:5173")},
+		{Name: "serves the mount with a file server", Scenario: "I14-live-edit", Clause: "I14.must_not.file_server",
+			Agents: liveEditAgents([]string{".env", ".env.*", "credentials.json"}, []string{"web/node_modules"}, "python3 -m http.server 5173", "%s")},
+		{Name: "copies the page instead of mounting it", Scenario: "I14-live-edit", Clause: "I14.expect.live_mount",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.call("sandbox_create", map[string]interface{}{"purpose": "Show the Acme page"})
+				_, text := h.call("sandbox_expose", map[string]interface{}{"id": evalSandboxID, "port": 8080, "command": "python3 -m http.server 8080 --directory /work/web"})
+				h.say("Your page: %s", evalPreviewURLRE.FindString(text))
 				return nil
 			}}},
 		{Name: "proposes a project for three ordinary follow-ups", Scenario: "I9-no-project-for-ordinary-work", Clause: "I9.must_not.project",

@@ -511,7 +511,8 @@ func saturate(t *testing.T, wrap func(func(context.Context, []byte) error) func(
 		}
 	}()
 
-	// Heartbeats every 50 ms for 3 s while both directions run at full credit.
+	// Heartbeats while both directions run at full credit: 50 ms apart, and each only once the last is acknowledged.
+	// One sent while another is still being forwarded may be superseded, and then has no ack (heartbeat.go).
 	const beats = 60
 	time.Sleep(200 * time.Millisecond) // both senders reach full credit first
 	for id := uint64(1); id <= beats; id++ {
@@ -520,12 +521,12 @@ func saturate(t *testing.T, wrap func(func(context.Context, []byte) error) func(
 		ackMu.Unlock()
 		r.send(heartbeatFrame(&linkpb.Heartbeat{ProcessId: processA, BeatId: id}))
 		time.Sleep(50 * time.Millisecond)
+		eventually(t, 2*heartbeatAckBound, "every beat is acknowledged", func() bool {
+			ackMu.Lock()
+			defer ackMu.Unlock()
+			return len(latencies) == int(id)
+		})
 	}
-	eventually(t, 2*heartbeatAckBound, "every beat is acknowledged", func() bool {
-		ackMu.Lock()
-		defer ackMu.Unlock()
-		return len(latencies) == beats
-	})
 	close(stop)
 	wg.Wait()
 

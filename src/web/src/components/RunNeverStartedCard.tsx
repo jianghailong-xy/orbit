@@ -25,6 +25,8 @@ import { formatResetTime } from '../lib/providerPools';
 import { ENGINE_CLI_NAME } from '../lib/runnerEngines';
 import { sessionRetryPending, sessionRunStateOf, type SessionStateSource } from '../lib/sessionState';
 import { sourceRefusalWhy } from '../lib/sourceRefusal';
+import { isMe } from '../lib/teamAccount';
+import { noLoginHold } from '../lib/teamMachines';
 import { FailureCardFrame, type FailureCardFacts, type FailureCardPresses } from './FailureCardFrame';
 import { antigravityRepair } from './Transcript';
 import { t as englishT, type createTranslator, type UiLanguage, type PlainMessageKey } from '@orbit/shared';
@@ -65,6 +67,7 @@ export type NeverStartedCause =
   | 'ENGINE_NOT_INSTALLED'
   | 'ENGINE_UNSUPPORTED'
   | 'ENGINE_SIGNED_OUT'
+  | 'NO_LOGIN_HERE'
   | 'RUNNER_OFFLINE'
   | 'WORK_DIR'
   | 'PROJECT_CONFIG_REFUSED'
@@ -129,6 +132,8 @@ function applies(
 /** A session row as this card reads it. Only what the two cause sets need. */
 export interface NeverStartedSession extends SessionStateSource {
   taskId?: string | null;
+  /** Who asked for it, in a team. */
+  requestedById?: string | null;
   /** Turns this run completed — the "0 turns" in the card's foot, and the gate on the one cause
    *  that is read off nothing but silence. */
   numTurns?: number | null;
@@ -395,6 +400,20 @@ function machineCause(input: NeverStartedInput, error: string, t: TranslateFn, l
   // Before anything read by pattern: the region refusal is the only cause here with a code of its
   // own, and the machine's name in its sentence could hold any of the words the tests below look for.
   if (isClaudeRegionError(error)) return regionUnsupported(input, error, machine, t, locale);
+  // A team's session that waits for a sign-in of the one who asked for it: the server's words, and for them alone the way there.
+  const noLogin = noLoginHold(error, t);
+  if (noLogin) {
+    return {
+      cause: 'NO_LOGIN_HERE',
+      subject: null,
+      detail: null,
+      why: t('sessions.noLoginHereTitle'),
+      body: noLogin.text,
+      next: null,
+      actions: noLogin.signInHelps && isMe(session.requestedById) ? ['open-runner'] : [],
+      foot: machineCopy(t).waitingFoot,
+    };
+  }
   // Also before the patterns, for the path it quotes. Orbit refused on purpose: no engine died, and the same message
   // is refused the same way until the checkout or the mode changes, so sending it again is not offered.
   const refusedConfig = projectConfigRefused(error);
@@ -655,6 +674,7 @@ function NeverStartedCard({ never, actions }: { never: NeverStartedFacts; action
     'retry-clone': actions.retryClone,
   };
   const drawable = never.actions.filter((id) => handlers[id]);
+  const titled = never.cause === 'NO_LOGIN_HERE';
   const primary = drawable[0];
   const helpError = never.cause === 'RUNNER_UPGRADE' ? 'runner.outdated'
     : never.cause === 'RUNNER_OFFLINE' ? 'runner.offline'
@@ -665,10 +685,10 @@ function NeverStartedCard({ never, actions }: { never: NeverStartedFacts; action
     <div className="chat-authfix" data-run-never-started={never.cause} data-help-error={helpError}>
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
-        <div className="chat-authfix-title">{t('projects.runnerNeverTitle')}</div>
+        <div className="chat-authfix-title">{titled ? never.why : t('projects.runnerNeverTitle')}</div>
         <span className="criteria-provenance prov-neutral">{t('projects.projectFromOrbit')}</span>
       </div>
-      <div className="chat-authfix-desc run-never-started-why">{never.why}</div>
+      {!titled && <div className="chat-authfix-desc run-never-started-why">{never.why}</div>}
       {never.body ? (
         <div className="chat-authfix-desc">
           {never.body}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WORKTREE_OPERATION_STALE_MS } from '../common/session-inbox-fence';
+import { derivedUuid } from '../projects/project-dispatch-identity';
 import { turnStateFilter } from '../sessions/session-turn-state';
 import { RealtimeService } from './realtime.service';
 
@@ -9,9 +10,13 @@ const SESSION_ID = '22222222-2222-4222-8222-222222222222';
 const OLD_OWNER = '33333333-3333-4333-8333-333333333333';
 const NEW_OWNER = '44444444-4444-4444-8444-444444444444';
 const OPERATION_ID = '55555555-5555-4555-8555-555555555555';
+/** A merge the process has claimed and not looked at the hold for yet: its own, like one under its own id. */
+const unlooked = (owner: string) => derivedUuid(`merge-claim-unlooked:${owner}`);
 
-function service(prisma: unknown) {
-  return new RealtimeService(prisma as never, {} as never);
+function service(prisma: { $queryRaw?: () => Promise<unknown[]> } & Record<string, unknown>) {
+  // The runner takes the session's work (runners/added-runner.ts sessionsWorkedFor, a tagged template); the checkpoint is the case's.
+  const $queryRaw = async (query: unknown) => (Array.isArray(query) ? [{ id: SESSION_ID }] : prisma.$queryRaw!());
+  return new RealtimeService({ ...prisma, $queryRaw } as never, {} as never);
 }
 
 test('a terminal merge is claimed by the heartbeat owner with an operation CAS', async () => {
@@ -66,7 +71,7 @@ test('a terminal merge is claimed by the heartbeat owner with an operation CAS',
         branch: { not: null },
         AND: [
           {
-            OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: NEW_OWNER }],
+            OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: { in: [NEW_OWNER, unlooked(NEW_OWNER)] } }],
           },
           {
             OR: [
@@ -86,10 +91,12 @@ test('a terminal merge is claimed by the heartbeat owner with an operation CAS',
         mergeTarget: true,
         mergeTargets: true,
         mergeRequestedBy: true,
+        mergeRequestedAt: true,
         mergeRecovery: true,
         mergeRecoveryAction: true,
         mergeOperationId: true,
         mergeOperationOwner: true,
+        mergePinnedSha: true,
         finishedAt: true,
         // `[K6]` §7: enough to ask whether this task has an accepted checkpoint, so the command
         // can carry the commit the runner is allowed to merge.
@@ -108,7 +115,7 @@ test('a terminal merge is claimed by the heartbeat owner with an operation CAS',
         assignedRunnerId: RUNNER_ID,
         mergeStatus: 'pending',
         mergeOperationId: OPERATION_ID,
-        OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: NEW_OWNER }],
+        OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: NEW_OWNER }, { mergeOperationOwner: unlooked(NEW_OWNER) }],
         finishedAt: { not: null },
       },
       data: { mergeOperationOwner: NEW_OWNER, mergeRequestedAt: restampedAt },
@@ -238,7 +245,7 @@ test('merge claim redelivers only to the same owner and loses cleanly to another
           assignedRunnerId: RUNNER_ID,
           mergeStatus: 'pending',
           mergeOperationId: OPERATION_ID,
-          OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: OLD_OWNER }],
+          OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: OLD_OWNER }, { mergeOperationOwner: unlooked(OLD_OWNER) }],
           finishedAt: null,
           inboxLeaseOwner: OLD_OWNER,
         },
@@ -334,7 +341,7 @@ test('commit claim repeats every idle and process-owner guard in its CAS', async
           },
         ],
       },
-      select: { id: true, branch: true, commitOperationId: true, finishedAt: true },
+      select: { id: true, branch: true, commitOperationId: true, commitOperationOwner: true, finishedAt: true },
     },
   ]);
   const restampedAt = (writes[0] as { data: { commitRequestedAt: Date } }).data.commitRequestedAt;
@@ -485,14 +492,14 @@ test('abandoned foreign-owner operations are failed over; live and unclaimed one
   // still deliverable — and only a *foreign* owner is provably a dead process: this
   // heartbeat's leaseOwner is the runner's one live process and redelivery keeps
   // restamping its own claims fresh.
-  for (const [write, kind] of [
-    [merge, 'merge'],
-    [commit, 'commit'],
+  for (const [write, kind, own] of [
+    [merge, 'merge', { in: [NEW_OWNER, unlooked(NEW_OWNER)] }],
+    [commit, 'commit', NEW_OWNER],
   ] as const) {
     assert.equal(write.where.assignedRunnerId, RUNNER_ID);
     assert.equal(write.where[`${kind}Status`], 'pending');
     assert.deepEqual(write.where[`${kind}OperationOwner`], { not: null });
-    assert.deepEqual(write.where.NOT, { [`${kind}OperationOwner`]: NEW_OWNER });
+    assert.deepEqual(write.where.NOT, { [`${kind}OperationOwner`]: own });
     const cutoff = (write.where[`${kind}RequestedAt`] as { lt: Date }).lt.getTime();
     assert.ok(cutoff >= before && cutoff <= after, 'staleness cutoff must be the stale window');
     assert.equal(write.data[`${kind}Status`], 'error');

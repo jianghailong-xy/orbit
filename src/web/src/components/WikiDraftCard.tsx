@@ -48,6 +48,7 @@ import {
 import { Tooltip } from './ui/Tooltip';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * What drawing a card needs of the place it is drawn in: the panel beside the wiki, or the full session page of the
@@ -148,7 +149,7 @@ export function WikiDraftCard({ draftId }: { draftId: string }) {
 function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: WikiDraftCardHost }) {
   useLocale();
   const qc = useQueryClient();
-  const look = wikiChatCardLook(view);
+  const look = wikiChatCardLook(view, undefined, useDecidedBy());
   const face = wikiChatCardFace(view);
   // An open plan card whose change carries its draft is a compact card (board wiki-plan-change-diff 02 ②): its counts,
   // a change map and two lines of Why, the whole of it opening Preview in wiki, where the outline and its Rewrites are.

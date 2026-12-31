@@ -87,7 +87,9 @@ export function servicesClaimFields(gate: Pick<ManagedRunnerServicesGate, 'enabl
 }
 
 /** The account's own switch (Settings → Services, `servicesEnabled`): on unless its owner turned it off. */
-export function accountServicesEnabled(account: { preferences: unknown } | null): boolean {
-  const prefs = (account?.preferences ?? {}) as { servicesEnabled?: unknown };
+export function accountServicesEnabled(
+  account: { preferences: unknown; user?: { preferences: unknown } | null } | null,
+): boolean {
+  const prefs = ((account?.user ?? account)?.preferences ?? {}) as { servicesEnabled?: unknown };
   return prefs.servicesEnabled !== false;
 }

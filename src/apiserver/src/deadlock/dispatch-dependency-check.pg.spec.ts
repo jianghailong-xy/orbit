@@ -124,7 +124,9 @@ test('a task\'s prerequisites are checked at COMMIT, and an edge write leaves th
 
       // Nothing stops the edge: it commits straight through.
       await mutation.query('BEGIN');
-      await mutation.query(LOCK_OWNER_GRAPH, [ids.ownerId]);
+      for (const lock of LOCK_OWNER_GRAPH) {
+        assert.equal((await mutation.query(lock, [ids.ownerId])).rowCount, 1, `nothing to lock: ${lock}`);
+      }
       await mutation.query(INSERT_EDGE, [ids.dependentTaskId, ids.openTaskId]);
       await mutation.query('COMMIT');
 

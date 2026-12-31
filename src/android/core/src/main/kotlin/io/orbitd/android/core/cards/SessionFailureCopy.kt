@@ -30,6 +30,7 @@ object SessionFailureCopy {
         LIMIT_REACHED("Limit reached", Tone.GREY, MarkIcon.CLOCK, Sessions.failureMarkLimitReached),
         PROVIDER_UNAVAILABLE("Provider unavailable", Tone.GREY, MarkIcon.CLOCK, Sessions.failureMarkProviderUnavailable),
         SIGN_IN_NEEDED("Sign-in needed", Tone.AMBER, MarkIcon.HAND, Sessions.failureMarkSignInNeeded),
+        ACCOUNT_NEEDS_ACTION("Account needs action", Tone.AMBER, MarkIcon.HAND, Sessions.failureMarkAccountNeedsAction),
         SETUP_NEEDED("Setup needed", Tone.AMBER, MarkIcon.HAND, Sessions.failureMarkSetupNeeded),
         MESSAGE_REFUSED("Message refused", Tone.AMBER, MarkIcon.HAND, Sessions.failureMarkMessageRefused),
         CHECK_FAILED("Check failed", Tone.RED, MarkIcon.X, Sessions.failureMarkCheckFailed),
@@ -54,7 +55,9 @@ object SessionFailureCopy {
     fun knownClass(value: String?): String? = value?.takeIf { CLASS_MARKS.containsKey(it) }
 
     /** The mark of a failure's class, or null when the plain red Failed stays: no class, an unknown one, an older server. */
-    fun markOf(cls: String?): Mark? = knownClass(cls)?.let(CLASS_MARKS::get)
+    fun markOf(cls: String?, code: String? = null): Mark? =
+        // Signed in, but the account itself needs something (a top-up, a payment method): signing in again fixes nothing.
+        if (cls == "AUTH" && code == "ACCOUNT_ACTION_REQUIRED") Mark.ACCOUNT_NEEDS_ACTION else knownClass(cls)?.let(CLASS_MARKS::get)
 
     /** A card action, by the label the golden table gives it (shared SESSION_FAILURE_ACTION_LABELS). `{model}` is the
      * composer's next model. */
@@ -69,6 +72,8 @@ object SessionFailureCopy {
         SWITCH_ACCOUNT_OR_MODEL("Switch account or model", Sessions.failureActionSwitchAccountOrModel),
         RETRY_ON_MODEL("Retry on {model}", Sessions.failureActionRetryOnModel),
         OPEN_MACHINES_AND_MODELS("Open Machines & models", Sessions.failureActionOpenMachinesAndModels),
+        /** The key's own page, which shows its account's balance. */
+        VIEW_KEY_AND_BALANCE("View key and balance", Sessions.failureActionViewKeyAndBalance),
         OPEN_THE_RUNNER("Open the runner", Sessions.failureActionOpenTheRunner),
         START_IT_AGAIN("Start it again", Sessions.failureActionStartItAgain),
         EDIT_MESSAGE("Edit message", Sessions.failureActionEditMessage),
@@ -118,6 +123,8 @@ object SessionFailureCopy {
         val resets: String? = null,
         /** AUTH: it runs on a configured key, which is fixed in the provider's account rather than by signing in. */
         val apiKey: Boolean = false,
+        /** AUTH: that key's page shows its account's balance (a DeepSeek key of the reader's own). */
+        val keyBalance: Boolean = false,
         /** POLICY_GATE: the line the run starts from. */
         val branch: String? = null,
     )
@@ -185,6 +192,12 @@ object SessionFailureCopy {
     private fun firstLine(text: String?): String? =
         text?.split('\n')?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
 
+    private val REQUEST_ID = Regex("""\s*\(request_id: [^()]*\)\.?$""")
+
+    /** The provider's words as a sentence quotes them: without the request id, which Show details keeps, or the full stop. */
+    private fun quotedSaid(said: String?): String? =
+        firstLine(said)?.replace(REQUEST_ID, "")?.removeSuffix(".")?.takeIf { it.isNotEmpty() }
+
     /** The branch a full ref names; a ref outside `refs/heads/` comes back whole (shared branchName). */
     private fun branchName(ref: String?): String? = ref?.removePrefix("refs/heads/")?.takeIf { it.isNotEmpty() }
 
@@ -248,14 +261,15 @@ object SessionFailureCopy {
                 l10n.t(Sessions.failureUnavailableBody, mapOf("provider" to provider)),
                 Tone.GREY, listOf(Action.AUTO_RETRY, Action.RETRY_ON_MODEL), autoRetryNote = if (armed) retrySentence else null)
             "AUTH" -> {
-                val actions = or(Action.OPEN_MACHINES_AND_MODELS, Action.TRY_AGAIN)
+                val actions = or(if (code == "ACCOUNT_ACTION_REQUIRED" && input.keyBalance) Action.VIEW_KEY_AND_BALANCE
+                    else Action.OPEN_MACHINES_AND_MODELS, Action.TRY_AGAIN)
                 if (code == "CREDENTIAL_REFUSED" && !input.apiKey) {
                     val named = input.engine?.takeIf { it.isNotEmpty() }
                     Card(l10n.t(Sessions.failureAuthSignInTitle, mapOf("engine" to (named ?: l10n.t(Sessions.failureDefaultEngineLower)))),
                         l10n.t(Sessions.failureAuthSignInBody, mapOf("machine" to machine, "engine" to (named ?: l10n.t(Sessions.failureDefaultEngineShort)))) + retry,
                         Tone.AMBER, actions)
                 } else {
-                    val said = firstLine(input.reason?.said)?.removeSuffix(".")
+                    val said = quotedSaid(input.reason?.said)
                     val saidPart = said?.let { l10n.t(Sessions.failureAuthAccountSaid, mapOf("provider" to provider, "said" to it)) + " " } ?: ""
                     Card(l10n.t(Sessions.failureAuthAccountTitle, mapOf("provider" to provider)),
                         saidPart + l10n.t(Sessions.failureAuthAccountFix, mapOf("provider" to providerShort)) + retry,

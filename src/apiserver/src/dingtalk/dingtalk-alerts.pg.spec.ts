@@ -134,11 +134,18 @@ test('DingTalk: alerts reach only the bound owner, once switched on, and only th
     assert.ok(chat.sent()[0].endsWith(`/sessions/${uuidToBase62(s)})`));
     assert.equal(chat.sent().length, 1);
 
+    // Orbit hidden: an alert without a link. Of another session, since one may notify once a minute.
+    await switches(alice, { showOrbit: false });
+    await notify(await working('Weekly import'), 'It needs a look too');
+    await until('the alert without a link', () => chat.sent().length === 2);
+    assert.equal(chat.sent()[1], '**Weekly import**\n\nIt needs a look too');
+    await switches(alice, { showOrbit: true });
+
     // The one who was the owner before gets nothing that was meant for them.
     await sql.query(`UPDATE dingtalk_app SET owner_staff_id = 'staff-new' WHERE id = $1`, [alice.appId]);
     await notify(await working('For another'), 'For the new owner');
-    await until('the next alert', () => chat.sent().length === 2);
-    assert.deepEqual(fake.requestsTo(SEND_TO_USERS_PATH)[1].body.userIds, ['staff-new']);
+    await until('the next alert', () => chat.sent().length === 3);
+    assert.deepEqual(fake.requestsTo(SEND_TO_USERS_PATH)[2].body.userIds, ['staff-new']);
     // Nobody bound: nobody to tell.
     await sql.query('UPDATE dingtalk_app SET owner_staff_id = NULL WHERE id = $1', [alice.appId]);
     await notify(await working('For no one'), 'For nobody');
