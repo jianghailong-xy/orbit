@@ -56,7 +56,8 @@ export const SESSION_FAILURE_CODE_CLASSES = {
   REASON_MISSING: 'HARNESS',
   /** The engine CLI is not installed and could not be. */
   ENGINE_NOT_INSTALLED: 'SETUP',
-  /** The runner has no driver for the session's engine: it must be updated. */
+  /** The runner has no driver for the session's engine, or reports a finished check without its exit code: it must be
+   *  updated. */
   RUNNER_TOO_OLD: 'SETUP',
   /** The directory the engine has to start in cannot be used (a Drive chat's mount gone, or a checkout whose `.agents`
    *  configuration Orbit does not start Antigravity on). */

@@ -48,6 +48,7 @@ beforeEach(() => {
     if (path === '/admin/user-feedback/f1') {
       return detail;
     }
+    if (path === '/admin/user-feedback/f4') return { ...detail, ...listed[2], updates: [] };
     if (path === '/admin/user-feedback/f3') return { ...detail, ...listed[1], updates: [] };
     if (path === '/admin/user-feedback/f1/updates') {
       const { status = null, note = null } = opts!.body as { status?: 'planned'; note?: string };
@@ -175,6 +176,38 @@ describe('Admin → User feedback', () => {
     expect(container.querySelector('textarea')!.value).toBe('');
     await press(container.querySelector('a[href="/admin/user-feedback/f1"]'));
     expect(container.querySelector('textarea')!.value).toBe('Half a sentence');
+  });
+
+  const key = (name: string, on: Element = document.body) => on.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+
+  it('steps through the reports with Up and Down, across the groups, and stops at the ends', async () => {
+    window.innerWidth = WIDE;
+    Element.prototype.scrollIntoView = vi.fn();
+    listed = [...listed, { ...listed[1], id: 'f4', title: 'Export to PDF', status: 'declined' }];
+    await open('/admin/user-feedback/f1');
+    const arrow = async (...names: string[]) => { await act(async () => names.forEach((name) => key(name))); await settle(); return where(); };
+    expect(await arrow('ArrowDown')).toBe('/admin/user-feedback/f3');
+    expect(document.activeElement?.getAttribute('href')).toBe('/admin/user-feedback/f3');
+    expect(await arrow('ArrowUp', 'ArrowUp')).toBe('/admin/user-feedback/f1');
+    // Two presses before the page has drawn are two steps.
+    expect(await arrow('ArrowDown', 'ArrowDown')).toBe('/admin/user-feedback/f4');
+    expect(await arrow('ArrowDown')).toBe('/admin/user-feedback/f4');
+  });
+
+  it('leaves Up and Down to the reply box and the status menu, and to a narrow window', async () => {
+    window.innerWidth = WIDE;
+    await open('/admin/user-feedback/f1');
+    await act(async () => { key('ArrowDown', container.querySelector('textarea')!); });
+    await act(async () => { key('ArrowDown', container.querySelector('[role="combobox"]')!); });
+    await settle();
+    expect(where()).toBe('/admin/user-feedback/f1');
+    await act(async () => root.unmount());
+    container.remove();
+    window.innerWidth = NARROW;
+    await open('/admin/user-feedback');
+    await act(async () => { key('ArrowDown'); });
+    await settle();
+    expect(where()).toBe('/admin/user-feedback');
   });
 
   it('shows one of the two at a time in a narrow window', async () => {

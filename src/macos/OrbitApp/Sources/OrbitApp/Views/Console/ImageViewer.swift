@@ -1667,7 +1667,16 @@ final class FullScreenCoverHold {
 
     func begin() {
         release?.cancel()
+        release = nil
         holding = true
+    }
+
+    /// Holds just long enough for the split to settle after it turned or was replaced by another. A cover
+    /// that is up keeps its own hold, which lasts until it is dismissed.
+    func holdBriefly() {
+        guard !holding || release != nil else { return }
+        begin()
+        end()
     }
 
     /// Keeps holding a moment past the dismissal: the split settles its columns after the cover's

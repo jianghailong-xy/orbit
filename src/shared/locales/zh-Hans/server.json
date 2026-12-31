@@ -392,7 +392,6 @@
   "feishuDirectNotLinked": "此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。",
   "feishuDirectNoWorkspace": "你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。",
   "feishuDirectStarted": "已启动 · {title}",
-  "feishuDirectStartedOn": "已启动 · {title}\n使用 {runsOn}",
   "feishuOthersFailed": "本次运行失败。",
   "feishuOthersRetrying": "本次运行遇到问题，将于{retrying}自动重试。",
   "failureRetryMinutes": "约 {minutes} 分钟后",

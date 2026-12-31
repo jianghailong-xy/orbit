@@ -56,11 +56,11 @@ setInterval(() => {
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-async function until(condition: () => boolean, what: string, within = 15_000, left: () => string = () => ''): Promise<void> {
+async function until(condition: () => boolean, what: string, within = 15_000, left: () => string | Promise<string> = () => ''): Promise<void> {
   for (const deadline = Date.now() + within; Date.now() < deadline; await sleep(20)) {
     if (condition()) return;
   }
-  assert.fail(`${what}: not within ${within} ms${left()}`);
+  assert.fail(`${what}: not within ${within} ms${await left()}`);
 }
 
 // ── The clients ────────────────────────────────────────────────────────────────────────────────
@@ -251,9 +251,18 @@ function storeCases(leg: Leg, filesDir: string, scratch: string) {
     /**
      * What a wait that ran out adds. A client that left shows as CLOSE_WAIT until the server closes its end: a file open with
      * no such connection is a leak, one with it is a client the server has not let go. An ESTABLISHED connection with nothing
-     * to send is one of this spec's own calls, kept alive.
+     * to send is one of this spec's own calls, kept alive. How long a request takes right after tells a server that was too
+     * busy to close anything.
      */
-    const stillHeld = (server: ScrubbedApiserver) => () => `\nopen files:\n${openFiles(server).join('\n')}\nclient connections:\n${clientConnections(server).join('\n') || 'none'}`;
+    const stillHeld = (server: ScrubbedApiserver) => async () => {
+      const held = `\nopen files:\n${openFiles(server).join('\n')}\nclient connections:\n${clientConnections(server).join('\n') || 'none'}`;
+      const asked = Date.now();
+      const answer = await Promise.race([
+        call(server, 'GET', '/api/auth/setup-status').then(({ status }) => `answered ${status}`, (error: Error) => `failed (${error.message})`),
+        sleep(5_000, 'still had no answer'),
+      ]);
+      return `${held}\na request made then ${answer} after ${Date.now() - asked} ms`;
+    };
 
     /** After a case's clients have left: collected, still serving, and holding nothing of theirs. */
     async function settled(server: ScrubbedApiserver, connectionsBefore: number): Promise<void> {

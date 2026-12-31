@@ -1561,14 +1561,16 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       scheduleCards?: boolean;
       /** Who the stream is for, asked for each event, when they do not see all of the account's work. */
       viewer?: () => Promise<WorkViewer>;
-      /** The person the stream is for, when `userId` is a team they act in: their own `preferences.changed` is sent
-       *  too, and nothing else of their personal account's (docs/team-design.md §8.2). */
+      /** The person the stream is for, when `userId` is a team they act in: their own `preferences.changed` and
+       *  `feedback.updates_changed` are sent too, and nothing else of their personal account's (docs/team-design.md §8.2). */
       personId?: string;
     } = {},
   ): Observable<ControlEvent> {
     const { viewer, personId } = options;
     const ofPerson = (m: HubMessage) =>
-      personId !== undefined && m.event.type === RunEventType.PREFERENCES_CHANGED && m.runId === `${RealtimeService.USER_SCOPE}${personId}`;
+      personId !== undefined
+      && (m.event.type === RunEventType.PREFERENCES_CHANGED || m.event.type === RunEventType.FEEDBACK_UPDATES_CHANGED)
+      && m.runId === `${RealtimeService.USER_SCOPE}${personId}`;
     const events$ = this.hub.asObservable().pipe(
       filter((m) => controlTypeFor(m.event.type) !== null),
       // `drive.changed` only for a stream that declared it (`?hints=drive_changed`), for the same reason.

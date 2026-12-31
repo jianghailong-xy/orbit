@@ -160,8 +160,8 @@ Details the rules leave open, as built in S2:
   nothing is created or sent and the bot says so in the chat. It is not held as the App's opening is: the hold and its Retry are
   only visible in Orbit, and the owner is in DingTalk.
 - The answer of rule 2 says to quote one of the bot's replies, not a message of one's own.
-- A session that starts is said at once, with the key or pool and the model it runs on (changed 2026-12-30 at the owner's request: a run
-  that took minutes to fail looked like a bot that was broken). It goes through the send API, so a quote of it continues the session.
+- A session that starts is said at once (changed 2026-12-30 at the owner's request: a run that took minutes to fail looked like a bot
+  that was broken), without what it runs on (changed 2026-12-31 at the owner's request). It goes through the send API, so a quote of it continues the session.
   A message that continues a session is not confirmed; the finished turn's reply is the answer (§6).
 
 So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it starts a new one. Feishu starts
@@ -234,6 +234,10 @@ asks for a quote. The name is the session's title unless given, cut to what Ding
 - **Whether the bot is in it** is tried, not assumed: it posts what the group follows. Refused, the group is off as `BOT_PENDING`, the session
   stays in the direct chat, and the first message in the group from someone allowed switches it on.
 - A session with a group that is on or waiting gets no second one.
+- **In the owner's own words** (2026-12-31): asked for a group in the direct chat, the session's agent calls `chat_group_create`
+  (`POST /runner/chat-group`), which makes it the same way. The message is found from the running turn (`dingtalk_inbound_event.turn_id`, or the
+  session it started) and must be the owner's, in the direct chat; any other turn is refused `CHAT_GROUP_NOT_ASKED`
+  (docs/feishu-bot-design.md §8.5). The outcome is claimed on that same row, so one message makes one group however often the tool is called.
 
 Not tried on a real organization yet: whether this app's bot can be in a template.
 

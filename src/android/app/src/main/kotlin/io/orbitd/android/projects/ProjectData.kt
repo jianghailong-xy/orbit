@@ -167,6 +167,10 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     suspend fun attachmentBytes(attachmentId: String): ByteArray = auth.request(handle, ApiRequest(listOf("attachments", attachmentId), maxResponseBytes = 25L * 1024 * 1024)).body
     /** A landing step's evidence file as a stored picture with its stored name; null when the stored file is not an image. */
     internal suspend fun evidencePicture(attachmentId: String): LandingEvidencePicture? = readLandingEvidence(auth, handle, attachmentId)
+    /** One page of what a landing's shell check printed (`GET /sessions/:id/landing/log`). */
+    suspend fun landingLog(sessionId: String, jobId: String, cursor: String?): LandingLogPage =
+        Wire.decode(auth.request(handle, ApiRequest(listOf("sessions", sessionId, "landing", "log"),
+            query = listOfNotNull("jobId" to jobId, cursor?.let { "cursor" to it }))).body, LandingLogPage.serializer())
     suspend fun updateIntegration(id: String, body: JsonObject, revision: String) = send(revision, listOf("projects", id, "integration"), HttpMethod.PATCH, body)
     suspend fun pause(id: String, paused: Boolean, revision: String) = send(revision, listOf("projects", id, if (paused) "pause" else "resume"))
     /** One answer to a crossing, from its row's second press: the crossing key travels with it, so an answer given on a list that

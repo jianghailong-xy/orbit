@@ -112,6 +112,36 @@ final class LandingCandidateReceiptShotsTests: XCTestCase {
         }
     }
 
+    /// A pressed shell check: its command over its output, held at the newest line.
+    func testOpenedShellStep() throws {
+        let esc = "\u{1B}["
+        let suites = (1...24).map { n in
+            "\(esc)32m✓\(esc)0m src/\(["api", "web", "shared"][n % 3])/suite\(n).test.ts \(esc)2m(\(n + 3) tests)\(esc)0m"
+        }
+        let head = ["\(esc)1m==> Linux checks\(esc)0m", "\(esc)36m[local-ci]\(esc)0m starting postgres and the api server"]
+        let long = "\(esc)33mwarning\(esc)0m the build cache at /home/runner/_work/orbit/node_modules/.cache/turbo is older than "
+            + "the lockfile, so every package is built again"
+        let running = head + suites + [long, "progress 1%", "progress 2%", "progress 3%",
+                                       "\(esc)36m[local-ci]\(esc)0m running the web suite, newest line"]
+        let failed = head + suites + [long, "\(esc)31mFAIL\(esc)0m src/web/src/copyLanguage.test.ts > counts the literals",
+                                      "AssertionError: expected 3 to be 2", "1 failed, 24 passed, newest line"]
+        let cases: [(String, LandingPlanStepStatus, Int?, [String])] = [
+            ("step-open-running", .running, nil, running), ("step-open-failed", .failed, 1, failed)
+        ]
+        for (name, status, exitCode, lines) in cases {
+            let step = ProjectLandingPlanStep(
+                id: name, name: "Linux checks", why: "The change touches the web client and the server.",
+                spec: LandingPlanStepSpec(command: "scripts/local-ci.sh"), status: status, integrationJobId: "job",
+                exitCode: exitCode, startedAt: "2026-12-14T08:00:00Z")
+            let row = LandingStepOpener(step: step, landingSessionId: "session", open: true,
+                                        initialOutput: LandingStepOutput(lines: lines)) {
+                Text(step.name).font(.orbitSubtext.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            }
+            try capture(row, named: name)
+        }
+    }
+
     private func agentFirstFrames() -> [(String, ProjectLandingCandidate)] {
         func step(_ id: String, _ name: String, _ status: LandingPlanStepStatus, kind: LandingPlanStepKind = .shell,
                   summary: String? = nil, baseline: LandingStepBaseline? = nil) -> ProjectLandingPlanStep {

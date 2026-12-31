@@ -291,8 +291,11 @@ export class DingTalkGroupService {
    * Make the group and answer what became of it. DingTalk makes a second one when asked twice, so the message is first given
    * the answer that nobody knows: handled again after this process died, it says that and asks for nothing. The group is off
    * until the bot is known to be in it, which a line it takes shows, or else the first message from there (`plan`).
+   * `message` is the owner's `/group`, or the one whose turn's agent asks for the group (runner-api/session-chat-group.service.ts).
    */
-  async make(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string): Promise<string | null> {
+  async make(
+    app: DingTalkDirectApp, message: Pick<DingTalkDirectMessage, 'id' | 'msgId' | 'staffId'>, sessionId: string, asked: string | undefined,
+  ): Promise<string | null> {
     const { made, gone, madeWithoutBot, notMade, permission, unsure } = DINGTALK_MAKE_GROUP_REPLIES;
     const [session, row] = await Promise.all([
       this.prisma.session.findFirst({
@@ -303,7 +306,7 @@ export class DingTalkGroupService {
     if (!session) return gone;
     const clientSecret = row && readableSecret(row.clientSecretEnc);
     if (!row || !clientSecret) return notMade('The saved Client Secret can no longer be decrypted');
-    const words = (NEW_GROUP.exec(message.text!)?.[1] ?? session.title).replace(/\s+/g, ' ').trim() || 'Follow-up';
+    const words = (asked ?? session.title).replace(/\s+/g, ' ').trim() || 'Follow-up';
     const name = [...words].slice(0, row.groupTemplateId === null ? GROUP_NAME_MAX : TEMPLATE_GROUP_NAME_MAX).join('').trim();
 
     const claimed = await this.prisma.$executeRaw`
