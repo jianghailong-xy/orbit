@@ -185,8 +185,8 @@ cores.
 those stopped by the limit start again by themselves, once there is an hour left for all of them together. One that a
 person, an agent or a crash stopped stays stopped.
 
-The homepage used to say only that at the limit "new cloud runs wait for you". It now also says that running sandboxes
-and hosted services stop after a warning, and which keep their files (§8).
+The homepage still says only that at the limit "new cloud runs wait for you". The text that running sandboxes and
+hosted services stop after a warning, and which keep their files, goes back in when limits are enforced (§9, step 2).
 
 ## 6. The prepaid balance
 
