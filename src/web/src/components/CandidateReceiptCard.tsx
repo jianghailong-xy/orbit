@@ -1,5 +1,5 @@
 import { HelpForError } from './help/HelpLearnMore';
-import { Fragment, useEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircleFilled,
@@ -102,26 +102,49 @@ function declineReasonWords(candidate: ProjectLandingCandidateDto, t: TranslateF
     ? t('projects.landingReviewDeclineReason', { reason: chosen, note: reason.slice(recorded.length + 2) }) : reason;
 }
 
+type StepStatus = ProjectLandingPlanStepDto['status'];
+
+/** One check with the files it attached. */
 export interface EvidenceThumbnailItem {
-  /** Every file of one step whose entries carry this same text: they draw as one card. */
+  /** Tells this check from the card's others. */
+  id: string;
   fileIds: readonly string[];
+  /** The check's own mark, and which rows come first. */
+  status: StepStatus;
+  /** The check's name; without one the total takes its place. */
+  name?: string | null;
   caption?: string | null;
-  failed?: boolean;
-  /** What each of `fileIds` shows, in the uploader's words; said instead of its stored name. */
+  /** What the viewer says of the check when its row says nothing. */
+  viewerCaption?: string | null;
+  /** What each of `fileIds` shows, in the uploader's words. */
   labels?: ReadonlyArray<string | null>;
 }
 
-/** What one evidence file turned out to be: a picture with its stored name, or nothing to draw. */
-type LoadedEvidence = { kind: 'image'; url: string; name: string } | { kind: 'none' };
+/** What one evidence file turned out to be: a picture with its stored name, one that did not load, or nothing to draw. */
+type LoadedEvidence = { kind: 'image'; url: string; name: string; tall: boolean } | { kind: 'failed' } | { kind: 'none' };
 
-/** One evidence item with the images among its files. */
+/** One evidence item with the images among its files, and the places its row holds: loaded, loading and failed. */
 export interface EvidenceImageCard {
   item: EvidenceThumbnailItem;
   images: Array<Extract<LoadedEvidence, { kind: 'image' }>>;
+  places: Array<{ fileId: string; label: string | null; file: Exclude<LoadedEvidence, { kind: 'none' }> | undefined }>;
+}
+
+/** Whether a picture is taller than wide. Rejects when the browser cannot read its bytes. */
+async function isTallImage(url: string): Promise<boolean> {
+  const img = new Image();
+  if (!img.decode) return false;
+  img.src = url;
+  await img.decode();
+  return img.naturalHeight > img.naturalWidth;
 }
 
 /** Loads the items' files and keeps the images. `settled` is false while any file is still loading. */
-export function useEvidenceImages(items: readonly EvidenceThumbnailItem[]): { cards: EvidenceImageCard[]; settled: boolean } {
+export function useEvidenceImages(items: readonly EvidenceThumbnailItem[]): {
+  cards: EvidenceImageCard[];
+  settled: boolean;
+  retry: (fileId: string) => void;
+} {
   const [loaded, setLoaded] = useState<ReadonlyMap<string, LoadedEvidence>>(() => new Map());
   const held = useRef<Set<string>>(new Set());
   const asked = useRef<Set<string>>(new Set());
@@ -135,34 +158,56 @@ export function useEvidenceImages(items: readonly EvidenceThumbnailItem[]): { ca
     };
   }, []);
 
+  const load = (fileId: string) => {
+    const settle = (value: LoadedEvidence) => {
+      if (mounted.current) setLoaded((prev) => new Map(prev).set(fileId, value));
+    };
+    const revoke = (url: string) => {
+      if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url);
+    };
+    fetchAttachment(fileId)
+      .then(async ({ blob, mime, fileName }) => {
+        if (!mime.startsWith('image/')) {
+          settle({ kind: 'none' });
+          return;
+        }
+        const url = await userFileUrl(blob);
+        let tall: boolean;
+        try {
+          tall = await isTallImage(url);
+        } catch (error) {
+          revoke(url);
+          throw error;
+        }
+        if (!mounted.current) {
+          revoke(url);
+          return;
+        }
+        held.current.add(url);
+        settle({ kind: 'image', url, name: fileName?.trim() || '', tall });
+      })
+      // No stored file: nothing is drawn for it. Anything else can be tried again.
+      .catch((error: { status?: number } | null) => settle({ kind: error?.status === 404 ? 'none' : 'failed' }));
+  };
+
   useEffect(() => {
-    const settle = (fileId: string, value: LoadedEvidence) =>
-      setLoaded((prev) => new Map(prev).set(fileId, value));
     for (const item of items) {
       for (const fileId of item.fileIds) {
         if (!fileId || asked.current.has(fileId)) continue;
         asked.current.add(fileId);
-        fetchAttachment(fileId)
-          .then(async ({ blob, mime, fileName }) => {
-            if (!mime.startsWith('image/')) {
-              if (mounted.current) settle(fileId, { kind: 'none' });
-              return;
-            }
-            const url = await userFileUrl(blob);
-            if (!mounted.current) {
-              if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url);
-              return;
-            }
-            held.current.add(url);
-            settle(fileId, { kind: 'image', url, name: fileName?.trim() || '' });
-          })
-          .catch(() => {
-            // No stored file (or offline): nothing is drawn for it.
-            if (mounted.current) settle(fileId, { kind: 'none' });
-          });
+        load(fileId);
       }
     }
   }, [items]);
+
+  const retry = (fileId: string) => {
+    setLoaded((prev) => {
+      const next = new Map(prev);
+      next.delete(fileId);
+      return next;
+    });
+    load(fileId);
+  };
 
   useEffect(() => () => {
     for (const url of held.current) {
@@ -171,23 +216,67 @@ export function useEvidenceImages(items: readonly EvidenceThumbnailItem[]): { ca
     held.current.clear();
   }, []);
 
-  const cards = items
-    .map((item) => ({
-      item,
-      images: item.fileIds
-        .flatMap((id, at) => {
-          const file = loaded.get(id);
-          return file?.kind === 'image' ? [{ ...file, name: item.labels?.[at] || file.name }] : [];
-        }),
-    }))
-    .filter((card) => card.images.length > 0);
-  return { cards, settled: items.every((item) => item.fileIds.every((id) => !id || loaded.has(id))) };
+  const cards = items.map((item) => ({
+    item,
+    images: item.fileIds.flatMap((id, at) => {
+      const file = loaded.get(id);
+      return file?.kind === 'image' ? [{ ...file, name: item.labels?.[at] || file.name }] : [];
+    }),
+    places: item.fileIds.flatMap((fileId, at) => {
+      const file = loaded.get(fileId);
+      return !fileId || file?.kind === 'none' ? [] : [{ fileId, label: item.labels?.[at] ?? null, file }];
+    }),
+  }));
+  return { cards, settled: items.every((item) => item.fileIds.every((id) => !id || loaded.has(id))), retry };
+}
+
+/** How many pictures a row draws; the last one says how many more there are. */
+const PLACES_SHOWN = 3;
+
+/** Failed checks, then those that need a decision, then the rest. */
+function evidenceRank(status: StepStatus): number {
+  return status === 'FAILED' ? 0 : status === 'INCONCLUSIVE' || status === 'NEEDS_OWNER' ? 1 : 2;
+}
+
+/** A check's conclusion: two lines, and Show more when that cuts it. */
+function EvidenceConclusion({ text, check }: { text: string; check?: string | null }): JSX.Element {
+  const { t } = useLocale();
+  const line = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const node = line.current;
+    // Open, nothing is cut: what was measured closed still holds, so Show less stays.
+    if (!node || open) return;
+    const measure = () => setCut(node.scrollHeight > node.clientHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text, open]);
+  return (
+    <>
+      <div ref={line} className={`candidate-shots-text${open ? '' : ' is-cut'}`}>{text}</div>
+      {cut ? (
+        <button
+          type="button"
+          className="candidate-shots-more"
+          aria-expanded={open}
+          aria-label={check ? t(open ? 'projects.landingShotShowLessOf' : 'projects.landingShotShowMoreOf', { check }) : undefined}
+          onClick={() => setOpen(!open)}
+        >
+          {t(open ? 'common.showLess' : 'projects.landingChangeShowMore')}
+        </button>
+      ) : null}
+    </>
+  );
 }
 
 /**
- * Renders authenticated evidence image thumbnails with a click-to-zoom `ImagePreview` lightbox. A card is
- * drawn only once one of its files has loaded and is an image: a name with no stored file, or a file that
- * is not a picture, draws nothing (no grey tile with a made-up file name).
+ * The pictures the checks attached (board docs/mocks/landing-card-screenshots): one row per check, and a press on a
+ * picture opens the viewer there, which goes through every picture of every row. A place is held while its file
+ * loads and when it fails to; a name with no stored file, or a file that is not a picture, takes none.
  */
 export function EvidenceThumbnailStrip({
   items,
@@ -198,47 +287,119 @@ export function EvidenceThumbnailStrip({
   title?: string;
 }): JSX.Element | null {
   const { t } = useLocale();
-  const screenshot = t('projects.landingCardScreenshot');
-  const { cards } = useEvidenceImages(items);
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
-  if (cards.length === 0) return null;
-  const pictures = cards.flatMap((card) => card.images.map((image) => ({ image, caption: card.item.caption })));
+  const headId = useId();
+  const { cards, retry } = useEvidenceImages(items);
+  // The picture itself, not its number: a file before it may still turn out not to be one.
+  const [preview, setPreview] = useState<{ key: string; at: number } | null>(null);
+  const rows = cards
+    .filter((card) => card.places.length > 0)
+    .sort((a, b) => evidenceRank(a.item.status) - evidenceRank(b.item.status));
+  if (rows.length === 0) return null;
+  const pictures = rows.flatMap(({ item, places }) => places.map((place, at) => ({
+    ...place,
+    item,
+    key: `${item.id} ${place.fileId}`,
+    url: place.file?.kind === 'image' ? place.file.url : undefined,
+    alt: item.name
+      ? t('projects.landingShotOf', { check: item.name, index: String(at + 1), count: String(places.length) })
+      : t('sessions.transcriptImageOf', { index: String(at + 1), count: String(places.length) }),
+  })));
+  const found = preview ? pictures.findIndex((picture) => picture.key === preview.key) : -1;
+  const current = found >= 0 ? found : Math.min(preview?.at ?? 0, pictures.length - 1);
+  const shown = pictures[current]!;
+  const shownName = [shown.item.name, shown.label].filter(Boolean).join(' · ');
+  const report = shown.item.caption || shown.item.viewerCaption || undefined;
+  const show = (at: number) => setPreview({ key: pictures[at]!.key, at });
 
-  let first = 0;
   return (
     <>
       {title ? <div className="candidate-section-head"><strong>{title}</strong></div> : null}
-      <div className="candidate-evidence-grid" data-evidence-strip="true">
-        {cards.map(({ item, images }) => {
-          const at = first;
-          first += images.length;
-          const cover = images[0]!;
-          const label = images.length > 1 ? `${cover.name || screenshot} +${images.length - 1}` : cover.name;
+      <div className="candidate-shots" data-evidence-strip="true">
+        {rows.map(({ item, places }, row) => {
+          const total = t('projects.landingCardScreenshots', { count: places.length });
+          const hidden = places.length - PLACES_SHOWN;
           return (
-            <button
-              key={item.fileIds.join(',')}
-              type="button"
-              className={`candidate-evidence-tile${item.failed ? ' is-failed' : ''}`}
-              data-evidence-file={item.fileIds.join(' ')}
-              onClick={() => setPreviewIndex(at)}
+            <div
+              key={item.id}
+              role="group"
+              aria-labelledby={`${headId}-${row}`}
+              className={`candidate-shots-row${item.status === 'FAILED' ? ' is-failed' : ''}`}
             >
-              <img className="candidate-evidence-thumb" src={cover.url} alt={cover.name || item.caption || screenshot} />
-              {label ? <span className="candidate-evidence-name">{label}</span> : null}
-              {item.caption ? <span className="candidate-evidence-caption" title={item.caption}>{item.caption}</span> : null}
-            </button>
+              <div id={`${headId}-${row}`} className="candidate-shots-head">
+                <StepStatusGlyph status={item.status} />
+                {' '}
+                <span className="candidate-shots-name" title={item.name ?? undefined}>{item.name || total}</span>
+                {' '}
+                {item.name ? <span className="candidate-shots-total">{total}</span> : null}
+              </div>
+              <div className={`candidate-shots-places${places.length === 1 ? ' is-one' : ''}`}>
+                {places.slice(0, PLACES_SHOWN).map(({ fileId, file }, at) => {
+                  const index = pictures.findIndex((picture) => picture.key === `${item.id} ${fileId}`);
+                  const { alt } = pictures[index]!;
+                  const more = at === PLACES_SHOWN - 1 && hidden > 0 ? `+${hidden}` : null;
+                  const failed = file?.kind === 'failed';
+                  return (
+                    <button
+                      key={fileId}
+                      type="button"
+                      className={`candidate-shot${file?.kind === 'image' && file.tall && places.length === 1 ? ' is-whole' : ''}`}
+                      data-evidence-file={fileId}
+                      data-evidence-state={file?.kind ?? 'loading'}
+                      aria-label={failed ? t('sessions.transcriptRetryOpening', { name: alt }) : alt}
+                      aria-busy={file ? undefined : true}
+                      aria-description={file ? undefined : t('sessions.transcriptLoadingImage')}
+                      onClick={() => (failed ? retry(fileId) : show(index))}
+                    >
+                      {file?.kind === 'image' ? <img src={file.url} alt="" /> : null}
+                      {failed ? (
+                        <span className="candidate-shot-failed">
+                          <span>{t('drive.viewerPictureFailed')}</span>
+                          <b>{t('common.retry')}</b>
+                        </span>
+                      ) : null}
+                      {!file && !more ? <LoadingOutlined className="candidate-shot-loading" spin aria-hidden="true" /> : null}
+                      {more ? <span className={failed ? 'candidate-shot-pill' : 'candidate-shot-hidden'}>{more}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+              {item.caption ? <EvidenceConclusion text={item.caption} check={item.name} /> : null}
+            </div>
           );
         })}
       </div>
-      {previewIndex !== null ? (
+      {preview ? (
         <ImagePreview
           open
-          onClose={() => setPreviewIndex(null)}
-          current={previewIndex}
-          onCurrentChange={setPreviewIndex}
+          onClose={() => setPreview(null)}
+          current={current}
+          onCurrentChange={show}
           group={pictures.length > 1}
-          items={pictures.map(({ image, caption }) => ({ src: image.url, alt: image.name || caption || screenshot }))}
-          caption={pictures[previewIndex]?.image.name || screenshot}
-          report={pictures[previewIndex]?.caption || undefined}
+          positionLabel={(index, count) => t('sessions.transcriptImageOf', { index: String(index), count: String(count) })}
+          items={pictures.map(({ url, alt }) => ({ src: url, alt }))}
+          caption={shownName
+            ? <span className="candidate-shot-caption"><StepStatusGlyph status={shown.item.status} />{' '}<span>{shownName}</span></span>
+            : report ? '' : undefined}
+          report={report}
+          stage={shown.url ? undefined : (
+            <div className="candidate-shot-stage">
+              {shown.file ? (
+                <>
+                  <span>{t('drive.viewerPictureFailed')}</span>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      // This button goes away; keep the keys in the viewer.
+                      event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+                      retry(shown.fileId);
+                    }}
+                  >
+                    {t('common.retry')}
+                  </button>
+                </>
+              ) : <LoadingOutlined spin aria-label={t('sessions.transcriptLoadingImage')} />}
+            </div>
+          )}
         />
       ) : null}
     </>
@@ -297,28 +458,36 @@ function SessionLinkAction({
 }
 
 /**
- * The evidence cards of a candidate's steps: one card per step and text, so two entries of one step that
- * carry the same text draw once. A step the coordinator handles (`stepLeftToCoordinator`) draws none: its
- * verifier note is not evidence for the owner.
+ * The evidence of a candidate's steps, one item per step in the plan's order. A step the coordinator handles
+ * (`stepLeftToCoordinator`) has none: its verifier note is not evidence for the owner. A landed candidate's pictures
+ * come without their check, which is the step that lists one of the files, else the one with the same summary.
  */
 export function candidateEvidenceItems(
   candidate: ProjectLandingCandidateDto,
   leftToCoordinator: (step: ProjectLandingPlanStepDto) => boolean,
   t: TranslateFn,
 ): EvidenceThumbnailItem[] {
+  const steps = candidate.plan?.steps ?? [];
   if (candidate.evidencePictures) {
-    return candidate.evidencePictures.map(({ summary, files }) => ({
-      fileIds: files.map((file) => file.id),
-      labels: files.map((file) => file.label),
-      caption: summary || t('projects.landingCardVerifiedEvidence'),
-    }));
+    return candidate.evidencePictures.map(({ summary, files }, at) => {
+      const step = steps.find((one) => files.some((file) => one.evidenceFileIds.includes(file.id)))
+        ?? (summary ? steps.find((one) => one.summary === summary) : undefined);
+      return {
+        id: String(at),
+        fileIds: files.map((file) => file.id),
+        labels: files.map((file) => file.label),
+        status: 'PASSED',
+        name: step?.name,
+        caption: summary || t('projects.landingCardVerifiedEvidence'),
+      };
+    });
   }
   const out: EvidenceThumbnailItem[] = [];
-  for (const step of candidate.plan?.steps ?? []) {
+  for (const step of steps) {
     if (step.evidenceFileIds.length === 0 || leftToCoordinator(step)) continue;
     const failed = step.status === 'FAILED' || step.status === 'INCONCLUSIVE';
     const caption = step.summary || t(failed ? 'projects.landingCardFailingElement' : 'projects.landingCardVerifiedEvidence');
-    out.push({ fileIds: [...new Set(step.evidenceFileIds)], caption, failed });
+    out.push({ id: step.id, fileIds: [...new Set(step.evidenceFileIds)], status: step.status, name: step.name, caption });
   }
   return out;
 }
@@ -1598,15 +1767,8 @@ export function CandidateReceiptCard({
     );
   }
 
-  // The details draw every picture; a check's summary is said once, under the first of its own.
-  const pictures = evidenceItems.length === 0 ? null : details ? (
-    <EvidenceThumbnailStrip
-      title={t('projects.landingDetailsPictures')}
-      items={evidenceItems.flatMap((item) => item.fileIds.map((id, at) => ({
-        ...item, fileIds: [id], labels: [item.labels?.[at] ?? null], caption: at === 0 ? item.caption : null,
-      })))}
-    />
-  ) : <EvidenceThumbnailStrip items={evidenceItems} />;
+  const pictures = evidenceItems.length === 0 ? null
+    : <EvidenceThumbnailStrip title={details ? t('projects.landingDetailsPictures') : undefined} items={evidenceItems} />;
 
   if (compact) {
     // The conversation keeps one small card in every state; its details open beside it (board

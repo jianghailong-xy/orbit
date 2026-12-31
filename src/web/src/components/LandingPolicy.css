@@ -719,48 +719,232 @@
   gap: 3px;
 }
 
-/* Evidence thumbnails */
-.candidate-evidence-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 10px;
-}
-
-.candidate-evidence-tile {
-  min-width: 0;
-  border: 1px solid var(--border, rgba(15, 23, 42, 0.12));
-  border-radius: 10px;
-  padding: 8px;
-  background: var(--surface, #fff);
+/* The checks' screenshots (board docs/mocks/landing-card-screenshots): a row's height depends on its width and how many
+   places it has, never on the pictures. */
+.candidate-shots {
+  container: candidate-shots / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  gap: 8px;
 }
 
-.candidate-evidence-tile:hover {
-  border-color: var(--accent, #2563eb);
+[data-theme='dark'] .candidate-shots {
+  --surface: var(--bg-raised);
+  --surface-2: var(--bg-subtle);
+  --accent: var(--brand-strong);
 }
 
-.candidate-evidence-tile:focus-visible {
-  outline: var(--orbit-focus-width, 2px) solid var(--orbit-focus-color, var(--accent, #2563eb));
-  outline-offset: var(--orbit-focus-offset, 1px);
+.candidate-shots-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface, #fff);
 }
 
-.candidate-evidence-tile.is-failed {
+.candidate-shots-row.is-failed {
   border-color: rgba(220, 38, 38, 0.3);
   background: rgba(220, 38, 38, 0.03);
 }
 
-.candidate-evidence-thumb {
-  width: 100%;
-  height: 92px;
-  object-fit: cover;
-  object-position: top;
+.candidate-shots-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.candidate-shots-head > .candidate-step-glyph,
+.candidate-shot-caption > .candidate-step-glyph { margin-top: 0; font-size: 13px; }
+
+.candidate-shots-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidate-shots-total,
+.candidate-shots-text {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+
+.candidate-shots-total { flex: none; }
+.candidate-shots-text { overflow-wrap: anywhere; }
+
+.candidate-shots-text.is-cut {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* 24px to press, 4px under the text. */
+.candidate-shots-more {
+  align-self: flex-start;
+  margin: -7px 0 -3px;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--accent, #2563eb);
+  cursor: pointer;
+}
+
+.candidate-shots-places {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  height: 112px;
+}
+
+.candidate-shots-places.is-one { height: 160px; }
+
+@container candidate-shots (min-width: 480px) {
+  .candidate-shots-places { height: 148px; }
+  .candidate-shots-places.is-one { height: 220px; }
+}
+
+.candidate-shot {
+  position: relative;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
   border-radius: 6px;
-  background: var(--surface-2, rgba(15, 23, 42, 0.05));
+  background: var(--surface-2, #fafbfc);
+  font: inherit;
+  color: var(--text-2);
+  cursor: zoom-in;
+}
+
+.candidate-shot[data-evidence-state='failed'] { cursor: pointer; }
+
+/* The edge, over the picture. */
+.candidate-shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.candidate-shot:hover::after { border-color: var(--accent, #2563eb); }
+
+.candidate-shots-more:focus-visible,
+.candidate-shot:focus-visible {
+  outline: var(--orbit-focus-width, 2px) solid var(--orbit-focus-color, var(--accent, #2563eb));
+  outline-offset: var(--orbit-focus-offset, 1px);
+}
+
+.candidate-shot > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+/* Alone and taller than wide: filling the row would leave only its status bar. */
+.candidate-shot.is-whole > img { object-fit: contain; object-position: center; }
+
+.candidate-shot-loading,
+.candidate-shot-hidden,
+.candidate-shot-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.candidate-shot-loading { font-size: 18px; }
+
+.candidate-shot-hidden {
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.candidate-shot-failed {
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.candidate-shot-failed > b {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--accent, #2563eb);
+}
+
+.candidate-shot-pill {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 0 7px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+/* In the viewer: the check's mark before its name, and the place of a picture that is not there. */
+.candidate-shot-caption { display: flex; align-items: center; gap: 6px; }
+.candidate-shot-caption > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.candidate-shot-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: center;
+  gap: 12px;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.candidate-shot-stage > .anticon { font-size: 24px; }
+
+.candidate-shot-stage > button {
+  padding: 8px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  font: inherit;
+  font-weight: 600;
+  line-height: 20px;
+  color: #fff;
+  cursor: pointer;
+}
+
+.candidate-shot-stage > button:hover { background: rgba(255, 255, 255, 0.2); }
+
+.candidate-shot-stage > button:focus-visible {
+  outline: var(--orbit-focus-width, 2px) solid var(--orbit-focus-color, #fff);
+  outline-offset: var(--orbit-focus-offset, 1px);
 }
 
 .candidate-evidence-name {
@@ -936,8 +1120,6 @@
 .landing-details-body .candidate-step-line:has(> .candidate-step-kind) { flex-wrap: wrap; row-gap: 4px; }
 .landing-details-body .candidate-step-line:has(> .candidate-step-kind) > .candidate-step-toggle { flex: 1 0 calc(100% - 26px); }
 .landing-details-body .candidate-step-line > .candidate-step-kind { margin-left: 23px; }
-
-.landing-details-body .candidate-evidence-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 .candidate-section-head {
   display: flex;
