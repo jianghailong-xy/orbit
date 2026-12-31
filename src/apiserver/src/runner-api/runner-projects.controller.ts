@@ -61,7 +61,9 @@ import {
   IntegrationJobRelay,
   integrationAbandonHttpError,
 } from './integration-job-relay';
+import { AgentViewer } from '../auth/agent-viewer';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { viewerFrom, type WorkViewer } from '../auth/work-visibility';
 import { MakesWork } from '../auth/work-visibility.interceptor';
 
 /**
@@ -928,6 +930,7 @@ export class RunnerProjectsController {
     @Query('candidateId', PublicIdPipe) candidateId?: string,
     @Query('state') state?: string,
     @Query('followLineage') followLineage?: string,
+    @AgentViewer() viewer: WorkViewer = viewerFrom(runner.ownerId),
   ) {
     if (!this.landingCandidates) {
       throw new HttpException('landing candidates are not available on this server', 503);
@@ -936,6 +939,7 @@ export class RunnerProjectsController {
       ownerId: runner.ownerId,
       projectId: id,
       sessionId: sessionId?.trim(),
+      viewer,
       candidateId,
       state: state?.trim() || undefined,
       followLineage: followLineage === 'true' || followLineage === '1',

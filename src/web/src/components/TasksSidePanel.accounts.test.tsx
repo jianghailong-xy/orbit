@@ -25,6 +25,7 @@ const rows = () => [...document.querySelectorAll<HTMLElement>('.tp-account-menu 
 const words = () => rows().map((row) => row.textContent);
 const separators = () => document.querySelectorAll('.tp-account-menu [role="separator"]').length;
 const row = (name: string) => rows().find((each) => each.textContent?.includes(name));
+let invites: object[] = [];
 const PROFILE = 'Hailonghailong@acme.test';
 const REST = ['AppearanceSystem', 'MachinesNone', 'Download apps', 'Help center', 'Settings', 'Log out'];
 
@@ -33,8 +34,10 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
   switchTo.mockReset();
   onNavigate.mockReset();
+  invites = [];
   vi.mocked(api).mockReset().mockImplementation((async (path: string) => {
     if (path === '/users/me') return { id: ME, name: 'Hailong', email: 'hailong@acme.test', role: 'MEMBER', avatarUpdatedAt: null };
+    if (path === '/accounts/invites') return invites;
     if (['/projects/sidebar', '/runners', '/workspaces', '/sessions/counts', '/wiki/spaces'].includes(path)) return [];
     throw new Error(`unstubbed ${path}`);
   }) as never);
@@ -62,6 +65,16 @@ describe('in the own account, with no team', () => {
     await press(foot());
     expect(words()).toEqual([PROFILE, 'Create a team', ...REST]);
     expect(separators()).toBe(2);
+  });
+
+  it('shows an invitation sent to this address, and opens it', async () => {
+    invites = [{ id: 'i1', teamName: 'Harbor', invitedBy: 'Mei', role: 'MEMBER', email: 'hailong@acme.test', expiresAt: '' }];
+    await draw(OWN, [OWN]);
+    expect(foot().getAttribute('aria-label')).toBe('Account menu, Hailong. Something is waiting on you');
+    await press(foot());
+    expect(words()).toEqual([PROFILE, 'HJoin HarborMei invited you', 'Create a team', ...REST]);
+    await press(row('Join Harbor'));
+    expect(document.querySelector('[data-address]')?.textContent).toBe('/team-invite');
   });
 
   it('opens the page of a new team from Create a team', async () => {
@@ -96,6 +109,18 @@ describe('in the own account, with a team', () => {
     ]);
     expect(row('Personal · only you')!.querySelector('[aria-label="This account"]')).not.toBeNull();
     expect(row('Team · 3 members')!.querySelector('[aria-label="This account"]')).toBeNull();
+  });
+
+  it('counts the people who ask to join, here and in another account', async () => {
+    const team = { ...acme('ADMIN', 1), joinRequests: 2 };
+    await draw(OWN, [OWN, team]);
+    await press(foot());
+    expect(words()).toContain('AAcmeTeam · 3 members · Admin3');
+    await clear();
+    await draw(team, [OWN, team]);
+    expect(foot().querySelector('.account-dot')).not.toBeNull();
+    await press(foot());
+    expect(words()).toContain('Waiting on you2');
   });
 
   it('switches to the team that is chosen, and closes the narrow drawer', async () => {

@@ -96,6 +96,8 @@ function AppSummary({
   const workspaceId = useId();
   const alertsId = useId();
   const approvalsId = useId();
+  const showOrbitId = useId();
+  const liveRepliesId = useId();
   const workspaces = useQuery(workspacesQuery());
   const change = useMutation({
     mutationFn: (body: DingTalkAppChange) => api<DingTalkIntegration>('/integrations/dingtalk', { method: 'PATCH', body }),
@@ -232,6 +234,36 @@ function AppSummary({
         )}
         <div className="admin-signin-row">
           <div>
+            <div className="admin-signin-label" id={showOrbitId}>
+              {t('settings.dingtalkShowOrbit')}
+            </div>
+            <div className="admin-signin-hint">{t('settings.dingtalkShowOrbitHint')}</div>
+          </div>
+          <Switch
+            aria-labelledby={showOrbitId}
+            checked={app.showOrbit}
+            disabled={!canManage}
+            loading={change.isPending && change.variables?.showOrbit !== undefined}
+            onCheckedChange={(showOrbit) => change.mutate({ showOrbit })}
+          />
+        </div>
+        <div className="admin-signin-row">
+          <div>
+            <div className="admin-signin-label" id={liveRepliesId}>
+              {t('settings.dingtalkLiveReplies')}
+            </div>
+            <div className="admin-signin-hint">{t('settings.dingtalkLiveRepliesHint')}</div>
+          </div>
+          <Switch
+            aria-labelledby={liveRepliesId}
+            checked={app.liveReplies}
+            disabled={!canManage}
+            loading={change.isPending && change.variables?.liveReplies !== undefined}
+            onCheckedChange={(liveReplies) => change.mutate({ liveReplies })}
+          />
+        </div>
+        <div className="admin-signin-row">
+          <div>
             <div className="admin-signin-label">{t('settings.dingtalkTestMessageLabel')}</div>
             <div className="admin-signin-hint" id={testId}>
               {app.ownerStaffId
@@ -320,7 +352,7 @@ function GroupTemplateField({ saved, canManage = true }: { saved: string; canMan
 }
 
 const OFF_REASONS = {
-  BOT_REMOVED: 'settings.feishuOffReasonBotRemoved',
+  BOT_REMOVED: 'settings.dingtalkOffReasonBotRemoved',
   BOT_PENDING: 'settings.dingtalkOffReasonBotPending',
   OWNER: 'settings.feishuOffReasonOwner',
 } as const satisfies Record<NonNullable<DingTalkChatRoute['disabledReason']>, string>;
@@ -463,7 +495,7 @@ function GroupRow({ route, workspaceName, canManage = true }: { route: DingTalkC
   );
 }
 
-/** The groups connected to this app. One is connected from DingTalk: the owner sends `@bot connect` in it. */
+/** The groups connected to this app. A group is opened by its first mention of the bot; the owner's `@bot connect` there changes how. */
 function GroupsSection({ canManage = true }: { canManage?: boolean }) {
   const { t } = useLocale();
   const chats = useQuery(dingtalkChatsQuery());

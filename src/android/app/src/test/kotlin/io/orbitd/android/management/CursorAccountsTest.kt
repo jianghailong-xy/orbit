@@ -168,7 +168,7 @@ class CursorAccountsTest {
 
     @Test fun cursorCliIsCountedWhereverItsRowCanSignItIn() {
         // Counted wherever its row can get it signed in: on hpc, beside the three engines it doesn't have.
-        assertEquals("1 of 4 signed in", MachinesAndModels.summary(hpc(), now))
+        assertEquals("1 of 4 engines signed in", MachinesAndModels.summary(hpc(), now))
     }
 
     // A Cursor key's page (iOS 4)

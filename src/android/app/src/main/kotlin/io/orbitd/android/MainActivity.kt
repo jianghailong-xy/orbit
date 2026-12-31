@@ -510,7 +510,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                 val sidebar by rememberProjectSidebar(app, signedIn.handle, api, live = drawerLive)
                 val landingWorkspaces = SessionProjectGrouping.landingWorkspaces(sidebar)
                 DrawerPanel(
-                    header = { DrawerHeader(accounts.current) { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
+                    header = { DrawerHeader(accounts.current?.takeIf { accounts.several }) { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
                     actions = {
                         DrawerActionBar(onNewSession = { scope.launch { drawer.close() }; openNewSession(Origin.DRAWER) },
                             onSettings = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SETTINGS, origin = Origin.DRAWER)) },

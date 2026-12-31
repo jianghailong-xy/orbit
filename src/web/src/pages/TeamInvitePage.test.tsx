@@ -21,6 +21,7 @@ const own: Account = { id: 'own', kind: 'PERSONAL', name: 'Mei', slug: 'own', ro
 const acme: Account = { id: 'acme-id', kind: 'TEAM', name: 'Acme', slug: 'acme', role: 'MEMBER', memberCount: 6, waitingCount: 0 };
 let accounts: Account[];
 let accept: () => unknown;
+let mine: object[];
 let view: () => unknown;
 let methods: Record<string, boolean>;
 let root: Root;
@@ -49,6 +50,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   token = 'signed-in';
   accounts = [own];
+  mine = [];
   accept = () => { accounts = [own, acme]; return acme; };
   view = () => ({ teamName: 'Acme', invitedBy: 'Hailong', role: 'MEMBER', email: 'm•••@acme.test', expiresAt: '2027-01-07T00:00:00Z' });
   methods = { password: true, google: true, googleSignup: true };
@@ -57,7 +59,8 @@ beforeEach(() => {
   vi.mocked(api).mockReset().mockImplementation((async (path: string) => {
     if (path === '/accounts') return accounts;
     if (path === '/users/me') return { id: 'own', name: 'Mei', email: 'mei@acme.test' };
-    if (path === '/accounts/invites/accept') return accept();
+    if (path === '/accounts/invites/accept' || path === '/accounts/invites/i1/accept') return accept();
+    if (path === '/accounts/invites') return mine;
     if (path === '/accounts/invites/view') return view();
     if (path === '/auth/methods') return methods;
     throw new Error('404');
@@ -83,6 +86,24 @@ describe('the page an invitation opens', () => {
     expect(accepted()).toEqual([['/accounts/invites/accept', { method: 'POST', body: { token: 's3cret' } }]]);
     expect(window.location.pathname).toBe('/a/acme/welcome');
     expect(sessionStorage).toHaveLength(0);
+  });
+
+  it('opens from the account menu by its id, with no link', async () => {
+    mine = [{ id: 'i1', teamName: 'Acme', invitedBy: 'Hailong', role: 'MEMBER', email: 'mei@acme.test', expiresAt: '' }];
+    await open('/team-invite?id=i1');
+    expect(title()).toBe('Join Acme on Orbit');
+    await press('Join Acme');
+    expect(vi.mocked(api).mock.calls.filter(([path]) => path === '/accounts/invites/i1/accept')).toHaveLength(1);
+    expect(window.location.pathname).toBe('/a/acme/welcome');
+  });
+
+  it('says so when that invitation is gone, and signs in first when nobody is', async () => {
+    await open('/team-invite?id=i1');
+    expect(document.body.textContent).toContain('This invitation is no longer valid');
+    await act(async () => root.unmount());
+    token = null;
+    await open('/team-invite?id=i1');
+    expect(document.querySelector('[data-page]')?.textContent).toBe('/login?next=%2Fteam-invite%3Fid%3Di1');
   });
 
   it('signed out, goes to sign in and has the invitation still when it comes back', async () => {

@@ -85,13 +85,6 @@ type dirVerdict struct {
 
 // openRoot makes §6.7.6's checks of the worktree and opens its handle.
 func openRoot(path string, now func() time.Time) (*root, error) {
-	var uts unix.Utsname
-	if err := unix.Uname(&uts); err == nil {
-		release := unix.ByteSliceToString(uts.Release[:])
-		if !kernelAtLeast(release, 5, 6) {
-			return nil, fmt.Errorf("A mount needs Linux 5.6 or later on the session's machine; this one runs %s.", release)
-		}
-	}
 	fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, fmt.Errorf("The worktree %s could not be opened: %v.", path, err)
@@ -124,30 +117,19 @@ func openRoot(path string, now func() time.Time) (*root, error) {
 		return fail("The worktree's final path could not be read: %v.", err)
 	}
 	r.final = final
-	// §6.7.3: try openat2 once. A Cloud runner's seccomp profile may refuse it.
+	// §6.7.3: try openat2 once. A Cloud runner's seccomp profile may refuse it. This, not the kernel's version, says
+	// whether the machine can serve a mount: openat2 refuses a RESOLVE flag it does not know, and a kernel's version
+	// need not match what it does (gVisor says 4.19 and has both openat2 and statx mount IDs).
 	probe, err := unix.Openat2(fd, ".", &unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolveFlags})
 	if err == nil {
 		unix.Close(probe)
 		r.openat2 = true
 	} else if !r.hasMnt {
-		return fail("The worktree needs openat2 or statx mount IDs to refuse mount crossings.")
+		return fail("A mount needs openat2 (Linux 5.6 or later) or statx mount IDs on the session's machine, to refuse mount crossings.")
 	} else if !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.EPERM) {
 		return fail("The worktree's root could not be walked: %v.", err)
 	}
 	return r, nil
-}
-
-func kernelAtLeast(release string, major, minor int) bool {
-	parts := strings.SplitN(release, ".", 3)
-	if len(parts) < 2 {
-		return true
-	}
-	maj, err1 := strconv.Atoi(parts[0])
-	min, err2 := strconv.Atoi(strings.TrimRightFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' }))
-	if err1 != nil || err2 != nil {
-		return true
-	}
-	return maj > major || (maj == major && min >= minor)
 }
 
 func (r *root) close() { unix.Close(r.fd) }

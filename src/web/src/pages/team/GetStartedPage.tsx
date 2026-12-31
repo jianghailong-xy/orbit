@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { CheckOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router-dom';
+import { JoinLink } from '../../components/accounts/JoinLink';
 import { Button } from '../../components/ui/Button';
 import { encodeId } from '../../lib/idCodec';
 import { useLocale } from '../../lib/locale';
@@ -26,9 +27,10 @@ export function GetStartedPage() {
         <Line
           done={people}
           title={t('settings.teamStartInvite')}
-          action={<Button variant={people ? 'default' : 'primary'} onClick={() => navigate(INVITE_PATH)}>{t('settings.teamInviteAction')}</Button>}
+          action={<Button onClick={() => navigate(INVITE_PATH)}>{t('settings.teamInviteByEmail')}</Button>}
+          below={<JoinLink primary={!people} />}
         >
-          {waiting > 0 ? t('settings.teamStartInviteWaiting', { count: waiting }) : t('settings.teamStartInviteText')}
+          {t('settings.teamLinkText')} {waiting > 0 && t('settings.teamStartInviteWaiting', { count: waiting })}
         </Line>
         <Line
           done={!!workspace}
@@ -54,7 +56,7 @@ export function GetStartedPage() {
   );
 }
 
-function Line({ done, title, action, children }: { done: boolean; title: string; action: ReactNode; children: ReactNode }) {
+function Line({ done, title, action, below, children }: { done: boolean; title: string; action: ReactNode; below?: ReactNode; children: ReactNode }) {
   const { t } = useLocale();
   return (
     <li className="team-line" data-done={done || undefined}>
@@ -62,6 +64,7 @@ function Line({ done, title, action, children }: { done: boolean; title: string;
       <div className="team-line-text">
         <h2>{title}</h2>
         <p>{children}</p>
+        {below}
       </div>
       {action}
     </li>

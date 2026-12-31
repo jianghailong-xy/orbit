@@ -4,9 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BranchCommit, RunnerRepoHealth, MergeRecoveryAction } from '@orbit/shared';
 import { MergeOperationLine, MergeRepairStrip, mergeRecoveryChecking, mergeRecoveryFastForward } from './MergeRecoveryPanel';
 import { MainCheckoutBar } from './MainCheckout';
+import { MergeHoldNote, QueuedMergeNote, QueuedMergePlace, useMergeFirst } from './LandingHold';
 import { pullRequestCard } from './LandingPullRequest';
 import { useMainCheckoutHost } from '../lib/mainCheckout';
-import { refreshSessionDiff } from '../api';
+import { mergeSessionToMain, refreshSessionDiff } from '../api';
 import type { SessionChangedFile, SessionDetail, SessionFilePatch } from '../api';
 import { copyText } from '../lib/clipboard';
 import { commitFailureCopy } from '../lib/commitFailure';
@@ -168,6 +169,7 @@ export function SessionOutputs({
   const machineNameOf = useMachineName();
   const message = useToast();
   const mainCheckout = useMainCheckoutHost();
+  const mergeFirst = useMergeFirst();
   // The changed file whose diff is shown in the drawer (null = drawer closed). Reset when the
   // open session changes so a switched-to session never inherits the previous one's open file.
   const [openFile, setOpenFile] = useState<string | null>(null);
@@ -319,15 +321,29 @@ export function SessionOutputs({
     !(detail.mergeRepairSession && detail.mergeRecoveryAction === 'preview');
   // A failed attempt keeps the panel, which says what went wrong (`failed`).
   const recoveryFastForward = canRecover && !failed && mergeRecoveryFastForward(recovery!);
+  // A landing holds the branch: this session's merge waits in line, or would if it were pressed now.
+  const queuedMerge = detail.queuedMerge ?? null;
+  const offersMerge = showMerge && !diverged && !!onMergeToMain && detail.branchMerged !== true
+    && (!detail.mergeStatus || detail.mergeStatus === 'error');
+  const mergeHold = !queuedMerge && offersMerge ? detail.mergeHold ?? null : null;
+  const queues = (target: string | null | undefined) => !!mergeHold && (!mergeHold.branch || !target || target === mergeHold.branch);
+  // Merge now, before anything is queued: the bar's own merge, which waits in line, and then its turn.
+  const queueMerge = !recovery || recoveryFastForward ? async () => {
+    const target = mergeHold!.branch ?? undefined;
+    const answer = await (recoveryFastForward
+      ? mergeSessionToMain(detail.id, target, 'apply', recovery!.previewId) : mergeSessionToMain(detail.id, target));
+    return answer?.outcome === 'QUEUED_BEHIND_HOLD';
+  } : undefined;
 
   return (
     <>
     {wedge}
+    {mergeFirst.dialog}
     <div className="wt-bar">
       {/* Clicking the row opens the review drawer (whose tree is the file browser); the
           branch-copy and action buttons stop propagation so they don't trigger it. */}
       <div
-        className="wt-row wt-row-toggle"
+        className={`wt-row wt-row-toggle${queuedMerge || mergeHold ? ' is-held' : ''}`}
         onClick={() => (commits ? toggleCommits() : firstFile && setOpenFile(firstFile))}
         aria-expanded={commits ? commitsOpen : undefined}
       >
@@ -376,7 +392,7 @@ export function SessionOutputs({
             onCommit={onCommit}
           />
         )}
-        {showMerge &&
+        {queuedMerge ? <QueuedMergePlace queued={queuedMerge} onFirst={mergeFirst.ask} /> : showMerge &&
           (diverged ? (
             <AdoptButton
               worktreeBranch={worktreeBranch as string}
@@ -388,7 +404,9 @@ export function SessionOutputs({
             recoveryFastForward && !recoveryOperating && (
               <button type="button" className="wt-merge-btn" disabled={merging}
                 onClick={(e) => { e.stopPropagation(); onRecoverMerge!('apply', recovery!.previewId); }}>
-                {merging ? t('sessions.transcriptBandMerging') : t('sessions.consoleMergeInto', { target: recovery!.targetBranch })}
+                {merging ? t('sessions.transcriptBandMerging')
+                  : queues(recovery!.targetBranch) ? t('projects.holdQueueMerge', { branch: recovery!.targetBranch })
+                    : t('sessions.consoleMergeInto', { target: recovery!.targetBranch })}
               </button>
             )
           ) : (
@@ -402,6 +420,7 @@ export function SessionOutputs({
               mergeTarget={detail.mergeTarget}
               workspaceDefaultTarget={detail.workspace?.defaultMergeTarget}
               alreadyMerged={detail.branchMerged === true}
+              queues={queues}
               onMerge={onMergeToMain}
               onResolveInSession={onResolveInSession}
               resolving={resolving}
@@ -423,12 +442,14 @@ export function SessionOutputs({
           onOpenAll={openAll}
         />
       )}
+      {queuedMerge ? <QueuedMergeNote queued={queuedMerge} target={mergeTargetName} sessionId={detail.id} /> : null}
+      {mergeHold ? <MergeHoldNote key={mergeHold.holdId} hold={mergeHold} target={mergeTargetName} sessionId={detail.id} queue={queueMerge} onFirst={mergeFirst.ask} /> : null}
       {recovery && recoveryOperating && <MergeOperationLine action={detail.mergeRecoveryAction}
         target={recovery.targetBranch} requestedAt={detail.mergeRequestedAt} runner={detail.assignedRunner && {
           ...detail.assignedRunner,
           displayName: machineNameOf({ ...detail.assignedRunner, id: detail.assignedRunnerId ?? undefined, name: detail.assignedRunner.name ?? undefined }) || null,
         }} />}
-      {recovery && !recoveryOperating && !recoveryFastForward && <MergeRepairStrip recovery={recovery}
+      {recovery && !queuedMerge && !recoveryOperating && !recoveryFastForward && <MergeRepairStrip recovery={recovery}
         branch={detail.branch}
         message={detail.mergeError}
         supported={detail.mergeRecoverySupported === true}
@@ -759,6 +780,7 @@ function MergeButton({
   mergeTarget,
   workspaceDefaultTarget,
   alreadyMerged,
+  queues,
   onMerge,
   onResolveInSession,
   resolving,
@@ -781,6 +803,8 @@ function MergeButton({
    *  Orbit merge in flight (idle status) this shows a quiet "✓ In main" chip instead of a Merge
    *  button — the work already landed (e.g. an out-of-band command-line push). */
   alreadyMerged?: boolean;
+  /** Whether a landing holds this target, so that a merge pressed now waits in line. */
+  queues?: (target: string | undefined) => boolean;
   onMerge?: (target?: string) => void;
   onResolveInSession?: (target: string) => void;
   resolving?: boolean;
@@ -903,6 +927,8 @@ function MergeButton({
   const primaryTarget = failed ? (mergeTarget ?? undefined) : effectiveTarget;
   const primaryLabel = pending
     ? t('sessions.transcriptBandMerging')
+    : queues?.(primaryTarget)
+      ? t('projects.holdQueueMerge', { branch: primaryTarget ?? 'main' })
     : failed
       ? t('sessions.consoleRetryMergeTo', { target: mergeTarget ?? defaultTarget ?? 'main' })
       : t('sessions.approvalMergeTo', { branch: effectiveTarget ?? 'main' });

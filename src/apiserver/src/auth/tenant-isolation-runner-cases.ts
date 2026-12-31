@@ -562,6 +562,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   },
   'POST /runner/sessions/:id/interrupt': { as: SESSION, request: (of) => ({ params: { id: of.runner.interruptSessionId }, body: {} }) },
   'POST /runner/sessions/:id/merge': { as: SESSION, request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
+  'POST /runner/sessions/:id/queued-merge/cancel': { as: SESSION, request: (of) => ({ params: { id: of.sessionId } }) },
+  'POST /runner/sessions/:id/queued-merge/include-newer': { as: SESSION, request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /runner/sessions/:id/merge-receipts': {
     as: ['runner', 'session'],
     request: (of) => ({
@@ -913,6 +915,10 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   // and landing-verifier-isolation.pg.spec.ts.
   'POST /runner/projects/:id/landings/candidates':
     "verifies project ownership by (projectId, runner.ownerId) (projects/landing-candidate.service.ts:183), requires X-Orbit-Session-Id to match project.coordinatorSessionId and be active under runner.ownerId (projects/landing-candidate.service.ts:518), validates all referenced taskIds strictly under (id, runner.ownerId, projectId) answering 404 for another account's ids, and verifies every source commit is reachable on this project's holding/staging refs; stage-task-fluid-topology.pg.spec.ts exercises coordinator submission and boundaries",
+  'POST /runner/projects/:id/landings/:candidateId/hold/request':
+    "the project is read by (projectId, runner.ownerId) (projects/landing-hold.service.ts:174), 404 for another account's, X-Orbit-Session-Id must be its active coordinator session (projects/landing-hold.service.ts:182), and the candidate is then read strictly by (candidateId, projectId, runner.ownerId) (projects/landing-hold.ts:364); projects/landing-hold-access.pg.spec.ts sends another account's",
+  'POST /runner/landing-holds/:id/release':
+    "the hold is read by (id, runner.ownerId), 404 for another account's, then X-Orbit-Session-Id must be the active coordinator session of its project (projects/landing-hold.service.ts:182), and the write is a compare-and-set on (id, runner.ownerId, TAKING or HELD) (projects/landing-hold.ts:602); projects/landing-hold-access.pg.spec.ts sends another account's",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan':
     "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:345) and locks project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:415); another account's project or candidate answers 403/404 with nothing written; policy-gate-orchestration.pg.spec.ts exercises tenant and session boundaries",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict':
@@ -963,7 +969,7 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   // landing subject with a work session of its task, so A's own request could not be answered by the route here.
   'GET /runner/landings/:id':
     "the calling session is read by (id, the runner's owner, this runner, a work session of a task) and the landing by "
-    + "(session id, the runner's owner, that task, its project) (sessions/sessions.service.ts:3454, 3463); anything else is "
+    + "(session id, the runner's owner, that task, its project) (sessions/sessions.service.ts:3674, 3680); anything else is "
     + "404 LANDING_NOT_THIS_SESSIONS_TASK and nothing is written; landing-fix-reads.pg.spec.ts case 5 sends its own landing, "
     + "another task's, another session's id, another runner and a session of no task",
   'GET /runner/help-ask/:read':
@@ -982,15 +988,15 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'DELETE /runner/schedules/:id':
     "the schedule is read FOR UPDATE by (id, the runner's owner) and nothing else, so another account's id answers 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedules.service.ts:889)",
   'POST /runner/schedules/:id/run':
-    "the schedule is locked only when its owner is the runner's owner, else 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:888)",
+    "the schedule is locked only when its owner is the runner's owner, else 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:1141, :1684)",
   'GET /runner/conditions/:id':
     "read by (id, the runner's owner) and nothing else, 404 CONDITION_NOT_FOUND for another account's id (conditions/conditions.service.ts:445)",
   'POST /runner/schedule-runs/:id/stop':
-    "the run's schedule is locked only when its owner is the runner's owner, else 404 SCHEDULE_RUN_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:717, :888)",
+    "the run's schedule is locked only when its owner is the runner's owner, else 404 SCHEDULE_RUN_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:1193, :1684)",
   'POST /runner/main-checkout/:id/snapshot':
-    'the read is found by (id, the calling runner) only, so another machine\'s id answers 404 and nothing is stored (workspaces/main-checkout.service.ts:330); main-checkout.pg.spec.ts "the read goes through the runner" sends it from another runner',
+    'the read is found by (id, the calling runner) only, so another machine\'s id answers 404 and nothing is stored (workspaces/main-checkout.service.ts:429); main-checkout.pg.spec.ts "the read goes through the runner" sends it from another runner',
   'POST /runner/main-checkout/:id/result':
-    'the action is found by (id, the calling runner) only, 404 for another machine\'s, and every write after is keyed by that row (workspaces/main-checkout.service.ts:347)',
+    'the action is found by (id, the calling runner) only, 404 for another machine\'s, and every write after is keyed by that row (workspaces/main-checkout.service.ts:446)',
   // ── criteria met by confirmation (0545) ────────────────────────────────────────────────────────
   'POST /runner/projects/:id/criteria/:criterionId/confirmations': 'the criterion is read by (id, the project, the runner\'s owner as the project\'s owner) before anything is read or written, so another account\'s project or criterion answers 404 (projects/project-criterion-confirmation.service.ts:244), and the acting session must be that project\'s coordinator (403 otherwise)',
   'POST /runner/projects/:id/criteria/:criterionId/confirmations/withdraw': 'the criterion is read by (id, the project, the runner\'s owner as the project\'s owner) before anything is read or written, so another account\'s project or criterion answers 404 (projects/project-criterion-confirmation.service.ts:244), and the acting session must be that project\'s coordinator (403 otherwise)',
@@ -1112,6 +1118,8 @@ const ownSessionRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenant
   'POST /runner/session-requests/:id/reply': (mine) => ({ params: { id: mine.runner.replyRequestId }, body: { message: 'answered by the census' } }),
   'POST /runner/sessions/:id/interrupt': (mine) => ({ params: { id: mine.runner.interruptSessionId }, body: {} }),
   'POST /runner/sessions/:id/merge': (mine) => ({ params: { id: mine.sessionId }, body: {} }),
+  'POST /runner/sessions/:id/queued-merge/cancel': (mine) => ({ params: { id: mine.sessionId } }),
+  'POST /runner/sessions/:id/queued-merge/include-newer': (mine) => ({ params: { id: mine.sessionId } }),
   'POST /runner/sessions/:id/end': (mine) => ({ params: { id: mine.runner.endSessionId } }),
   'POST /runner/sessions/:id/complete-session': (mine) => ({ params: { id: mine.runner.completedSessionId } }),
   'POST /runner/sessions/:id/move': (mine) => ({ params: { id: mine.sessionId }, body: { workspaceId: mine.workspaceId } }),
@@ -1839,16 +1847,16 @@ const planUsageReadings = Object.fromEntries(
     .flatMap((at) => PLAN_USAGE_IDS.map((id) => [
       `POST /runner/heartbeat body ${at}${id}`,
       'a provider\'s own name for one of its rate-limit buckets, credits or reset grants, not an Orbit row: stored as the reporting '
-        + 'machine\'s own plan usage and read back only through that machine (runner-api.controller.ts:2167)',
+        + 'machine\'s own plan usage and read back only through that machine (runner-api.controller.ts:2168)',
     ])),
 );
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
   'POST /runner/worktree-reclaim-result body operationId':
-    'the UPDATE is scoped to the calling runner and that operation while still pending; another account\'s operation matches no row and answers 404 with nothing written (runner-api/runner-api.controller.ts:3907)',
+    'the UPDATE is scoped to the calling runner and that operation while still pending; another account\'s operation matches no row and answers 404 with nothing written (runner-api/runner-api.controller.ts:3908)',
   'POST /runner/worktree-reclaim-result body skipped[].id':
-    'an opaque checkout id inside the result document, never used to look up a session or checkout; only operationId drives the runner-scoped UPDATE, so a foreign skipped id writes no other account\'s data (runner-api/runner-api.controller.ts:3907)',
+    'an opaque checkout id inside the result document, never used to look up a session or checkout; only operationId drives the runner-scoped UPDATE, so a foreign skipped id writes no other account\'s data (runner-api/runner-api.controller.ts:3908)',
   'GET /runner/runners/:id/worktree-reclaim header x-orbit-session-id':
     'orchestration.assert resolves that header as a live session of the runner owner before the owner-scoped read; another account\'s session is refused before any operation is read (runner-api/runner-worktree-reclaim.controller.ts:46)',
   'GET /runner/runners/:id/worktree-reclaim query operationId':
@@ -1949,13 +1957,17 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── the reclaim snapshot's pages ────────────────────────────────────────────────────────────────
   'GET /runner/sessions/reclaim query after':
     "a cursor, not an address: it only narrows a read already held to the calling runner's own open sessions (assignedRunnerId "
-    + 'and ownerId, runner-api/runner-api.controller.ts:4670) to the ids after it, so another account\'s session id there reads '
+    + 'and ownerId, runner-api/runner-api.controller.ts:4671) to the ids after it, so another account\'s session id there reads '
     + 'some of B\'s own sessions or none, never one of A\'s, and nothing is written by it',
   // ── Push as me's credential door (docs/design/protected-branch-landing.md §5.2) ───────────────────────────
   'POST /runner/git-credential header x-orbit-session-id':
     "scoped strictly to (id, runner.ownerId, assignedRunnerId = runner.id, deletedAt = null) solely to refuse write/push credentials for POLICY_GATE and LANDING_VERIFIER sessions (runner-api/runner-git-credential.controller.ts:95); another account's session id matches nothing and leaks no role; landing-verifier-isolation.pg.spec.ts tests POLICY_GATE and LANDING_VERIFIER refusals",
   'POST /runner/projects/:id/landings/candidates header x-orbit-session-id':
     "looked up strictly under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to match project.coordinatorSessionId (projects/landing-candidate.service.ts:518); another account's session answers 403 LANDING_SUBMIT_COORDINATOR_ONLY with nothing written",
+  'POST /runner/projects/:id/landings/:candidateId/hold/request header x-orbit-session-id':
+    "looked up under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to be the project's coordinator session (projects/landing-hold.service.ts:182); another account's session answers 403 LANDING_HOLD_COORDINATOR_ONLY with nothing written",
+  'POST /runner/landing-holds/:id/release header x-orbit-session-id':
+    "looked up under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to be the coordinator session of the hold's project (projects/landing-hold.service.ts:182); another account's session answers 403 LANDING_HOLD_COORDINATOR_ONLY with nothing written",
   'POST /runner/projects/:id/landings/candidates taskIds[]':
     "queried strictly under (id, runner.ownerId, projectId) (projects/landing-candidate.service.ts:310); another account's taskId answers 404 with nothing written",
   'POST /runner/projects/:id/landings/candidates commits[].taskId':
@@ -1991,13 +2003,13 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "compared with the merge operation of a session already found as the runner owner's own (github/push-as-me.service.ts:136); "
     + "it names nothing of its own, and one that is not that session's current operation answers 403 PUSH_AS_ME_REFUSED",
   'GET /runner/landings/:id header x-orbit-session-id':
-    "the calling session is taken only as a work session of the runner's owner on this runner (sessions/sessions.service.ts:3454), "
+    "the calling session is taken only as a work session of the runner's owner on this runner (sessions/sessions.service.ts:3674), "
     + 'so another account\'s session there finds nothing and the read answers 404 LANDING_NOT_THIS_SESSIONS_TASK, writing nothing; '
     + 'landing-fix-reads.pg.spec.ts case 5 sends it from another runner and as a session of no task',
   // ── the managed runner browser (docs/runner-browser-design.md §5) ─────────────────────────────────────
   'POST /runner/heartbeat body browser.holderSessionId':
     "the runner's own word about which of its sessions holds its browser, stored as text in the calling runner's own "
-    + 'runner.browser_state (runner-api/runner-api.controller.ts:2674) and shown only to whoever has that runner (managed-runners/browser-state.ts:185); no session is '
+    + 'runner.browser_state (runner-api/runner-api.controller.ts:2675) and shown only to whoever has that runner (managed-runners/browser-state.ts:185); no session is '
     + 'read, written or authorized by it, so another account\'s session id there names nothing of anybody\'s',
   // ── conditions (docs/condition-triggers-design.md §4.2) ──────────────────────────────────────────
   'POST /runner/heartbeat body conditionSamples[].conditionId':
@@ -2007,7 +2019,7 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     + "owner and from another account's",
   // ── a preview's worktree mount (docs/sandbox-worktree-mount-plan.md §6.14) ────────────────────────────
   'POST /runner/heartbeat body previewMountRefusals[].sandboxId':
-    "read only from a Cloud runner (runner-api/runner-api.controller.ts:2957), and looked up only among the sandboxes of the "
+    "read only from a Cloud runner (runner-api/runner-api.controller.ts:2962), and looked up only among the sandboxes of the "
     + "runner's owner that run for a session on the calling runner (managed-runners/preview-mounts.ts:126), before anything is "
     + 'written; any other changes nothing. preview-mounts.pg.spec.ts case 4 sends it from another Cloud runner of the same '
     + "owner and from another account's",
@@ -2037,9 +2049,13 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/guide-probe-result body outputs[].workspaceId':
     'never looked up: compared with the workspace ids the collection itself asked about, and an output naming any other is dropped (help/help-ask-probes.ts:139)',
   'POST /runner/main-checkout/:id/result body requestId':
-    'never looked up: compared with the requestId of the row the calling runner\'s own id named, and refused 400 when it differs (workspaces/main-checkout.service.ts:745)',
+    'never looked up: compared with the requestId of the row the calling runner\'s own id named, and refused 400 when it differs (workspaces/main-checkout.service.ts:913)',
+  ...Object.fromEntries(['heldFor.projectId', 'heldFor.candidateId'].map((field) => [
+    `POST /runner/main-checkout/:id/result body ${field}`,
+    'never read: the result is copied field by field without heldFor, which only the control plane fills in, from the hold on the branch of the row\'s own owner (workspaces/main-checkout.service.ts:923-941, :455-460); main-checkout.pg.spec.ts "push while main is held" sends one',
+  ])),
   'POST /runner/main-checkout/:id/result body targetSessionId':
-    'never looked up nor written anywhere it names: kept on the result as the runner reported it, and read only to title the line, by id, in the row\'s own initiating session\'s transaction (workspaces/main-checkout.service.ts:483)',
+    'never looked up nor written anywhere it names: kept on the result as the runner reported it, and read only to title the line, by id, in the row\'s own initiating session\'s transaction (workspaces/main-checkout.service.ts:635)',
   // ── criteria met by confirmation (0545) ────────────────────────────────────────────────────────
   'POST /runner/projects/:id/criteria/:criterionId/confirmations header x-orbit-session-id': 'compared with the coordinator pointer of a project read by (id, the runner\'s owner): a session of another account is never that pointer, so it is refused 403 (projects/project-criterion-confirmation.service.ts:259)',
   'POST /runner/projects/:id/criteria/:criterionId/confirmations/withdraw header x-orbit-session-id': 'compared with the coordinator pointer of a project read by (id, the runner\'s owner): a session of another account is never that pointer, so it is refused 403 (projects/project-criterion-confirmation.service.ts:259)',
@@ -2069,6 +2085,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'must be a session of the runner\'s owner that this runner hosts, else 403 before the project is read or anything is written (owner-requests/owner-requests.service.ts:722); the project is then read under that owner only, 404 for another account\'s (owner-requests/owner-requests.service.ts:849), and verified against coordinator_session_id before any card is filed',
   'GET /runner/projects/:id/landings query candidateId':
     'filtered strictly under (projectId, runner.ownerId, id = candidateId) after verifying project ownership and X-Orbit-Session-Id project membership (projects/landing-candidate.service.ts:958); another account\'s candidateId answers 404 exactly as an unknown id',
+  'POST /runner/chat-group header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 before anything is read or written (runner-api/runner-chat-group.controller.ts:49); the bot, the message and the group are then looked up under that owner only, and feishu-group.pg.spec.ts (16) sends another account\'s session',
   'POST /runner/settings-proposals header x-orbit-session-id':
     'must be a session of the runner\'s owner that this runner hosts, else 403 before anything is read or written (runner-api/runner-owner-requests.controller.ts:100); the proposal acts on that owner\'s own preferences only, and settings-proposals.pg.spec.ts (t) sends another account\'s session',
   'GET /runner/settings header x-orbit-session-id':
@@ -2114,7 +2132,7 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'GET /runner/sessions/:id/inbox query runningTurnId':
     'which turn the polling process says it is running, read on a runner link call only: compared, for inequality, '
     + 'with the turns of the path\'s session, already locked as this runner\'s, so another account\'s turn under that '
-    + 'id is neither read nor written (runner-api.controller.ts:4270)',
+    + 'id is neither read nor written (runner-api.controller.ts:4271)',
   'POST /runner/integration-jobs/:jobId/result body observations[].taskId':
     'a task the control plane itself listed in this claim\'s OBSERVE_LANDING command (§10.6 O-J2), read again only '
     + 'among the claiming job\'s own project\'s tasks of the job\'s owner, and answered for only while it still waits '
@@ -2130,49 +2148,49 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'only the ids of RUNNING SubAgent runs hosted by the calling runner (target_runner_id = runner or local run of a session assigned to that runner) are kept on its own presence row, over HTTPS (runners/runner-background-holders.ts:92) and over the link (runner-api/link-heartbeat.ts:540); another account\'s run id is dropped and never stored or notified',
   'POST /runner/heartbeat body expiredCommitErrors[].operationId':
     'the commit attempt token the server minted for one of the machine\'s own sessions: compared only in the update '
-    + 'scoped to that session on this runner (runner-api.controller.ts:1255)',
+    + 'scoped to that session on this runner (runner-api.controller.ts:1256)',
   'POST /runner/heartbeat body sessionMoveResults[].moveSyncId':
     'the machine-move attempt token the server minted and handed this runner: compared only among the attempts waiting '
     + 'on the calling runner (sessions/session-machine-move.ts:33), and written only by a CAS that names that runner '
     + '(sessions/session-machine-move.ts:18)',
   'POST /runner/sessions/:id/finalize body moveSyncId':
     'the machine-move attempt token the takeover handed this runner: recorded only after the lease-fenced finalize of '
-    + 'its own session (runner-api.controller.ts:11458), by a CAS that names the calling runner '
+    + 'its own session (runner-api.controller.ts:11468), by a CAS that names the calling runner '
     + '(sessions/session-machine-move.ts:18)',
   'POST /runner/sessions/:id/release body moveSyncId':
-    'read only by the finalize the release hands its report to (runner-api.controller.ts:11458), as on finalize: a CAS '
+    'read only by the finalize the release hands its report to (runner-api.controller.ts:11468), as on finalize: a CAS '
     + 'that names the calling runner and its own session (sessions/session-machine-move.ts:18)',
   'POST /runner/heartbeat body commands[].agentId':
     'part of the slash-command catalogue the machine reports about itself, stored on its own row and read back only '
-    + 'through it (runner-api.controller.ts:1024)',
+    + 'through it (runner-api.controller.ts:1025)',
   'POST /runner/heartbeat body skills[].agentId':
     'part of the skills catalogue the machine reports about itself, stored on its own row beside the commands '
-    + '(runner-api.controller.ts:1024)',
+    + '(runner-api.controller.ts:1025)',
   ...planUsageReadings,
   'POST /runner/heartbeat body engines[].accounts[].id':
     'an engine account\'s directory on that machine (`default` or eight hex digits), stored in its own engine health '
-    + '(runner-api.controller.ts:1046)',
+    + '(runner-api.controller.ts:1047)',
   'POST /runner/heartbeat body modelCatalog.*[].parameters[].id':
     'a Cursor CLI option id (`context`, `fast`, a model\'s effort) in the model catalogue the machine reports about '
     + 'itself, not an Orbit row: stored on the reporting runner\'s own row and read back only through that runner '
-    + '(runner-api.controller.ts:1271)',
+    + '(runner-api.controller.ts:1272)',
   'POST /runner/heartbeat body repos[].agentIds[]':
     'which of the machine\'s checkouts serve which workspace, kept as its own repo-health snapshot and read only '
-    + 'through a workspace of its own (runner-api.controller.ts:1075)',
+    + 'through a workspace of its own (runner-api.controller.ts:1076)',
   'POST /runner/codex-rate-limit-reset-result body rateLimitReset.rateLimitResetCredits.credits[].id':
     'a provider\'s credit id inside a reset result, which a REFRESHED result stores as the reporting machine\'s own '
     + 'plan usage (codex-reset-relay.ts:211)',
   'POST /runner/claude-history-result body transcripts[].claudeSessionId':
-    'a transcript file on the reporting machine, stored as that machine\'s own history scan (runner-api.controller.ts:1707)',
+    'a transcript file on the reporting machine, stored as that machine\'s own history scan (runner-api.controller.ts:1708)',
   'POST /runner/cursor-key-check-result body checkId':
     'the token an apiserver process minted for one Cursor key check it handed the reporting machine, held in its memory '
     + 'beside that machine: an answer naming a check handed to any other settles nothing, here or in the process it is '
     + 'taken to (cursor-key-check-relay.ts:180)',
   'POST /runner/sessions/:id/approvals body toolUseId':
-    'the engine\'s id for one tool call, a key only within the session the path names (runner-api.controller.ts:3867)',
+    'the engine\'s id for one tool call, a key only within the session the path names (runner-api.controller.ts:3868)',
   'POST /runner/sessions/:id/approvals body backgroundJobId':
     'the id the machine gave one of its own processes, stored on the approval of the session the path names '
-    + '(runner-api.controller.ts:3900)',
+    + '(runner-api.controller.ts:3901)',
   // A remote SubAgent's runner keeping files under the parent session it does not host (5bc9c25f00): the run it names is
   // looked up only among the RUNNING runs of the session the path names that belong to the calling runner's account
   // and were handed to that runner, and the session is then read under the same account (sessionOfRemoteSubagent,
@@ -2201,7 +2219,7 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     + 'within that session; files/file-tools.pg.spec.ts (11)',
   'POST /runner/sessions/:id/approvals body subagentRunId':
     'a SubAgent run, looked up only among the runs of the session the path names, whose ownership the door checked '
-    + 'first; any other id, another account\'s run included, is 404 (runner-api.controller.ts:5509); '
+    + 'first; any other id, another account\'s run included, is 404 (runner-api.controller.ts:5510); '
     + 'sessions/subagent-approvals.pg.spec.ts sends another session\'s run and another account\'s',
   'POST /runner/sessions/:id/subagents body toolUseId':
     'the engine\'s id for the delegate call, a key only within the session the path names '
@@ -2210,43 +2228,43 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'the engine id for a workflow call, keyed only by the session in the path (runner-api/runner-subagents.controller.ts:225)',
   'POST /runner/sessions/:id/background-wake body wakeId':
     'the machine\'s key for one wake of one of its jobs, made into a turn key of the session the path names '
-    + '(runner-api.controller.ts:4094)',
+    + '(runner-api.controller.ts:4095)',
   'POST /runner/sessions/:id/background-wake body jobId':
     'the id the machine gave one of its own processes, looked up only among the session\'s own wakes '
     + '(background-job-wake.ts:147)',
   'POST /runner/sessions/:id/turn-complete body runtimeSessionId':
     'the engine\'s own id for its conversation, stored on the session the path names; the one reader that compared it '
-    + 'across accounts, the transcript import, compares within the account (sessions.service.ts:1449)',
+    + 'across accounts, the transcript import, compares within the account (sessions.service.ts:2597-2601)',
   'POST /runner/sessions/:id/finalize body claudeSessionId':
     'the engine\'s own id for its conversation, under its older name, stored as the next field is '
-    + '(runner-api.controller.ts:6151)',
+    + '(runner-api.controller.ts:6152)',
   'POST /runner/sessions/:id/finalize body runtimeSessionId':
-    'the engine\'s own id for its conversation, stored on the session the path names (runner-api.controller.ts:6151)',
+    'the engine\'s own id for its conversation, stored on the session the path names (runner-api.controller.ts:6152)',
   'POST /runner/sessions/:id/release body claudeSessionId':
     'the release report is the finalize with no status word, and reads this as the finalize reads it: the engine\'s own '
-    + 'id for its conversation, under its older name, stored on the session the path names (runner-api.controller.ts:10308)',
+    + 'id for its conversation, under its older name, stored on the session the path names (runner-api.controller.ts:10318)',
   'POST /runner/sessions/:id/release body runtimeSessionId':
     'the release report is the finalize with no status word, and reads this as the finalize reads it: the engine\'s own '
-    + 'id for its conversation, stored on the session the path names (runner-api.controller.ts:10308)',
+    + 'id for its conversation, stored on the session the path names (runner-api.controller.ts:10318)',
   'POST /runner/sessions/:id/merge-result body operationId':
     'the merge attempt token the server minted for the session the path names, compared only with that locked row '
-    + '(runner-api.controller.ts:6554)',
+    + '(runner-api.controller.ts:6555)',
   'POST /runner/sessions/:id/merge-result body recovery.previewId':
-    'compared only with the recovery the session the path names has stored (runner-api.controller.ts:6582)',
+    'compared only with the recovery the session the path names has stored (runner-api.controller.ts:6583)',
   'POST /runner/sessions/:id/commit-result body operationId':
     'the commit attempt token the server minted for the session the path names, compared only with that locked row '
-    + '(runner-api.controller.ts:6789)',
+    + '(runner-api.controller.ts:6790)',
   // A run event's payload (RUNNER_OPAQUE_BODIES).
   'POST /runner/sessions/:id/events body events[].payload.sessionId':
     'an init event\'s engine conversation id, stored on the session the path names as its runtime id '
     + '(runtime-init.ts:17); see turn-complete\'s runtimeSessionId',
   'POST /runner/sessions/:id/events body events[].payload.id':
-    'the engine\'s id for one tool call, matched only within the session the path names (runner-api.controller.ts:5723)',
+    'the engine\'s id for one tool call, matched only within the session the path names (runner-api.controller.ts:5724)',
   'POST /runner/sessions/:id/events body events[].payload.toolUseId':
-    'the engine\'s id for one tool call, matched only within the session the path names (runner-api.controller.ts:5746)',
+    'the engine\'s id for one tool call, matched only within the session the path names (runner-api.controller.ts:5747)',
   'POST /runner/sessions/:id/events body events[].payload.parentToolUseId':
     'the engine\'s id for the tool call a sub-agent\'s event belongs to, read only to tell its text from the main '
-    + 'conversation\'s (runner-api.controller.ts:5549)',
+    + 'conversation\'s (runner-api.controller.ts:5550)',
 
   // ── tasks ───────────────────────────────────────────────────────────────────────────────────────
   'DELETE /runner/tasks/:id header x-orbit-session-id':
@@ -2423,7 +2441,7 @@ export const RUNNER_OPAQUE_BODIES: Readonly<Record<string, { reads: readonly str
     reads: ['body input.agentId', 'body input.machineId', 'body input.runnerId'],
     reading: 'the tool call\'s own input, shown on the approval card; what it is read for — a project-create card\'s '
       + 'reviews, a task-create preview, and the runner or workspace a delete card names — is read under the session\'s '
-      + 'own owner (runner-api.controller.ts:3879, :3976; runner-delete-approval.ts:80, :123)',
+      + 'own owner (runner-api.controller.ts:3880, :3976; runner-delete-approval.ts:80, :123)',
   },
   'POST /runner/sessions/:id/events body events[].payload.*': {
     reads: [
@@ -2437,7 +2455,7 @@ export const RUNNER_OPAQUE_BODIES: Readonly<Record<string, { reads: readonly str
     ],
     reading: 'a run event\'s payload as the engine wrote it; what the handler reads of it by id is the task a '
       + '`task_changed` names, the turn a `user_delivery` acknowledges, the init event\'s engine id and the tool-call '
-      + 'ids (runner-api.controller.ts:5549, :5723, :5746)',
+      + 'ids (runner-api.controller.ts:5550, :5723, :5746)',
   },
   'POST /runner/tasks/:taskId/owner-confirmation/review body *': {
     reads: ['body requestId'],
@@ -2504,7 +2522,7 @@ export const RUNNER_OPAQUE_BODIES: Readonly<Record<string, { reads: readonly str
   'GET /runner/region-check request': {
     reads: [],
     reading: 'the request\'s X-Real-IP, CF-IPCountry and cf-region-code headers and its socket\'s peer: where it came '
-      + 'from, no id; what it answers is written onto the calling runner\'s own row (runner-api.controller.ts:1720, '
+      + 'from, no id; what it answers is written onto the calling runner\'s own row (runner-api.controller.ts:1721, '
       + 'runners/runner-region.ts recordRegionCheck)',
   },
 };
@@ -2584,7 +2602,7 @@ export const SHARED_BY_HAND: Readonly<Record<string, string>> = {
     + 'share-links.service.ts:428), the one 404 otherwise, before the stream reads or subscribes to anything',
   'GET /shared/:token/events/:seq':
     'a position in the link\'s own session\'s transcript, not an object: read WHERE session_id = the link\'s '
-    + '(sessions.service.ts:3719)',
+    + '(sessions.service.ts:7201)',
   'GET /shared/:token/docs/:slug':
     'a document slug of the link\'s own wiki space, not an object a caller can name: the space is the link\'s '
     + '(share-links.service.ts:378), and the slug is looked up among that space\'s own written documents — any '
@@ -2615,7 +2633,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'POST /feedback-updates':
     'an agent\'s update on the one report an administrator gave its session: the token is the credential, signed with a key of its '
     + 'own and expiring in seven days, and it names the report, the session and the administrator itself; nothing in the request '
-    + 'names an object, and a forged or expired one is the one 401 (help/feedback-updates.ts:152); it reads nothing back',
+    + 'names an object, and a forged or expired one is the one 401 (help/feedback-updates.ts:205); it reads nothing back',
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
   'GET /preview/authorize':
@@ -2663,7 +2681,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'sign-in-providers.service.ts:80',
   'POST /accounts/invites/view':
     'the 256-bit token of an invitation\'s link is the credential, found by its hash; it reads that one invitation\'s '
-    + 'team name, inviter\'s name, role and end, with the invited address mostly hidden — accounts.service.ts:297',
+    + 'team name, inviter\'s name, role and end, with the invited address mostly hidden — accounts.service.ts:303',
+  'POST /accounts/join/view':
+    'the 256-bit token of a team\'s link is the credential, found by its hash; it reads that one team\'s name and the '
+    + 'name of who made the link — accounts/team-join.service.ts:93',
   'GET /auth/setup-status':
     'whether any user exists yet (a count) — auth.service.ts:52',
   'POST /auth/bootstrap':
@@ -2727,13 +2748,13 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'flow’s user can receive the login site — google-login.service.ts:531',
   'POST /runner/register':
     'the one-time enrollment token is the credential, found by its hash; the runner it makes or renews belongs to '
-    + 'that token\'s owner — runner-api.controller.ts:802, :813',
+    + 'that token\'s owner — runner-api.controller.ts:803, :813',
   'POST /runner/device/start':
     'opens a runner device sign-in: writes a new enrollment row of its own and names no existing object — '
-    + 'runner-api.controller.ts:893',
+    + 'runner-api.controller.ts:894',
   'POST /runner/device/poll':
     'the device code is the credential, found by its hash; it hands over only the runner the request\'s own '
-    + 'approver made — runner-api.controller.ts:865',
+    + 'approver made — runner-api.controller.ts:866',
   'POST /managed-runner/admission':
     'the managed runner admission webhook, called by the Kubernetes API server: its credential is the bearer token '
     + 'whose SHA-256 the managed runner profile holds (404 with the feature off) — managed-runner-admission.controller.ts:56; '
@@ -2753,7 +2774,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'connection carries, admitted as RunnerAuthGuard admits a link call: the token verified, the runner read with its '
     + 'credential, its owner and its managed instance — link-events.ts:420, :450. A batch is written only into a session '
     + 'assigned to that runner and leased to that process, locked under that fence before anything is written — '
-    + 'runner-api.controller.ts:8961, :8950, :7041; any other batch is answered sendAlone with nothing written, and '
+    + 'runner-api.controller.ts:8990, :8950, :7041; any other batch is answered sendAlone with nothing written, and '
     + 'the gateway sends it to the events route, which refuses it there as it refuses any runner\'s call',
   'GET /runner/link/mode':
     'the runner link gateway\'s door, behind the same gateway service secret (RunnerLinkGatewayGuard, 404 with the '
@@ -2761,7 +2782,7 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'it takes no id, reads nothing and answers one constant — runner-link-required.controller.ts:21',
   'GET /runner/wake':
     'the long poll this path was is gone. It answers every caller 426 UPGRADE_REQUIRED before it reads anything, for the '
-    + 'runners of 0.1.246 that still ask once as they start — runner-api.controller.ts:3571',
+    + 'runners of 0.1.246 that still ask once as they start — runner-api.controller.ts:3572',
   'GET /help':
     'the help article library\'s index, read from docs/help at boot and the same for every reader; the caller, when a '
     + 'credential comes with the request (JwtAuthGuard, help.controller.ts:26), decides only whether the admin '

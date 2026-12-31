@@ -3,10 +3,12 @@ import { resolve } from 'node:path';
 import type { HelpArticleMeta, HelpAskMessage } from '@orbit/shared';
 import { describe, expect, it } from 'vitest';
 import { askExchanges, parseAnswer, parseDraft, questionFor, suggestedQuestions, type AskExchange, type ParsedAnswer } from './helpAsk';
+import { resolveOrbitLink } from './helpContent';
 
 /** The cases every client's parser is held to; OrbitKit's HelpAskLogicTests reads the same file. */
 interface Cases {
   answers: Array<{ name: string; text: string } & ParsedAnswer>;
+  links: Array<{ href: string; path: string }>;
   drafts: Array<{ name: string; text: string; body: string }>;
   streamed: { text: string; body: string };
   exchanges: { messages: HelpAskMessage[]; exchanges: AskExchange[] };
@@ -19,6 +21,12 @@ const cases = JSON.parse(readFileSync(path, 'utf8')) as Cases;
 describe('parseAnswer', () => {
   it.each(cases.answers)('$name', ({ text, body, sources, buttons }) => {
     expect(parseAnswer(text)).toEqual({ body, sources, buttons });
+  });
+});
+
+describe('a link of the app', () => {
+  it.each(cases.links)('$href opens $path', ({ href, path: to }) => {
+    expect(resolveOrbitLink(href, { admin: false, machines: [], workspaces: [] })).toBe(to);
   });
 });
 

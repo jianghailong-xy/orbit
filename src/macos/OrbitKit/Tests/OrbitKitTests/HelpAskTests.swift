@@ -134,6 +134,7 @@ final class HelpAskLogicTests: XCTestCase {
         struct Source: Decodable { let n: Int; let title: String; let path: String; let slug: String }
         struct Button: Decodable { let label: String; let href: String }
         struct Answer: Decodable { let name: String; let text: String; let body: String; let sources: [Source]; let buttons: [Button] }
+        struct Link: Decodable { let href: String; let path: String }
         struct Draft: Decodable { let name: String; let text: String; let body: String }
         struct Streamed: Decodable { let text: String; let body: String }
         struct Exchange: Decodable {
@@ -146,6 +147,7 @@ final class HelpAskLogicTests: XCTestCase {
             let offlineMachine: String?; let questions: [String]
         }
         let answers: [Answer]
+        let links: [Link]
         let drafts: [Draft]
         let streamed: Streamed
         let exchanges: Exchanges
@@ -317,6 +319,21 @@ final class HelpAskLogicTests: XCTestCase {
                        "Nov 12 · sent to Dana")
         // An outcome this build does not know is left out.
         XCTAssertEqual(try line(#"{"id":"1","createdAt":"2025-11-12T13:02:00.000Z","outcome":"later"}"#), "Nov 12, 2025")
+    }
+
+    func testSharedLinksOpenTheirPageOnTheWeb() throws {
+        let links = try Self.cases().links
+        XCTAssertFalse(links.isEmpty)
+        for link in links {
+            let path = HelpAskLogic.resolve(link.href, account: HelpLinkAccount(admin: false, machines: [], workspaceIDs: []))
+            XCTAssertEqual(path, link.path, link.href)
+            // The app has no screen for it, so the press leaves for the browser (`AppModel.openAssistantLink`).
+            let host = "https://orbit.example.com"
+            let url = try XCTUnwrap(HelpAskLogic.webURL(link.path, server: URL(string: host))).absoluteString
+            XCTAssertEqual(url, host + link.path)
+            XCTAssertNil(OrbitPageLink.page(forPageURL: url, host: host), url)
+            XCTAssertNil(OrbitLinkParser.target(forPageURL: url, host: host), url)
+        }
     }
 
     func testLinksGoWhereTheWebSendsThem() {

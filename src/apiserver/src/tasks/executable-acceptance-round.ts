@@ -50,6 +50,10 @@ export function executableAcceptanceFailureReason(
   return `acceptance command exited ${actualExitCode}; expected ${expectedExitCode}`;
 }
 
+/** What the session and the task are told when a completed check came with no exit code: a runner from before it was sent. */
+export const ACCEPTANCE_EXIT_CODE_MISSING =
+  'The runner is too old to report the exit code of the acceptance command, so the check could not be decided. Update the runner.';
+
 /** The two numbers back out of the sentence above, or `null` for any other run outcome. */
 export function readExecutableAcceptanceOutcome(
   reason: string | null | undefined,

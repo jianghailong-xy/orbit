@@ -41,7 +41,6 @@ import { Client } from 'pg';
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
 import { WRITE_TRAP } from '../auth/tenant-isolation-fixtures';
 import { hashPassword, sha256 } from '../common/crypto.util';
-import { runsOnLabel } from '../common/runs-on-label';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
@@ -515,7 +514,7 @@ test('Feishu open access: someone in the availability scope direct-messages the 
     const sessionId = feishuDerivedUuid('feishu-session', X.appId, mine.messageId);
     const session = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
     assert.equal(session.workspaceId, personal.id, 'the default workspace');
-    assert.deepEqual(mine.replies, [`Started · ${session.title}\nRunning on ${await runsOnLabel(db, session)}`], 'and only they are told what it runs on');
+    assert.deepEqual(mine.replies, [`Started · ${session.title}`]);
     const thread = await db.feishuThread.findFirstOrThrow({ where: { sessionId } });
     assert.equal(thread.openAccessOpenId, null, 'the owner\'s chain counts toward no limit');
     assert.deepEqual(await sessionChatPlaces(db, ownerId, session), { chatPlace: null, answersTo: null }, 'only the owner reads it');

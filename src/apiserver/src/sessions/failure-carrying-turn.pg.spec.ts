@@ -56,7 +56,7 @@ import type { RealtimeService } from '../realtime/realtime.service';
 import { ReaperService } from '../realtime/reaper.service';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { releaseWasFailure } from '../common/session-release';
-import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from '../tasks/executable-acceptance-round';
+import { ACCEPTANCE_EXIT_CODE_MISSING, TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from '../tasks/executable-acceptance-round';
 import { SessionsService } from './sessions.service';
 import { turnStateOfWord } from './session-turn-state';
 import { fixtureFacts, wordSql } from '../test-support/session-word';
@@ -296,7 +296,7 @@ test('every failure writer records FAILED and the error on the turn that carries
     await s.api.turnComplete({ id: r.w.runnerId }, r.sessionId, {
       turnId: r.shellTurn, status: SharedRunStatus.SUCCEEDED, numTurns: 0, costUsd: 0,
     } as never);
-    const error = 'acceptance command result no longer matches the current declaration';
+    const error = ACCEPTANCE_EXIT_CODE_MISSING;
     await assertCarried(sql, r.sessionId, r.shellTurn, error);
     assert.equal((await sessionRow(sql, r.sessionId)).error, error);
   });

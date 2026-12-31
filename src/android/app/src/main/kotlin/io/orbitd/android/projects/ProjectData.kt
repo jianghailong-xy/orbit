@@ -178,6 +178,10 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         val name = AttachmentHeaders.contentDispositionFileName(response.header("content-disposition")).orEmpty()
         return LandingEvidencePicture(bitmap.asImageBitmap(), name, mime, response.body)
     }
+    /** One page of what a landing's shell check printed (`GET /sessions/:id/landing/log`). */
+    suspend fun landingLog(sessionId: String, jobId: String, cursor: String?): LandingLogPage =
+        Wire.decode(auth.request(handle, ApiRequest(listOf("sessions", sessionId, "landing", "log"),
+            query = listOfNotNull("jobId" to jobId, cursor?.let { "cursor" to it }))).body, LandingLogPage.serializer())
     suspend fun updateIntegration(id: String, body: JsonObject, revision: String) = send(revision, listOf("projects", id, "integration"), HttpMethod.PATCH, body)
     suspend fun pause(id: String, paused: Boolean, revision: String) = send(revision, listOf("projects", id, if (paused) "pause" else "resume"))
     /** One answer to a crossing, from its row's second press: the crossing key travels with it, so an answer given on a list that

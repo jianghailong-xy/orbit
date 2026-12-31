@@ -363,9 +363,12 @@ struct MainView: View {
                                           horizontalInsets: insets.leading + insets.trailing,
                                           verticalInsets: insets.top + insets.bottom)
         } action: { now in
+            FullScreenCoverHold.shared.holdBriefly()
             portrait = now
             refold()
         }
+        // Before the new split view mounts: it opens on all its columns, whatever it was asked for.
+        .onChange(of: splitShape) { _, _ in FullScreenCoverHold.shared.holdBriefly() }
         #endif
         #if os(iOS)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
@@ -384,8 +387,8 @@ struct MainView: View {
             #if os(iOS)
             // The shell's own fold or return: nothing the reader chose.
             guard (now == .all) != sidebarShows else { return }
-            // A full-screen image viewer coming or going re-picks the split's columns by itself;
-            // that is not the reader's choice, so put back what they had instead of saving it.
+            // A full-screen image viewer coming or going, a turn of the iPad or another split view taking
+            // this one's place re-picks the split's columns by itself; that is not the reader's choice, so put back what they had instead of saving it.
             if FullScreenCoverHold.shared.holding {
                 columnVisibility = sidebarShows ? .all : .doubleColumn
             } else if wantsFold {
@@ -472,6 +475,12 @@ struct MainView: View {
     private var wantsFold: Bool { wikiChatColumn || portrait || taskSidebarColumn }
 
     #if os(iOS)
+    /// Which of `body`'s split views is on screen: Drive alone, Drive beside its chat, or every other section's.
+    private var splitShape: Int {
+        guard model.selectedSection == .drive else { return 0 }
+        return DriveChatDock.docked(model) ? 2 : 1
+    }
+
     private var sidebarShows: Bool {
         IPadSidebar.shows(wantsFold: wantsFold, temporary: temporarySidebar, remembered: sidebarVisible)
     }

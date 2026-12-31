@@ -100,7 +100,7 @@ public enum HelpAskLogic {
 
     private static let sourcesHeading = pattern(#"^\s*(?:#+\s*)?\**(?:sources|参考来源|来源)[:：]?\**\s*\z"#, [.caseInsensitive])
     private static let sourceLine = pattern(#"^\s*(?:[-*]\s*)?\[([0-9]{1,2})\]:?\s*\[([^\]]+)\]\((orbit:/help/[^)\s]+)\)"#)
-    private static let appLink = pattern(#"\[([^\]]+)\]\((orbit:/(?!help/)[^)\s]*)\)"#)
+    private static let appLink = pattern(#"\[([^\]]+)\]\((orbit:/(?!help/(?!questions(?:/|\))))[^)\s]*)\)"#)
     private static let linkSeparators = pattern(#"[\s·•|,\-]"#)
     private static let blankLines = pattern(#"\n{3,}"#)
     private static let adjacentCitation = pattern(#"\[([0-9]{1,2})\](?=\[[0-9]{1,2}\])"#)
@@ -209,8 +209,12 @@ public enum HelpAskLogic {
 
     // MARK: where an answer's link goes
 
+    private static let questionsLink = pattern(#"^orbit:/help/questions(?:/|\z)"#)
+
+    /// An article's path, or nil for any other link: the person's own questions, under `/help/questions`, are none.
+    /// Web parity: `helpArticleLink`.
     private static func articlePath(_ href: String) -> String? {
-        href.hasPrefix("orbit:/help/") ? String(href.dropFirst("orbit:".count)) : nil
+        href.hasPrefix("orbit:/help/") && !questionsLink.matches(href) ? String(href.dropFirst("orbit:".count)) : nil
     }
 
     /// The web path an `orbit:/…` link opens for this account, or nil when it has nothing to open: an administrator's

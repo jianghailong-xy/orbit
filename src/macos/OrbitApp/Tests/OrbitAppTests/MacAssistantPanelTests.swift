@@ -197,9 +197,9 @@ final class MacAssistantPanelTests: XCTestCase {
             XCTAssertNil(find("Did this answer it?", window))
             XCTAssertEqual(stub.requests.filter { $0.hasSuffix("/read") }, ["POST /api/help/ask/a6/feedback/f2/updates/u3/read"])
 
-            try await press("1 earlier update", window)
+            try await press("Show 1 earlier message", window)
             XCTAssertLessThan(try XCTUnwrap(top("Thanks, I can see it too.", window)), older)
-            XCTAssertNil(find("1 earlier update", window))
+            XCTAssertNil(find("Show 1 earlier message", window))
             try await press("Show what was sent", window)
             XCTAssertNotNil(find("Hide what was sent", window))
         }

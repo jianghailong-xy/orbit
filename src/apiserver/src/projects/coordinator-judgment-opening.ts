@@ -284,6 +284,11 @@ export function describeWakeFact(
         + `(${landingTaskCount(detail.taskCount)}, targeting ${landingBranch(detail.upstreamRef)}). `
         + 'It is DECLINED, which is final: it will never land, and nothing else will bring its work back.'
       );
+    case 'LANDING_HOLD_SUGGESTED':
+      return (
+        `${landingBranch(detail.upstreamRef)} moved while landing candidate ${uuidToBase62(String(detail.candidateId))} `
+        + `was being checked, and its checks had to start over. That has now happened ${Number(detail.startedOver)} times.`
+      );
     default:
       return `${fact.event} happened; its subject is ${fact.subjectType} ${fact.subjectId}.`;
   }
@@ -1008,6 +1013,22 @@ export function buildCoordinatorDeliveryMessage(
           + 'No other message is coming about this candidate: the staged work it carried does not wake you '
           + 'again by itself.\n\n')
       + context
+    );
+  }
+  if (fact.event === 'LANDING_HOLD_SUGGESTED') {
+    const detail = (fact.detail ?? {}) as Record<string, unknown>;
+    const branch = landingBranch(detail.upstreamRef);
+    const candidateId = uuidToBase62(String(detail.candidateId));
+    return (
+      `From Orbit · a landing of project “${projectTitle}” keeps starting over\n\n`
+      + `${describeWakeFact(fact)}\n\n`
+      + `You may ask the account owner to hold ${branch} for this landing: landing_hold_request `
+      + `(projectId: ${projectId}, candidateId: ${candidateId}). Orbit works out the figures on their card, so you send `
+      + 'none. Asking blocks nobody, and the landing goes on being checked while they decide. If they approve, other '
+      + `merges into ${branch} wait in line until this landing has finished, and Orbit frees the branch by itself.\n\n`
+      + 'It is your choice. Do not ask when the landing is likely to need code changes, or when nothing is waiting '
+      + 'for it. Do not write to other sessions to stop them from merging. This message is sent once for this landing.\n\n'
+      + `project_landing_get (projectId: ${projectId}) reads the landing as it is now.`
     );
   }
   if (fact.event === 'PROJECT_SETTLED_UNMERGED') {

@@ -207,18 +207,21 @@ export function readMessage(data: unknown, now: Date = new Date()): InboundMessa
     corpId: field(d.senderCorpId, 200),
     nick: field(d.senderNick, 200),
     createAt: Number.isFinite(createAt) && createAt > 0 && createAt < 8.64e15 ? new Date(createAt) : null,
-    ...readContent(text(d.msgtype), body),
+    ...readContent(text(d.msgtype), body, text(d.conversationType) === '2'),
     quote: quoted ? { key } : null,
     webhook: usable ? webhookUrl(d.sessionWebhook) : null,
   };
 }
 
-/** The words and the pictures of a message. A rich text is a list of items, each with words or a picture. */
-function readContent(msgtype: string, body: Json): Pick<InboundMessage, 'text' | 'images'> {
+/**
+ * The words and the pictures of a message. A rich text is a list of items, each with words or a picture. In a group its first
+ * item is the mention that brought it here ("@" and the bot's name), which DingTalk takes off a text message only.
+ */
+function readContent(msgtype: string, body: Json, inGroup: boolean): Pick<InboundMessage, 'text' | 'images'> {
   if (msgtype === 'text') return { text: text(body.content).trim(), images: [] };
   if (msgtype === 'picture') return { text: '', images: [text(body.downloadCode)] };
   const items = msgtype === 'richText' && Array.isArray(body.richText) ? body.richText.map((item) => objectOf(item) ?? {}) : [];
-  const words = items.map((item) => text(item.text).trim()).filter((word) => word !== '').join(' ');
+  const words = items.map((item, i) => (inGroup && i === 0 ? text(item.text).trim().replace(/^@\S+/, '') : text(item.text)).trim()).filter((word) => word !== '').join(' ');
   const images = items.filter((item) => item.type === 'picture').map((item) => text(item.downloadCode));
   return { text: words === '' && images.length === 0 ? null : words, images };
 }

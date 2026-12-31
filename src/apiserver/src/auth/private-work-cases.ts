@@ -32,6 +32,7 @@ export interface PrivateRows {
   scheduleDraftId: string;
   candidateId: string;
   planStepId: string;
+  holdId: string;
   askRequestId: string;
   secretGrantId: string;
   secretRequestId: string;
@@ -55,7 +56,7 @@ export const WORK_OBJECTS: ReadonlySet<string> = new Set([
   'wikiChatId', 'wikiChatDraftId', 'wikiPlanCardId', 'wikiChangesetId', 'wikiChangesetOpId', 'wikiEntryId',
   'driveChatId', 'driveChatGroupId', 'driveChatHeldGroupId', 'driveChatQuestionId',
   ...['sessionId', 'purgedSessionId', 'taskId', 'projectId', 'attachmentId', 'storedFileId', 'shareLinkId'].map((key) => `spare.${key}`),
-  ...['conditionId', 'scheduleRunId', 'scheduleRequestId', 'scheduleDraftId', 'candidateId', 'planStepId', 'askRequestId', 'secretGrantId',
+  ...['conditionId', 'scheduleRunId', 'scheduleRequestId', 'scheduleDraftId', 'candidateId', 'planStepId', 'holdId', 'askRequestId', 'secretGrantId',
     'secretRequestId', 'matchDeliveryId', 'sandboxId'].map((key) => `rows.${key}`),
   ...['callingSessionId', 'coordinatorSessionId', 'newCoordinatorSessionId', 'machineSessionId', 'orphanSessionId', 'landingSessionId',
     'takeoverSessionId', 'activateSessionId', 'inboxSessionId', 'turnSessionId', 'shellTurnId', 'finalizeSessionId', 'sessionAttachmentId',
@@ -72,7 +73,7 @@ export const WORK_OBJECTS: ReadonlySet<string> = new Set([
  * Of those, the cards about what the whole team shares. Its admins answer them whatever work they were asked in, so the
  * door lets an admin through to them: they are shown what is asked and by whom, and nothing of the session behind it (§7.3).
  */
-export const cardsForAdmins = (of: PrivateSet): string[] => [of.changeRequestId, of.rows.secretRequestId];
+export const cardsForAdmins = (of: PrivateSet): string[] => [of.changeRequestId, of.rows.secretRequestId, of.rows.holdId];
 
 /** A set whose every object is spelled by its own name, `<spare.taskId>`, to read which of them a request names. */
 const spelled = (path: string): never => new Proxy({}, {
@@ -125,6 +126,14 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   'POST /projects/:id/landings/:candidateId/decline': (of) => candidateOf(of, { reason: 'the census' }),
   'POST /projects/:id/landings/:candidateId/clear-injection': (of) => candidateOf(of),
   'POST /projects/:id/landings/:candidateId/cancel': (of) => candidateOf(of),
+  'POST /projects/:id/landings/:candidateId/hold': (of) => candidateOf(of),
+  'POST /projects/:id/landings/:candidateId/hold/request': (of) => candidateOf(of),
+  'GET /landing-holds/:id': (of) => on(of.rows.holdId),
+  'POST /landing-holds/:id/approve': (of) => on(of.rows.holdId, {}),
+  'POST /landing-holds/:id/decline': (of) => on(of.rows.holdId),
+  'POST /landing-holds/:id/extend': (of) => on(of.rows.holdId, {}),
+  'POST /landing-holds/:id/merge-first': (of) => on(of.rows.holdId, { kind: 'PROJECT_LANDING', id: of.rows.candidateId }),
+  'POST /landing-holds/:id/release': (of) => on(of.rows.holdId),
 
   // ── what a session asked its person for, and the copy of a secret one was given ──
   'GET /owner-requests/:id': (of) => on(of.rows.askRequestId),
@@ -187,6 +196,8 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/amend': (of) => candidateOf(of),
   'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result': (of) =>
     ({ params: { id: of.projectId, candidateId: of.rows.candidateId, stepId: of.rows.planStepId }, body: {} }),
+  'POST /runner/projects/:id/landings/:candidateId/hold/request': (of) => candidateOf(of),
+  'POST /runner/landing-holds/:id/release': (of) => on(of.rows.holdId),
   'GET /runner/landings/:id': (of) => on(of.landingSessionId),
   'POST /runner/tasks/:taskId/owner-confirmation': (of) => ({ params: { taskId: of.taskId }, body: { decision: 'CONFIRM' } }),
   'POST /runner/sandboxes/:id/wake': (of) => on(of.rows.sandboxId, {}),
@@ -259,6 +270,7 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   'GET /projects': AS_IT_IS,
   'GET /projects/sidebar': AS_IT_IS,
   'GET /projects/:id/handoffs': AS_IT_IS,
+  'GET /landing-holds': AS_IT_IS,
   'GET /schedules': AS_IT_IS,
   'GET /schedules/runs': AS_IT_IS,
   'GET /schedules/chat': AS_IT_IS,
@@ -342,6 +354,9 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /help/ask/conversations',
       'GET /help/ask/:id',
       'GET /help/ask/:id/stuck',
+      'GET /help/ask/:id/share',
+      'PUT /help/ask/:id/share',
+      'DELETE /help/ask/:id/share',
       'POST /help/ask/:id/messages',
       'POST /help/ask/:id/admin',
       'POST /help/ask/:id/stuck',
@@ -352,6 +367,8 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'POST /help/ask/:id/actions/:actionId/dismiss',
       'POST /help/ask/:id/feedback/:feedbackId',
       'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read',
+      'POST /help/ask/:id/feedback/:feedbackId/replies',
+      'POST /help/ask/:id/replies/:replyId',
       'GET /help/ask/updates',
       'GET /runners/device/:userCode',
       'GET /runners/:id/teams',
@@ -442,12 +459,18 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     routes: ['GET /account/audit-log'],
   },
   {
+    why: "a person's own invitations to teams and what they asked of one: a team's name and who invited them, no work (docs/team-onboarding-design.md §4)",
+    routes: ['GET /accounts/invites', 'POST /accounts/invites/:id/accept', 'DELETE /accounts/join/:id'],
+  },
+  {
     why: "the team's workspaces, runners, members and labels (§7.3), without what runs in them",
     routes: [
       'GET /account/members',
       'GET /account/visibility-default',
       'GET /account/push-as-me',
       'GET /account/move-requests',
+      'GET /account/join-link',
+      'GET /account/join-requests',
       'GET /owner-requests/account-settings',
       'POST /owner-requests/:id/apply-account-settings',
       'POST /account/work/task/:id/move-in',

@@ -46,6 +46,15 @@ import {
   TEAM_MEMBER_NOT_FOUND,
 } from './accounts.service';
 import { TEAM_LAST_OWNER } from './last-team-owner';
+import {
+  JOIN_ASKS_PER_LINK_DAY,
+  JOIN_ASKS_PER_PERSON_DAY,
+  TEAM_JOIN_ANSWERED,
+  TEAM_JOIN_DECLINED,
+  TEAM_JOIN_LIMIT,
+  TEAM_JOIN_NOT_FOUND,
+  TEAM_LINK_NOT_FOUND,
+} from './team-join.service';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -730,5 +739,126 @@ test('a team: made, its people invited by email, and each role held to what it m
       tokenHash: `${RUN}-${i}`, tokenEnc: 'x', expiresAt: new Date(),
     })) });
     refusedAs(await invite(inTeam(blair, spare), `more-${RUN}@tenant-isolation.invalid`, 'VIEWER'), 429, TEAM_INVITE_LIMIT);
+  });
+
+  await t.test('a link lets nobody in: a person asks by it, and an owner or admin lets them in as they choose', async () => {
+    const boss = inTeam(alex, await newTeam(alex, `Link ${RUN}`));
+    const admin = await joined('link-admin', 'ADMIN', boss);
+    const member = await joined('link-member', 'MEMBER', boss);
+    const linkOf = async (who: CensusAccount, replace?: boolean) => ok(await api(who, 'POST', '/api/account/join-link', { replace }), 'the link').json.link as string;
+    const tokenIn = (link: string) => link.split('#')[1];
+    const view = (token: string) => call(server!, 'POST', '/api/accounts/join/view', '', { token });
+    const ask = (who: CensusAccount, token: string) => api(who, 'POST', '/api/accounts/join', { token });
+    const mine = async (who: CensusAccount, token: string) => ok(await api(who, 'POST', '/api/accounts/join/mine', { token }), 'where they stand').json;
+    const waiting = async () => (ok(await api(admin, 'GET', '/api/account/join-requests'), 'who asks').json as Array<{ id: string; email: string }>);
+    const answer = (who: CensusAccount, id: string, what: 'approve' | 'decline', role = 'MEMBER') =>
+      api(who, 'POST', `/api/account/join-requests/${id}/${what}`, what === 'approve' ? { role } : undefined);
+    const emailTo = async (address: string, subject: RegExp) => {
+      for (const by = Date.now() + EMAILED_WITHIN_MS; ; await sleep(200)) {
+        const found = emails.find((email) => email.to[0] === address && subject.test(email.subject));
+        if (found) return found;
+        assert.ok(Date.now() < by, `the email to ${address}`);
+      }
+    };
+
+    // One link, made when it is first asked for, the same for every owner and admin, and shown to nobody else.
+    assert.equal(ok(await api(boss, 'GET', '/api/account/join-link'), 'none yet').json.link, null);
+    const link = await linkOf(admin);
+    assert.ok(link.startsWith(`${ORIGIN}/join#`));
+    assert.deepEqual([await linkOf(boss), ok(await api(boss, 'GET', '/api/account/join-link'), 'read').json.link], [link, link]);
+    for (const [method, path] of [['GET', 'join-link'], ['POST', 'join-link'], ['DELETE', 'join-link'], ['GET', 'join-requests']]) {
+      refusedAs(await api(member, method, `/api/account/${path}`, method === 'POST' ? {} : undefined), 403, TEAM_ROLE_REQUIRED, path);
+    }
+    assert.deepEqual(ok(await view(tokenIn(link)), 'the view').json, { teamName: `Link ${RUN}`, invitedBy: 'Tenant link-admin' });
+    refusedAs(await view('made-up'), 404, TEAM_LINK_NOT_FOUND);
+
+    // Asked, they are in nothing yet, and it is one request however often it is sent.
+    const wang = await account('wang', 'MEMBER');
+    assert.deepEqual(await mine(wang, tokenIn(link)), { account: null, request: null });
+    const [first, second] = (await Promise.all([ask(wang, tokenIn(link)), ask(wang, tokenIn(link))])).map((reply) => ok(reply, 'asked').json);
+    assert.deepEqual(second, first);
+    assert.deepEqual([first.request.state, first.request.teamName, first.account], ['PENDING', `Link ${RUN}`, null]);
+    refusedAs(await api(inTeam(wang, boss.accountId!), 'GET', '/api/account/members'), 404, ACCOUNT_NOT_FOUND);
+    assert.deepEqual((await waiting()).map(({ email }) => email), [wang.email]);
+    const counted = async (who: CensusAccount) => (ok(await api(who, 'GET', '/api/accounts'), 'the accounts').json as Array<{ id: string; joinRequests: number }>).find(({ id }) => toUuid(id) === boss.accountId)!.joinRequests;
+    assert.deepEqual([await counted(boss), await counted(member)], [1, 0]);
+
+    // Only an owner or admin answers, with a role an invitation could give, and the first answer counts.
+    refusedAs(await answer(member, first.request.id, 'approve'), 403, TEAM_ROLE_REQUIRED);
+    assert.equal((await answer(admin, first.request.id, 'approve', 'ADMIN')).status, 400);
+    refusedAs(await answer(inTeam(alex, teamId), first.request.id, 'approve'), 404, TEAM_JOIN_NOT_FOUND, "another team's");
+    ok(await answer(admin, first.request.id, 'approve', 'VIEWER'), 'let in');
+    refusedAs(await answer(boss, first.request.id, 'decline'), 409, TEAM_JOIN_ANSWERED);
+    assert.equal((await rolesIn(boss.accountId!))[wang.userId], 'VIEWER');
+    assert.equal((await mine(wang, tokenIn(link))).account.role, 'VIEWER');
+    refusedAs(await ask(wang, tokenIn(link)), 409, TEAM_ALREADY_MEMBER);
+    const { slug } = await db.account.findUniqueOrThrow({ where: { id: boss.accountId! } });
+    assert.ok((await emailTo(wang.email, /^You are in /)).text.includes(`${ORIGIN}/a/${slug}/welcome`));
+
+    // Declined, they are told, and only a new link lets them ask again.
+    const casey = await account('link-casey', 'MEMBER');
+    const asked = ok(await ask(casey, tokenIn(link)), 'asked').json.request;
+    ok(await answer(boss, asked.id, 'decline'), 'declined');
+    assert.equal((await mine(casey, tokenIn(link))).request.state, 'DECLINED');
+    refusedAs(await ask(casey, tokenIn(link)), 403, TEAM_JOIN_DECLINED);
+    await emailTo(casey.email, /declined your request to join$/);
+    const replaced = await linkOf(boss, true);
+    refusedAs(await view(tokenIn(link)), 404, TEAM_LINK_NOT_FOUND);
+    refusedAs(await ask(casey, tokenIn(link)), 404, TEAM_LINK_NOT_FOUND);
+    const again = ok(await ask(casey, tokenIn(replaced)), 'asked by the new link').json.request;
+
+    // Withdrawn by the person who asked, and by nobody else.
+    refusedAs(await api(wang, 'DELETE', `/api/accounts/join/${again.id}`), 404, TEAM_JOIN_NOT_FOUND);
+    ok(await api(casey, 'DELETE', `/api/accounts/join/${again.id}`), 'withdrawn');
+    refusedAs(await answer(boss, again.id, 'approve'), 409, TEAM_JOIN_ANSWERED);
+    assert.deepEqual(await waiting(), []);
+
+    // A person asks so many times a day; a link brings so many.
+    await db.accountJoinRequest.updateMany({ where: { userId: casey.userId }, data: { state: 'WITHDRAWN' } });
+    const { linkId } = await db.accountJoinRequest.findUniqueOrThrow({ where: { id: toUuid(again.id) } });
+    const row = { accountId: boss.accountId!, linkId, state: 'WITHDRAWN' };
+    await db.accountJoinRequest.createMany({ data: Array.from({ length: JOIN_ASKS_PER_PERSON_DAY - 2 }, () => ({ ...row, userId: casey.userId })) });
+    refusedAs(await ask(casey, tokenIn(replaced)), 429, TEAM_JOIN_LIMIT, 'a person');
+    await db.accountJoinRequest.createMany({ data: Array.from({ length: JOIN_ASKS_PER_LINK_DAY }, () => ({ ...row, userId: wang.userId })) });
+    const dana = await account('link-dana', 'MEMBER');
+    refusedAs(await ask(dana, tokenIn(replaced)), 429, TEAM_JOIN_LIMIT, 'a link');
+    await db.accountJoinRequest.deleteMany({ where: { linkId, state: 'WITHDRAWN' } });
+
+    // It ends with its maker's word, and a request made by it does not.
+    const byAdmin = await linkOf(admin, true);
+    const waits = ok(await ask(dana, tokenIn(byAdmin)), 'asked').json.request;
+    ok(await setRole(boss, admin, 'MEMBER'), 'demoted');
+    refusedAs(await view(tokenIn(byAdmin)), 404, TEAM_LINK_NOT_FOUND);
+    assert.equal(ok(await api(boss, 'GET', '/api/account/join-link'), 'none').json.link, null);
+    assert.equal((await mine(dana, tokenIn(byAdmin))).request.state, 'PENDING');
+    // Seats: letting them in as a member takes one, as a viewer none.
+    await db.account.update({ where: { id: boss.accountId! }, data: { seats: 3 } });
+    refusedAs(await answer(boss, waits.id, 'approve'), 409, 'TEAM_SEATS_FULL');
+    ok(await answer(boss, waits.id, 'approve', 'VIEWER'), 'a viewer');
+    ok(await api(boss, 'DELETE', '/api/account/join-link'), 'turned off, with none that works');
+
+    const last = await linkOf(boss);
+    const eli = await account('link-eli', 'MEMBER');
+    ok(await ask(eli, tokenIn(last)), 'asked');
+    ok(await api(boss, 'DELETE', '/api/account', { name: `Link ${RUN}` }), 'deleted');
+    refusedAs(await view(tokenIn(last)), 404, TEAM_LINK_NOT_FOUND);
+    assert.deepEqual(await mine(eli, tokenIn(last)), { account: null, request: null });
+  });
+
+  await t.test('an invitation to the address of somebody who has an account is theirs to find and take up', async () => {
+    const boss = inTeam(alex, await newTeam(alex, `Found ${RUN}`));
+    const fay = await account('fay', 'MEMBER');
+    const mine = async (who: CensusAccount) => ok(await api(who, 'GET', '/api/accounts/invites'), 'their invitations').json as Array<Record<string, string>>;
+    const { id, expiresAt } = ok(await invite(boss, fay.email, 'VIEWER'), 'an invitation').json;
+    assert.deepEqual(await mine(fay), [{ id, publicId: id, role: 'VIEWER', expiresAt, teamName: `Found ${RUN}`, invitedBy: 'Tenant alex', email: fay.email }]);
+    assert.deepEqual(await mine(blair), []);
+    const take = (who: CensusAccount) => api(who, 'POST', `/api/accounts/invites/${id}/accept`);
+    refusedAs(await take(blair), 404, TEAM_INVITE_NOT_FOUND);
+    // They had asked by the link too: in, they are no longer asking.
+    const token = (ok(await api(boss, 'POST', '/api/account/join-link', {}), 'the link').json.link as string).split('#')[1];
+    ok(await api(fay, 'POST', '/api/accounts/join', { token }), 'asked');
+    assert.equal(ok(await take(fay), 'joined').json.role, 'VIEWER');
+    assert.deepEqual([await mine(fay), ok(await api(boss, 'GET', '/api/account/join-requests'), 'who asks').json], [[], []]);
+    ok(await api(boss, 'DELETE', '/api/account', { name: `Found ${RUN}` }), 'deleted');
   });
 });

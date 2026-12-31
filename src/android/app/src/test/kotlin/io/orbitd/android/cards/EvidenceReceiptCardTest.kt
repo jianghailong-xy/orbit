@@ -3,8 +3,10 @@ package io.orbitd.android.cards
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.ui.OrbitTheme
@@ -20,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h891dp")
@@ -123,5 +126,27 @@ class EvidenceReceiptCardTest {
         assertTrue(shows(bare.key, "Confirm done · rev 3 · ", substring = true))
         assertTrue("no note toggle when note is absent",
             compose.onAllNodes(hasTestTag("${bare.key}:note-toggle"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** Native graphics: the default ones do not measure words, and no title would ever wrap. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun titlesThatDifferOnlyAtTheEndAreDrawnWhole() {
+        val card = receiptCard(buildJsonObject {
+            put("taskId", JsonPrimitive("t4"))
+            put("title", JsonPrimitive("Merge main again, keep both ledger entries, and renumber the machine move migration past 2375"))
+            put("evidenceRevision", JsonPrimitive("1"))
+            put("decision", JsonPrimitive("CONFIRM"))
+            put("decidedAt", JsonPrimitive("2026-12-22T20:08:00.000Z"))
+            put("decidedByType", JsonPrimitive("AGENT"))
+        })
+
+        show { EvidenceReceiptCard(card) }
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("${card.key}:title", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val title = layouts.single()
+        assertTrue("a long title wraps", title.lineCount > 1)
+        assertFalse("and is not cut", title.isLineEllipsized(title.lineCount - 1))
     }
 }

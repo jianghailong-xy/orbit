@@ -26,6 +26,7 @@ const ofSandbox = (sandbox: string): string => `COALESCE(${sandbox}.runs_for_ses
 export const UNDER_WORK: Readonly<Record<string, string>> = {
   // A project's.
   coordinator_handoff: 'c.project_id',
+  landing_hold: 'c.project_id',
   project_acceptance_criterion_definition: 'c.project_id',
   project_blocker: 'c.project_id',
   project_codebase: 'c.project_id',
@@ -149,7 +150,7 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   // A file is the task's it was put on, or the session's it was sent in. One in neither yet is nobody's to find: its id
   // is only in the hands of who uploaded it.
   attachment: 'COALESCE(c.task_id, c.session_id)',
-  // Whichever of the three it shows. A link to a wiki or a Drive file shows no work.
+  // Whichever of the three it shows. A link to a wiki, a Drive file or an assistant conversation shows no work.
   share_link: 'COALESCE(c.session_id, c.task_id, c.project_id)',
   watch: ofWatch('c.id'),
   watch_match: ofWatch('c.watch_id'),
@@ -168,7 +169,7 @@ export const NOT_UNDER_WORK: Readonly<Record<string, string>> = {
   agy_hook_trust: "a trust of a runner's hook files, owned by the account; the approval is the card it was saved from",
   help_ask_conversation: 'a question a person put to the help center; the task is the one it was handed to an administrator as',
   help_ask_feedback: 'a report a person sent an administrator from the help center; the task is the one it became',
-  help_ask_feedback_update: 'what an administrator, or their agent, told the person who sent the report; the session is where it was written',
+  help_ask_feedback_update: 'what an administrator, or their agent, told the person who sent the report, or that person\'s reply; the session is where it was written',
   main_checkout_request: "an update of a team workspace's main checkout; the session is who asked",
   managed_service: "a hosted service of the team's, which runs on without the session that asked for it",
   managed_service_release: "a release of a hosted service of the team's",

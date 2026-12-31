@@ -316,6 +316,9 @@ model User {
   feishuMembers           FeishuMember[] // this user's Feishu identity in each team's app (2370)
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
+  joinLinksMade           AccountJoinLink[] @relation("AccountJoinLinkCreatedBy")
+  joinRequests            AccountJoinRequest[] @relation("AccountJoinRequestUser")
+  joinRequestsDecided     AccountJoinRequest[] @relation("AccountJoinRequestDecidedBy")
   createdSessions  Session[]         @relation("SessionCreator")
   // The work this person asked for, and what they answer for (docs/team-design.md §5, migration 2360).
   requestedSessions   Session[]  @relation("SessionRequestedBy")
@@ -533,6 +536,9 @@ model EmailOutbox {
   /// The team invitation an ACCOUNT_INVITE is for (2356).
   inviteId          String?   @map("invite_id") @db.Uuid
   invite            AccountInvite? @relation(fields: [inviteId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// The request to join a team whose answer a JOIN_ANSWER brings (2540).
+  joinRequestId     String?             @map("join_request_id") @db.Uuid
+  joinRequest       AccountJoinRequest? @relation(fields: [joinRequestId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   /// The session a SESSION_INVITE is for (0618).
   sessionId         String?   @map("session_id") @db.Uuid
   session           Session?  @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -556,6 +562,7 @@ model EmailOutbox {
 
   @@index([sessionId], map: "email_outbox_session_id_idx")
   @@index([inviteId], map: "email_outbox_invite_id_idx")
+  @@index([joinRequestId], map: "email_outbox_join_request_id_idx")
   @@map("email_outbox")
 }
 
@@ -662,6 +669,8 @@ model Account {
 
   members         AccountMember[]
   invites         AccountInvite[]
+  joinLinks       AccountJoinLink[]
+  joinRequests    AccountJoinRequest[]
   workMoveRequests WorkMoveRequest[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
@@ -863,6 +872,54 @@ model AccountInvite {
   @@map("account_invite")
 }
 
+/// A team's link for a group chat (docs/team-onboarding-design.md §4, migration 2540). It lets nobody in: whoever holds
+/// it may ask. One not revoked per team (`account_join_link_live_key`, in the migration only), and it works while its
+/// maker is an owner or admin, since its page names them as who invited.
+model AccountJoinLink {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  // sha256 of the token in the link, and the token itself, encrypted (provider-crypto): the link is shown again.
+  tokenHash   String    @unique @map("token_hash")
+  tokenEnc    String    @map("token_enc")
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdBy   User?     @relation("AccountJoinLinkCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  requests AccountJoinRequest[]
+
+  @@index([accountId])
+  @@index([createdById])
+  @@map("account_join_link")
+}
+
+/// Somebody who opened a team's link and asked to join (migration 2540): in only once an owner or admin says so. One
+/// PENDING per person and team (`account_join_request_pending_key`, in the migration only).
+model AccountJoinRequest {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  accountId   String          @map("account_id") @db.Uuid
+  account     Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  linkId      String          @map("link_id") @db.Uuid
+  link        AccountJoinLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  userId      String          @map("user_id") @db.Uuid
+  user        User            @relation("AccountJoinRequestUser", fields: [userId], references: [id], onDelete: Cascade)
+  /// PENDING, APPROVED, DECLINED or WITHDRAWN (`account_join_request_state_chk`).
+  state       String          @default("PENDING")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt   DateTime?       @map("decided_at") @db.Timestamptz(3)
+  decidedById String?         @map("decided_by_id") @db.Uuid
+  decidedBy   User?           @relation("AccountJoinRequestDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  emails EmailOutbox[]
+
+  @@index([accountId, state])
+  @@index([linkId, createdAt])
+  @@index([userId, createdAt])
+  @@index([decidedById])
+  @@map("account_join_request")
+}
+
 /// The Google account an Orbit account signs in with (docs/google-sign-in-design.md §5.1, migration
 /// 0391). Found by Google's `sub` — stable and never reused — and never by the email, which is kept
 /// only to show. One Orbit account per Google account, and in v1 one Google account per Orbit
@@ -1053,6 +1110,12 @@ model GithubPullRequest {
   /// When Orbit deleted `headRef` from GitHub once this merged or closed, or found it gone (2392). NULL on such a row
   /// is a branch still to delete: `github_pull_request_branch_left_idx`, a partial index Prisma cannot spell.
   headBranchDeletedAt DateTime? @map("head_branch_deleted_at") @db.Timestamptz(3)
+  /// Its place in the line of a held branch (migration 2535): when Orbit could first have merged it and the branch was held.
+  mergeHeldAt    DateTime? @map("merge_held_at") @db.Timestamptz(3)
+  /// Its turn in that line came and GitHub did not merge it in 90 seconds. It keeps its place.
+  mergeSkippedAt DateTime? @map("merge_skipped_at") @db.Timestamptz(3)
+  /// Orbit is asking GitHub to merge it: committed before the call, cleared with the answer.
+  mergingAt      DateTime? @map("merging_at") @db.Timestamptz(3)
 
   @@unique([githubRepoId, number], map: "github_pull_request_repo_number_key")
   @@index([ownerId, createdAt], map: "github_pull_request_owner_idx")
@@ -3147,6 +3210,42 @@ model Session {
   // means the default — the runner auto-detects main, else master. Relayed to the runner in
   // the MergeCommand and shown on the merged ✓ chip.
   mergeTarget          String?   @map("merge_target")
+  /// The commit the queued merge puts in, when it was queued with one (migration 2530): the runner merges it and leaves
+  /// later commits on the branch (sessions/pinned-merge.ts). NULL merges the branch's tip. Written by every merge that
+  /// queues, so it always speaks of the operation in `mergeOperationId`.
+  mergePinnedSha       String?   @map("merge_pinned_sha")
+  /// The branch a merge with no `mergeTarget` goes into, as the runner resolves it in this session's repo: main, else
+  /// master (migration 2530). NULL until a runner that declares merge-pinned-commit/v1 has reported it.
+  mergeDefaultTarget   String?   @map("merge_default_target")
+  /// A merge into a held branch, waiting for its turn (migration 2532, projects/landing-hold.ts, sessions/queued-merge.ts):
+  /// when it joined the line, which is its place and never changes. Not NULL is what "queued" means; `mergeStatus` is not
+  /// 'pending' meanwhile, so the session goes on working.
+  mergeHeldAt               DateTime? @map("merge_held_at") @db.Timestamptz(3)
+  /// The hold it found the branch under. History, without a relation.
+  mergeHeldHoldId           String?   @map("merge_held_hold_id") @db.Uuid
+  /// The branch asked for; NULL when none was named, and then it is `mergeDefaultTarget` once that is known.
+  mergeHeldTarget           String?   @map("merge_held_target")
+  /// The commit it goes in with.
+  mergeHeldSha              String?   @map("merge_held_sha")
+  /// Set until a later report of the runner has confirmed `mergeHeldSha`: the moment whose tip was meant.
+  mergeHeldShaAskedAt       DateTime? @map("merge_held_sha_asked_at") @db.Timestamptz(3)
+  /// Who asked, as `mergeRequestedBy` and `mergeRequestedById`, and the session that asked when an agent did.
+  mergeHeldBy               String?   @map("merge_held_by")
+  mergeHeldById             String?   @map("merge_held_by_id") @db.Uuid
+  mergeHeldBySessionId      String?   @map("merge_held_by_session_id") @db.Uuid
+  /// The runner the session was on when it queued.
+  mergeHeldRunnerId         String?   @map("merge_held_runner_id") @db.Uuid
+  /// The checked candidate a recovery Apply puts in; NULL for an ordinary merge.
+  mergeHeldPreviewId        String?   @map("merge_held_preview_id")
+  /// Its turn came and it could not go: RUNNER_OFFLINE | NOT_CLAIMED | TURN_RUNNING | BUSY. It keeps its place.
+  mergeHeldSkippedAt        DateTime? @map("merge_held_skipped_at") @db.Timestamptz(3)
+  mergeHeldSkippedReason    String?   @map("merge_held_skipped_reason")
+  /// The session that asked for the operation in `mergeOperationId`, when an agent did (migration 2532).
+  mergeRequestedBySessionId String?   @map("merge_requested_by_session_id") @db.Uuid
+  /// The hold that operation waited for, until whoever asked has been told how it ended (migration 2532).
+  mergeWaitedHoldId         String?   @map("merge_waited_hold_id") @db.Uuid
+  /// Its `mergeHeldAt`: the place it goes back to when no runner takes the operation.
+  mergeWaitedSince          DateTime? @map("merge_waited_since") @db.Timestamptz(3)
   // Candidate merge targets the runner reported for this session's repo (local branches
   // minus Orbit's own orbit/* session branches), populating the dropdown. Refreshed each
   // heartbeat while live and at completion; empty for older runners (dropdown hidden).
@@ -3402,6 +3501,10 @@ model ShareLink {
   driveEntry     DriveEntry?   @relation("ShareLinkDriveEntry", fields: [driveEntryId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "share_link_drive_entry_fkey")
   driveVersionId String?       @map("drive_version_id") @db.Uuid
   driveVersion   DriveVersion? @relation("ShareLinkDriveVersion", fields: [driveVersionId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "share_link_drive_version_fkey")
+
+  /// One conversation with the Orbit Assistant (2543), reached through its (id, owner_id) key.
+  helpAskId String?              @map("help_ask_id") @db.Uuid
+  helpAsk   HelpAskConversation? @relation(fields: [helpAskId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "share_link_help_ask_fkey")
 
   /// The ticked layers: `taskPages`, `commentsAndFiles`, `conversations`, `toolOutput`, `footnotes`. A
   /// key that is absent reads as its default (contract §1), so this records choices, not the defaults.
@@ -5377,6 +5480,8 @@ model ProjectIntegrationJob {
   /// Backoff instant for a QUEUED automatic retry (e.g. ERROR / CHECK_KILLED, migration 2272).
   /// NULL claims immediately; non-null is skipped by claimOne until `not_before_at <= now()`.
   notBeforeAt DateTime? @map("not_before_at") @db.Timestamptz(3)
+  /// The turn of a QUEUED LAND_PROMOTION in the line of a held branch came and no runner took it in 90 seconds (2535).
+  landSkippedAt DateTime? @map("land_skipped_at") @db.Timestamptz(3)
   startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -5629,6 +5734,8 @@ model ProjectLandingCandidate {
   /// Its place in the serial line's queue (2355): when this work was first ready to land. Written once, and
   /// carried to its Smart Catch-Up child, so a candidate that has to catch up keeps its place.
   queuedToLandAt     DateTime? @map("queued_to_land_at") @db.Timestamptz(3)
+  /// Its turn in the line of a held branch came and no runner took it in 90 seconds (migration 2532). It keeps its place.
+  landSkippedAt             DateTime? @map("land_skipped_at") @db.Timestamptz(3)
   /// What lets it land without asking again (2355): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL.
   queuedBy           String?   @map("queued_by")
   /// Retired by 2355 (`queuedToLandAt`, `queuedBy`); never read or written. Kept while an older apiserver may select them.
@@ -5675,6 +5782,62 @@ model ProjectLandingCandidateRefCleanup {
   cleanedAt    DateTime @default(now()) @map("cleaned_at") @db.Timestamptz(3)
 
   @@map("project_landing_candidate_ref_cleanup")
+}
+
+/// One landing holding its target branch while it is checked, from the request to its end (docs/landing-hold-design.md,
+/// docs/design/parallel-landing-queue.md §3.12, migration 2522). `projects/landing-hold.ts` alone writes it.
+///
+/// `landing_hold_active_key` (partial unique, 2522) keeps one TAKING, HELD or DRAINING hold per (ownerId, repoKey,
+/// branchRef), and `landing_hold_chain_key` one request or running hold per rootCandidateId. The project is its one
+/// foreign key, raw-SQL as project_landing_candidate's is; candidates, sessions and people are history here.
+model LandingHold {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  ownerId              String    @map("owner_id") @db.Uuid
+  /// `landingRepositoryIdentity`: one GitHub repository over SSH and HTTPS is one key.
+  repoKey              String    @map("repo_key")
+  /// `refs/heads/<name>`.
+  branchRef            String    @map("branch_ref")
+  projectId            String    @map("project_id") @db.Uuid
+  /// The first candidate of the chain, and the one that is live now (moved to a catch-up as it is created).
+  rootCandidateId      String    @map("root_candidate_id") @db.Uuid
+  candidateId          String    @map("candidate_id") @db.Uuid
+  /// REQUESTED | TAKING | HELD | DRAINING | FREE | CLOSED
+  state                String
+  /// How it ended: LANDED | FAILED | CANCELLED | EXPIRED | RELEASED | PULL_REQUEST
+  outcome              String?
+  /// CONFLICT | OWNER_NO_ANSWER | SWITCHED_OFF of an outcome; DECLINED | OUTDATED of CLOSED
+  reason               String?
+  requestedAt          DateTime  @map("requested_at") @db.Timestamptz(3)
+  requestedBySessionId String?   @map("requested_by_session_id") @db.Uuid
+  requestedById        String?   @map("requested_by_id") @db.Uuid
+  /// The figures the server computed for the request card (`LandingHoldRequestFacts`).
+  requestFacts         Json      @default("{}") @map("request_facts")
+  approvedAt           DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedById         String?   @map("approved_by_id") @db.Uuid
+  limitMinutes         Int?      @map("limit_minutes")
+  takingAt             DateTime? @map("taking_at") @db.Timestamptz(3)
+  heldAt               DateTime? @map("held_at") @db.Timestamptz(3)
+  /// heldAt + limitMinutes, and what extensions added.
+  expiresAt            DateTime? @map("expires_at") @db.Timestamptz(3)
+  extensionCount       Int       @default(0) @map("extension_count")
+  extendedMinutes      Int       @default(0) @map("extended_minutes")
+  /// When the coming end was announced; an extension clears it.
+  remindedAt           DateTime? @map("reminded_at") @db.Timestamptz(3)
+  /// Since when the holder waits for the owner's approval; null while it does not.
+  awaitingOwnerSince   DateTime? @map("awaiting_owner_since") @db.Timestamptz(3)
+  endedAt              DateTime? @map("ended_at") @db.Timestamptz(3)
+  freedAt              DateTime? @map("freed_at") @db.Timestamptz(3)
+  /// When whoever approved it was told how it ended (2531).
+  resultNotifiedAt     DateTime? @map("result_notified_at") @db.Timestamptz(3)
+  /// The one waiting write let through now.
+  turnKind             String?   @map("turn_kind")
+  turnId               String?   @map("turn_id") @db.Uuid
+  turnAt               DateTime? @map("turn_at") @db.Timestamptz(3)
+  figures              Json      @default("{}")
+  delayed              Json      @default("[]")
+
+  @@index([projectId, requestedAt], map: "landing_hold_project_idx")
+  @@map("landing_hold")
 }
 
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
@@ -9926,7 +10089,7 @@ model WatchTarget {
   watchId String @map("watch_id") @db.Uuid
   watch   Watch  @relation(fields: [watchId], references: [id], onDelete: Cascade)
 
-  /// `SESSION` | `TASK` — the only watchable kinds.
+  /// `SESSION` | `TASK` | `LANDING_HOLD` (migration 2534) — the only watchable kinds.
   targetKind String @map("target_kind")
   /// Deliberately carries NO foreign key. A deleted target becomes GONE and leaves the set; a
   /// cascade would erase the evidence for the UNRESOLVABLE conclusion on the way to reaching it.
@@ -11363,6 +11526,10 @@ model DingTalkApp {
   /// The account's switches (migration 2453): alerts to the owner in DingTalk, and with them Allow once / Deny on a card.
   alertsInDingTalk    Boolean @default(false) @map("alerts_in_dingtalk")
   approvalsInDingTalk Boolean @default(false) @map("approvals_in_dingtalk")
+  /// "Show Orbit in DingTalk" (migration 2493): off, nothing the bot sends links to Orbit but the link that connects a group.
+  showOrbit           Boolean @default(true) @map("show_orbit")
+  /// "Show replies as they are written" (migration 2541): a card in the owner's direct chat while the agent writes.
+  liveReplies         Boolean @default(false) @map("live_replies")
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
@@ -11469,7 +11636,8 @@ model DingTalkThread {
 /// A session's message in a chat (docs/design/dingtalk-bot.md §5, migration 2440), written by dingtalk/dingtalk-outbox.ts
 /// before the send. Kept as long as the app: a quoted reply names one by `messageKey`.
 model DingTalkMessage {
-  /// The dingtalk_outbox row it was sent from.
+  /// The dingtalk_outbox row it was sent from; for a card that shows a reply while it is written
+  /// (dingtalk/dingtalk-progress.ts), the card's outTrackId, with `posted_at` set from the start.
   id             String      @id(map: "dingtalk_message_pkey") @db.Uuid
   appId          String      @map("app_id") @db.Uuid
   app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_message_app_id_fkey")
@@ -12589,7 +12757,10 @@ model HelpAskConversation {
   actions       OwnerRequest[]
   /// The Send feedback cards sent from this Ask (migration 2483).
   feedback      HelpAskFeedback[]
+  /// Its public links (migration 2543).
+  shareLinks    ShareLink[]
 
+  @@unique([id, ownerId])
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
 }
@@ -12644,6 +12815,7 @@ model HelpAskFeedback {
 /// What an admin, or an agent they gave the report to, told its sender (migration 2490, help/feedback-updates.ts): a
 /// `note`, the `status` it moved the report to, or both. `sessionId` is the agent's session, null when the admin wrote
 /// it by hand; not a foreign key, because the update outlives it. `readAt` is null while the sender has not read it.
+/// With `fromSender` it is the sender's own reply (migration 2545): a `note`, and `readAt` is when an admin first read it.
 model HelpAskFeedbackUpdate {
   id         String          @id @default(uuid(7)) @db.Uuid
   feedbackId String          @map("feedback_id") @db.Uuid
@@ -12653,6 +12825,7 @@ model HelpAskFeedbackUpdate {
   sessionId  String?         @map("session_id") @db.Uuid
   status     String?
   note       String?
+  fromSender Boolean         @default(false) @map("from_sender")
   readAt     DateTime?       @map("read_at")
   createdAt  DateTime        @default(now()) @map("created_at")
 

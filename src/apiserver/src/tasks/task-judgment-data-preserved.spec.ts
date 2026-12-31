@@ -4369,7 +4369,45 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2491_feishu_make_group',
       // 2492 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
       // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2492_sandbox_kept_mount'],
+      '2492_sandbox_kept_mount',
+      // 2493 adds a default-true flag to dingtalk_app: whether what the bot sends links to Orbit. Catalog only: no row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2493_dingtalk_show_orbit',
+      // 2522 creates `landing_hold`, one landing holding its target branch, with a foreign key to `project` and its
+      // indexes. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2522_landing_hold',
+      // 2530 adds two nullable session columns without a default: the commit a queued merge puts in, and the branch a merge
+      // with no target goes into. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2530_session_merge_pinned_commit',
+      // 2531 adds `landing_hold.result_notified_at` and restates `project_coordinator_wake_event_chk` with
+      // `LANDING_HOLD_SUGGESTED` added and every other spelling kept. No row is written, and no task, preserved
+      // relation, trigger, function or DONE fence is named.
+      '2531_landing_hold_words',
+      // 2532 adds nullable columns without a default to `session` (a merge waiting for a held branch) and one to
+      // `project_landing_candidate`. No row is written, and no task, preserved relation, trigger, function or DONE fence is
+      // named.
+      '2532_session_queued_merge',
+      // 2533 adds one partial index on `session`. No row is written; no task, trigger, function or DONE fence is named.
+      '2533_session_queued_merge_idx',
+      // 2534 lets `watch_target` name a landing hold: one CHECK with one more word. No row is written; no task, preserved
+      // relation, trigger, function or DONE fence is named.
+      '2534_watch_landing_hold',
+      // 2535 adds nullable columns without a default to `github_pull_request` (three) and `project_integration_job` (one). No
+      // row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2535_landing_hold_other_writers',
+      // 2540 creates `account_join_link` and `account_join_request` and gives `email_outbox` a request and a fourth kind. No
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2540_account_join_link',
+      // 2541 adds a default-false flag to dingtalk_app: whether a reply is shown while it is written. Catalog only: no row
+      // is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2541_dingtalk_live_replies',
+      // 2543 adds a nullable help_ask_id to share_link, replaces its one-root CHECK and adds a foreign key, a partial index and
+      // the unique (id, owner_id) on help_ask_conversation that key references. No row is written, and no task, preserved
+      // relation, trigger, function or DONE fence is named.
+      '2543_share_link_help_ask',
+      // 2545 adds a default-false flag to help_ask_feedback_update: the sender of a report wrote it. Catalog only: no row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2545_feedback_replies'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

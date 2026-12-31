@@ -65,7 +65,7 @@ object AssistantLogic {
 
     private val SOURCES_HEADING = Regex("""^\s*(?:#+\s*)?\**(?:sources|参考来源|来源)[:：]?\**\s*$""", RegexOption.IGNORE_CASE)
     private val SOURCE_LINE = Regex("""^\s*(?:[-*]\s*)?\[(\d{1,2})\]:?\s*\[([^\]]+)\]\((orbit:/help/[^)\s]+)\)""")
-    private val APP_LINK = Regex("""\[([^\]]+)\]\((orbit:/(?!help/)[^)\s]*)\)""")
+    private val APP_LINK = Regex("""\[([^\]]+)\]\((orbit:/(?!help/(?!questions(?:/|\))))[^)\s]*)\)""")
     private val LINK_SEPARATORS = Regex("""[\s·•|,-]""")
     private val BLANK_LINES = Regex("""\n{3,}""")
     /** `[1][2]` is two citations, not a reference-style link. */
@@ -89,7 +89,7 @@ object AssistantLogic {
             if (tail.any(SOURCE_LINE::containsMatchIn)) { sourceLines = tail; end = last + 1 }
         }
         val sources = sourceLines.mapNotNull { line ->
-            SOURCE_LINE.find(line)?.destructured?.let { (n, title, href) -> AssistantSource(n.toInt(), title.trim(), href.drop(ORBIT_LINK.length - 1)) }
+            SOURCE_LINE.find(line)?.destructured?.let { (n, title, href) -> articlePath(href)?.let { AssistantSource(n.toInt(), title.trim(), it) } }
         }
         val buttons = mutableListOf<AssistantLinkButton>()
         fun collect(match: MatchResult): String {
@@ -136,6 +136,12 @@ object AssistantLogic {
     /** The source number of a citation link made by [parseAnswer], else null. */
     fun citation(href: String): Int? = href.takeIf { it.startsWith(CITE) }?.removePrefix(CITE)?.toIntOrNull()
 
+    private val QUESTIONS_LINK = Regex("""^orbit:/help/questions(?:/|$)""")
+
+    /** An article's path, or null for any other link: the person's own questions, under `/help/questions`, are none (web `helpArticleLink`). */
+    private fun articlePath(href: String): String? =
+        href.takeIf { it.startsWith("${ORBIT_LINK}help/") && !QUESTIONS_LINK.containsMatchIn(it) }?.drop(ORBIT_LINK.length - 1)
+
     /**
      * Where an in-app `orbit:/…` link goes for this reader, as a path under the server; null when its target does not exist for them: an
      * administrator's page for a member, or a placeholder the account has nothing to put in. A machine placeholder takes the first
@@ -143,8 +149,8 @@ object AssistantLogic {
      */
     fun resolveLink(href: String, account: AssistantAccount): String? {
         if (!href.startsWith(ORBIT_LINK)) return null
+        articlePath(href)?.let { return it }
         val path = href.drop(ORBIT_LINK.length - 1)
-        if (path.startsWith("/help/")) return path
         val segments = path.substringBefore('#').split('/')
         if (segments.getOrNull(1) == "admin" && !account.admin) return null
         val machine = (account.machines.firstOrNull { it.second } ?: account.machines.firstOrNull())?.first

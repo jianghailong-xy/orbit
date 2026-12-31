@@ -250,6 +250,9 @@ public struct MainCheckoutActionResult: Codable, Equatable, Sendable {
     /// GIT_IDENTITY_MISSING: what git already has for `root`; the form starts with these and nothing else.
     public var identityName: String? = nil
     public var identityEmail: String? = nil
+    /// BRANCH_HELD: the landing that holds the branch, and the end time once it has one.
+    public var heldFor: MainCheckoutHeldFor? = nil
+    public var heldUntil: String? = nil
     public let finishedAt: String
 
     public init(requestId: String, kind: MainCheckoutActionKind, root: String, status: String,
@@ -261,6 +264,12 @@ public struct MainCheckoutActionResult: Codable, Equatable, Sendable {
         self.code = code
         self.finishedAt = finishedAt
     }
+}
+
+/// Who holds a branch (shared `LandingHoldSubject`). Another member's private work has no title.
+public struct MainCheckoutHeldFor: Codable, Equatable, Sendable {
+    public var title: String? = nil
+    public var `private`: Bool = false
 }
 
 /// A GIT_IDENTITY_MISSING notice's `retry`: the refused request minus its requestId.

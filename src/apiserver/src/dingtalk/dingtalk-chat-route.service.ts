@@ -165,9 +165,18 @@ export class DingTalkChatRouteService {
     return this.presentOne(viewer, id);
   }
 
-  /** `DELETE /integrations/dingtalk/chats/:id`: the group is no longer connected. */
+  /**
+   * `DELETE /integrations/dingtalk/chats/:id`: the group is no longer connected. Its row stays, unconfirmed and off by the owner, since the
+   * bot may still be in the group, where the next mention would otherwise open it again (DingTalkGroupService.openNew).
+   */
   async remove(ownerId: string, id: string): Promise<{ removed: true }> {
-    const { count } = await this.prisma.dingTalkChatRoute.deleteMany({ where: { id, app: { ownerId } } });
+    const { count } = await this.prisma.dingTalkChatRoute.updateMany({
+      where: { id, app: { ownerId }, confirmedAt: { not: null } },
+      data: {
+        enabled: false, disabledReason: 'OWNER', confirmedAt: null, workspaceId: null, permissionMode: null, sessionId: null,
+        allowedSenders: Prisma.DbNull, ticketHash: null, ticketStaffId: null, ticketExpiresAt: null,
+      },
+    });
     if (count === 0) throw new NotFoundException(DINGTALK_CHAT_NOT_FOUND_MESSAGE);
     this.logger.log(`account ${ownerId} removed DingTalk group ${id}`);
     return { removed: true };

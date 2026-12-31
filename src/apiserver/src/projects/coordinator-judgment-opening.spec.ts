@@ -23,6 +23,7 @@ import {
   criterionUnlandedFact,
   dependentReadyFact,
   landingCandidateDeclinedFact,
+  landingHoldSuggestedFact,
   landingWorkReadyFact,
   projectAcceptanceLandedFact,
   projectBlockerRaisedFact,
@@ -204,6 +205,9 @@ test('every wake event has a sentence of its own', () => {
       taskCount: 1,
       declineReason: null,
       declineReasonKind: 'NEEDS_CHANGES',
+    }),
+    LANDING_HOLD_SUGGESTED: landingHoldSuggestedFact({
+      projectId: PROJECT, rootCandidateId: randomUUID(), candidateId, upstreamRef: 'refs/heads/main', startedOver: 2,
     }),
   };
 
