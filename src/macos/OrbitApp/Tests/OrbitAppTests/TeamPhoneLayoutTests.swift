@@ -5,8 +5,9 @@ import UIKit
 import XCTest
 @testable import Orbit
 
-/// Team accounts on a phone (docs/mocks/team-accounts, boards 3 and 7): the new-session page names its account, an
-/// invitation for another address leads to the sign-in and is kept, and the reason a task cannot run is read whole.
+/// Team accounts on a phone (docs/mocks/team-accounts, boards 3, 7 and 11): the new-session page names its account, an
+/// invitation for another address leads to the sign-in and is kept, the reason a task cannot run is read whole, and a
+/// Cloud Machine's Assign sheet stays until it is closed.
 /// The production pages over a stub server; each picture is an attachment.
 @MainActor
 final class TeamPhoneLayoutTests: XCTestCase {
@@ -102,6 +103,38 @@ final class TeamPhoneLayoutTests: XCTestCase {
         try picture("invite-sign-in")
     }
 
+    /// The sheet over Settings, through what the page under it reads: the team when it opens, and the machine every 15s.
+    func testTheAssignSheetStaysUntilItIsClosed() async throws {
+        let app = try await app(accounts: [Self.own, Self.acme], more: [
+            "/api/runners": Data(Self.cloudMachine.utf8),
+            "/api/account/members": Data(Self.members.utf8),
+        ])
+        app.switchAccount(to: try XCTUnwrap(app.accounts.all.first(where: \.isTeam)))
+        try await show(CompactShell().environment(\.horizontalSizeClass, .compact).settingsSheet(app), in: app)
+        for _ in 0..<50 where app.runners?.runner("r1") == nil {
+            await app.runners?.load()
+            try await pump(0.1)
+        }
+        app.nav.openSettings()
+        app.nav.settingsPath = [.runnerDetail(runnerID: "r1")]
+        try await pump(2)
+        try press(TeamMachines.assignEllipsis)
+        for second in 1...20 {
+            try await pump(1)
+            guard app.settingsPresented, labels().contains(where: { $0.text == TeamMachines.assignTitle("Cloud Machine 1") }) else {
+                return XCTFail("\(second)s after Assign… was pressed, Settings is \(app.settingsPresented ? "up" : "gone"): \(labels().map(\.text))")
+            }
+        }
+        try picture("assign-sheet")
+        try press("Cancel")
+        try await pump(1.5)
+        XCTAssertFalse(labels().contains { $0.text == TeamMachines.assignTitle("Cloud Machine 1") }, "Cancel closes it")
+        XCTAssertTrue(app.settingsPresented, "and leaves Settings open")
+    }
+
+    private static let cloudMachine = #"[{"id":"r1","name":"cloud-1","displayName":"Cloud Machine 1","online":true,"managed":true,"status":"ONLINE","maxConcurrent":4,"activeSessions":0,"assignedTo":{"id":"0190a000-0000-7000-8000-000000000002","name":"Mei"},"memberLogins":[],"engines":[{"engine":"claude","installed":true,"auth":"no"}]}]"#
+    private static let members = #"{"members":[{"userId":"0190a000-0000-7000-8000-000000000001","name":"Hailong","role":"ADMIN"},{"userId":"0190a000-0000-7000-8000-000000000002","name":"Mei","role":"MEMBER"},{"userId":"0190a000-0000-7000-8000-000000000003","name":"Jun","role":"MEMBER"}],"invites":[]}"#
+
     /// The app's own gate (`OrbitiOSApp.RootView`), with nothing behind the sheet.
     private struct Gate: View {
         @Environment(AppModel.self) private var model
@@ -112,7 +145,7 @@ final class TeamPhoneLayoutTests: XCTestCase {
 
     // MARK: the app
 
-    private func app(accounts: [String]) async throws -> AppModel {
+    private func app(accounts: [String], more: [String: Data] = [:]) async throws -> AppModel {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "The phone's pages.")
         stub?.stop()
         let now = ISO8601DateFormatter().string(from: Date())
@@ -121,7 +154,7 @@ final class TeamPhoneLayoutTests: XCTestCase {
             "/api/sessions": Data("[]".utf8),
             "/api/accounts": Data("[\(accounts.joined(separator: ","))]".utf8),
             "/api/tasks/t1": Data(#"{"id":"t1","title":"Rename the export button","status":"OPEN","description":"Call it Download.","createdAt":"\#(now)","updatedAt":"\#(now)"}"#.utf8),
-        ], refused: [
+        ].merging(more) { $1 }, refused: [
             "POST /api/accounts/invites/accept": Data(#"{"code":"TEAM_INVITE_OTHER_EMAIL","message":"It was sent to a different email."}"#.utf8),
         ])
         self.stub = stub
