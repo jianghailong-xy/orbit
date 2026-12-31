@@ -118,6 +118,8 @@ export interface OrbitModelsFunds {
   gross: bigint;
   /** True when paying from the prepaid balance (16 at once); false on the free credit (4 at once). */
   paying: boolean;
+  /** The balance's own figures (accounts/billing-ledger.ts#availableForModels), which already count this account's use. */
+  left?: { available: bigint; unheld: bigint };
   /** Optional custom 402 billing_error message when funds cannot cover the request. */
   refusalMessage?: string;
   /** Orbit's code for that refusal. */
@@ -153,7 +155,13 @@ export async function availableForOrbitModels(
   now: Date,
   funds: OrbitModelsFundsReader,
 ): Promise<OrbitModelsAvailability> {
-  const fund = await funds(tx, caller, now);
+  return availabilityOf(tx, caller, now, await funds(tx, caller, now));
+}
+
+/** The same for funds already read. */
+export async function availabilityOf(
+  tx: Prisma.TransactionClient, caller: { accountId: string }, now: Date, fund: OrbitModelsFunds,
+): Promise<OrbitModelsAvailability> {
   const paidFrom = fund.paying ? PAID_FROM_BALANCE : PAID_FROM_CREDIT;
   const [activeAgg, heldAgg, settledAgg] = await Promise.all([
     tx.orbitModelUsage.aggregate({
@@ -172,8 +180,9 @@ export async function availableForOrbitModels(
   const activeHolds = activeAgg._count._all;
   const held = heldAgg._sum.heldAmount ?? 0n;
   const settled = settledAgg._sum.chargedAmount ?? 0n;
-  const unheld = fund.gross - settled;
-  const available = unheld > held ? unheld - held : 0n;
+  const unheld = fund.left?.unheld ?? fund.gross - settled;
+  const left = fund.left?.available ?? unheld - held;
+  const available = left > 0n ? left : 0n;
   return {
     currency: fund.currency,
     available,

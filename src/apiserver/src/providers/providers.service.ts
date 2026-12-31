@@ -58,7 +58,7 @@ import { geminiApiModel, isInternalHost } from './held-key';
 import { keyFingerprint } from './provider-engine-resolution';
 import { LANDING_PROVIDER_SLUG, pickFreeSlug, slugBase } from './provider-slug';
 import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from './orbit-models';
-import { hasOrbitModelsCredit } from './orbit-models-credit';
+import { hasOrbitModels } from './orbit-models-credit';
 import { ownerModels } from '../free-model-trial/free-model-trial';
 import { ACCOUNT_MODELS_SELECT, keyCanRun, offeredModelsField, poolOfferedModels } from './codex-pool-models';
 import { assertEngineSession } from '../sessions/engine-session';
@@ -465,8 +465,8 @@ export class ProvidersService {
         runsOnOpenCode: engines.includes(AgentProvider.OPENCODE),
       };
     });
-    // Orbit's own models, after the person's own, once they accepted the free credit; the offer is GET /api/free-model-trial's.
-    if (!orbitModelsEnabled() || !(await hasOrbitModelsCredit(this.prisma, userId))) return pickers;
+    // Orbit's own models, after the person's own, once they accepted the free credit or the balance pays; the offer is GET /api/free-model-trial's.
+    if (!orbitModelsEnabled() || !(await hasOrbitModels(this.prisma, userId))) return pickers;
     const { builtin: _builtin, ...orbit } = orbitModelsEntry();
     return [...pickers, { ...orbit, presetSlug: null, followsPreset: false, planUsage: null, runsOnOpenCode: true }];
   }
@@ -568,12 +568,12 @@ export class ProvidersService {
   }
 
   /**
-   * Orbit's own models in listUsable: for an account that accepted their free credit, and for a person they are offered to,
+   * Orbit's own models in listUsable: for an account that accepted their free credit or pays for them, and for a person they are offered to,
    * saying that nobody has. An agent reads that here and tells its owner; it cannot accept the credit itself.
    */
   private async orbitModelsUsable(ownerId: string): Promise<UsableProvider[]> {
     if (!orbitModelsEnabled()) return [];
-    if (await hasOrbitModelsCredit(this.prisma, ownerId)) return [{ ...orbitModelsEntry(), accepted: true }];
+    if (await hasOrbitModels(this.prisma, ownerId)) return [{ ...orbitModelsEntry(), accepted: true }];
     const person = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { id: true } });
     return person && !(await ownerModels(this.prisma, ownerId)).real ? [{ ...orbitModelsEntry(), accepted: false }] : [];
   }

@@ -1,5 +1,7 @@
 import type { OrbitModelCredit, Prisma } from '@prisma/client';
 import {
+  ORBIT_MODELS_BALANCE_REFUSALS,
+  ORBIT_MODELS_CREDIT_CNY,
   ORBIT_MODELS_CREDIT_DAYS,
   ORBIT_MODELS_CREDIT_USD,
   ORBIT_MODEL_PRICES,
@@ -10,6 +12,8 @@ import {
   type OrbitModelsCurrency,
   type OrbitModelsStopCode,
 } from '@orbit/shared';
+import { availableForModels, type AvailableForModels } from '../accounts/billing-ledger';
+import { billingEnabled } from '../accounts/billing-switch';
 import type { PrismaService } from '../prisma/prisma.service';
 import {
   availableForOrbitModels,
@@ -17,11 +21,13 @@ import {
   PAID_FROM_CREDIT,
   tokensCostMicros,
   toStoredPrice,
+  type OrbitModelsFunds,
   type OrbitModelsFundsReader,
 } from './orbit-models-usage';
 
 /**
- * The free credit for Orbit models, and the server's daily limit on free use (docs/orbit-models-design.md §6.1).
+ * What pays for Orbit models: the free credit, with the server's daily limit on free use (docs/orbit-models-design.md §6.1),
+ * and then the balance, once an owner has turned that on (§6.2).
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,15 +68,17 @@ export async function freeUseOnDay(tx: Prisma.TransactionClient, now: Date): Pro
 }
 
 /**
- * Gives a person the free credit, or answers the one they have: a second acceptance gives nothing more. In US dollars
- * until an account has a currency of its own.
+ * Gives a person the free credit, or answers the one they have: a second acceptance gives nothing more. In the currency their
+ * account is billed in, and in US dollars until it has one.
  */
 export async function acceptOrbitModelsCredit(prisma: PrismaService, userId: string, now: Date): Promise<OrbitModelsCredit> {
+  const billing = billingEnabled() ? await prisma.billingAccount.findUnique({ where: { accountId: userId }, select: { currency: true } }) : null;
+  const currency: OrbitModelsCurrency = billing?.currency ?? 'USD';
   await prisma.orbitModelCredit.createMany({
     data: [{
       userId,
-      currency: 'USD',
-      amount: BigInt(ORBIT_MODELS_CREDIT_USD),
+      currency,
+      amount: BigInt(currency === 'CNY' ? ORBIT_MODELS_CREDIT_CNY : ORBIT_MODELS_CREDIT_USD),
       acceptedAt: now,
       endsAt: new Date(now.getTime() + ORBIT_MODELS_CREDIT_DAYS * DAY_MS),
     }],
@@ -93,9 +101,34 @@ export async function hasOrbitModelsCredit(db: Pick<Prisma.TransactionClient, 'o
   return (await db.orbitModelCredit.findUnique({ where: { userId: accountId }, select: { userId: true } })) !== null;
 }
 
+/** Whether an owner has the account's balance pay for Orbit models. Never while billing is off. */
+export async function paysForOrbitModels(db: Pick<Prisma.TransactionClient, 'billingAccount'>, accountId: string): Promise<boolean> {
+  return billingEnabled()
+    && (await db.billingAccount.findUnique({ where: { accountId }, select: { modelsPaid: true } }))?.modelsPaid === true;
+}
+
+/** Whether the account may name Orbit models at all: its person accepted the free credit, or its balance pays for them. */
+export const hasOrbitModels = async (
+  db: Pick<Prisma.TransactionClient, 'orbitModelCredit' | 'billingAccount'>, accountId: string,
+): Promise<boolean> => (await hasOrbitModelsCredit(db, accountId)) || paysForOrbitModels(db, accountId);
+
+/** What the balance has for Orbit models, or null while it does not pay for them. */
+export async function balanceFunds(tx: Prisma.TransactionClient, accountId: string, now: Date): Promise<OrbitModelsFunds | null> {
+  const has = billingEnabled() ? await availableForModels(tx, accountId, now) : null;
+  return has?.paying ? fundsOf(has) : null;
+}
+
+function fundsOf(has: AvailableForModels): OrbitModelsFunds {
+  const refusalCode = has.stopsAt === 'LIMIT' ? ORBIT_MODELS_BALANCE_REFUSALS.LIMIT : ORBIT_MODELS_BALANCE_REFUSALS.EMPTY;
+  return {
+    currency: has.currency, gross: has.unheldMicros, paying: true, left: { available: has.availableMicros, unheld: has.unheldMicros },
+    refusalCode, refusalMessage: ORBIT_MODELS_STOP_MESSAGES[refusalCode],
+  };
+}
+
 /**
- * What an account has for Orbit models: its person's free credit and nothing else, whatever money it has. A personal
- * account's id is its person's, so a team's account finds none.
+ * An account's free credit, which pays first and is all there is until an owner has the balance pay too (balanceFunds). A
+ * personal account's id is its person's, so a team's account finds none.
  */
 export const freeCreditFunds: OrbitModelsFundsReader = async (tx, caller, now) => {
   const credit = await tx.orbitModelCredit.findUnique({ where: { userId: caller.accountId } });
@@ -115,18 +148,39 @@ export const freeCreditFunds: OrbitModelsFundsReader = async (tx, caller, now) =
   return { currency, gross: credit.amount, paying: false, refusalCode: ORBIT_MODELS_FREE_REFUSALS.USED_UP };
 };
 
+/** Why Orbit models answer no request of an account's now, and when that ends by itself, where it does. */
+export interface OrbitModelsStanding {
+  code: OrbitModelsStopCode;
+  until: Date | null;
+}
+
 /**
- * Why no request of the account's could be answered on the free credit now, whatever it asked, or null when one could be. Read
- * without the gateway's locks, so it only says whether starting work is worth it; the gateway decides each request.
+ * Why no request of the account's could be answered now, whatever it asked, or null when one could be: on the free credit, or
+ * from the balance where an owner has turned that on. Read without the gateway's locks, so it only says whether starting work
+ * is worth it; the gateway decides each request.
  */
-export async function orbitModelsStanding(db: Prisma.TransactionClient, accountId: string, now: Date): Promise<OrbitModelsStopCode | null> {
+export async function orbitModelsStanding(db: Prisma.TransactionClient, accountId: string, now: Date): Promise<OrbitModelsStanding | null> {
+  const free = await freeStanding(db, accountId, now);
+  if (!free) return null;
+  const has = billingEnabled() ? await availableForModels(db, accountId, now) : null;
+  if (!has?.paying) return { code: free, until: free === ORBIT_MODELS_FREE_REFUSALS.DAILY_LIMIT ? nextUtcDay(now) : null };
+  const code = tooLittle(has.currency, has.unheldMicros, has.availableMicros, fundsOf(has).refusalCode as OrbitModelsStopCode);
+  return code && { code, until: code === ORBIT_MODELS_BALANCE_REFUSALS.LIMIT ? has.periodEndsAt : null };
+}
+
+async function freeStanding(db: Prisma.TransactionClient, accountId: string, now: Date): Promise<OrbitModelsStopCode | null> {
   const funds = await availableForOrbitModels(db, { accountId, userId: accountId, sessionId: '' }, now, freeCreditFunds);
   if (funds.refusalCode && funds.refusalCode !== ORBIT_MODELS_FREE_REFUSALS.USED_UP) return funds.refusalCode as OrbitModelsStopCode;
-  const price = ORBIT_MODEL_PRICES[funds.currency]?.[ORBIT_MODELS[0].value];
-  const least = price
-    ? tokensCostMicros({ cachedInput: 0n, input: 0n, output: BigInt(ORBIT_MODELS_MIN_MAX_TOKENS) }, toStoredPrice(price))
-    : 0n;
-  if (funds.unheld < least) return ORBIT_MODELS_FREE_REFUSALS.USED_UP;
-  if (funds.available < least) return ORBIT_MODELS_FREE_REFUSALS.HELD;
-  return await freeUseOnDay(db, now) >= orbitModelsFreeDailyLimit() ? ORBIT_MODELS_FREE_REFUSALS.DAILY_LIMIT : null;
+  return tooLittle(funds.currency, funds.unheld, funds.available, ORBIT_MODELS_FREE_REFUSALS.USED_UP)
+    ?? (await freeUseOnDay(db, now) >= orbitModelsFreeDailyLimit() ? ORBIT_MODELS_FREE_REFUSALS.DAILY_LIMIT : null);
 }
+
+/** Whether what is left covers not even the smallest request: `spent`, or HELD where it would once those running have ended. */
+function tooLittle(currency: OrbitModelsCurrency, unheld: bigint, available: bigint, spent: OrbitModelsStopCode): OrbitModelsStopCode | null {
+  const price = ORBIT_MODEL_PRICES[currency][ORBIT_MODELS[0].value];
+  const least = tokensCostMicros({ cachedInput: 0n, input: 0n, output: BigInt(ORBIT_MODELS_MIN_MAX_TOKENS) }, toStoredPrice(price));
+  if (unheld < least) return spent;
+  return available < least ? ORBIT_MODELS_FREE_REFUSALS.HELD : null;
+}
+
+export const nextUtcDay = (at: Date): Date => new Date((Math.floor(at.getTime() / DAY_MS) + 1) * DAY_MS);

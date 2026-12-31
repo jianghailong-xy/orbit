@@ -13,6 +13,7 @@ import { ACCOUNT_DISABLED, ACCOUNT_STATE, accountOff } from '../auth/disabled-ac
 import { askerInSession } from '../auth/work-people';
 import { sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { lockSandboxAccount } from '../managed-runners/managed-sandbox-capacity';
 import { PrismaService } from '../prisma/prisma.service';
 import { anthropicError, toSse } from './anthropic-gateway';
 import {
@@ -33,10 +34,10 @@ import {
   ORBIT_MODELS_PROVIDER_SLUG,
   orbitModelsKey,
 } from './orbit-models';
-import { freeCreditFunds, freeUseOnDay, lockFreeUse, orbitModelsFreeDailyLimit } from './orbit-models-credit';
+import { balanceFunds, freeCreditFunds, freeUseOnDay, lockFreeUse, orbitModelsFreeDailyLimit, paysForOrbitModels } from './orbit-models-credit';
 import { estimateOrbitModelsInput, ORBIT_MODELS_MAX_TOKENS, orbitModelsRequest } from './orbit-models-request';
 import {
-  availableForOrbitModels,
+  availabilityOf,
   isDeepSeekPeakRequest,
   maxOutputTokensThatFit,
   ORBIT_MODELS_ACCOUNT_LOCK_NS,
@@ -105,7 +106,7 @@ type HoldResult =
 export class OrbitModelsGatewayService {
   private readonly log = new Logger('OrbitModelsGateway');
   private readonly agent = new HttpsAgent({ keepAlive: true, maxSockets: 2_500 });
-  /** Reads what the account has for Orbit models: the free credit alone, until the balance can pay for them (§6.2). */
+  /** Reads what pays first: the free credit. What it does not cover the balance may, where an owner turned that on (§6.2). */
   funds: OrbitModelsFundsReader = freeCreditFunds;
   /** Price table read when placing a new hold; stored verbatim on the usage row so later changes alter no old row. */
   prices: typeof ORBIT_MODEL_PRICES = ORBIT_MODEL_PRICES;
@@ -264,7 +265,8 @@ export class OrbitModelsGatewayService {
   }
 
   /**
-   * Places a hold under the account's advisory lock before any request reaches DeepSeek (design §5.3, §5.5).
+   * Places a hold before any request reaches DeepSeek (design §5.3, §5.5): on the free credit, and on the balance when the
+   * credit does not cover the request and an owner has the balance pay (§6.2). What refuses a request then is the balance.
    * Stale holds expire outside the transaction so no existing usage row is locked before the new row's session FK.
    */
   private async hold(
@@ -275,9 +277,29 @@ export class OrbitModelsGatewayService {
     now: Date,
   ): Promise<HoldResult> {
     await this.expireStaleHolds(now);
+    const free = await this.holdOn('CREDIT', caller, model, estimatedInputTokens, askedMaxTokens, now);
+    if (free.ok || free.failure.status !== 402 || !(await paysForOrbitModels(this.prisma, caller.accountId))) return free;
+    return this.holdOn('BALANCE', caller, model, estimatedInputTokens, askedMaxTokens, now);
+  }
+
+  /**
+   * One hold under the account's advisory lock, or why there is none. A hold on the balance takes the account's sandbox lock
+   * first, under which compute starts (managed-sandbox-capacity.ts), so that the two never count on the same money. It is a
+   * transaction of its own, since the server's lock on free use is the last one that the credit's may take.
+   */
+  private async holdOn(
+    source: typeof PAID_FROM_CREDIT | typeof PAID_FROM_BALANCE,
+    caller: OrbitModelsCaller,
+    model: string,
+    estimatedInputTokens: number,
+    askedMaxTokens: number,
+    now: Date,
+  ): Promise<HoldResult> {
     return withTransactionRetry(this.prisma, async (tx) => {
+      if (source === PAID_FROM_BALANCE) await lockSandboxAccount(tx, caller.accountId);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ORBIT_MODELS_ACCOUNT_LOCK_NS}, hashtext(${caller.accountId}))`;
-      const status = await availableForOrbitModels(tx, caller, now, this.funds);
+      const balance = source === PAID_FROM_BALANCE ? await balanceFunds(tx, caller.accountId, now) : null;
+      const status = await availabilityOf(tx, caller, now, balance ?? await this.funds(tx, caller, now));
       const priceEntry = this.prices[status.currency]?.[model];
       if (!priceEntry) return { ok: false, failure: UNAVAILABLE, reason: 'no price for currency' };
       const storedPrice = toStoredPrice(priceEntry);
@@ -297,7 +319,9 @@ export class OrbitModelsGatewayService {
       if (status.unheld < fullHold && maxOutputTokensThatFit(status.unheld, est, storedPrice, askedMaxTokens) < ORBIT_MODELS_MIN_MAX_TOKENS) {
         return { ok: false, failure: billingRefusal(status.unheld), reason: 'insufficient funds' };
       }
-      const limit = status.paying ? ORBIT_MODELS_PAID_CONCURRENCY : ORBIT_MODELS_FREE_CONCURRENCY;
+      // An account that pays is allowed as many on what is left of its credit.
+      const pays = status.paying || (status.activeHolds >= ORBIT_MODELS_FREE_CONCURRENCY && await paysForOrbitModels(tx, caller.accountId));
+      const limit = pays ? ORBIT_MODELS_PAID_CONCURRENCY : ORBIT_MODELS_FREE_CONCURRENCY;
       if (status.activeHolds >= limit) {
         return {
           ok: false,
@@ -322,7 +346,7 @@ export class OrbitModelsGatewayService {
             failure: {
               ...billingRefusal(status.available),
               message: ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_CREDIT_HELD,
-              ...(status.paying ? {} : { code: ORBIT_MODELS_FREE_REFUSALS.HELD }),
+              code: ORBIT_MODELS_FREE_REFUSALS.HELD,
             },
             reason: 'the rest is held',
           };

@@ -3,7 +3,7 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { AgentProvider, toUuid } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
 import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
-import { hasOrbitModelsCredit } from '../providers/orbit-models-credit';
+import { hasOrbitModels } from '../providers/orbit-models-credit';
 import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { subagentCandidateRefusal, subagentPairVerdicts } from '../tasks/model-routing';
@@ -144,7 +144,7 @@ export async function workspaceProviderView(
     }
   });
   // Orbit's own models, named where the account has them, to a session that may not delegate to them too.
-  if (!args.onOrbitModels && orbitModelsEnabled() && await hasOrbitModelsCredit(db, args.ownerId)) {
+  if (!args.onOrbitModels && orbitModelsEnabled() && await hasOrbitModels(db, args.ownerId)) {
     pairs.push({
       provider: ORBIT_MODELS_PROVIDER_SLUG, engine: AgentProvider.OPENCODE, builtin: false, usable: false,
       reason: 'A SubAgent runs on Orbit models only from a session that is already on them', models: [],

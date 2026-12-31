@@ -45,7 +45,7 @@ import {
 import { engineTableOptions } from './key-gateway';
 import { isOwnCodexLoginPool, poolTableOptions } from './codex-login-claude';
 import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from './orbit-models';
-import { hasOrbitModelsCredit } from './orbit-models-credit';
+import { hasOrbitModels } from './orbit-models-credit';
 import { orbitModelsRow } from './orbit-models-dispatch';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
 import { codexPoolModelRefusal } from './codex-pool-models';
@@ -160,7 +160,8 @@ export function deepSeekKeyRequired(): BadRequestException {
   return new BadRequestException({ code: 'DEEPSEEK_KEY_REQUIRED', message: DEEPSEEK_KEY_REQUIRED_MESSAGE });
 }
 
-/** Orbit models were named by an account whose person has not accepted the free credit: only they can (orbit-models-credit.controller.ts). */
+/** Orbit models were named by an account whose person has not accepted the free credit, which only they can
+ *  (orbit-models-credit.controller.ts), and whose balance does not pay for them. */
 function orbitModelsNotAccepted(): BadRequestException {
   return new BadRequestException({
     code: ORBIT_MODELS_FREE_REFUSALS.NONE,
@@ -235,7 +236,8 @@ export async function keyRowForSlug(
 /**
  * What `slug` names for `ownerId`, in the order of §3.1, for a door about to write it:
  *
- *  0. `orbit-models` — Orbit's own models, while they are on and the person has accepted the free credit.
+ *  0. `orbit-models` — Orbit's own models, while they are on and the person has accepted the free credit or the
+ *     balance pays for them.
  *  1. `claude`, `codex`, `kimi`, `antigravity`, `cursor` — the engine's sign-in; `opencode` — OpenCode's
  *     own configuration. A named `kimi` is never looked up as a configured row (0077), nor `cursor`,
  *     which migration 0426 reserved.
@@ -263,7 +265,7 @@ export async function classifyProvider(
   if (slug === LANDING_PROVIDER_SLUG) throw new BadRequestException(notAvailable(door, slug));
   if (slug === ORBIT_MODELS_PROVIDER_SLUG) {
     if (!orbitModelsEnabled()) throw new BadRequestException(notAvailable(door, slug));
-    if (!(await hasOrbitModelsCredit(db, ownerId))) throw orbitModelsNotAccepted();
+    if (!(await hasOrbitModels(db, ownerId))) throw orbitModelsNotAccepted();
     return { kind: 'orbit-models' };
   }
   if (slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX || slug === AgentProvider.ANTIGRAVITY

@@ -6,7 +6,7 @@ import { openCodeFreeTrialCloudOn } from '../free-model-trial/free-model-trial-c
 import { openCodeInstallationError, ownerModels } from '../free-model-trial/free-model-trial';
 import type { PrismaService } from '../prisma/prisma.service';
 import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
-import { hasOrbitModelsCredit } from '../providers/orbit-models-credit';
+import { hasOrbitModels } from '../providers/orbit-models-credit';
 import { isBuiltinProvider, keyCredential } from '../providers/custom-provider';
 import { ADVERTISED_RUNTIMES } from '../runner-api/runner-provider-support';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
@@ -120,16 +120,16 @@ export function managedTrialSupply(runner: ManagedSupplyRunner): typeof MANAGED_
 
 /**
  * Orbit's own models as a managed runner's supply (docs/orbit-models-design.md §7), or null: their provider's name once the
- * owner has accepted the free credit and the runner reports OpenCode ready. Asked after a sign-in and a key, so a model of the
+ * owner has accepted the free credit, or has the balance pay for them, and the runner reports OpenCode ready. Asked after a sign-in and a key, so a model of the
  * owner's own always comes first, and before the free-model trial.
  */
 export async function managedOrbitModelsSupply(
-  prisma: Pick<PrismaService, 'orbitModelCredit'>,
+  prisma: Pick<PrismaService, 'orbitModelCredit' | 'billingAccount'>,
   ownerId: string,
   runner: ManagedSupplyRunner,
 ): Promise<typeof ORBIT_MODELS_PROVIDER_SLUG | null> {
   if (!orbitModelsEnabled() || !managedRuntimeReady(runner, AgentProvider.OPENCODE, { bringsOwnCredentials: true })) return null;
-  return !openCodeInstallationError(runner.engines) && (await hasOrbitModelsCredit(prisma, ownerId)) ? ORBIT_MODELS_PROVIDER_SLUG : null;
+  return !openCodeInstallationError(runner.engines) && (await hasOrbitModels(prisma, ownerId)) ? ORBIT_MODELS_PROVIDER_SLUG : null;
 }
 
 /**
