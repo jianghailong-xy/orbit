@@ -56,6 +56,8 @@ class AssistantDeviceTest {
         tap("assistant-apply")
         await("assistant-action:approved"); capture("5-change-applied")
         assertEquals(1, writes().count { it.endsWith("/actions/a1/approve") })
+        tap("assistant-undo"); compose.waitUntil(10_000) { compose.onAllNodesWithText("Undone").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("/api/users/me/preferences", writes().last())
 
         tap("assistant-new"); await("assistant-new-conversation")
         ask("Why is build-box slow?")
@@ -64,6 +66,7 @@ class AssistantDeviceTest {
         await("assistant-check:collecting"); capture("7-checks-collecting")
         await("assistant-check-send"); capture("8-checks-collected")
         assertTrue("nothing is sent without a press", writes().none { "/checks/" in it })
+        tap("assistant-result-view:runner-log"); compose.onNodeWithText("10:02 connected\n", substring = true).assertExists()
         tap("assistant-check-send")
         await("assistant-check:sent"); await("assistant-no"); capture("9-checks-sent")
 

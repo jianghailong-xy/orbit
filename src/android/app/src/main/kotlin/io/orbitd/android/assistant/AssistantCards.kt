@@ -81,27 +81,34 @@ internal fun AssistantError(text: String, modifier: Modifier = Modifier) =
 
 /** The board's card: a head with its [tag], the body, and the buttons at the end under a line. */
 @Composable
-private fun CardFrame(title: String, testTag: String, tag: (@Composable () -> Unit)? = null, titleColor: Color = Color.Unspecified, error: String? = null,
+private fun CardFrame(title: String, testTag: String, tag: (@Composable () -> Unit)? = null, error: String? = null,
     actions: (@Composable RowScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    val line = assistantTones().line
-    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, line, shape).testTag(testTag)) {
+    CardBox(Modifier.testTag(testTag)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, Modifier.weight(1f).semantics { heading() }, color = titleColor, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Text(title, Modifier.weight(1f).semantics { heading() }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             tag?.invoke()
         }
-        HorizontalDivider(color = line)
+        HorizontalDivider(color = assistantTones().line)
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             body()
             error?.let { AssistantError(it) }
         }
-        if (actions != null) {
-            HorizontalDivider(color = line)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically, content = actions)
-        }
+        if (actions != null) CardFoot(actions)
     }
+}
+
+@Composable
+private fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier.fillMaxWidth().clip(shape).border(1.dp, assistantTones().line, shape), content = content)
+}
+
+@Composable
+private fun CardFoot(actions: @Composable RowScope.() -> Unit) {
+    HorizontalDivider(color = assistantTones().line)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically, content = actions)
 }
 
 /** The small grey words at a card's head: who proposed or drafted it. */
@@ -120,6 +127,13 @@ private fun MainButton(label: String, enabled: Boolean, tag: String, press: () -
 @Composable
 private fun LinkButton(label: String, enabled: Boolean, tag: String, press: () -> Unit) =
     TextButton(press, Modifier.testTag(tag), enabled = enabled, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(label) }
+
+/** A link in a card's small grey words: their size, on a 48 dp target. */
+@Composable
+private fun NoteLink(label: String, enabled: Boolean, tag: String, modifier: Modifier = Modifier, press: () -> Unit) =
+    TextButton(press, modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(tag), enabled = enabled, contentPadding = PaddingValues(0.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall)
+    }
 
 /** A command to run by hand: copying it is all this card does. */
 @Composable
@@ -146,6 +160,7 @@ private fun CodeLines(text: String) = Text(text, Modifier.fillMaxWidth().backgro
  * A change that waits for the person, or had their decision: a setting, or a failed session's last message to send again. Only a
  * change this build can show has Apply; an applied setting can be undone, the person's own save of the value it replaced.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ActionCard(store: AssistantStore, id: String, action: AssistantAction, links: AssistantLinks) {
     val l10n = LocalOrbitL10n.current
@@ -158,14 +173,22 @@ internal fun ActionCard(store: AssistantStore, id: String, action: AssistantActi
     if (action.state == "approved") {
         val place = setting?.let { SettingsFromConversation.place(it.key) }
         CardFrame(when { setting != null -> l10n.t(Common.guideChanged); resend != null -> l10n.t(Common.guideSentAgain); else -> action.title },
-            "assistant-action:approved", titleColor = LocalOrbitColors.current.success, error = error, actions = setting?.let { set -> {
-                if (action.id in store.undone) CardNote(l10n.t(Sessions.approvalSettingsUndone), Modifier.padding(horizontal = 10.dp))
-                else LinkButton(l10n.t(Common.undo), !busy, "assistant-undo") { store.undo(id, action, set) }
-                if (place != null) LinkButton(l10n.t(Sessions.approvalSettingsOpen), true, "assistant-open-setting") { links.follow("orbit-settings:${set.key}") }
-            } }) {
+            "assistant-action:approved", error = error) {
             if (setting != null) SettingLine(name!!, value(setting.to))
             resend?.let { Text(it.sessionTitle, style = MaterialTheme.typography.bodyMedium) }
-            CardNote(l10n.t(Sessions.approvalRecordApproved, mapOf("time" to AssistantLogic.saidAt(action.decidedAt, Instant.now(), l10n))))
+            FlowRow {
+                val middle = Modifier.align(Alignment.CenterVertically)
+                CardNote(l10n.t(Sessions.approvalRecordApproved, mapOf("time" to AssistantLogic.saidAt(action.decidedAt, Instant.now(), l10n))), middle)
+                if (setting != null) {
+                    CardNote(" · ", middle)
+                    if (action.id in store.undone) CardNote(l10n.t(Sessions.approvalSettingsUndone), middle)
+                    else NoteLink(l10n.t(Common.undo), !busy, "assistant-undo", middle) { store.undo(id, action, setting) }
+                    if (place != null) {
+                        CardNote(" · ", middle)
+                        NoteLink(l10n.t(Sessions.approvalSettingsOpen), true, "assistant-open-setting", middle) { links.follow("orbit-settings:${setting.key}") }
+                    }
+                }
+            }
         }
         return
     }
@@ -251,10 +274,17 @@ internal fun CheckCard(store: AssistantStore, id: String, check: AssistantCheck,
                 CardNote(l10n.t(Common.guideCollecting, mapOf("machine" to check.machine)))
             }
         }
-        "collected" -> CardFrame(l10n.t(Common.guideChecksCollected, said), "assistant-check:collected", error = error, actions = {
-            QuietButton(l10n.t(Common.guideDiscard), !pressing, "assistant-check-discard") { store.discardChecks(id, check.id) }
-            MainButton(l10n.t(Common.guideSendChecks), !pressing && !busy, "assistant-check-send") { store.sendChecks(id, check.id) }
-        }) { check.results.forEach { key(it.key) { CheckResult(it) } } }
+        "collected" -> Column(Modifier.testTag("assistant-check:collected"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CardNote(l10n.t(Common.guideChecksCollected, said))
+            CardBox {
+                CheckResults(check.results)
+                error?.let { AssistantError(it, Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) }
+                CardFoot {
+                    QuietButton(l10n.t(Common.guideDiscard), !pressing, "assistant-check-discard") { store.discardChecks(id, check.id) }
+                    MainButton(l10n.t(Common.guideSendChecks), !pressing && !busy, "assistant-check-send") { store.sendChecks(id, check.id) }
+                }
+            }
+        }
         // Sent: one quiet line (the board's "✓ …"), and what went under View.
         else -> Column(Modifier.testTag("assistant-check:sent"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             var open by rememberSaveable(check.id) { mutableStateOf(false) }
@@ -263,8 +293,16 @@ internal fun CheckCard(store: AssistantStore, id: String, check: AssistantCheck,
                 CardNote(l10n.t(Common.guideChecksSent, said), Modifier.weight(1f))
                 LinkButton(l10n.t(if (open) Common.guideHide else Common.guideView), true, "assistant-check-view") { open = !open }
             }
-            if (open) check.results.forEach { key(it.key) { CheckResult(it) } }
+            if (open) CardBox { CheckResults(check.results) }
         }
+    }
+}
+
+@Composable
+private fun CheckResults(results: List<AssistantCheckResult>) = results.forEachIndexed { i, result ->
+    key(result.key) {
+        if (i > 0) HorizontalDivider(color = assistantTones().line)
+        CheckResult(result)
     }
 }
 
@@ -275,16 +313,17 @@ private fun CheckResult(result: AssistantCheckResult) {
     var open by rememberSaveable { mutableStateOf(false) }
     val log = result.name == "runner-log"
     val lines = when { result.refused != null -> emptyList(); log -> result.lines; else -> AssistantLogic.factLines(result.facts) }
-    Column(Modifier.testTag("assistant-result:${result.name}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+    Column(Modifier.testTag("assistant-result:${result.name}")) {
+        // View stands on the name's own line, at the top of the row.
+        Row(Modifier.padding(start = 14.dp, end = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f).alignByBaseline().padding(vertical = 10.dp)) {
                 Text(if (log && result.refused == null) l10n.t(Common.guideLogLines, mapOf("label" to result.label, "count" to lines.size)) else result.label,
                     style = MaterialTheme.typography.bodyMedium)
                 CardNote(result.refused ?: if (log) lines.lastOrNull() ?: l10n.t(Common.guideNoLines) else lines.joinToString(" · ").ifEmpty { l10n.t(Common.guideNothingFound) })
             }
-            if (lines.isNotEmpty()) LinkButton(l10n.t(if (open) Common.guideHide else Common.guideView), true, "assistant-result-view:${result.name}") { open = !open }
+            if (lines.isNotEmpty()) NoteLink(l10n.t(if (open) Common.guideHide else Common.guideView), true, "assistant-result-view:${result.name}", Modifier.alignByBaseline()) { open = !open }
         }
-        if (open) CodeLines(lines.joinToString("\n"))
+        if (open) Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) { CodeLines(lines.joinToString("\n")) }
     }
 }
 
