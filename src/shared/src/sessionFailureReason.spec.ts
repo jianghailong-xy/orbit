@@ -44,6 +44,8 @@ const TABLE: Array<{ source: 'code' | 'kind' | 'refusal'; value: string; class: 
   { source: 'code', value: 'ORBIT_MODELS_CREDIT_ENDED', class: 'PROVIDER_LIMIT' },
   { source: 'code', value: 'ORBIT_MODELS_CREDIT_HELD', class: 'PROVIDER_LIMIT' },
   { source: 'code', value: 'ORBIT_MODELS_FREE_DAILY_LIMIT', class: 'PROVIDER_LIMIT' },
+  { source: 'code', value: 'ORBIT_MODELS_BALANCE_EMPTY', class: 'PROVIDER_LIMIT' },
+  { source: 'code', value: 'ORBIT_MODELS_MONTHLY_LIMIT', class: 'PROVIDER_LIMIT' },
   { source: 'kind', value: 'USAGE_LIMIT', class: 'PROVIDER_LIMIT' },
   { source: 'kind', value: 'CAPACITY', class: 'PROVIDER_UNAVAILABLE' },
   { source: 'kind', value: 'TRANSPORT', class: 'PROVIDER_UNAVAILABLE' },
