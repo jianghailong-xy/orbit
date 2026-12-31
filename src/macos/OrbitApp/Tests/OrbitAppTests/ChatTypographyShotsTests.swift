@@ -456,7 +456,7 @@ final class ChatTypographyShotsTests: XCTestCase {
     我会按顺序启动，不再另外问你：
 
     1. **之前启动的 4 个任务都完成后**：启动[只读成员的恢复按钮](orbit-task:34TqaiSUMbQfgTGgyTuNK)和[邀请页翻译](orbit-task:34TqaiSUMbQfgTGgyTuNK)。
-    2. **这些都跑完、机器空下来后**：启动**[测试脚本和 Go 测试](orbit-task:34TqaiSUMbQfgTGgyTuNK)**验证。
+    2. **这些都跑完、机器空下来后**：启动[测试脚本和 Go 测试](orbit-task:34TqaiSUMbQfgTGgyTuNK)验证。
 
     如果有任务失败，我会先查原因并告诉你。
 

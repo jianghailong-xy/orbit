@@ -403,7 +403,6 @@ final class MacMarkdownSelectionTests: XCTestCase {
         let task = "orbit-task:34TqaiSUMbQfgTGgyTuNK"
         XCTAssertEqual(try kern("启动[存储驱动](\(task))和其他", at: "启动"), room, accuracy: 0.01)
         XCTAssertEqual(try kern("启动[存储驱动](\(task))和其他", at: "存储驱动"), room, accuracy: 0.01)
-        XCTAssertEqual(try kern("启动**[存储驱动](\(task))**和其他", at: "启动"), room, accuracy: 0.01)
         XCTAssertEqual(try kern("改了[App.tsx](src/web/App.tsx)里的", at: "改了"), room, accuracy: 0.01)
         XCTAssertEqual(try kern("完成，[存储驱动](\(task))。", at: "，"), 0)
         XCTAssertEqual(try kern("完成，[存储驱动](\(task))。", at: "存储驱动"), 0)

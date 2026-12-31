@@ -595,14 +595,10 @@ internal fun ChippedText(
  * Whether a link drawn as an icon and a name (an Orbit reference, an inline file) needs room before and after it: only where it
  * touches a letter, digit or ideograph (web `rehypeReferenceGaps`). Chinese prose has no spaces, so the link runs into the words
  * on either side; beside a space or punctuation the gap is already there, and adding one would double it.
- * A link alone in bold (`入**[…](…)**上`) touches the words outside the bold.
  */
 internal fun linkGaps(link: Link): Pair<Boolean, Boolean> =
-    (beside(link) { it.previous }?.let { ENDS_IN_WORD.containsMatchIn(plain(it)) } == true) to
-        (beside(link) { it.next }?.let { STARTS_WITH_WORD.containsMatchIn(plain(it)) } == true)
-
-private fun beside(node: Node, side: (Node) -> Node?): Node? =
-    side(node) ?: node.parent?.takeIf { it is Emphasis || it is StrongEmphasis || it is Strikethrough }?.let { beside(it, side) }
+    (link.previous?.let { ENDS_IN_WORD.containsMatchIn(plain(it)) } == true) to
+        (link.next?.let { STARTS_WITH_WORD.containsMatchIn(plain(it)) } == true)
 
 @Composable
 private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Boolean = false): AnnotatedString {
