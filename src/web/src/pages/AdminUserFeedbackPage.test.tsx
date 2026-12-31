@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAccounts } from '../lib/accounts';
 import { readKeyFixHandoff } from '../lib/keyFixPrompt';
@@ -17,9 +17,9 @@ vi.mock('../api', async (original) => ({
 }));
 const { api, fetchUserFeedbackImageUrl } = await import('../api');
 const apiMock = vi.mocked(api);
-const { AdminUserFeedbackDetailPage, AdminUserFeedbackPage } = await import('./AdminUserFeedbackPage');
+const { AdminUserFeedbackPage } = await import('./AdminUserFeedbackPage');
 
-/** Admin → User feedback (docs/mocks/guide-in-ask board 09 part 1 and board 10). */
+/** Admin → User feedback (docs/mocks/user-feedback-columns). */
 
 const ROW: UserFeedbackRow = {
   id: 'f1', feedback: 'bug', title: 'Pasting an image does nothing', status: 'new', sender: { name: 'Mia Chen', email: 'mia@example.com' },
@@ -30,7 +30,11 @@ let calls: Array<{ path: string; method?: string; body?: unknown }>;
 let container: HTMLDivElement;
 let root: Root;
 
+const NARROW = 1024;
+const WIDE = 1440;
+
 beforeEach(() => {
+  window.innerWidth = NARROW;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   calls = [];
   detail = {
@@ -43,8 +47,8 @@ beforeEach(() => {
       return detail;
     }
     if (path === '/admin/user-feedback/f1/updates') {
-      const { status, note } = opts!.body as { status: 'planned'; note: string };
-      detail = { ...detail, status, updates: [...detail.updates, { id: 'u2', note, status, by: 'Alex Li', agent: false, mine: true, session: null, at: '2026-12-29T10:00:00.000Z', read: false }] };
+      const { status = null, note = null } = opts!.body as { status?: 'planned'; note?: string };
+      detail = { ...detail, status: status ?? detail.status, updates: [...detail.updates, { id: 'u2', note, status, by: 'Alex Li', agent: false, mine: true, session: null, at: '2026-12-29T10:00:00.000Z', read: false }] };
       return detail;
     }
     if (path === '/admin/user-feedback/f1/updates/u1') {
@@ -64,6 +68,11 @@ afterEach(async () => {
   apiMock.mockReset();
 });
 
+function Where() {
+  const { pathname, search } = useLocation();
+  return <i data-where={pathname + search} />;
+}
+const where = () => container.querySelector('[data-where]')?.getAttribute('data-where');
 async function settle() {
   for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
@@ -75,9 +84,8 @@ async function open(at: string) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[at]}>
         <Routes>
-          <Route path="/admin/user-feedback" element={<AdminUserFeedbackPage />} />
           <Route path="/" element={<p data-page="home" />} />
-          <Route path="/admin/user-feedback/:id" element={<AdminUserFeedbackDetailPage />} />
+          <Route path="/admin/user-feedback/:id?" element={<><Where /><AdminUserFeedbackPage /></>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -87,6 +95,13 @@ async function open(at: string) {
 async function press(element: Element | null | undefined) {
   await act(async () => (element as HTMLElement).click());
   await settle();
+}
+async function type(words: string) {
+  const note = container.querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, words);
+    note.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
 const button = (name: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
 
@@ -122,17 +137,53 @@ describe('Admin → User feedback', () => {
     await open('/admin/user-feedback/f1');
     for (const words of ['Found the cause.', 'Your agent', 'Image fix', 'Read']) expect(container.textContent).toContain(words);
     expect(button('Send update')!.disabled).toBe(true);
-    await press([...container.querySelectorAll('[role="radio"]')][1]);
-    const note = container.querySelector('textarea')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'In the next update.');
-      note.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await type('In the next update.');
     await press(button('Send update'));
-    expect(calls.find((call) => call.method === 'POST')).toEqual({ path: '/admin/user-feedback/f1/updates', method: 'POST', body: { status: 'planned', note: 'In the next update.' } });
-    for (const words of ['In the next update.', 'marked Planned', 'Not read yet']) expect(container.textContent).toContain(words);
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ path: '/admin/user-feedback/f1/updates', method: 'POST', body: { note: 'In the next update.' } });
+    for (const words of ['In the next update.', 'Not read yet']) expect(container.textContent).toContain(words);
     expect(container.querySelector('textarea')!.value).toBe('');
     expect(button('Send update')!.disabled).toBe(true);
+  });
+
+  it('changes the status by itself, and leaves what is being written alone', async () => {
+    await open('/admin/user-feedback/f1');
+    await type('Half a sentence');
+    await press(container.querySelector('[role="combobox"][aria-label="Status"]'));
+    await press([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'Planned'));
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([{ path: '/admin/user-feedback/f1/updates', method: 'POST', body: { status: 'planned' } }]);
+    expect(container.querySelector('[role="combobox"]')?.textContent).toBe('Planned');
+    expect(container.textContent).toContain('marked Planned');
+    expect(container.querySelector('textarea')!.value).toBe('Half a sentence');
+  });
+
+  it('opens the first report beside the list, and keeps it open and its draft when another one is looked at', async () => {
+    window.innerWidth = WIDE;
+    await open('/admin/user-feedback?status=planned');
+    expect(where()).toBe('/admin/user-feedback/f1?status=planned');
+    expect(container.querySelector('.user-feedback-row')?.getAttribute('aria-current')).toBe('true');
+    expect(container.querySelector('.user-feedback-back')).toBeNull();
+    expect(container.textContent).toContain('Nothing was pasted.');
+    await type('Half a sentence');
+    await press([...container.querySelectorAll('.user-feedback-filter [role="radio"]')][0]);
+    expect(where()).toBe('/admin/user-feedback/f1');
+    expect(container.querySelector('textarea')!.value).toBe('Half a sentence');
+  });
+
+  it('opens nothing beside a status with no reports', async () => {
+    window.innerWidth = WIDE;
+    await open('/admin/user-feedback?status=declined');
+    expect(where()).toBe('/admin/user-feedback?status=declined');
+    expect(container.querySelector('textarea')).toBeNull();
+  });
+
+  it('shows one of the two at a time in a narrow window, and goes back to the same status', async () => {
+    await open('/admin/user-feedback?status=planned');
+    expect(where()).toBe('/admin/user-feedback?status=planned');
+    await press(container.querySelector('.user-feedback-row'));
+    expect(container.querySelector('.user-feedback-list')).toBeNull();
+    await press(container.querySelector('.user-feedback-back'));
+    expect(where()).toBe('/admin/user-feedback?status=planned');
+    expect(container.querySelector('.user-feedback-list')).not.toBeNull();
   });
 
   it('takes an update back once that is confirmed', async () => {

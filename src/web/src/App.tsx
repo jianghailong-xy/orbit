@@ -49,7 +49,7 @@ import { AdminDingTalkPage } from './pages/AdminDingTalkPage';
 import { AdminGithubPage } from './pages/AdminGithubPage';
 import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
-import { AdminUserFeedbackDetailPage, AdminUserFeedbackPage } from './pages/AdminUserFeedbackPage';
+import { AdminUserFeedbackPage } from './pages/AdminUserFeedbackPage';
 import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { AdminServicesPage } from './pages/AdminServicesPage';
@@ -445,8 +445,7 @@ export function App() {
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
             <Route path="apps" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
-            <Route path="user-feedback" element={<AdminUserFeedbackPage />} />
-            <Route path="user-feedback/:id" element={<AdminUserFeedbackDetailPage />} />
+            <Route path="user-feedback/:id?" element={<AdminUserFeedbackPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
             <Route path="integrations/dingtalk" element={<AdminDingTalkPage />} />

@@ -13666,7 +13666,6 @@ export interface MessageParams {
   "admin.helpFeedbackRemoved": { slug: string };
   "admin.navUserFeedback": undefined;
   "admin.navGroupSupport": undefined;
-  "admin.userFeedbackDesc": undefined;
   "admin.userFeedbackLoadError": { error: string };
   "admin.userFeedbackAll": undefined;
   "admin.userFeedbackStatusAria": undefined;
@@ -14210,6 +14209,7 @@ export interface MessageParams {
   "admin.userFeedbackUpdateAria": undefined;
   "admin.userFeedbackUpdatePlaceholder": undefined;
   "admin.userFeedbackUpdateHint": { name: string };
+  "admin.userFeedbackStatusError": undefined;
   "admin.userFeedbackSendUpdate": undefined;
   "admin.userFeedbackUpdateSent": undefined;
   "admin.userFeedbackUpdateError": undefined;
