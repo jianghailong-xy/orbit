@@ -2563,7 +2563,6 @@ object Settings {
     const val teamStartDone = "settings.teamStartDone"
     const val teamStartToDo = "settings.teamStartToDo"
     const val teamStartInvite = "settings.teamStartInvite"
-    const val teamStartInviteText = "settings.teamStartInviteText"
     const val teamStartInviteWaiting = "settings.teamStartInviteWaiting"
     const val teamStartWorkspace = "settings.teamStartWorkspace"
     const val teamStartWorkspaceText = "settings.teamStartWorkspaceText"
@@ -2631,6 +2630,47 @@ object Settings {
     const val teamJoinNotNow = "settings.teamJoinNotNow"
     const val teamJoinFailed = "settings.teamJoinFailed"
     const val teamJoinLoadFailed = "settings.teamJoinLoadFailed"
+    const val teamLink = "settings.teamLink"
+    const val teamLinkText = "settings.teamLinkText"
+    const val teamLinkFailed = "settings.teamLinkFailed"
+    const val teamLinkReplace = "settings.teamLinkReplace"
+    const val teamLinkEnd = "settings.teamLinkEnd"
+    const val teamLinkReplaceTitle = "settings.teamLinkReplaceTitle"
+    const val teamLinkReplaceText = "settings.teamLinkReplaceText"
+    const val teamLinkEndTitle = "settings.teamLinkEndTitle"
+    const val teamLinkEndText = "settings.teamLinkEndText"
+    const val teamInviteByLink = "settings.teamInviteByLink"
+    const val teamInviteByEmail = "settings.teamInviteByEmail"
+    const val teamInvitedBy = "settings.teamInvitedBy"
+    const val teamInvitedYou = "settings.teamInvitedYou"
+    const val teamAskSection = "settings.teamAskSection"
+    const val teamAskCard = "settings.teamAskCard"
+    const val teamAskCardText = "settings.teamAskCardText"
+    const val teamAskCount = "settings.teamAskCount"
+    const val teamAskRole = "settings.teamAskRole"
+    const val teamAskLetIn = "settings.teamAskLetIn"
+    const val teamAskDecline = "settings.teamAskDecline"
+    const val teamAskAnswerFailed = "settings.teamAskAnswerFailed"
+    const val teamAskTitle = "settings.teamAskTitle"
+    const val teamAskHow = "settings.teamAskHow"
+    const val teamAskAction = "settings.teamAskAction"
+    const val teamAskFailed = "settings.teamAskFailed"
+    const val teamAskSignIn = "settings.teamAskSignIn"
+    const val teamAskOpenAgain = "settings.teamAskOpenAgain"
+    const val teamAskedTitle = "settings.teamAskedTitle"
+    const val teamAskedText = "settings.teamAskedText"
+    const val teamAskWithdraw = "settings.teamAskWithdraw"
+    const val teamAskWithdrawFailed = "settings.teamAskWithdrawFailed"
+    const val teamAskIn = "settings.teamAskIn"
+    const val teamAskOpen = "settings.teamAskOpen"
+    const val teamAskHome = "settings.teamAskHome"
+    const val teamAskDeclinedTitle = "settings.teamAskDeclinedTitle"
+    const val teamAskDeclinedText = "settings.teamAskDeclinedText"
+    const val teamAskAgainTitle = "settings.teamAskAgainTitle"
+    const val teamAskAgainText = "settings.teamAskAgainText"
+    const val teamAskGoneTitle = "settings.teamAskGoneTitle"
+    const val teamAskGoneText = "settings.teamAskGoneText"
+    const val teamAskLoadFailed = "settings.teamAskLoadFailed"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -5268,7 +5308,6 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.teamStartDone"] = listOf(Node.Text("Done"))
     m["settings.teamStartToDo"] = listOf(Node.Text("To do"))
     m["settings.teamStartInvite"] = listOf(Node.Text("Invite people"))
-    m["settings.teamStartInviteText"] = listOf(Node.Text("Send each person an invitation by email."))
     m["settings.teamStartInviteWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" invitation is waiting to be accepted.")), "other" to listOf(Node.Arg("count"), Node.Text(" invitations are waiting to be accepted.")))))
     m["settings.teamStartWorkspace"] = listOf(Node.Text("Set up a workspace"))
     m["settings.teamStartWorkspaceText"] = listOf(Node.Text("A machine and a folder or repository on it. Your own machines are not shared unless you add one."))
@@ -5309,10 +5348,10 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.teamWelcomeShared"] = listOf(Node.Text("Shared with the team"))
     m["settings.teamWelcomeProject"] = listOf(Node.Text("Project"))
     m["settings.teamWelcomeSession"] = listOf(Node.Text("Session"))
+    m["settings.teamWelcomeTask"] = listOf(Node.Text("Task"))
 }
 
 private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
-    m["settings.teamWelcomeTask"] = listOf(Node.Text("Task"))
     m["settings.teamWelcomeUntitled"] = listOf(Node.Text("Untitled"))
     m["settings.teamWelcomeNothing"] = listOf(Node.Text("Nothing is shared here yet. Work is private until its owner shares it."))
     m["settings.teamWelcomeLoadFailed"] = listOf(Node.Text("Couldn't load the shared work."))
@@ -5339,9 +5378,50 @@ private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinNotNow"] = listOf(Node.Text("Not now"))
     m["settings.teamJoinFailed"] = listOf(Node.Text("Couldn't join the team"))
     m["settings.teamJoinLoadFailed"] = listOf(Node.Text("Couldn't open the invitation"))
+    m["settings.teamLink"] = listOf(Node.Text("The team's link"))
+    m["settings.teamLinkText"] = listOf(Node.Text("Send this link to your group. Whoever opens it can ask to join, and you let each person in."))
+    m["settings.teamLinkFailed"] = listOf(Node.Text("Couldn't change the link"))
+    m["settings.teamLinkReplace"] = listOf(Node.Text("Replace…"))
+    m["settings.teamLinkEnd"] = listOf(Node.Text("Turn off…"))
+    m["settings.teamLinkReplaceTitle"] = listOf(Node.Text("Replace the link?"))
+    m["settings.teamLinkReplaceText"] = listOf(Node.Text("The link people have now stops working. Those who asked already still wait for your answer."))
+    m["settings.teamLinkEndTitle"] = listOf(Node.Text("Turn off the link?"))
+    m["settings.teamLinkEndText"] = listOf(Node.Text("Nobody can ask to join by it any more. Those who asked already still wait for your answer."))
+    m["settings.teamInviteByLink"] = listOf(Node.Text("By link"))
+    m["settings.teamInviteByEmail"] = listOf(Node.Text("Invite by email"))
+    m["settings.teamInvitedBy"] = listOf(Node.Arg("name"), Node.Text(" invited you"))
+    m["settings.teamInvitedYou"] = listOf(Node.Text("You are invited"))
+    m["settings.teamAskSection"] = listOf(Node.Text("Asked to join"))
+    m["settings.teamAskCard"] = listOf(Node.Arg("email"), Node.Text(" asks to join "), Node.Arg("team"))
+    m["settings.teamAskCardText"] = listOf(Node.Arg("name"), Node.Text(", by the team's link. A member can run agents on the team's machines."))
+    m["settings.teamAskCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" person asks to join")), "other" to listOf(Node.Arg("count"), Node.Text(" people ask to join")))))
+    m["settings.teamAskRole"] = listOf(Node.Text("Role for "), Node.Arg("email"))
+    m["settings.teamAskLetIn"] = listOf(Node.Text("Let in"))
+    m["settings.teamAskDecline"] = listOf(Node.Text("Decline"))
+    m["settings.teamAskAnswerFailed"] = listOf(Node.Text("Couldn't send your answer"))
+    m["settings.teamAskTitle"] = listOf(Node.Text("Ask to join "), Node.Arg("team"))
+    m["settings.teamAskHow"] = listOf(Node.Text("An owner or admin lets each person in."))
+    m["settings.teamAskAction"] = listOf(Node.Text("Ask to join"))
+    m["settings.teamAskFailed"] = listOf(Node.Text("Couldn't ask to join"))
+    m["settings.teamAskSignIn"] = listOf(Node.Text("Sign in to ask"))
+    m["settings.teamAskOpenAgain"] = listOf(Node.Text("If signing in takes you to another browser, open the link there again afterwards."))
+    m["settings.teamAskedTitle"] = listOf(Node.Text("You asked to join "), Node.Arg("team"))
+    m["settings.teamAskedText"] = listOf(Node.Text("The owners and admins have been told. We will notify you when they answer."))
+    m["settings.teamAskWithdraw"] = listOf(Node.Text("Withdraw request"))
+    m["settings.teamAskWithdrawFailed"] = listOf(Node.Text("Couldn't withdraw your request"))
+    m["settings.teamAskIn"] = listOf(Node.Text("You are in "), Node.Arg("team"))
+    m["settings.teamAskOpen"] = listOf(Node.Text("Open "), Node.Arg("team"))
+    m["settings.teamAskHome"] = listOf(Node.Text("Go to Orbit"))
+    m["settings.teamAskDeclinedTitle"] = listOf(Node.Arg("team"), Node.Text(" declined your request"))
+    m["settings.teamAskDeclinedText"] = listOf(Node.Text("Ask the person who sent you the link if you think this is a mistake. You can ask again with a new link."))
+    m["settings.teamAskAgainTitle"] = listOf(Node.Text("Open the link again"))
+    m["settings.teamAskAgainText"] = listOf(Node.Text("This page needs the link somebody sent you. Open that link again."))
+    m["settings.teamAskGoneTitle"] = listOf(Node.Text("This link no longer works"))
+    m["settings.teamAskGoneText"] = listOf(Node.Text("It was replaced or turned off. Ask an owner or admin of the team for a new one."))
+    m["settings.teamAskLoadFailed"] = listOf(Node.Text("Couldn't open the link"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2627) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2667) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -8006,7 +8086,6 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.teamStartDone"] = listOf(Node.Text("已完成"))
     m["settings.teamStartToDo"] = listOf(Node.Text("待完成"))
     m["settings.teamStartInvite"] = listOf(Node.Text("邀请成员"))
-    m["settings.teamStartInviteText"] = listOf(Node.Text("通过邮件向每个人发送邀请。"))
     m["settings.teamStartInviteWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 份邀请正在等待接受。")), "other" to listOf(Node.Arg("count"), Node.Text(" 份邀请正在等待接受。")))))
     m["settings.teamStartWorkspace"] = listOf(Node.Text("设置工作区"))
     m["settings.teamStartWorkspaceText"] = listOf(Node.Text("一台机器，以及机器上的一个文件夹或仓库。除非你主动添加，否则你自己的机器不会共享。"))
@@ -8047,10 +8126,10 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.teamWelcomeShared"] = listOf(Node.Text("已分享给团队"))
     m["settings.teamWelcomeProject"] = listOf(Node.Text("项目"))
     m["settings.teamWelcomeSession"] = listOf(Node.Text("会话"))
+    m["settings.teamWelcomeTask"] = listOf(Node.Text("任务"))
 }
 
 private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
-    m["settings.teamWelcomeTask"] = listOf(Node.Text("任务"))
     m["settings.teamWelcomeUntitled"] = listOf(Node.Text("无标题"))
     m["settings.teamWelcomeNothing"] = listOf(Node.Text("这里还没有分享的内容。工作在其所有者分享之前都是私有的。"))
     m["settings.teamWelcomeLoadFailed"] = listOf(Node.Text("无法加载已分享的内容。"))
@@ -8077,9 +8156,50 @@ private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinNotNow"] = listOf(Node.Text("暂不加入"))
     m["settings.teamJoinFailed"] = listOf(Node.Text("无法加入团队"))
     m["settings.teamJoinLoadFailed"] = listOf(Node.Text("无法打开邀请"))
+    m["settings.teamLink"] = listOf(Node.Text("团队链接"))
+    m["settings.teamLinkText"] = listOf(Node.Text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。"))
+    m["settings.teamLinkFailed"] = listOf(Node.Text("无法更改链接"))
+    m["settings.teamLinkReplace"] = listOf(Node.Text("更换…"))
+    m["settings.teamLinkEnd"] = listOf(Node.Text("关闭…"))
+    m["settings.teamLinkReplaceTitle"] = listOf(Node.Text("更换链接？"))
+    m["settings.teamLinkReplaceText"] = listOf(Node.Text("大家手上的旧链接会失效。已经申请的人仍在等你答复。"))
+    m["settings.teamLinkEndTitle"] = listOf(Node.Text("关闭链接？"))
+    m["settings.teamLinkEndText"] = listOf(Node.Text("不能再通过它申请加入。已经申请的人仍在等你答复。"))
+    m["settings.teamInviteByLink"] = listOf(Node.Text("通过链接"))
+    m["settings.teamInviteByEmail"] = listOf(Node.Text("通过邮件邀请"))
+    m["settings.teamInvitedBy"] = listOf(Node.Arg("name"), Node.Text(" 邀请了你"))
+    m["settings.teamInvitedYou"] = listOf(Node.Text("你收到了邀请"))
+    m["settings.teamAskSection"] = listOf(Node.Text("申请加入"))
+    m["settings.teamAskCard"] = listOf(Node.Arg("email"), Node.Text(" 申请加入 "), Node.Arg("team"))
+    m["settings.teamAskCardText"] = listOf(Node.Arg("name"), Node.Text("，通过团队链接申请。成员可以在团队的机器上运行智能体。"))
+    m["settings.teamAskCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 人申请加入")), "other" to listOf(Node.Arg("count"), Node.Text(" 人申请加入")))))
+    m["settings.teamAskRole"] = listOf(Node.Arg("email"), Node.Text(" 的角色"))
+    m["settings.teamAskLetIn"] = listOf(Node.Text("批准加入"))
+    m["settings.teamAskDecline"] = listOf(Node.Text("拒绝"))
+    m["settings.teamAskAnswerFailed"] = listOf(Node.Text("无法提交你的答复"))
+    m["settings.teamAskTitle"] = listOf(Node.Text("申请加入 "), Node.Arg("team"))
+    m["settings.teamAskHow"] = listOf(Node.Text("每个人都由所有者或管理员批准后加入。"))
+    m["settings.teamAskAction"] = listOf(Node.Text("申请加入"))
+    m["settings.teamAskFailed"] = listOf(Node.Text("无法申请加入"))
+    m["settings.teamAskSignIn"] = listOf(Node.Text("登录后申请"))
+    m["settings.teamAskOpenAgain"] = listOf(Node.Text("如果登录时跳到了另一个浏览器，请登录后在那里重新打开这个链接。"))
+    m["settings.teamAskedTitle"] = listOf(Node.Text("你已申请加入 "), Node.Arg("team"))
+    m["settings.teamAskedText"] = listOf(Node.Text("已通知所有者和管理员。他们答复后我们会通知你。"))
+    m["settings.teamAskWithdraw"] = listOf(Node.Text("撤回申请"))
+    m["settings.teamAskWithdrawFailed"] = listOf(Node.Text("无法撤回申请"))
+    m["settings.teamAskIn"] = listOf(Node.Text("你已加入 "), Node.Arg("team"))
+    m["settings.teamAskOpen"] = listOf(Node.Text("打开 "), Node.Arg("team"))
+    m["settings.teamAskHome"] = listOf(Node.Text("前往 Orbit"))
+    m["settings.teamAskDeclinedTitle"] = listOf(Node.Arg("team"), Node.Text(" 拒绝了你的申请"))
+    m["settings.teamAskDeclinedText"] = listOf(Node.Text("如果你认为这是误会，请联系发给你链接的人。拿到新链接后可以再次申请。"))
+    m["settings.teamAskAgainTitle"] = listOf(Node.Text("请重新打开链接"))
+    m["settings.teamAskAgainText"] = listOf(Node.Text("这个页面需要别人发给你的链接。请重新打开那个链接。"))
+    m["settings.teamAskGoneTitle"] = listOf(Node.Text("这个链接已失效"))
+    m["settings.teamAskGoneText"] = listOf(Node.Text("它已被更换或关闭。请向团队的所有者或管理员索取新链接。"))
+    m["settings.teamAskLoadFailed"] = listOf(Node.Text("无法打开链接"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2627) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2667) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
