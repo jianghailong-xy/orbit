@@ -1,6 +1,6 @@
 # Orbit Agent Contract v1
 
-> **Status:** frozen at v1.17.0, 2026-12-23 (v1.0.0 review record in §11; the 1.1.0 to 1.17.0 changes
+> **Status:** frozen at v1.18.0, 2026-12-31 (v1.0.0 review record in §11; the 1.1.0 to 1.18.0 changes
 > are in §10). v1.1.0 adds the operation catalogue and changes no routing rule; v1.2.0 closes the
 > card-free task-write door on the runner's machine credential; v1.3.0 makes tool input strict and every
 > write's answer a structured receipt (§5.3, §6.3); v1.4.0 gives the owner's "Chat about this" on a card
@@ -20,6 +20,7 @@
 > `task_create`'s `startWhen`, `schedule_create`'s `WHEN` rule, each refused without the baseline the agent read,
 > and the read `condition_get`; v1.16.0 routes a runner's capacity (R1.15) to `request_owner_action` kind `CHANGE`;
 > v1.17.0 says who "the owner" is: the person this work answers to, whom Orbit finds (§0 rule 5, §4.2).
+> v1.18.0 takes task lists out: a project is what groups and dispatches tasks (§1.1, R1.12).
 > This file is the authority for how an
 > in-session Claude or Codex agent uses Orbit: which object an intent belongs to, whether it travels
 > over MCP or the CLI, what a person must approve, how failures and retries are handled, and what
@@ -46,7 +47,7 @@
    should see, goes to Orbit. Never present a private plan as an Orbit task, and never claim a task
    exists without an id Orbit returned.
 2. **Pick the object by the question it answers.** Project = the whole goal and its acceptance;
-   Task = one durable work item; Task list = dispatch policy; Session = one immediate execution;
+   Task = one durable work item; Session = one immediate execution;
    Agent = where it runs and under which identity. When two objects both seem to fit, the smaller
    one wins by default, and one task beats a project.
 3. **MCP first, CLI for what MCP cannot do.** Use the `mcp__orbit__*` tools when the tool list has
@@ -87,13 +88,12 @@
 
 ## 1. Object model
 
-### 1.1 The five objects
+### 1.1 The four objects
 
 | Object | Question it answers | What it is | What it is not | Lifecycle |
 | --- | --- | --- | --- | --- |
 | **Project** | "What is the whole thing for, and what settles it?" | The durable context a body of work is carried out from: `goal`, `acceptanceCriteriaItems`, `instructions`, `status`, optional coordinator session. A Project's acceptance is its own criteria; tasks declare which criterion they serve. | A container for one task; a folder; a plan. A plan is not a project until it is a body of work with its own acceptance. | `OPEN` → `DONE` / `CANCELLED`. Done is derived from criteria (satisfied **and** landed), requested by the coordinator and recorded by the owner; no agent sets it directly. |
-| **Task** | "What is the one piece of work?" | The durable work item: title, executable `description`, exactly one `completionCriterion`, `acceptanceCriteria`, status, optional project, list, assignee (Agent), parent, prerequisites, priority, labels, due date, run schedule. | The agent's todo list; a session; a note. | `OPEN` → `IN_PROGRESS` → `DONE` / `FAILED` / `CANCELLED`. Completion is the projection of its declared criterion, never a direct write. |
-| **Task list** | "How is this class of work dispatched?" | The dispatch policy: `maxConcurrent`, `paused` (a dispatch hold, not a stop of runs already in flight), standing `instructions` spliced into each run prompt, and the queue in which task `priority` orders what is ready. | A plan; a project; a grouping for display only. It decides *when* work may run, not *what* the work is. | Exists until deleted. A paused list stays paused until someone unpauses it. |
+| **Task** | "What is the one piece of work?" | The durable work item: title, executable `description`, exactly one `completionCriterion`, `acceptanceCriteria`, status, optional project, assignee (Agent), parent, prerequisites, priority, labels, due date, run schedule. | The agent's todo list; a session; a note. | `OPEN` → `IN_PROGRESS` → `DONE` / `FAILED` / `CANCELLED`. Completion is the projection of its declared criterion, never a direct write. |
 | **Session** | "What is running right now?" | One engine conversation on a runner: task-linked (the run of a task) or standalone (a conversation), with status, engine, provider, model, permission mode, spawn depth. | The durable record of the work. A session can end; the task outlives it. | `PENDING` → `RUNNING` → `AWAITING_INPUT` (turn settled, not terminal) → … → `SUCCEEDED` / `FAILED` / `CANCELLED` / `INTERRUPTED`, then lifecycle `COMPLETED` / `TRASH`. |
 | **Agent** | "Where does it run, and under which identity?" | The execution identity and location an operation is attributed to: name, working directory, runner binding, its instructions (runtime instructions added to every run, and rarely base instructions in place of the engine's own prompt), environment, effort, and a legacy model pin. A workspace holds no engine or provider of its own — the engine/provider a run uses is bound on the session. In the live product this is the `workspace` row that MCP `agent_*`, CLI `orbit agent` and `task_start` all name. | A permission grant; a project role; the human. (The frozen domain contract separates a future pure-identity `agent` table from the workspace location — see `project-agent-contract.md` §3.1; the agent-facing alias is the workspace row until that split ships.) | Created, configured, deleted by the owner's account; sessions run under it. |
 
@@ -104,7 +104,7 @@
 - MCP tools and CLI commands accept and return public ids. The API also accepts UUIDs in some
   places; the contract only promises public ids.
 - When an id is shown to the user, link it by name: `[Fix login redirect](orbit-task:<id>)`, and
-  likewise `orbit-session:`, `orbit-project:`, `orbit-list:`, `orbit-wiki:`. The bare id is
+  likewise `orbit-session:`, `orbit-project:`, `orbit-wiki:`. The bare id is
   meaningless in prose; clients turn the link text into the name and the click into the object.
 - An agent never invents, abbreviates, or reconstructs an id. If it was not read from a tool result
   in this turn or a tool re-read after compaction, it is not known.
@@ -113,7 +113,7 @@
 
 **Rule R1 — one answer per intent.** For each intent below, the first matching row wins. "None" is a
 valid answer: not every user sentence is an Orbit write. Watch, Wiki and File (R1.9-R1.11) are
-auxiliary resources, not part of the five-object work model.
+auxiliary resources, not part of the four-object work model.
 
 | # | The user says / the situation | Object | MCP operation | CLI equivalent | Human gate |
 | --- | --- | --- | --- | --- | --- |
@@ -128,7 +128,7 @@ auxiliary resources, not part of the five-object work model.
 | R1.9 | "Wait for it to finish" | Watch | `task_await` / `session_await` / `watch_create` | `orbit task await`, `orbit watch` | None |
 | R1.10 | "Remember this lesson / this pitfall" (about a file or a pattern) | Wiki | `wiki_search` then `wiki_propose` / `wiki_note` | `orbit wiki …` | Wiki review mode, not the agent |
 | R1.11 | "Keep this file / check my screenshot" | File | `file_upload` / `file_fetch` / `file_list` | `orbit file …` | None; scope is the session's directories |
-| R1.12 | "This class of work needs its own dispatch policy" — a concurrency cap, a pause, standing instructions | Task list | `tasklist_create` / `tasklist_update` | `orbit task-list create/update` | None; most tasks need no list (R2) |
+| R1.12 | "This work needs its own standing instructions" / "Run at most two of these at a time" | Project | `project_update` (`instructions`); `project_request_start` (`maxConcurrentTasks`) | `orbit project update` / `orbit project request-start` | Instructions: none; the start and its cap: the owner |
 | R1.13 | "Which agent should run this / change an agent's defaults" | Agent | `agent_list` (read) and `agent_create` / `agent_update` — **the whole family needs orchestration** | `orbit agent …` (orchestration) | Agent writes: a card; agent reads: none |
 | R1.14 | "Tell me / explain / edit this code / answer a question" | none | none | none | — |
 | R1.15 | "Let this runner run more (or fewer) sessions at once" — a runner's Max Concurrent | Owner request | `runner_list` (read), then `request_owner_action` kind `CHANGE` with `change: { runnerId, maxConcurrent }` | `orbit owner-request --kind CHANGE` | The owner applies it on the card; no agent writes a runner's settings, and `settings_propose` does not cover them |
@@ -225,7 +225,7 @@ to call one operation.
   guide `1.1.0`) is the catalogue arranged by what a person asks for; since 1.1.0 (contract 1.8.0) each topic
   also carries `asks`, things a person says that the topic answers, which the person's guide (§2.7) prints too. It is always listed — orchestration,
   Watch and the wiki off included — read-only (`readOnlyHint`), and asks the server nothing. Without a
-  topic it answers the five objects and the question each answers (§1.1), the intent routes R1.1–R1.16
+  topic it answers the four objects and the question each answers (§1.1), the intent routes R1.1–R1.16
   (§1.3: what the person says, the object, the operations, the topic, and whether the route is
   available here and why not) and the routing rules R2–R5. With a topic it answers that topic's
   shortest recipe: each step is a catalogued operation with its MCP tool and absolute CLI argv, whether
@@ -242,7 +242,7 @@ to call one operation.
     `mutates`/`approval` when they are not false/none), grouped by family; the offered commands this
     credential cannot run under `unavailable`, and the catalogued commands not offered at all under
     `withheld`, each group with its reason.
-  - `orbit capabilities --family NAME --json`: one family (the command group: `task`, `task-list`,
+  - `orbit capabilities --family NAME --json`: one family (the command group: `task`,
     `project`, `session`, …), each command with its absolute `argv`, `usage`, `available`, `mutates`,
     `risk`, `approval`, `successEvidence`, `nextStep` and a minimal CLI example; the reasons a command
     cannot run are given once under `unavailable`.
@@ -347,7 +347,7 @@ not created again. A declined card stops at the owner, and a CLI call cannot ove
 §0 is also the first thing every agent Orbit runs reads. The text is not one constant: it is a registry of **units**
 composed per **session shape** and **engine profile** (`src/runner-go/instruction_units.go`; design:
 [`agent-instructions-design.md`](./agent-instructions-design.md), §8 is how to extend it). The first unit is the
-**agent primer** (`agent_primer.go`; primer `1.8.4`, written from contract `1.17.0`): its first line names both versions, it
+**agent primer** (`agent_primer.go`; primer `1.8.5`, written from contract `1.18.0`): its first line names both versions, it
 says the rules of §0 in short paragraphs, names tools by their MCP names and carries no engine's spelling of them and
 no path. The units after it are the paragraphs only some sessions need, each with its owner, its kind, the sessions it
 applies to, the Orbit tools it names and the eval scenarios that fail without it.
@@ -636,7 +636,6 @@ resources is its admins' ([`team-design.md`](./team-design.md) §5). The third c
 | Project card | a new project and its goal/acceptance | whoever the session answers to; a yes binds this conversation as coordinator | do not propose the same body of work twice |
 | Provider create/update card | credentials and defaults | an admin | nothing changes |
 | Agent write card | `agent_create`, `agent_update`, `agent_delete` (orchestration only) | an admin | nothing changes |
-| DAG proposal card | a task-list plan | whoever its tasks answer to | nothing is written |
 | Owner-only decisions | `OWNER_CONFIRMED` confirmation, project start/done requests, cross-project moves, go-live, the orchestration switch | **only whoever the task or the project answers to**, in the app | it did not happen; no agent can confirm on their behalf |
 | Permission prompt (Claude) | a tool call the engine would otherwise ask about | the member whose turn is running | the call is refused |
 
@@ -793,7 +792,7 @@ their schema has always told an agent to send them.
 
 | Write | Required in the receipt |
 | --- | --- |
-| `task_create` | task `id`, `status`, `title`, and the fields that decide its future (`projectId`, `listId`, `assigneeId`, `completionCriterion`, `runAt`/`autoRunWhenReady` when set) |
+| `task_create` | task `id`, `status`, `title`, and the fields that decide its future (`projectId`, `assigneeId`, `completionCriterion`, `runAt`/`autoRunWhenReady` when set) |
 | `task_create` with a start | the created task **and** the started session id (or the deferred reason) |
 | `task_create_batch` | per-item `id` + `status`, the item index/ref mapping, and the count written; no partial success |
 | `task_create_batch` `dryRun` | `dryRun: true`, `wouldWrite`, `refused`, per-item landing (project id/title/status) — explicitly **not** a write receipt |
@@ -856,7 +855,7 @@ answered in prose (a summary, a background job's output) keeps its text alone. T
 engine shows its model: measured 2026-11-13 with Claude Code 2.1.325, a successful result's
 `structuredContent` reaches the model (compact JSON) in place of its text and an error's text is
 shown as it is, and Codex prefers `structuredContent` the same way — so prose inside a receipt would
-reach the model as an escaped string. The creates and updates of tasks, projects, task lists,
+reach the model as an escaped string. The creates and updates of tasks, projects,
 sessions and agents, and `task_start`, advertise its schema as their `outputSchema`
 (`receiptSchemaTools`); the schema is published once in `contracts/orbit-agent.contract.json`
 (`receipt.schema`). The two exceptions keep the answer their own schema promises: the wiki tools,
@@ -866,9 +865,9 @@ whose outputSchema describes their answer, and `permission_prompt`, the engine's
 | --- | --- | --- |
 | `ok` | yes | The call did what it asked: `true` exactly for `written`, `read` and `dry_run`. |
 | `outcome` | yes | `written` · `read` · `dry_run` · `declined` (a person said no) · `pending` (a person has not answered; the call was handed to a runner-hosted job) · `refused` (the server, or the tool's own rule, said no; nothing written) · `invalid` (refused before anything was sent, §5.3) · `unknown` (no answer, or a 5xx: the write may have landed) · `failed` (a read that could not be answered) · `chat` (since 1.4.0: the owner answered the card with "Chat about this"; nothing written, nothing refused, rule 4). |
-| `operation` / `action` / `entityType` | yes | The catalogue's operation id (= the MCP tool = the capability id), its verb (`create`, `update`, `start`, `read`, …) and the object the answer is (`task`, `project`, `task_list`, `session`, `agent`, …) — `task_start`'s is the `session` it started. |
+| `operation` / `action` / `entityType` | yes | The catalogue's operation id (= the MCP tool = the capability id), its verb (`create`, `update`, `start`, `read`, …) and the object the answer is (`task`, `project`, `session`, `agent`, …) — `task_start`'s is the `session` it started. |
 | `id` / `status` | yes (null when none) | The entity's own public id and status as the server answered — the id to link as `orbit-<kind>:<id>`. For an answer that is not one entity, the id the call addressed. A batch has none: see `items`. |
-| `link` | when the answer is a task, session, project or task list | The entity as a reply names it, `orbit-task:<id>`, `orbit-session:<id>`, `orbit-project:<id>` or `orbit-list:<id>`, on that object's create, update, get and start (`task_start`'s is the session's); each batch item carries its own. Added within receipt version 1 on 2026-11-24. |
+| `link` | when the answer is a task, session or project | The entity as a reply names it, `orbit-task:<id>`, `orbit-session:<id>`, or `orbit-project:<id>`, on that object's create, update, get and start (`task_start`'s is the session's); each batch item carries its own. Added within receipt version 1 on 2026-11-24. |
 | `changedFields` | yes | The fields this call wrote, sorted, including the defaults the tool filled in (a create's `assigneeId`, a `startNow`'s `runAt`); a clear is listed like any write. Empty unless `outcome` is `written`. |
 | `approval` | yes | `{required, kind, card?, outcome, decision?, decidedBy?, message?, startAfterCreate?, standingGrant?}`: `kind` is the catalogue's (`none`/`card`/`owner`), `outcome` one of `not_required` · `not_asked` (the call stopped before the card) · `approved` · `declined` · `pending` · `chat` (the owner wants to talk it over; `message` is their words); `decision` is the card's own status (`ALLOWED`, `DENIED`, `ABANDONED`, …); `standingGrant` is true when the server answered the card itself from the owner's standing workspace rule. `bg_run` reports the card the background-job gate filed: `pending` while it waits, then the answer; `not_required` only for a job the gate started without one. |
 | `idempotency` | yes | `{kind, key?}`: `caller_key` when this call carried a key (and the key), `server_key` for a keyless create (only a redelivered turn deduplicates), `none`, or `read`. |
@@ -1253,6 +1252,7 @@ Code, 6.5 KB on Codex) and a `tools/list` of 253 KB for 80 or 81 tools; Codex re
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.18.0 | 2026-12-31 | Task lists are gone: a project is the only thing that groups and dispatches tasks (design: [`task-list-removal-design.md`](./task-list-removal-design.md)). The object model has four objects; the six `tasklist_*` tools, `orbit task-list` and the `listId` / `--list-id` parameters are removed, and a call that still sends `listId` is refused as an unknown field. Route R1.12 now answers with the project: its instructions, and the cap its start carries. A batch of dependency changes is `task_create_batch` or `task_dependency_add` / `task_dependency_remove`; a grouping is a label. A project's instructions hold 20,000 characters (10,000 before). Primer 1.8.5 and guide 1.6.0. |
 | 1.17.0 | 2026-12-23 | Who "the owner" is. In a team a decision waits for one member, so §0 rule 5 says that "the owner", here and in every tool's words, is the person this work answers to, whom Orbit finds, and §4.2 names who that is at each gate (design: [`team-design.md`](./team-design.md) §5). No tool gained a field: none takes an addressee, and an agent never picks one. In a person's own account nothing changes. Primer 1.8.4: the cards paragraph says the same, and its first line names this version. |
 | 1.16.0 | 2026-12-16 | A new intent route, R1.15: changing a runner's capacity (its Max Concurrent) is an owner request, `request_owner_action` kind `CHANGE`, which the owner applies (design: [`design/owner-request-change.md`](./design/owner-request-change.md)). An agent asked for it had told the person it was impossible, because no route, primer line or refusal pointed there. The guide (1.3.0) answers the route with its `owner-request` topic, which gains the CHANGE step; `runner_list`'s description and `settings_propose`'s refusal of a runner-like key name the same request. Primer 1.8.2: the settings paragraph says a runner's own settings are not account Settings and are proposed with kind `CHANGE`, and its first line names this version. No other rule changed. |
 | 1.15.0 | 2026-11-25 | §2.6 is rewritten to describe the always-on instructions as built: a registry of units composed per session shape and engine profile, delivered once per engine, each unit guarded by an eval case, with the admission and sunset rules and the manifest hash in `agent_contract_telemetry` (design: [`agent-instructions-design.md`](./agent-instructions-design.md) §8). The rules read as in 1.14.0 except the two step 6 reworded: rule 4's `autoRunWhenReady` is required on a create from an agent session (the runner refuses one without it), and rule 7's idempotency key is derived by `orbit mcp` when the caller gives none. Primer 1.8.1: its first line names this version. |

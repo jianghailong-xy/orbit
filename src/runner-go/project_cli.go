@@ -502,7 +502,7 @@ Options:
   --acceptance-criteria-items JSON explicit [{"text":"...","verificationMethod":"..."}]
   --acceptance-criteria-items-file -
                                    read the structured item array from stdin
-  --instructions TEXT              how this project's work is to be done (max 10,000 characters)
+  --instructions TEXT              how this project's work is to be done (max 20,000 characters)
   --instructions-file -            read the instructions from stdin
   --new-coordinator                open a separate coordinator in this session's workspace
   --brief TEXT                     context ending in an explicit next step (max 10,000 characters)
@@ -566,7 +566,7 @@ Options:
   --acceptance-criteria-items JSON replace with [{"id":"...","text":"...","verificationMethod":"..."}]
   --acceptance-criteria-items-file -
                                    read the structured replacement array from stdin
-  --instructions TEXT              replace how the work is to be done (max 10,000 characters)
+  --instructions TEXT              replace how the work is to be done (max 20,000 characters)
   --instructions-file -            read the replacement instructions from stdin
   --clear-instructions             leave the project with no standing instructions
   --status OPEN|DONE|CANCELLED     where the work stands

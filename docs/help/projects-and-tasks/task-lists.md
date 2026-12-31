@@ -27,4 +27,4 @@ Select tasks to get the bulk bar: **Run**, **Stop**, **Set assignee**, **Delete*
 
 Open a task to see its description, its definition of done, the sessions that ran it, its evidence and its comments.
 
-Full guide: [Runner CLI: tasks and task lists](../../runner-cli.md#tasks-and-task-lists).
+Full guide: [Runner CLI: tasks](../../runner-cli.md#tasks).

@@ -21,4 +21,4 @@ summary: Tasks 页面显示什么，以及如何筛选和操作其中的任务�
 
 打开任务可以看到它的描述、完成定义、运行过它的会话、证据和评论。
 
-完整指南：[Runner CLI: tasks and task lists](../../../runner-cli.md#tasks-and-task-lists)。
+完整指南：[Runner CLI: tasks](../../../runner-cli.md#tasks)。

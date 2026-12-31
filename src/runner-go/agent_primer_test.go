@@ -90,6 +90,9 @@ var agentPrimerHashes = map[string]string{
 	// 1.8.4 (Agent Contract 1.17.0): the cards paragraph says who the owner is, the person this work answers to, which
 	// in a team is not always the user; the first line names the contract. No other rule changed.
 	"1.8.4": "83dd624762b9eff6ec18e8d215a6ab2522216b953040209b118b4297031ce1f6",
+	// 1.8.5 (Agent Contract 1.18.0): task lists are gone, so the objects paragraph names four; the first line names the
+	// contract. No other rule changed.
+	"1.8.5": "8ab2a69c04f8233654005ebd7f25a5bd0fcb313f7e510c9049a24deb86cde039",
 }
 
 // The snapshots: the primer exactly as `initialize` sends it, and the four shapes of the instructions
@@ -224,7 +227,7 @@ func TestAgentPrimerSaysEveryRuleOfTheContract(t *testing.T) {
 	rules := regexp.MustCompile(`(?m)^(\d+)\. \*\*(.+?)\*\*`).FindAllStringSubmatch(section[start:end], -1)
 	said := map[string][]string{
 		"1":  {"durable record", "private scratch", "No returned id, no claim."},
-		"2":  {"Pick the object by the question it answers", "Task list:", "Session:", "Agent:", "the smaller wins"},
+		"2":  {"Pick the object by the question it answers", "Session:", "Agent:", "the smaller wins"},
 		"3":  {"Use Orbit's MCP tools first", "The Orbit CLI is for pipes, scripts, bulk input"},
 		"4":  {"Start is its own decision", "pass autoRunWhenReady: false", "startNow: true", "runAt"},
 		"5":  {"confirmation card", "the owner: the person this work answers to", "writes nothing until they confirm it", "A refusal or a declined card is final on every surface", "a chat or a card still waiting is not a no", "its receipt says what to do next"},
@@ -242,7 +245,7 @@ func TestAgentPrimerSaysEveryRuleOfTheContract(t *testing.T) {
 			t.Errorf("§0 rule 5: no receipt note says %q", phrase)
 		}
 	}
-	for _, kind := range []string{string(objectTask), string(objectSession), string(objectProject), string(objectTaskList)} {
+	for _, kind := range []string{string(objectTask), string(objectSession), string(objectProject)} {
 		if receiptLinkSchemes[kind] == "" {
 			t.Errorf("§0 rule 6: a %s's receipt carries no link", kind)
 		}

@@ -199,7 +199,7 @@ func TestCLICapabilitiesAreProjectedFromCatalog(t *testing.T) {
 
 func TestEveryOperationHasCatalogMetadata(t *testing.T) {
 	validObjects := map[operationObject]bool{
-		objectTask: true, objectTaskList: true, objectProject: true, objectSession: true,
+		objectTask: true, objectProject: true, objectSession: true,
 		objectAgent: true, objectRunner: true, objectProvider: true, objectWatch: true,
 		objectWiki: true, objectFile: true, objectOwner: true, objectAccount: true,
 		objectBackgroundJob: true, objectPermission: true, objectMergeReceipt: true, objectSchedule: true,
@@ -416,7 +416,7 @@ func TestEveryAdvertisedArgvAndHelpArgvRuns(t *testing.T) {
 		}},
 	}
 	overview := map[string]string{
-		"task": taskHelp, "task-list": taskListHelp, "project": projectHelp, "session": sessionHelp,
+		"task": taskHelp, "project": projectHelp, "session": sessionHelp,
 		"provider": providerHelp, "agent": agentHelp, "runner": runnerHelp, "watch": watchHelp,
 		"wiki": wikiHelp, "file": fileHelp,
 	}
