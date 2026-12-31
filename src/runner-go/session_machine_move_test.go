@@ -359,3 +359,59 @@ func TestSessionMachineMoveStaleCleanup(t *testing.T) {
 		t.Fatal("stale cleanup removed the next move")
 	}
 }
+
+// What the reflogs say a session made, and what it only took in.
+func TestOwnCommitsAreTheOnesTheSessionMade(t *testing.T) {
+	p := newMovePair(t)
+	a := p.session(t, nil, false)
+	wt, theirs := a.WT.Path, t.TempDir()
+	mustGit(t, theirs, "clone", p.origin, ".")
+	mustGit(t, theirs, "config", "user.name", "C")
+	mustGit(t, theirs, "config", "user.email", "c@local")
+	mustGit(t, theirs, "checkout", "-b", "develop")
+	other := func(name string) string {
+		t.Helper()
+		commitFile(t, theirs, name, name, "theirs: "+name)
+		mustGit(t, theirs, "push", "origin", "develop")
+		mustGit(t, wt, "fetch", "origin", "develop")
+		return mustGit(t, theirs, "rev-parse", "develop")
+	}
+	other("fast-forward")
+	mustGit(t, wt, "merge", "--ff-only", "origin/develop")
+	mustGit(t, wt, "cherry-pick", "--ff", other("cherry-pick --ff"))
+	commitFile(t, wt, "a", "a", "own: commit")
+	mustGit(t, wt, "commit", "--amend", "-m", "own: amend")
+	other("merge")
+	mustGit(t, wt, "merge", "-m", "own: merge", "origin/develop")
+	mustGit(t, wt, "cherry-pick", "HEAD^2~0", "--keep-redundant-commits", "--allow-empty")
+	mustGit(t, wt, "commit", "--amend", "--allow-empty", "-m", "own: cherry-pick")
+	mustGit(t, wt, "checkout", "-b", "side")
+	commitFile(t, wt, "b", "b", "own: side branch")
+	mustGit(t, wt, "checkout", a.Branch)
+	mustGit(t, wt, "merge", "--ff-only", "side")
+	other("pull --rebase")
+	mustGit(t, wt, "pull", "--rebase", "origin", "develop")
+	mustGit(t, wt, "reset", "--hard", other("reset"))
+	commitFile(t, wt, "c", "c", "own: after the reset")
+	other("rebase")
+	mustGit(t, wt, "rebase", "origin/develop")
+
+	own := unboundedWorktreeGitOps.ownCommits(p.repoA, a.SessionID, a.Branch)
+	made := map[string]bool{}
+	for sha := range own {
+		subject := mustGit(t, p.repoA, "show", "-s", "--format=%s", sha)
+		made[subject] = true
+		if strings.HasPrefix(subject, "theirs: ") && mustGit(t, p.repoA, "branch", "-r", "--contains", sha) != "" {
+			t.Errorf("%q counts as the session's", subject)
+		}
+	}
+	for _, want := range []string{"commit", "amend", "merge", "cherry-pick", "side branch", "after the reset"} {
+		if !made["own: "+want] {
+			t.Errorf("the session's %q is missing", want)
+		}
+	}
+	// The copies a rebase makes are the session's too.
+	if tip := mustGit(t, wt, "rev-parse", "HEAD"); !own[tip] {
+		t.Errorf("the rebased tip %s is missing", tip)
+	}
+}

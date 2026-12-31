@@ -703,6 +703,12 @@ func (ops worktreeGitOps) resolveBaseSha(repoRoot, sessionID, branch, persisted 
 	if err != nil || mb == "" {
 		return persisted
 	}
+	if against == "HEAD" && mb != persisted && ops.arrivedByMove(repoRoot, sessionID) {
+		mb = ops.belowOwnCommits(repoRoot, sessionID, branch, mb)
+		if ops.cancelled() {
+			return persisted
+		}
+	}
 	valid := false
 	if persisted != "" {
 		if _, err := ops.run(repoRoot, "merge-base", "--is-ancestor", persisted, branch); err == nil {
@@ -739,30 +745,11 @@ func (ops worktreeGitOps) resolveBaseSha(repoRoot, sessionID, branch, persisted 
 		if err != nil {
 			return persisted
 		}
-		if against == "HEAD" && ops.tightensPastUnlandedMove(repoRoot, sessionID, mb) {
-			return persisted
-		}
 	}
 	if ops.persistBaseRef {
 		_, _ = ops.run(repoRoot, "update-ref", baseRefName(sessionID), mb)
 	}
 	return mb
-}
-
-// tightensPastUnlandedMove keeps the base of a session that switched machines where it is when this
-// repository's HEAD is a branch holding some of the session's own commits (a develop it was partly
-// merged into). With no recorded target, branchMergedInto and the merge both go by main: a base moved
-// up to a commit main lacks would leave the commits below it out of either.
-func (ops worktreeGitOps) tightensPastUnlandedMove(repoRoot, sessionID, candidate string) bool {
-	if _, err := ops.run(repoRoot, "rev-parse", "--verify", "--quiet", receivedMoveRef(sessionID)); err != nil {
-		return false
-	}
-	for _, target := range []string{"main", "master"} {
-		if ops.branchExists(repoRoot, target) {
-			return !ops.isAncestor(repoRoot, candidate, "refs/heads/"+target)
-		}
-	}
-	return false
 }
 
 // lastRebaseOnto is the commit the branch's newest rebase put it onto, from the branch's reflog

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -71,7 +72,9 @@ func pushReleasedSession(ctx context.Context, id string, job *ClaimedSession, re
 		report.MoveSyncRef = sessionMoveRef(job.SessionID)
 		report.MoveSyncSha, report.MoveSyncError = pushMoveTip(ctx, wt, report.MoveSyncRef)
 		if base := wt.baseSha(); report.MoveSyncError == "" && usableMoveBase(wt.RepoDir, base, report.MoveSyncSha) {
-			report.MoveSyncBaseSha = base
+			// This workspace can be on a branch that holds some of the session's commits, and the base
+			// has then moved up past them. The new machine can't tell, and would leave them out.
+			report.MoveSyncBaseSha = unboundedWorktreeGitOps.belowOwnCommits(wt.RepoDir, job.SessionID, wt.Branch, base)
 		}
 	}
 	return report
@@ -126,6 +129,93 @@ func updateMoveRef(ctx context.Context, repo, ref, tip, expected string) error {
 // when origin no longer has the ref. It also keeps the received commit reachable.
 func receivedMoveRef(id string) string {
 	return "refs/orbit/session-move-received/" + decodeSessionID(id)
+}
+
+// movedBaseRef is the base a session arrived with. Its commits from there to the received one are
+// its own, though this machine's reflogs did not see them made.
+func movedBaseRef(id string) string {
+	return "refs/orbit/session-move-base/" + decodeSessionID(id)
+}
+
+func (ops worktreeGitOps) arrivedByMove(repo, id string) bool {
+	_, err := ops.run(repo, "rev-parse", "--verify", "--quiet", movedBaseRef(id))
+	return err == nil
+}
+
+// belowOwnCommits is base, or the last commit before it that contains none of the session's own
+// commits main lacks. A branch other than main can hold those, and a base worked out from it moves
+// past them: they are then missing from the diff, from what a merge replays and from the check that
+// the work is in main. Other people's commits are no reason to hold the base back.
+func (ops worktreeGitOps) belowOwnCommits(repo, id, branch, base string) string {
+	main := "main"
+	if !ops.branchExists(repo, main) {
+		main = "master"
+	}
+	main = "refs/heads/" + main
+	if ops.isAncestor(repo, base, main) {
+		return base
+	}
+	from, err := ops.run(repo, "merge-base", main, base)
+	if err != nil || from == "" {
+		return base
+	}
+	out, err := ops.run(repo, "rev-list", "--topo-order", "--reverse", "--parents", base, "^"+main)
+	if err != nil {
+		return from
+	}
+	holds := ops.ownCommits(repo, id, branch) // grows to every commit that contains one
+	last, after := from, map[string]bool{from: true}
+	for _, line := range strings.Split(out, "\n") {
+		commit, parents, _ := strings.Cut(line, " ")
+		for _, parent := range strings.Fields(parents) {
+			holds[commit] = holds[commit] || holds[parent]
+			after[commit] = after[commit] || after[parent]
+		}
+		if after[commit] && !holds[commit] {
+			last = commit
+		}
+	}
+	return last
+}
+
+// ownCommits are the commits the session made, as opposed to those it took in with a merge or a
+// rebase: what it arrived with after a switch, and what the reflogs of its branch and its checkout
+// say was made here. An entry of an unknown kind counts, which can only list too much.
+func (ops worktreeGitOps) ownCommits(repo, id, branch string) map[string]bool {
+	own := map[string]bool{}
+	add := func(from, to string) {
+		out, _ := ops.run(repo, "rev-list", from+".."+to)
+		for _, sha := range strings.Fields(out) {
+			own[sha] = true
+		}
+	}
+	if ops.arrivedByMove(repo, id) {
+		add(movedBaseRef(id), receivedMoveRef(id))
+	}
+	for _, log := range [][2]string{{repo, "refs/heads/" + branch}, {filepath.Join(worktreesDir(), id), "HEAD"}} {
+		out, _ := ops.run(log[0], "reflog", "show", "--format=%H %gs", log[1], "--")
+		for _, line := range strings.Split(out, "\n") {
+			sha, message, _ := strings.Cut(line, " ")
+			action, detail, _ := strings.Cut(message, ": ")
+			verb, _, _ := strings.Cut(action, " ")
+			step := action[strings.LastIndex(action, " ")+1:]
+			switch {
+			case verb == "commit":
+				own[sha] = true
+			case step == "(finish)": // of a rebase: "<branch> onto <sha>", or the way back to the branch
+				if _, onto, ok := strings.Cut(detail, " onto "); ok {
+					add(onto, sha)
+				}
+			case strings.EqualFold(detail, "fast-forward"),
+				slices.Contains([]string{"", "branch", "checkout", "clone", "fetch", "reset"}, verb),
+				slices.Contains([]string{"(start)", "(abort)", "(skip)", "(reset)"}, step):
+				// Moved to a commit that was there already.
+			default:
+				own[sha] = true
+			}
+		}
+	}
+	return own
 }
 
 func receivedMoveTip(repo, id string) string {
@@ -185,7 +275,11 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 		// As it was on the old machine. resolveBaseSha would judge it by this repository's HEAD,
 		// which can be behind the session's start or on another branch.
 		wt.BaseSha = job.MoveSyncBaseSha
+		if _, err := git(repo, "update-ref", movedBaseRef(id), wt.BaseSha); err != nil {
+			return "", errors.New("Could not record the moved session's base.")
+		}
 	} else {
+		_, _ = git(repo, "update-ref", "-d", movedBaseRef(id))
 		base, _ := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(id))
 		if needsSourcePin(job) {
 			base = job.Source.BaseSha

@@ -220,6 +220,144 @@ func TestMachineMoveOntoABranchHoldingPartOfTheWork(t *testing.T) {
 	}
 }
 
+// wantBase checks what else starts from the base: what a merge replays, and that the work does not read as merged.
+func wantBase(t *testing.T, when, repo string, wt *Worktree, want string) {
+	t.Helper()
+	got := replayAnchor(repo, wt.Session, mustGit(t, repo, "rev-parse", wt.Branch), "")
+	merged := branchMergedInto(wt)
+	t.Logf("%s: a merge would replay from %s, reads as merged: %v", when, shortSha(got), merged)
+	if got != want {
+		t.Errorf("%s: a merge would replay from %s, want %s", when, shortSha(got), shortSha(want))
+	}
+	if merged {
+		t.Errorf("%s: reads as merged, though main lacks work of the session", when)
+	}
+}
+
+// restartOf is the session's checkout as a restarted runner finds it, with only the repository's own refs to go by.
+func restartOf(t *testing.T, a *ClaimedSession, repo string) *Worktree {
+	t.Helper()
+	job := &ClaimedSession{SessionID: a.SessionID, Branch: a.Branch}
+	setupWorktree(job, repo)
+	if job.WT == nil {
+		t.Fatal("no checkout after a restart")
+	}
+	return job.WT
+}
+
+// The old machine's workspace can be the one on such a branch. Its base has then moved up to the session's own first
+// commit, which main lacks and the new machine, on main, would never list.
+func TestMachineMoveFromABranchHoldingPartOfTheWork(t *testing.T) {
+	for _, landed := range []string{"as committed", "rebased first", "committed on a side branch"} {
+		t.Run(landed, func(t *testing.T) {
+			p := newMovePair(t)
+			mustGit(t, p.repoB, "pull", "--ff-only", "origin", "main")
+			mustGit(t, p.repoA, "checkout", "-b", "develop")
+			a := p.session(t, nil, false)
+			want := p.start
+			if landed == "committed on a side branch" {
+				mustGit(t, a.WT.Path, "checkout", "-b", "side")
+			}
+			commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
+			switch landed {
+			case "rebased first":
+				commitFile(t, p.repoA, "theirs.txt", "x", "someone else's commit on develop")
+				want = mustGit(t, p.repoA, "rev-parse", "develop")
+				mustGit(t, a.WT.Path, "rebase", "develop")
+			case "committed on a side branch":
+				mustGit(t, a.WT.Path, "checkout", a.Branch)
+				mustGit(t, a.WT.Path, "merge", "--ff-only", "side")
+			}
+			mustGit(t, p.repoA, "merge", "--ff-only", a.Branch)
+			commitFile(t, a.WT.Path, "two.txt", "2", "second commit")
+			freshenBaseSha(a.WT)
+			t.Logf("on A: base %s, develop %s", shortSha(a.WT.baseSha()), shortSha(mustGit(t, p.repoA, "rev-parse", "develop")))
+			report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
+
+			t.Setenv("ORBIT_HOME", p.homeB)
+			b := arriveOn(t, a, report, p.repoB, nil)
+			const files = "one.txt two.txt"
+			wantChanged(t, "on B", b.WT, files)
+			wantBase(t, "on B", p.repoB, b.WT, want)
+			mustGit(t, p.repoB, "cherry-pick", report.MoveSyncSha)
+			for _, when := range []string{"once main has a copy of the second commit", "after a restart of B"} {
+				wantChanged(t, when, b.WT, files)
+				wantBase(t, when, p.repoB, b.WT, want)
+				b.WT = restartOf(t, a, p.repoB)
+			}
+		})
+	}
+}
+
+// Other people's commits are not the session's, whether or not main has them: a session that takes in a newer develop
+// has the base follow it, as on a machine it never left.
+func TestMachineMoveBetweenWorkspacesOnDevelop(t *testing.T) {
+	for _, how := range []string{"merge", "rebase"} {
+		t.Run(how, func(t *testing.T) {
+			p := newMovePair(t)
+			mustGit(t, p.repoA, "checkout", "-b", "develop")
+			commitFile(t, p.repoA, "develop.txt", "d", "someone else's commit on develop")
+			mustGit(t, p.repoA, "push", "origin", "develop")
+			mustGit(t, p.repoB, "fetch", "origin", "develop:develop")
+			mustGit(t, p.repoB, "checkout", "develop")
+			fork := mustGit(t, p.repoA, "rev-parse", "develop")
+
+			a := p.session(t, nil, false)
+			commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
+			wantChanged(t, "on A", a.WT, "one.txt")
+			report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
+			t.Setenv("ORBIT_HOME", p.homeB)
+			wt := arriveOn(t, a, report, p.repoB, nil).WT
+			wantChanged(t, "on B", wt, "one.txt")
+			wantBase(t, "on B", p.repoB, wt, fork)
+
+			files := "one.txt"
+			for _, name := range []string{"theirs-1.txt", "theirs-2.txt"} {
+				commitFile(t, p.repoB, name, name, "someone else's "+name)
+				theirs := mustGit(t, p.repoB, "rev-parse", "develop")
+				args := []string{how, "develop"}
+				if how == "merge" {
+					args = []string{how, "--no-edit", "develop"}
+				}
+				mustGit(t, wt.Path, args...)
+				wantChanged(t, "after the "+how+" of "+name, wt, files)
+				wantBase(t, "after the "+how+" of "+name, p.repoB, wt, theirs)
+				wt = restartOf(t, a, p.repoB)
+				wantChanged(t, "after a restart of B", wt, files)
+				wantBase(t, "after a restart of B", p.repoB, wt, theirs)
+				commitFile(t, wt.Path, "more-"+name, "m", "more work on B")
+				files = "more-" + name + " " + files
+				if name == "theirs-1.txt" {
+					wantChanged(t, "after more work", wt, files)
+					wantBase(t, "after more work", p.repoB, wt, theirs)
+				}
+			}
+		})
+	}
+}
+
+// develop can hold the session's own commit below someone else's. One base can't leave out the second and keep the
+// first, so it stays below both: a file too many is listed, and none of the session's work goes missing.
+func TestMachineMoveKeepsOwnWorkBelowSomeoneElses(t *testing.T) {
+	p := newMovePair(t)
+	mustGit(t, p.repoB, "checkout", "-b", "develop")
+	a := p.session(t, nil, false)
+	commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
+	report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
+	t.Setenv("ORBIT_HOME", p.homeB)
+	wt := arriveOn(t, a, report, p.repoB, nil).WT
+	commitFile(t, wt.Path, "two.txt", "2", "second commit")
+	mustGit(t, p.repoB, "merge", "--ff-only", a.Branch)
+	commitFile(t, p.repoB, "theirs.txt", "x", "someone else's commit")
+	mustGit(t, wt.Path, "merge", "--ff-only", "develop")
+	commitFile(t, wt.Path, "three.txt", "3", "third commit")
+	for _, when := range []string{"on B", "after a restart of B"} {
+		wantChanged(t, when, wt, "one.txt theirs.txt three.txt two.txt")
+		wantBase(t, when, p.repoB, wt, p.start)
+		wt = restartOf(t, a, p.repoB)
+	}
+}
+
 func TestMachineMoveOfASessionThatMergedMainIn(t *testing.T) {
 	for _, side := range []string{"A", "B"} {
 		t.Run("on "+side, func(t *testing.T) {
