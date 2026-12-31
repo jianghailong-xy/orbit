@@ -11,9 +11,9 @@ after. Today:
 | Moment | What happens today |
 | --- | --- |
 | Create | A dialog, then Settings → Members |
-| Set up | Nothing says that a team needs a machine of its own before work can start |
+| Set up | Members says nothing of what comes next. The team's home sends its owner to the setup pages of a new personal account |
 | Invite | One address at a time, by email; the link works only for that address |
-| Wait | A pending invitation can be withdrawn, and nothing else |
+| Wait | A pending invitation can be withdrawn. Sending it again means typing the address again, and an expired one disappears |
 | Decide to join | The page names neither the team, the inviter nor the role (`TeamInvitePage.tsx`) |
 | First visit | Work is private by default (team-design §7), so a new member can find an empty team |
 
@@ -32,13 +32,19 @@ unseen, and what you make in the team is private until shared. Create team opens
 page they came from. The request carries a key made when the page opens, so a retry after a lost answer returns the
 same team instead of making a second one with the same name.
 
-**Get started** (board 2 ②) is the team's home for owners and admins until its lines are done or one of them hides it:
+**Get started** (board 2 ②) is the team's home for owners and admins until there is a workspace:
 
 | Line | Done when |
 | --- | --- |
 | Invite people | a second person is in the team |
-| Connect a machine | the team has a machine work can run on |
-| Share the first work | something is shared with the team; needs a machine |
+| Set up a workspace | the team has a workspace; connecting a machine is its first half |
+| Share the first work | something is shared with the team; needs a workspace |
+
+A machine alone is not enough: only an owner or admin can make a workspace, so until there is one a member can start
+no session. The third line counts shared work only, so it reveals nothing private.
+
+It takes the place of `DefaultLanding`'s pages for an account with no workspace, for a team's owners and admins. Once
+there is a workspace, `/` opens it as today, and Get started stays in the sidebar until its last line is done.
 
 Where billing is on and the plan has not started, the machine line says so and who can start it.
 
@@ -58,26 +64,36 @@ Where billing is on and the plan has not started, the machine line says so and w
 - A request takes no seat. Letting somebody in as Member does, and is refused when seats are full, with the reason.
 - An invitation to an address that already has an Orbit account also shows in that person's account menu.
 - Members (board 3 ④) lists who asked, who was invited (Send again, Withdraw) and who is in.
+- A link's requests are limited per person and per link, so a leaked one cannot flood the owners and admins. The card
+  leads with the email address, because anybody can choose their name.
 - A server that sends no email shows each address's own link to copy, as today.
 
 ## 5. The person who joins
 
 - **Before signing in** (board 4 ⑤): the team, who invited, one button. The link shows no other fact about the team.
+- **With no Orbit account:** a server opens accounts by Google or Apple sign-in only, and by default not at all. The page
+  says which it is. Where accounts are closed, it says to ask the server's administrator for one. An emailed invitation
+  says before sign-in which address to use.
 - **Signed in** (⑥): what the team will see and what it will not, then Ask to join (link) or Join (email).
 - **After asking:** the page says who was told. Being let in sends a notification or an email that opens the team.
-- **First visit** (⑦): what is shared with the team, before their own empty lists. With nothing shared, or no machine, it
-  says so and names who can change that.
+- **First visit** (⑦): what is shared with the team, before their own empty lists. With nothing shared, or no
+  workspace, it says so and names who can change that. New session is there only once there is a workspace.
 
 ## 6. What changes on the server
 
 An idempotency key on `POST /accounts`; a public read of what a link or an invitation is for; the team link; join
-requests with their card and notification; Send again; and invitations by address for a signed-in person.
+requests with their card, notification and limits; expired invitations in the members' list; a count of shared work;
+and invitations by address for a signed-in person. Send again is the invitation there is, sent anew: it counts towards
+the 50 a day.
 
 ## 7. Order
 
 1. `/teams/new`, Get started, several addresses at once, Send again, and an invitation page that names the team,
-   inviter and role. This fixes every moment in §1 with the invitations there are.
+   inviter and role. Until phase 2 the first line of Get started offers email only.
 2. The team link, join requests and invitations in the account menu.
+
+The link is `/join/<token>`, a new address: the apps open `/team-invite` themselves and would offer Join for a request.
+They take over `/join` when they can draw it; until then it opens in the browser.
 
 Web first, then iPhone, Android and Mac with the same pages: full screen on phones, the main window on the Mac.
 
