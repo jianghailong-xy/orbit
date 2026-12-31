@@ -2347,9 +2347,9 @@ struct MacPagePanel: View {
             if taskBesideTable && !model.macAssistantOpen { taskSplit } else { page }
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { windowWidth = $0 }
-        // Esc closes the assistant ahead of the panel under it.
+        // Esc closes the assistant, its card of past conversations first, ahead of the panel under it.
         .onMacEscape(isEnabled: { model.macAssistantOpen && !model.searchOpen },
-                     onEscape: { _ in model.closeMacAssistant(); return true })
+                     onEscape: { _ in model.escapeMacAssistant(); return true })
         // Drive opened after the window was resized on another page: its chat takes the window's width now, not the
         // one it kept from Drive's last visit, so it docks (or stays closed) as the web's at this width.
         .onChange(of: section) { _, section in

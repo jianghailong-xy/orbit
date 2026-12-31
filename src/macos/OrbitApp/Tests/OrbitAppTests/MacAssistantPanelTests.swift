@@ -36,23 +36,66 @@ final class MacAssistantPanelTests: XCTestCase {
                 XCTAssertNotNil(find("Hi Dana. What can I help with?", window))
                 try await press("Orbit Assistant", window)
                 XCTAssertFalse(app.macAssistantOpen)
-                XCTAssertNil(find("Close assistant", window))
+                XCTAssertNil(find("Past conversations", window))
             }
         }
     }
 
-    /// Esc closes the assistant alone: the panel under it stays.
-    func testEscClosesThePanel() async throws {
+    /// Esc closes the card of past conversations, then the assistant alone: the panel under it stays.
+    func testEscClosesTheHistoryThenThePanel() async throws {
         try await shell { app, window, _ in
+            let panel = try XCTUnwrap(app.assistant?.panel)
             app.toggleMacSessionSettings()
             app.toggleMacAssistant()
+            await panel.showHistory(true)
             try await pump(0.8)
-            NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: MacEscapeKeyHandling.escapeKeyCode)))
-            try await pump(0.6)
+            try await escape(window)
+            XCTAssertFalse(panel.showsHistory)
+            XCTAssertTrue(app.macAssistantOpen)
+            try await escape(window)
             XCTAssertFalse(app.macAssistantOpen)
             XCTAssertNotNil(find(Self.closeSettings, window), "Esc closed the covered panel too")
+        }
+    }
+
+    private func escape(_ window: NSWindow) async throws {
+        NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: MacEscapeKeyHandling.escapeKeyCode)))
+        try await pump(0.6)
+    }
+
+    // MARK: the head
+
+    /// Share is for a conversation; ◷'s card is over it, picks another and starts a new one.
+    func testTheHeadSharesAndListsPastConversations() async throws {
+        try await shell { app, window, _ in
+            let store = try XCTUnwrap(app.assistant), panel = store.panel
+            app.toggleMacAssistant()
+            try await pump(1)
+            XCTAssertNil(find("Share…", window), "a new conversation has nothing to share")
+            XCTAssertNil(find("New conversation", window))
+            try await press("Past conversations", window)
+            XCTAssertNotNil(find("Send", window), "the conversation is not under the card")
+            try await press("Let build-box run 6 sessions at once", window)
+            XCTAssertEqual(panel.askID, "a1")
+            XCTAssertFalse(panel.showsHistory)
+            XCTAssertNotNil(find("Share…", window))
+            try await press("Past conversations", window)
+            try await press("New conversation", window)
+            XCTAssertNil(panel.askID)
+            XCTAssertFalse(panel.showsHistory)
+        }
+    }
+
+    /// Settings' sidebar has no ✦, so there the panel has its own way out.
+    func testABackArrowClosesThePanelWhereTheEntranceIsNotShown() async throws {
+        try await shell { app, window, _ in
+            app.selectedSection = .settings
+            app.toggleMacAssistant()
+            try await pump(1)
+            try await press("Close assistant", window)
+            XCTAssertFalse(app.macAssistantOpen)
         }
     }
 
@@ -66,11 +109,12 @@ final class MacAssistantPanelTests: XCTestCase {
 
             app.toggleMacAssistant()
             try await pump(0.6)
-            XCTAssertNotNil(find("Close assistant", window))
+            XCTAssertNotNil(find("Past conversations", window))
             XCTAssertNil(find(Self.closeSettings, window), "two panels at the window's right")
 
-            try await press("Close assistant", window)
-            XCTAssertNil(find("Close assistant", window))
+            XCTAssertNil(find("Close assistant", window), "a back arrow beside the ✦ that closes the panel")
+            try await press("Orbit Assistant", window)
+            XCTAssertNil(find("Past conversations", window))
             XCTAssertNotNil(find(Self.closeSettings, window), "the covered panel did not come back")
         }
     }
@@ -81,7 +125,7 @@ final class MacAssistantPanelTests: XCTestCase {
             app.toggleMacSessionSettings()
             try await pump(0.6)
             XCTAssertFalse(app.macAssistantOpen)
-            XCTAssertNil(find("Close assistant", window))
+            XCTAssertNil(find("Past conversations", window))
             XCTAssertNotNil(find(Self.closeSettings, window))
 
             // Covered, its own button brings it out instead of closing it.
@@ -272,9 +316,19 @@ final class MacAssistantPanelTests: XCTestCase {
                     }
                     try picture("\(look)-\(name)", window)
                 }
+                await panel.pick("a1")
                 await panel.showHistory(true)
                 try await pump(1)
                 try picture("\(look)-history", window)
+                await panel.showHistory(false)
+                app.assistant?.sharing = true
+                try await pump(2)
+                try picture("\(look)-share", try XCTUnwrap(window.attachedSheet))
+                app.assistant?.sharing = false
+                try await pump(1)
+                app.selectedSection = .settings
+                try await pump(1)
+                try picture("\(look)-settings-back", window)
             }
         }
     }
@@ -372,6 +426,11 @@ final class MacAssistantPanelTests: XCTestCase {
             """#.utf8),
             "/api/help/ask/a1": change("pending"),
             Self.approve: change("approved"),
+            "/api/help/ask/a1/share": Data(#"""
+            {"link":{"id":"L1","kind":"ASK","token":"TestTokenNotARealLinkTestTokenNo","include":{},"expiresAt":null,"revokedAt":null,"viewCount":0,
+             "lastViewedAt":null,"createdAt":"\#(Self.at(5))","updatedAt":"\#(Self.at(5))","state":"ACTIVE","stateReason":null,
+             "root":{"id":"a1","title":"Let build-box run 6 sessions at once"}},"counts":{"messages":2}}
+            """#.utf8),
             "/api/help/ask/a2": conversation("a2", "Why is build-box slow?", "I can't tell from here. The machine's own log and disk would say.", card: offer),
             "/api/help/ask/a3": conversation("a3", "Why is build-box slow?", "I can't tell from here. The machine's own log and disk would say.", card: offer, rest: collected),
             "/api/help/ask/a4": feedback("offered"),
