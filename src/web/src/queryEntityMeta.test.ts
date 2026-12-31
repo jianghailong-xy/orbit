@@ -117,7 +117,7 @@ const EXEMPT: Record<string, string> = {
   'src/lib/queries.ts#88': "link preview metadata read from the linked pages; no control-plane event announces it",
   'src/lib/queries.ts#89': "the drive's share of storage, read when Files → Storage opens; no control-plane event announces it",
   'src/pages/TeamInvitePage.tsx#1': 'which sign-ins this server offers, a deployment setting read once while signed out',
-  'src/pages/TeamInvitePage.tsx#2': 'what the opened invitation says, read once before its person is in the team',
+  'src/pages/TeamInvitePage.tsx#4': 'what the opened invitation says, read once before its person is in the team',
   'src/lib/teamAudit.ts#1': "which teams the reader is in, and as what; no control-plane event announces a membership",
   'src/lib/teamAudit.ts#2': "a team's audit log, read when its page opens; no control-plane event announces an entry",
   'src/lib/useDirProbe.ts#1': "a runner filesystem probe; no control-plane event announces directory state",
