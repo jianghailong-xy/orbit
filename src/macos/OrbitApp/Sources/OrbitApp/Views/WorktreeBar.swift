@@ -2085,7 +2085,7 @@ private struct BackgroundRow: View {
                         .font(.orbitMeta).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    CollapsibleMono(text: proc.outputTail)
+                    CollapsibleMono(text: proc.outputTail, scrollsSideways: true)
                         .padding(.horizontal, 9).padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))

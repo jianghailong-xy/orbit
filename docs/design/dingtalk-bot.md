@@ -133,6 +133,9 @@ Details the rules leave open, as built in S2:
 - **The owner spoke** means a message of theirs reached a session. One that was only answered (rule 2) does not count. Times are the message's `createAt`; "a few seconds" is 5.
 - A session's post counts from before its send, and also when DingTalk gave no answer to it.
 - `/new` starts a session even when it is written as a quote.
+- A message may be text, a picture, or both in a rich text, with at most 9 pictures of 25 MB. `/new` with only a picture starts a session with it.
+  A picture that cannot be fetched refuses the whole message, and the bot says why (`dingtalk-images-model-streaming.md` §2). Files, audio and
+  video are not read.
 - `/switch <session link>` makes one of the owner's sessions the current one, wherever it was started (added 2026-12-30 at the owner's
   request). The session gets no turn; the bot confirms through the send API, so a quote of that continues it. It counts as the owner
   having spoken to the session, so rule 4 holds from there: another session's post still makes the next unquoted message start a new one.

@@ -2814,6 +2814,7 @@ extension OrbitL10n {
         public static let composerReplyAboutException = "sessions.composerReplyAboutException"
         public static let composerReplyAboutPause = "sessions.composerReplyAboutPause"
         public static let composerReplyAboutMerge = "sessions.composerReplyAboutMerge"
+        public static let composerReplyAboutQuestion = "sessions.composerReplyAboutQuestion"
         public static let composerReplyGraphKept = "sessions.composerReplyGraphKept"
         public static let composerReplyLeftOpen = "sessions.composerReplyLeftOpen"
         public static let composerReplyChecked = "sessions.composerReplyChecked"
@@ -3251,7 +3252,7 @@ extension OrbitL10n {
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3247)
+        var m = [String: [Node]](minimumCapacity: 3248)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6186,6 +6187,7 @@ extension OrbitL10n {
         m["sessions.composerReplyAboutException"] = [.text("About this exception: "), .arg("title")]
         m["sessions.composerReplyAboutPause"] = [.text("About this pause: "), .arg("title")]
         m["sessions.composerReplyAboutMerge"] = [.text("About this merge: "), .arg("title")]
+        m["sessions.composerReplyAboutQuestion"] = [.text("About this question: "), .arg("title")]
         m["sessions.composerReplyGraphKept"] = [.text("Leaving the graph alone: "), .arg("title")]
         m["sessions.composerReplyLeftOpen"] = [.text("Leaving this open: "), .arg("title")]
         m["sessions.composerReplyChecked"] = [.text("Checking it after all: "), .arg("title")]
@@ -6272,10 +6274,10 @@ extension OrbitL10n {
         m["sessions.orbitLinkStalled"] = [.plural("count", ["one": [.arg("shown"), .text(" task is ready, but nothing is running.")], "other": [.arg("shown"), .text(" tasks are ready, but nothing is running.")]])]
         m["sessions.orbitLinkRuns"] = [.plural("count", ["one": [.arg("shown"), .text(" run")], "other": [.arg("shown"), .text(" runs")]])]
         m["sessions.orbitLinkTurns"] = [.plural("count", ["one": [.arg("shown"), .text(" turn")], "other": [.arg("shown"), .text(" turns")]])]
-        m["sessions.orbitLinkTasks"] = [.plural("count", ["one": [.arg("shown"), .text(" task")], "other": [.arg("shown"), .text(" tasks")]])]
     }
 
     private static func fillSessionsEn29(_ m: inout [String: [Node]]) {
+        m["sessions.orbitLinkTasks"] = [.plural("count", ["one": [.arg("shown"), .text(" task")], "other": [.arg("shown"), .text(" tasks")]])]
         m["sessions.orbitLinkLastRun"] = [.text("last "), .arg("word")]
         m["sessions.orbitLinkLastRunTurns"] = [.text("last "), .arg("word"), .text(", "), .arg("turns")]
         m["sessions.orbitLinkActiveRun"] = [.text("run "), .arg("number")]
@@ -6375,10 +6377,10 @@ extension OrbitL10n {
         m["sessions.freeTrialBack"] = [.text("Back to the free model")]
         m["sessions.freeTrialAddKey"] = [.text("Add an API key")]
         m["sessions.freeTrialAddKeyMeta"] = [.text("any vendor")]
-        m["sessions.freeTrialSignInMeta"] = [.text("subscription")]
     }
 
     private static func fillSessionsEn30(_ m: inout [String: [Node]]) {
+        m["sessions.freeTrialSignInMeta"] = [.text("subscription")]
         m["sessions.freeTrialNotSentYet"] = [.text("Not sent yet")]
         m["sessions.freeTrialSignIn"] = [.text("Sign in "), .arg("engine")]
         m["sessions.freeTrialWhereVendor"] = [.text("Your messages and code go to OpenCode and "), .arg("vendor"), .text(".")]
@@ -6478,10 +6480,10 @@ extension OrbitL10n {
         m["sessions.agentToolsSkillOffered"] = [.text("Offered. ")]
         m["sessions.listSearchWikiEmptyIn"] = [.text("Nothing in "), .arg("wiki"), .text(" matches “"), .arg("query"), .text("”.")]
         m["sessions.listSearchWikiFailed"] = [.text("Search failed")]
-        m["sessions.listSearchWikiScopeHint"] = [.text("⌫ searches all wikis")]
     }
 
     private static func fillSessionsEn31(_ m: inout [String: [Node]]) {
+        m["sessions.listSearchWikiScopeHint"] = [.text("⌫ searches all wikis")]
         m["sessions.listSearchWikiNoResults"] = [.text("No results")]
         m["sessions.listSearchWikiTop"] = [.text("Top "), .arg("count"), .text(" entries")]
         m["sessions.listSearchWikiFound"] = [.plural("count", ["one": [.arg("count"), .text(" entry")], "other": [.arg("count"), .text(" entries")]])]
@@ -6581,10 +6583,10 @@ extension OrbitL10n {
         m["sessions.failureSetupDefault"] = [.arg("machine"), .text(" couldn’t start this run")]
         m["sessions.failureRequestTitle"] = [.arg("provider"), .text(" refused this message")]
         m["sessions.failureRequestBody"] = [.text("Sending it again will get the same answer. Change the message and send it.")]
-        m["sessions.failureTaskCheckTitle"] = [.text("The task's check failed")]
     }
 
     private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
+        m["sessions.failureTaskCheckTitle"] = [.text("The task's check failed")]
         m["sessions.failureTaskCheckBodyExited"] = [.text("The command exited with "), .arg("actual"), .text(". The task expects "), .arg("expected"), .text(".")]
         m["sessions.failureTaskCheckBodyDefault"] = [.text("The command didn't exit the way the task expects.")]
         m["sessions.failurePolicyGateTitle"] = [.text("Waiting for a prerequisite")]
@@ -6635,7 +6637,7 @@ extension OrbitL10n {
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3247)
+        var m = [String: [Node]](minimumCapacity: 3248)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9570,6 +9572,7 @@ extension OrbitL10n {
         m["sessions.composerReplyAboutException"] = [.text("关于此异常："), .arg("title")]
         m["sessions.composerReplyAboutPause"] = [.text("关于此次暂停："), .arg("title")]
         m["sessions.composerReplyAboutMerge"] = [.text("关于此次合并："), .arg("title")]
+        m["sessions.composerReplyAboutQuestion"] = [.text("关于此问题："), .arg("title")]
         m["sessions.composerReplyGraphKept"] = [.text("保持任务图不变："), .arg("title")]
         m["sessions.composerReplyLeftOpen"] = [.text("暂不解决："), .arg("title")]
         m["sessions.composerReplyChecked"] = [.text("仍然进行检查："), .arg("title")]
@@ -9656,10 +9659,10 @@ extension OrbitL10n {
         m["sessions.orbitLinkStalled"] = [.plural("count", ["one": [.arg("shown"), .text(" 个任务已就绪，但没有任何任务在运行。")], "other": [.arg("shown"), .text(" 个任务已就绪，但没有任何任务在运行。")]])]
         m["sessions.orbitLinkRuns"] = [.plural("count", ["one": [.arg("shown"), .text(" 次运行")], "other": [.arg("shown"), .text(" 次运行")]])]
         m["sessions.orbitLinkTurns"] = [.plural("count", ["one": [.arg("shown"), .text(" 个轮次")], "other": [.arg("shown"), .text(" 个轮次")]])]
-        m["sessions.orbitLinkTasks"] = [.plural("count", ["one": [.arg("shown"), .text(" 个任务")], "other": [.arg("shown"), .text(" 个任务")]])]
     }
 
     private static func fillSessionsZhHans29(_ m: inout [String: [Node]]) {
+        m["sessions.orbitLinkTasks"] = [.plural("count", ["one": [.arg("shown"), .text(" 个任务")], "other": [.arg("shown"), .text(" 个任务")]])]
         m["sessions.orbitLinkLastRun"] = [.text("上次"), .arg("word")]
         m["sessions.orbitLinkLastRunTurns"] = [.text("上次"), .arg("word"), .text("，"), .arg("turns")]
         m["sessions.orbitLinkActiveRun"] = [.text("第 "), .arg("number"), .text(" 次运行")]
@@ -9759,10 +9762,10 @@ extension OrbitL10n {
         m["sessions.freeTrialBack"] = [.text("返回免费模型")]
         m["sessions.freeTrialAddKey"] = [.text("添加 API 密钥")]
         m["sessions.freeTrialAddKeyMeta"] = [.text("任意提供商")]
-        m["sessions.freeTrialSignInMeta"] = [.text("订阅账号")]
     }
 
     private static func fillSessionsZhHans30(_ m: inout [String: [Node]]) {
+        m["sessions.freeTrialSignInMeta"] = [.text("订阅账号")]
         m["sessions.freeTrialNotSentYet"] = [.text("尚未发送")]
         m["sessions.freeTrialSignIn"] = [.text("登录 "), .arg("engine")]
         m["sessions.freeTrialWhereVendor"] = [.text("你的消息和代码将发送至 OpenCode 和 "), .arg("vendor"), .text("。")]
@@ -9862,10 +9865,10 @@ extension OrbitL10n {
         m["sessions.agentToolsSkillOffered"] = [.text("已提供。")]
         m["sessions.listSearchWikiEmptyIn"] = [.arg("wiki"), .text(" 中没有匹配“"), .arg("query"), .text("”的内容。")]
         m["sessions.listSearchWikiFailed"] = [.text("搜索失败")]
-        m["sessions.listSearchWikiScopeHint"] = [.text("⌫ 搜索所有知识库")]
     }
 
     private static func fillSessionsZhHans31(_ m: inout [String: [Node]]) {
+        m["sessions.listSearchWikiScopeHint"] = [.text("⌫ 搜索所有知识库")]
         m["sessions.listSearchWikiNoResults"] = [.text("没有结果")]
         m["sessions.listSearchWikiTop"] = [.text("前 "), .arg("count"), .text(" 个条目")]
         m["sessions.listSearchWikiFound"] = [.plural("count", ["one": [.arg("count"), .text(" 个条目")], "other": [.arg("count"), .text(" 个条目")]])]
@@ -9965,10 +9968,10 @@ extension OrbitL10n {
         m["sessions.failureSetupDefault"] = [.arg("machine"), .text(" 无法启动本次运行")]
         m["sessions.failureRequestTitle"] = [.arg("provider"), .text(" 拒绝了这条消息")]
         m["sessions.failureRequestBody"] = [.text("再次发送仍会得到相同结果。请修改消息后再发送。")]
-        m["sessions.failureTaskCheckTitle"] = [.text("任务检查失败")]
     }
 
     private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
+        m["sessions.failureTaskCheckTitle"] = [.text("任务检查失败")]
         m["sessions.failureTaskCheckBodyExited"] = [.text("命令退出码为 "), .arg("actual"), .text("，任务预期为 "), .arg("expected"), .text("。")]
         m["sessions.failureTaskCheckBodyDefault"] = [.text("命令未按任务预期的方式退出。")]
         m["sessions.failurePolicyGateTitle"] = [.text("等待前置任务")]

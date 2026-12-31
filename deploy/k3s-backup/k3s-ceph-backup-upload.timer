@@ -1,0 +1,8 @@
+[Unit]
+Description=Send k3s backups that still wait for Ceph every hour
+
+[Timer]
+OnCalendar=*:50
+
+[Install]
+WantedBy=timers.target

@@ -1,7 +1,7 @@
 # DingTalk bot: images, model choice and streamed replies
 
-> **Status:** Draft, revision 3 (2026-12-30), after two rounds of review by Claude Fable 5.2 and Gemini 4 Carbon (§7). Nothing is built. Waiting for
-> the owner's decisions (§6).
+> **Status:** Revision 3 (2026-12-30), after two rounds of review by Claude Fable 5.2 and Gemini 4 Carbon (§7). Part B is live. Part A is built and
+> not yet tried on a real organization. Part C waits for the owner's decisions (§6).
 > **Builds on:** `docs/design/dingtalk-bot.md` (cited as "Bot §n", facts as F1 to F12).
 
 ## 0. Summary
@@ -18,7 +18,7 @@ while they are written, and pictures sent to the bot. They are built and release
 ## 1. What happens today
 
 - **Images.** `readMessage` (`dingtalk-protocol.ts`) keeps the words of `msgtype: "text"` only. Anything else has `text: null` and is answered
-  with `unsupported`.
+  with `unsupported`. (Until part A was built.)
 - **Model.** `DingTalkDirectService.start` names no engine, provider or model. `sessions.create` then takes the engine and provider of the last
   session a *person* opened in the workspace (`workspace-provider.ts`), and `fromSeed` (`engine-provider.ts`) does not take that session's
   model. So the engine's or key's default model runs. Choosing another model in Orbit does not carry over to the bot.
@@ -47,8 +47,9 @@ against the quota (F1): one call per image. A message with
 more than 9 images is refused whole before anything is downloaded.
 
 The file is then fetched from `downloadUrl` with no token, no redirects, at most `MAX_UPLOAD_BYTES` (25 MB), and never from a private or
-link-local address: the address that was checked is the one connected to, so a name cannot resolve to another in between. DingTalk's own example is an `http://` address, so `http` cannot simply be refused. What a real organization answers is
-looked at first: if it is `https`, or the same address works over `https`, only `https` is allowed.
+link-local address: the address that was checked is the one connected to, so a name cannot resolve to another in between. DingTalk's own example is an `http://` address, so `http` cannot simply be refused. The link is asked
+for over `https` whatever it says, since its signature does not cover the scheme, and nothing is ever fetched over `http`. What a real
+organization answers is still to be seen: a link that does not work over `https` is refused, and the log names its host.
 
 **Keep.** The half of `FeishuAttachments` after the download (temporary file, size limit, type from the first bytes, `createAttachment`) moves to a
 shared helper that both bots use. An attachment's id is derived from the app, `msgId` and the image's place in the message, so a message handled

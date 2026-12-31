@@ -1,12 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { DINGTALK_CHAT_TICKET_TTL_MINUTES, DINGTALK_CONNECT_GROUP_PATH, PermissionMode, toUuid, type DingTalkChatPerson } from '@orbit/shared';
+import { DINGTALK_CHAT_TICKET_TTL_MINUTES, DINGTALK_CONNECT_GROUP_PATH, PermissionMode, type DingTalkChatPerson } from '@orbit/shared';
 import { everybodyIn, visibleWhere } from '../auth/work-visibility';
 import { chatTicketFor, feishuGroupReplies, hashChatTicket } from '../feishu/feishu-chat-route.service';
 import { feishuGroupWorkReplies } from '../feishu/feishu-group.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
+import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { readableSecret } from './dingtalk-app.service';
@@ -20,20 +21,6 @@ export const NEW_SESSION = /^\/new(?:\s+([\s\S]+))?$/i;
 
 /** `/group`, alone or with the group's name. */
 export const NEW_GROUP = /^\/group(?:\s+([\s\S]+))?$/i;
-
-/** `/switch`, alone or with the link of the session to switch to. */
-export const SWITCH_SESSION = /^\/switch(?:\s+([\s\S]+))?$/i;
-
-/** The session a link of Orbit's opens; null when the words have none. */
-export function linkedSession(words: string): string | null {
-  const id = /\/sessions\/([0-9A-Za-z-]+)/.exec(words)?.[1];
-  if (!id) return null;
-  try {
-    return toUuid(id);
-  } catch {
-    return null;
-  }
-}
 
 const { notConnected, switchedOff, strangerConnect } = feishuGroupReplies('en');
 const { notAllowed, empty, busy, dailyLimit, gone } = feishuGroupWorkReplies('en');
@@ -55,7 +42,7 @@ export const DINGTALK_GROUP_REPLIES = {
   outside: "This bot works only in groups inside its owner's organization.",
   connectSent: "I've sent you a link in our direct chat to finish connecting this group.",
   connectFailed: "I couldn't send you the link in our direct chat, so this group isn't connected yet. Send connect again in a few minutes.",
-  unsupported: 'This bot reads text messages only for now, so nothing was started.',
+  unsupported: 'This bot reads text and images only for now, so nothing was started.',
   newUsage: 'Write your message after /new, for example: @bot /new Check why the build is slow.',
   unknownQuote:
     "I can't tell which work the quoted message belongs to, so nothing was sent. Quote one of this bot's replies in this group, or mention the bot without a quote to start something new.",
@@ -155,7 +142,8 @@ export class DingTalkGroupService {
     // The bot was added to the group it made.
     if (pending) await this.open(tx, app, conversationId, route.sessionId!);
     if (text === null) return answer(DINGTALK_GROUP_REPLIES.unsupported);
-    if (text === '') return answer(DINGTALK_GROUP_REPLIES.empty);
+    const pictured = message.images.length > 0;
+    if (text === '' && !pictured) return answer(DINGTALK_GROUP_REPLIES.empty);
 
     const target = SWITCH_SESSION.exec(text);
     if (target) return this.planSwitch(tx, app, message, route, target[1] ?? '');
@@ -168,7 +156,7 @@ export class DingTalkGroupService {
         ? answer(DINGTALK_GROUP_REPLIES.followsAnother)
         : { decision: 'CURRENT', sessionId: route.sessionId, answer: null };
     }
-    if (fresh && !fresh[1]?.trim()) return answer(DINGTALK_GROUP_REPLIES.newUsage);
+    if (fresh && !fresh[1]?.trim() && !pictured) return answer(DINGTALK_GROUP_REPLIES.newUsage);
     if (message.quote && !fresh) {
       const quoted = await this.quotedSession(tx, app, message, conversationId);
       return quoted ? { decision: 'QUOTED', sessionId: quoted, answer: null } : answer(DINGTALK_GROUP_REPLIES.unknownQuote);
