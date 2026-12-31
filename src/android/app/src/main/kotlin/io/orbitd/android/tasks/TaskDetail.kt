@@ -453,7 +453,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                     // A task that starts when its condition holds says so where a task says why it has not started
                     // (docs/condition-triggers-design.md §6.2): "Waiting for: 3 or more OSDs are in", and the newest reading.
                     // No account that could run it can run now: the fuller block, with the way to the account.
-                    TaskAccountHold.of(task)?.takeIf { task["hold"].let { h -> h == null || h is JsonNull } }?.let { TaskAccountHoldNote(it, open) }
+                    TaskAccountHold.of(task)?.takeIf { task["hold"].let { h -> h == null || h is JsonNull } }?.let { TaskAccountHoldNote(it, open, assigneeId = task.obj("assignee")?.text("id")) }
                     io.orbitd.android.schedule.TaskWaitingLine(io.orbitd.android.core.schedule.TaskStartWhenView.parse(task["startWhen"]))
                     // In a team only the person in charge confirms it.
                     val confirms = row.leading == TaskActionRow.Leading.ConfirmDone

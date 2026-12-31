@@ -625,6 +625,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                 CompositionLocalProvider(
                     LocalReaderResources provides readerResources,
                     LocalManagedRunnerStatus provides managedForLanding.shown?.status,
+                    io.orbitd.android.tasks.LocalConnectHeldModel provides remember(management) {
+                        io.orbitd.android.tasks.HeldModelConnect(management, signedIn.handle.account.server) },
                     LocalLandingPullRequest provides LandingPullRequestEnv(
                         { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.landingMode }, ::open),
                 ) {
