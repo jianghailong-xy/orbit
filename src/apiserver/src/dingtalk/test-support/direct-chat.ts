@@ -11,6 +11,7 @@ import { hashPassword, sha256 } from '../../common/crypto.util';
 import { prismaClientFor } from '../../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../../providers/provider-crypto';
+import { openingTurnId } from '../../sessions/orbit-authored-turn';
 import { turnStateOfWord } from '../../sessions/session-turn-state';
 import '../../test-support/daemon-routes-over-http';
 import { CREATE_CARD_PATH, DINGTALK_TEST_API_ENV, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
@@ -226,8 +227,8 @@ export async function directChat(t: TestContext, url: string, scale: number) {
   const complete = (sessionId: string, turnId: string, as = firstRunner, over: Record<string, unknown> = {}) => runnerRoute(as, sessionId, 'turn-complete', {
     turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0, ...over,
   });
-  /** A runner's half of a turn: the session and the turn handed to it, its text (null for none), then turn-complete's answer; `over` for one that failed, `during` while it runs. */
-  async function runTurn(sessionId: string, turnId: string, text: string | null, as = firstRunner, over: Record<string, unknown> = {}, during?: () => Promise<void>) {
+  /** The session and the turn handed to the runner, which works on it until `complete`. */
+  async function claim(sessionId: string, turnId: string, as = firstRunner): Promise<void> {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -252,14 +253,20 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       `UPDATE "conversation_turn" SET "status" = 'IN_FLIGHT', "delivered_at" = now(), "lease_deadline_at" = now() + interval '5 minutes',
               "lease_generation" = $2::uuid WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
+  }
+  /** What the runner says of a claimed turn as it goes: the type and the payload of each event. */
+  async function emit(sessionId: string, turnId: string, events: Array<[type: string, payload: Record<string, unknown>]>, as = firstRunner): Promise<void> {
+    const posted = await runnerRoute(as, sessionId, 'events', {
+      leaseOwner: leases.get(sessionId)!.owner,
+      events: events.map(([type, payload]) => ({ seq: ++eventSeq, type, turnId, ts: new Date().toISOString(), payload })),
+    });
+    assert.equal(posted.status, 202, posted.text);
+  }
+  /** A runner's half of a turn: claimed, its text (null for none), then turn-complete's answer; `over` for one that failed, `during` while it runs. */
+  async function runTurn(sessionId: string, turnId: string, text: string | null, as = firstRunner, over: Record<string, unknown> = {}, during?: () => Promise<void>) {
+    await claim(sessionId, turnId, as);
     await during?.();
-    if (text !== null) {
-      const posted = await runnerRoute(as, sessionId, 'events', {
-        leaseOwner: lease.owner,
-        events: [{ seq: ++eventSeq, type: 'assistant', turnId, ts: new Date().toISOString(), payload: { text } }],
-      });
-      assert.equal(posted.status, 202, posted.text);
-    }
+    if (text !== null) await emit(sessionId, turnId, [['assistant', { text }]], as);
     return complete(sessionId, turnId, as, over);
   }
   /** The turn of a session's prompt, as the claim lays it down. */
@@ -268,7 +275,7 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const found = await db.conversationTurn.findFirst({ where: { sessionId, clientTurnId } });
     if (found) return found.id;
     const { prompt } = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
-    return (await db.conversationTurn.create({ data: { sessionId, seq: 1, clientTurnId, kind: 'message', status: 'PENDING', content: prompt } })).id;
+    return (await db.conversationTurn.create({ data: { id: openingTurnId(sessionId), sessionId, seq: 1, clientTurnId, kind: 'message', status: 'PENDING', content: prompt } })).id;
   };
 
   const markdown = (path: string, group?: string) => fake.requestsTo(path).filter((r) => !group || r.body.openConversationId === group)
@@ -276,7 +283,7 @@ export async function directChat(t: TestContext, url: string, scale: number) {
 
   return {
     sql, db, fake, servers, server, start, logs, account, providerKey, event, push, processed, dm, again, queue, settled, post, age, session,
-    runTurn, complete, firstTurn, click,
+    claim, emit, runTurn, complete, firstTurn, click,
     /** A runner, the first account's unless another's is named, as `orbit mcp` calls it. */
     runner: (method: string, path: string, body?: unknown, headers: Record<string, string> = {}, as = firstRunner) =>
       call(server(), method, `/api/runner${path}`, as.runnerToken, body, { 'x-orbit-runner-caller': 'mcp', ...headers }),
