@@ -66,7 +66,7 @@ function ConnectOwnModel({ className, workspaceId }: { className: string; worksp
   const runner = runners.data?.find((r) => r.id === at) ?? runners.data?.find((r) => r.managed) ?? runners.data?.[0];
   return (
     // The dialog's presses bubble through React to the row this sits on, so they stop here too.
-    <span onClick={stop} onMouseDown={stop}>
+    <span style={{ display: 'contents' }} onClick={stop} onMouseDown={stop}>
       {runners.data && !runner ? (
         <Link className={className} to={CONNECT_OWN_MODEL_HREF}>{t('sessions.freeTrialConnect')}</Link>
       ) : (
