@@ -10,13 +10,16 @@ import XCTest
 @MainActor
 final class LandingCandidateReceiptShotsTests: XCTestCase {
     func testEvidencePictureRequiresAStoredDecodableImage() throws {
-        typealias Picture = LandingEvidenceThumbnailGrid.Picture
+        typealias Download = LandingEvidenceDownload<PlatformImage>
         let png = try XCTUnwrap(Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQaggFAAGPAOjz6r2hAAAAAElFTkSuQmCC"))
-        XCTAssertEqual(Picture(FetchedAttachment(data: png, mime: "image/png", fileName: " sync.png "))?.name, "sync.png")
-        XCTAssertNil(Picture(nil))
-        XCTAssertNil(Picture(FetchedAttachment(data: png, mime: "text/plain")))
-        XCTAssertNil(Picture(FetchedAttachment(data: Data("not an image".utf8), mime: "image/png")))
+        let decode: (Data) -> PlatformImage? = { PlatformImage(data: $0) }
+        let valid = Download(.success(FetchedAttachment(data: png, mime: "image/png")), decode: decode)
+        guard case .ready = valid else { return XCTFail("A stored PNG should decode") }
+        XCTAssertTrue(Download(.failure(APIError.http(status: 404, body: nil)), decode: decode).isDiscarded)
+        XCTAssertTrue(Download(.success(FetchedAttachment(data: png, mime: "text/plain")), decode: decode).isDiscarded)
+        let invalid = FetchedAttachment(data: Data("not an image".utf8), mime: "image/png")
+        XCTAssertTrue(Download(.success(invalid), decode: decode).isDiscarded)
     }
 
     func testBoardStates() throws {
