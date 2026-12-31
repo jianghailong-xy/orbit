@@ -7,8 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,8 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -32,18 +28,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.OrbitApplication
-import io.orbitd.android.attachments.ImageViewer
-import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.OwnerReview
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.i18n.LocalOrbitL10n
-import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
@@ -52,7 +43,6 @@ import io.orbitd.android.projects.failureReason
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
-import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -506,7 +496,7 @@ internal fun InlineLandingCandidateCard(
                     HorizontalDivider(color = success.copy(alpha = 0.2f))
                     CandidatePolicyAgentBox(candidate, isTurn2 = true, onOpenSession = onOpenSession, tag = "$tag:turn2")
                     CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
-                    LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
+                    LandingEvidenceRows(evidence, loadEvidence, "$tag:evidence")
                 }
             }
             return
@@ -620,7 +610,7 @@ internal fun InlineLandingCandidateCard(
             }
             CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator, foldPassedShell = isApproval)
             if (reviewMode != null) ReviewerFold(candidate, onOpenSession, "$tag:reviewer")
-            LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
+            LandingEvidenceRows(evidence, loadEvidence, "$tag:evidence")
 
             // Fast-carried or Smart Catch-Up badge if child candidate
             if (candidate.fastCarried) {
@@ -1413,174 +1403,6 @@ internal fun CandidateStepRow(
                     Modifier.clickable(role = Role.Button) { onOpenSession(verifierId) }.testTag("$tag:action"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = accent,
-                )
-            }
-        }
-    }
-}
-
-/** One stored evidence picture and the name it was stored under: [image] is scaled down for the card, [bytes] is the stored file. */
-internal class LandingEvidencePicture(val image: ImageBitmap, val name: String, val mime: String, val bytes: ByteArray)
-
-/**
- * The card's evidence row ([LandingNoResult.evidence]): a tile per step and text, drawn only once one of its files has loaded as a
- * stored picture — a name with no stored file, or a file that is not a picture, draws nothing. "+N" counts the pictures behind it.
- */
-@Composable
-internal fun LandingEvidenceRow(
-    tiles: List<LandingEvidenceTile>,
-    load: (suspend (String) -> LandingEvidencePicture?)?,
-    tag: String,
-) {
-    if (load == null || tiles.isEmpty()) return
-    val fileIds = remember(tiles) { tiles.flatMap { it.fileIds }.distinct() }
-    var loaded by remember(fileIds, load) { mutableStateOf<Map<String, LandingEvidencePicture?>>(emptyMap()) }
-    LaunchedEffect(fileIds, load) {
-        for (fileId in fileIds) {
-            val picture = try { load(fileId) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
-            loaded = loaded + (fileId to picture)
-        }
-    }
-    val drawn = tiles.mapNotNull { tile -> tile.fileIds.mapNotNull { loaded[it] }.takeIf { it.isNotEmpty() }?.let { tile to it } }
-    if (drawn.isEmpty()) return
-    var preview by remember(tiles) { mutableStateOf<Pair<LandingEvidenceTile, List<LandingEvidencePicture>>?>(null) }
-    val success = LocalOrbitColors.current.success
-    val danger = MaterialTheme.colorScheme.error
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag(tag),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        drawn.forEach { (tile, pictures) ->
-            val tint = if (tile.failed) danger else success
-            val shape = RoundedCornerShape(10.dp)
-            Column(
-                Modifier
-                    .width(172.dp)
-                    .clip(shape)
-                    .background(tint.copy(alpha = 0.06f), shape)
-                    .border(1.dp, tint.copy(alpha = 0.28f), shape)
-                    .clickable(role = Role.Button) { preview = tile to pictures }
-                    .padding(8.dp)
-                    .testTag("$tag:${tile.stepId}"),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val cover = pictures.first()
-                Image(
-                    bitmap = cover.image,
-                    contentDescription = cover.name.ifEmpty { tile.caption },
-                    alignment = Alignment.TopCenter,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)),
-                )
-                LandingNoResult.tileLabel(pictures.map { it.name }, LocalOrbitL10n.current)?.let {
-                    Text(
-                        it,
-                        Modifier.testTag("$tag:${tile.stepId}:name"),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    tile.caption,
-                    Modifier.testTag("$tag:${tile.stepId}:caption"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (tile.failed) danger else muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-    preview?.let { (tile, pictures) ->
-        LandingEvidencePreviewDialog(tile, pictures, tag) { preview = null }
-    }
-}
-
-@Composable
-private fun LandingEvidencePreviewDialog(
-    tile: LandingEvidenceTile,
-    pictures: List<LandingEvidencePicture>,
-    tag: String,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        OrbitTheme(darkTheme = true) {
-            val pager = rememberPagerState { pictures.size }
-            val light = MaterialTheme.colorScheme.onSurface
-            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-            var zoomed by remember { mutableStateOf<Int?>(null) }
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .safeDrawingPadding()
-                    .testTag("$tag:preview"),
-            ) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = onDismiss, Modifier.align(Alignment.CenterStart).testTag("$tag:preview:done")) {
-                        Text(LocalOrbitL10n.current.t(Common.done))
-                    }
-                    if (pictures.size > 1) {
-                        Text(
-                            "${pager.currentPage + 1} / ${pictures.size}",
-                            Modifier.testTag("$tag:preview:position"),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = light,
-                        )
-                    }
-                }
-                HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
-                    val pic = pictures[page]
-                    Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        Image(
-                            bitmap = pic.image,
-                            contentDescription = pic.name.ifEmpty { tile.caption },
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(role = Role.Button) { zoomed = page }
-                                .testTag("$tag:preview:image:$page"),
-                        )
-                    }
-                }
-                val current = pictures.getOrNull(pager.currentPage)
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 140.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    current?.name?.takeIf { it.isNotBlank() }?.let { name ->
-                        Text(
-                            name,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = light,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (tile.caption.isNotBlank()) {
-                        Text(
-                            tile.caption,
-                            Modifier.testTag("$tag:preview:caption"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = quiet,
-                        )
-                    }
-                }
-            }
-            val l10n = LocalOrbitL10n.current
-            zoomed?.let { page ->
-                ImageViewer(
-                    pages = pictures.mapIndexed { i, pic ->
-                        ImageViewerPage("$i", pic.name.ifEmpty { l10n.t(Projects.landingCardScreenshot) }, pic.mime) { pic.bytes }
-                    },
-                    startIndex = page,
-                    close = { zoomed = null },
                 )
             }
         }

@@ -350,7 +350,7 @@ class InlineLandingCardViewTest {
         return LandingEvidencePicture(bitmap.asImageBitmap(), name, "image/png", png)
     }
 
-    /** Every file loads as a picture, so a tile that is missing was left out by the card, not by the loader. */
+    /** Every file loads as a picture, so a row that is missing was left out by the card, not by the loader. */
     private val everyFileAPicture: suspend (String) -> LandingEvidencePicture? = { picture("$it.png") }
 
     private fun show(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, load: (suspend (String) -> LandingEvidencePicture?)? = everyFileAPicture) {
@@ -382,7 +382,7 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
         compose.onNodeWithTag("$row:verifier-note:body").assertTextEquals(macNote)
         compose.onNodeWithTag("$row:verifier-note").assertTextEquals("Verifier's note ⌃")
-        // Its two files are the verifier's notes, not evidence for the owner: no tile.
+        // Its two files are the verifier's notes, not evidence for the owner: no row.
         compose.onNodeWithTag("inline-landing:cand-ui-1:evidence").assertDoesNotExist()
     }
 
@@ -414,61 +414,6 @@ class InlineLandingCardViewTest {
         assertOwnerDecides()
         // The owner's to decide: its files are evidence again.
         compose.onNodeWithTag("inline-landing:cand-ui-1:evidence:mac").assertExists()
-    }
-
-    @Test fun theEvidenceRowMergesOneStepsFilesAndDrawsOnlyStoredPictures() {
-        val base = sampleCandidate(LandingCandidateStates.VERIFYING, allPassed = true)
-        val steps = base.plan!!.steps.map {
-            if (it.id == "s3") it.copy(evidenceFileIds = listOf("shot-1", "shot-2", "notes-1", "shot-1")) else it
-        } + sampleSteps()[0].copy(id = "s5", name = "Copy review", kind = LandingPlanStepKinds.AGENT_CHECK,
-            status = LandingPlanStepStatuses.PASSED, evidenceFileIds = listOf("notes-2"))
-        val candidate = base.copy(plan = base.plan!!.copy(steps = steps))
-        val asked = mutableListOf<String>()
-        // Only "shot-*" files are stored pictures; "notes-*" are text, and "shot-2" is stored under no name.
-        show(candidate, hasCoordinator = true) { id ->
-            asked += id
-            if (id.startsWith("shot")) picture(if (id == "shot-1") "menu-bar.png" else "") else null
-        }
-        val tag = "inline-landing:cand-ui-1:evidence"
-        compose.onNodeWithTag(tag).assertExists()
-        compose.onNodeWithTag("$tag:s3").assertExists()
-        compose.onNodeWithTag("$tag:s3:name", useUnmergedTree = true).assertTextEquals("menu-bar.png +1")
-        compose.onNodeWithTag("$tag:s3:caption", useUnmergedTree = true).assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
-        // One tile per step: no second tile for the same text, none for a step whose only file is not a picture.
-        compose.onAllNodes(hasTestTagStartingWith("$tag:s3"), useUnmergedTree = true).assertCountEquals(3)
-        compose.onNodeWithTag("$tag:s5").assertDoesNotExist()
-        assertEquals(listOf("shot-1", "shot-2", "notes-1", "notes-2"), asked)
-
-        // Tapping a tile opens the screenshot preview with position and full caption, and Done closes it.
-        compose.onNodeWithTag("$tag:s3").assertHasClickAction().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("$tag:preview").assertExists()
-        compose.onNodeWithTag("$tag:preview:position").assertTextEquals("1 / 2")
-        compose.onNodeWithTag("$tag:preview:caption").assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
-        // Tapping the picture opens the viewer that zooms, on that picture; closing it leaves the preview open.
-        compose.onNodeWithTag("$tag:preview:image:0").assertHasClickAction().performClick()
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasContentDescription("menu-bar.png") and hasAnyAncestor(hasTestTag("image-viewer"))).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag("image-viewer").performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        compose.onNodeWithTag("image-viewer").assertDoesNotExist()
-        compose.onNodeWithTag("$tag:preview").assertExists()
-        compose.onNodeWithTag("$tag:preview:done").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("$tag:preview").assertDoesNotExist()
-
-        // Nothing stored as a picture: no row at all.
-        show(candidate, hasCoordinator = true) { null }
-        compose.onNodeWithTag(tag).assertDoesNotExist()
-        // No reader: no row.
-        show(candidate, hasCoordinator = true, load = null)
-        compose.onNodeWithTag(tag).assertDoesNotExist()
-    }
-
-    private fun hasTestTagStartingWith(prefix: String) = SemanticsMatcher("testTag starts with $prefix") {
-        val key = androidx.compose.ui.semantics.SemanticsProperties.TestTag
-        key in it.config && it.config[key].startsWith(prefix)
     }
 
     @Test fun parseReceiptReadsSubmitCandidateToolResponse() {
