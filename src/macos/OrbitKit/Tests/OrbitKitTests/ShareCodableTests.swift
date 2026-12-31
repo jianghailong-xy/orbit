@@ -133,8 +133,8 @@ final class ShareCodableTests: XCTestCase {
     }
 
     func testEachKindAnswersUnderItsOwnPath() {
-        XCTAssertEqual(ShareRootKind.allCases.map(\.pathSegment), ["sessions", "tasks", "projects", "wiki/spaces"])
-        XCTAssertEqual(ShareRootKind.allCases.map(\.rawValue), ["SESSION", "TASK", "PROJECT", "WIKI"])
+        XCTAssertEqual(ShareRootKind.allCases.map(\.pathSegment), ["sessions", "tasks", "projects", "wiki/spaces", "help/ask"])
+        XCTAssertEqual(ShareRootKind.allCases.map(\.rawValue), ["SESSION", "TASK", "PROJECT", "WIKI", "ASK"])
     }
 
     /// A wiki link (share-links §10): its one layer, its root's slug — and no status — and what its

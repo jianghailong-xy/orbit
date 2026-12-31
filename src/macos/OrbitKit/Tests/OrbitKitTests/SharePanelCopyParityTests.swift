@@ -108,6 +108,7 @@ final class SharePanelCopyParityTests: XCTestCase {
             (.task, OrbitL10n.Settings.shareTitleTask, OrbitL10n.Settings.sharePublicDetailOther),
             (.project, OrbitL10n.Settings.shareTitleProject, OrbitL10n.Settings.sharePublicDetailOther),
             (.wiki, OrbitL10n.Settings.shareTitleWiki, OrbitL10n.Settings.sharePublicDetailOther),
+            (.ask, OrbitL10n.Settings.shareTitleAsk, OrbitL10n.Settings.sharePublicDetailSession),
         ]
         for (kind, titleKey, detailKey) in pairs {
             assertSays(web, "titleKey: '\(titleKey)'", in: Self.modal)
@@ -195,6 +196,7 @@ final class SharePanelCopyParityTests: XCTestCase {
             (.task, try slice(web, from: "  TASK: {", to: "  PROJECT: {")),
             (.project, try slice(web, from: "  PROJECT: {", to: "  WIKI: {")),
             (.wiki, try slice(web, from: "  WIKI: {", to: "  ASK: {")),
+            (.ask, try slice(web, from: "  ASK: {", to: "\n};")),
         ]
         XCTAssertEqual(blocks.map(\.0), ShareRootKind.allCases, "every kind's block, in the dialog's order")
         let everything = ShareCounts(messages: 2, toolCalls: 2, tasks: 2, comments: 2, files: 2, runs: 2, transcripts: 3,
