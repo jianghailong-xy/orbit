@@ -163,7 +163,7 @@ After switching on, and after any change to the node, the policy or the profile:
   | --- | --- | --- |
   | `SANDBOX_RUNTIME_MISSING` | The profile's RuntimeClass is not in the cluster, or could not be read | Apply `runtimeclass.json`; check the manager's kubeconfig |
   | `SANDBOX_STORAGE_MISSING` | The same for the StorageClass | Apply `storageclass.json` |
-  | `SANDBOX_NETWORK_UNPROVEN` | No canary has passed since this apiserver started, the last one failed, or a running sandbox reached a probe target since the last pass | Read the reason in the refusal or the log. Check the NetworkPolicy, the policy controller, the webhook and the quota's room |
+  | `SANDBOX_NETWORK_UNPROVEN` | No canary has passed since this apiserver started, the last one failed, or a running sandbox reached a probe target since the last pass | "Orbit has just restarted": wait for the first canary, usually under a minute. Otherwise read the reason in the refusal or the log. Check the NetworkPolicy, the policy controller, the webhook and the quota's room |
   | `SANDBOX_NO_CAPACITY` | The sandbox is larger than the whole ResourceQuota (the refusal names no figure). One that only has to wait is `QUEUED` instead | Ask for less `cpu`, or compare `$S describe resourcequota sandbox-budget` with its size and raise the total |
   | `SANDBOX_OVER_LARGEST` (400): "The largest sandbox here is 16 cores (set by an administrator)." | The `cpu` asked for is above Admin → Sandboxes' "Largest sandbox (CPU cores)" | An administrator raises or clears it ([the largest sandbox](#the-largest-sandbox)), or the agent asks for less |
   | `SANDBOX_CPU_INVALID` (400) | `cpu` is not a positive number of cores in steps of 0.5 | Nothing for the operator |
