@@ -440,7 +440,7 @@ private fun OfferedFeedback(store: AssistantStore, id: String, card: AssistantFe
             OutlinedTextField(edit.report, { text -> store.editReport(card) { it.copy(report = text.take(AssistantLogic.FEEDBACK_REPORT_CHARS)) } },
                 Modifier.fillMaxWidth().testTag("assistant-feedback-report"), readOnly = busy, label = { Text(l10n.t(Common.feedbackReportAria)) }, minLines = 4, maxLines = 16)
         } else {
-            Text(l10n.t(Common.feedbackSentLine, mapOf("kind" to kindName(edit.kind), "title" to edit.title)), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(l10n.t(Common.feedbackSentLine, mapOf("kind" to kindName(edit.kind), "title" to edit.title)), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             ReportText(edit.report)
         }
         AssistantImages(store, images, view, remove = { image -> if (!busy) store.editReport(card) { it.copy(leftOut = it.leftOut + image) } })
