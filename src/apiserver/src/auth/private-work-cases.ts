@@ -263,8 +263,6 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
     anchorTaskId: ours.dependencyTaskId, direction: 'dependents', knownTaskIds: [ours.taskId, ours.dependencyTaskId], loadedNeighborTaskIds: [],
     cursor: graphCursor(ours.userId, ours.taskId, ours.dependencyTaskId, 'dependents'),
   } }),
-  'GET /task-lists': AS_IT_IS,
-  'GET /task-lists/:id': AS_IT_IS,
 
   // ── projects, schedules, watches ──
   'GET /projects': AS_IT_IS,
@@ -319,8 +317,6 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   'GET /runner/tasks/:id': AS_IT_IS,
   'GET /runner/tasks/:id/attribution': AS_IT_IS,
   'GET /runner/tasks/:id/dependency-graph': (ours) => ({ params: { id: ours.spare.taskId } }),
-  'GET /runner/task-lists': AS_IT_IS,
-  'GET /runner/task-lists/:id': AS_IT_IS,
   'GET /runner/projects/:id/handoffs': AS_IT_IS,
   'GET /runner/schedules': AS_IT_IS,
   'GET /runner/watches': AS_IT_IS,
@@ -465,6 +461,10 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     routes: ['GET /accounts/invites', 'POST /accounts/invites/:id/accept', 'DELETE /accounts/join/:id'],
   },
   {
+    why: 'task lists are gone: answered before the routes, alike to everybody, as none or as removed (common/task-lists-removed.ts)',
+    routes: ['GET /task-lists', 'GET /task-lists/:id', 'GET /task-lists/:id/revisions', 'GET /runner/task-lists', 'GET /runner/task-lists/:id'],
+  },
+  {
     why: "the team's workspaces, runners, members and labels (§7.3), without what runs in them",
     routes: [
       'GET /account/members',
@@ -483,7 +483,6 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'PATCH /account/members/:userId/visibility-default',
       'GET /session-tags',
       'GET /session-folders',
-      'GET /task-lists/:id/revisions',
       ...Object.keys(both('workspaces', 'agents', {
         'GET /*/:id/permission-rules': true,
         'GET /*/:id/main-checkout': true,

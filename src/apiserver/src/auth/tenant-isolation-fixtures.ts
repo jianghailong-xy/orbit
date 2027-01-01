@@ -17,6 +17,7 @@ import type { AccountRole, PrismaClient } from '@prisma/client';
 import type { Client } from 'pg';
 
 import { hashPassword } from '../common/crypto.util';
+import { TASK_LISTS_REMOVED } from '../common/task-lists-removed';
 import { grantAad, sealOwnerSecret } from '../owner-requests/owner-secret-crypto';
 import type { PrismaService } from '../prisma/prisma.service';
 import { EMPTY_PROGRESS_VECTOR, scopeHash } from '../projects/convergence-progress';
@@ -180,6 +181,12 @@ export function upload(
     req.end(payload);
   });
 }
+
+/**
+ * The answer to whatever names a task list (common/task-lists-removed.ts). It is given before the routes, alike to
+ * everybody and for every id, so it refuses a stranger and says nothing of whose the list was.
+ */
+export const listsRemoved = (reply: Reply) => reply.status === 410 && reply.json?.code === TASK_LISTS_REMOVED;
 
 /**
  * An answer as text with what differs between any two answers spelled one way — every id, in either
@@ -448,9 +455,13 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       return id;
     };
 
-    const listId = idOf(await as('POST', '/task-lists', { title: `${name} list` }), 'a list');
-    ok(await as('PATCH', `/task-lists/${listId}`, { instructions: 'revised' }), 'a list revision');
-    const listRevision = (await db.taskListRevision.findFirstOrThrow({ where: { listId }, orderBy: { version: 'asc' } })).version;
+    // No route makes a list any more (common/task-lists-removed.ts), but the rows of those there were are still kept.
+    const list = async (title: string, ...versions: number[]) =>
+      (await db.taskList.create({
+        data: { ownerId, title, revisions: { create: versions.map((version) => ({ version, paused: false, authorType: 'USER' as const, authorId: who.userId })) } },
+      })).id;
+    const listRevision = 1;
+    const listId = await list(`${name} list`, listRevision);
 
     const criterion = { text: 'the census holds', verificationMethod: 'the census' };
     const project = async (title: string) => idOf(await as('POST', '/projects', { title, acceptanceCriteriaItems: [criterion] }), `project ${title}`);
@@ -1151,7 +1162,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
         feishuChatRouteId: spareFeishuChatRouteId,
         dingtalkChatRouteId: spareDingtalkChatRouteId,
         guestUserId: spareGuestUserId,
-        listId: idOf(await as('POST', '/task-lists', { title: `${name} spare list` }), 'a spare list'),
+        listId: await list(`${name} spare list`),
         taskId: await task(`${work} spare task`),
         driveEntryId: spareDriveEntryId,
         driveCompleteUploadId: spareDriveCompleteUploadId,
