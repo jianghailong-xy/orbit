@@ -11121,6 +11121,13 @@ export interface MessageParams {
   "projects.evidenceReceiptHideNote": undefined;
   "projects.evidenceReceiptShowReason": undefined;
   "projects.evidenceReceiptHideReason": undefined;
+  "projects.evidenceRecordsHeading": { count: number };
+  "projects.evidenceRecordsSpan": { from: string; to: string };
+  "projects.evidenceRecordsAllConfirmed": undefined;
+  "projects.evidenceRecordsConfirmed": { count: string };
+  "projects.evidenceRecordsSentBack": { count: string };
+  "projects.evidenceRecordsShowEarlier": { count: string };
+  "projects.evidenceRecordsHideEarlier": undefined;
   "projects.listOldestFirst": undefined;
   "projects.listByStatus": undefined;
   "projects.listByTitle": undefined;
@@ -14605,6 +14612,9 @@ export interface MessageParams {
   "admin.billingPlanTeam": undefined;
   "admin.billingPlanNotStarted": undefined;
   "admin.billingAddBalance": undefined;
+  "admin.usersAddBalanceMenu": undefined;
+  "admin.usersBillingAccountLoading": undefined;
+  "admin.usersBillingAccountMissing": undefined;
   "admin.billingDialogTitle": undefined;
   "admin.billingDialogBalance": undefined;
   "admin.billingAmountLabel": undefined;

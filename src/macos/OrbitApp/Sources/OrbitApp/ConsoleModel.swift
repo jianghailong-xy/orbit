@@ -7141,6 +7141,9 @@ final class ConsoleModel {
                                                    timeout: Self.pageTimeout) {
                 guard !detached else { return }
                 reducer.adoptMarkers(page.markers)
+                // A card older than this page has its marker on an older one: it is drawn there when
+                // that page is loaded, and not at the tail until then.
+                liveTailPlacements = liveTailPlacements.filter { !page.startsAfter($0.value.at) }
                 scheduleStatePublish()
             } else {
                 failures += 1
@@ -8371,7 +8374,9 @@ final class ConsoleModel {
             }
             return answered.contains("\(taskID)@\(evidenceRevision)")
         }
-        let allowLiveTail = lastRulerRead > .distantPast
+        // Its own read, never the ruler's: the two answer in either order, and a first evidence read
+        // that came second took every decision ever made here for one that had just arrived.
+        let allowLiveTail = lastEvidenceRead > .distantPast
         for receipt in receipts where !decisionCards.contains(where: { $0.id == receipt.id }) {
             let key = "\(receipt.decided.taskId)@\(receipt.decided.evidenceRevision)"
             deliverTimeline(.evidenceDecisionReceipt(decided: receipt.decided),

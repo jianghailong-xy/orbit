@@ -621,6 +621,9 @@ extension OrbitL10n {
         public static let billingPlanTeam = "admin.billingPlanTeam"
         public static let billingPlanNotStarted = "admin.billingPlanNotStarted"
         public static let billingAddBalance = "admin.billingAddBalance"
+        public static let usersAddBalanceMenu = "admin.usersAddBalanceMenu"
+        public static let usersBillingAccountLoading = "admin.usersBillingAccountLoading"
+        public static let usersBillingAccountMissing = "admin.usersBillingAccountMissing"
         public static let billingDialogTitle = "admin.billingDialogTitle"
         public static let billingDialogBalance = "admin.billingDialogBalance"
         public static let billingAmountLabel = "admin.billingAmountLabel"
@@ -661,7 +664,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 657)
+        var m = [String: [Node]](minimumCapacity: 660)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -1311,6 +1314,9 @@ extension OrbitL10n {
         m["admin.billingPlanTeam"] = [.text("Team")]
         m["admin.billingPlanNotStarted"] = [.text("Plan not started")]
         m["admin.billingAddBalance"] = [.text("Add balance")]
+        m["admin.usersAddBalanceMenu"] = [.text("Add balance…")]
+        m["admin.usersBillingAccountLoading"] = [.text("Loading billing account…")]
+        m["admin.usersBillingAccountMissing"] = [.text("This user’s billing account is not available. Closed accounts cannot receive a balance.")]
         m["admin.billingDialogTitle"] = [.text("Add balance")]
         m["admin.billingDialogBalance"] = [.text("Available balance")]
         m["admin.billingAmountLabel"] = [.text("Amount")]
@@ -1351,7 +1357,7 @@ extension OrbitL10n {
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 657)
+        var m = [String: [Node]](minimumCapacity: 660)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -2001,6 +2007,9 @@ extension OrbitL10n {
         m["admin.billingPlanTeam"] = [.text("Team")]
         m["admin.billingPlanNotStarted"] = [.text("方案未开始")]
         m["admin.billingAddBalance"] = [.text("添加余额")]
+        m["admin.usersAddBalanceMenu"] = [.text("添加余额…")]
+        m["admin.usersBillingAccountLoading"] = [.text("正在加载账单账号…")]
+        m["admin.usersBillingAccountMissing"] = [.text("找不到该用户的账单账号。已关闭的账号无法添加余额。")]
         m["admin.billingDialogTitle"] = [.text("添加余额")]
         m["admin.billingDialogBalance"] = [.text("可用余额")]
         m["admin.billingAmountLabel"] = [.text("金额")]

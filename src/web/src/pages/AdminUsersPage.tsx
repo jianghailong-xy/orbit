@@ -12,6 +12,7 @@ import {
 import { api, fetchUserAvatarDataUrl, listUserAccessTokens, revokeUserAccessToken, startImpersonation, type AccessToken } from '../api';
 import { AccessTokenTable } from '../components/AccessTokenTable';
 import { SettingsHeader } from '../components/settings';
+import { Alert } from '../components/ui/Alert';
 import { Avatar } from '../components/ui/Avatar';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -30,6 +31,7 @@ import { fullDate } from '../lib/accessTokens';
 import { formatBinarySize } from '../lib/drive';
 import { coreHoursLine, coreHoursNumber, monthLabel } from '../lib/sandboxRows';
 import { AdminSandboxUsageDialog, SANDBOX_USAGE } from './AdminSandboxUsageDialog';
+import { AddBalanceDialog, adminBillingAccountsQuery } from './AdminBillingPage';
 import { attemptTime, emailSettingsQuery } from './AdminEmailPage';
 import { authMethodsQuery } from '../lib/googleLink';
 import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
@@ -338,6 +340,8 @@ export function AdminUsersPage() {
   const meId = me?.id;
   // The Sandbox column and its menu entry only where the server has sandboxes (GET /users/me `sandboxesAvailable`).
   const sandboxesOn = me?.sandboxesAvailable === true;
+  // "Add balance…" in a person's menu only where billing is on (GET /users/me `billingAvailable`).
+  const billingOn = me?.billingAvailable === true;
   const sandboxUsage = useQuery({
     queryKey: ['admin', 'sandboxes', 'usage'],
     queryFn: () => api<SandboxAccountsUsageView>('/admin/sandboxes/usage'),
@@ -364,6 +368,7 @@ export function AdminUsersPage() {
   const [quotaOf, setQuotaOf] = useState<AdminUser | null>(null);
   const [runnerSizeOf, setRunnerSizeOf] = useState<AdminUser | null>(null);
   const [sandboxOf, setSandboxOf] = useState<AdminUser | null>(null);
+  const [balanceOf, setBalanceOf] = useState<AdminUser | null>(null);
   // The column the list is ordered by, and which way; null: the server's order.
   const [sortBy, setSortBy] = useState<{ key: string; dir: SortDir } | null>(null);
   const [viewAs, setViewAs] = useState<AdminUser | null>(null);
@@ -574,6 +579,7 @@ export function AdminUsersPage() {
       { key: 'tokens', label: t('admin.usersAccessTokens'), onSelect: () => setTokensOf(u) },
       ...(u.driveQuota ? [{ key: 'drive-quota', label: t('admin.usersDriveQuotaMenu'), onSelect: () => setQuotaOf(u) }] : []),
       ...(sandboxesOn ? [{ key: 'sandbox-usage', label: t('admin.sandboxUsageMenu'), onSelect: () => setSandboxOf(u) }] : []),
+      ...(billingOn ? [{ key: 'add-balance', label: t('admin.usersAddBalanceMenu'), onSelect: () => setBalanceOf(u) }] : []),
       ...(cloudRunnersOn ? [{ key: 'cloud-runner-size', label: t('admin.usersCloudRunnerSizeMenu'), onSelect: () => setRunnerSizeOf(u) }] : []),
       { key: 'wiki', label: t('admin.usersUpdateWikiDocsMenu'), onSelect: () => setWikiOf(u) },
       { key: 'feishu', label: t('admin.usersRemoveFeishu'), onSelect: () => askRemoveFeishu(u) },
@@ -852,8 +858,55 @@ export function AdminUsersPage() {
       {sandboxOf && (
         <AdminSandboxUsageDialog key={sandboxOf.id} user={{ ...sandboxOf, name: nameOf(sandboxOf) }} onClose={() => setSandboxOf(null)} />
       )}
+      {balanceOf && <UserAddBalanceDialog key={balanceOf.id} user={balanceOf} onClose={() => setBalanceOf(null)} />}
       {runnerSizeOf && <CloudRunnerSizeDialog key={runnerSizeOf.id} user={runnerSizeOf} onClose={() => setRunnerSizeOf(null)} />}
     </div>
+  );
+}
+
+/**
+ * Opens the shared Add balance dialog from Admin → Users for a person's personal account, reading
+ * `GET /api/admin/accounts/billing` on demand and matching strictly by `user.id`.
+ */
+function UserAddBalanceDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const { t } = useLocale();
+  const accountsQ = useQuery(adminBillingAccountsQuery());
+  const account = accountsQ.data?.find((a) => a.id === user.id && a.kind === 'PERSONAL') ?? null;
+
+  if (account) {
+    return (
+      <AddBalanceDialog
+        key={account.id}
+        account={account}
+        refetchAccounts={() => accountsQ.refetch()}
+        onClose={onClose}
+      />
+    );
+  }
+
+  const label = user.email ? `${nameOf(user)} (${user.email})` : nameOf(user);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('admin.billingDialogTitle')}
+      description={label}
+      width={560}
+      footer={<Button onClick={onClose}>{t('admin.billingClose')}</Button>}
+    >
+      <div className="admin-user-form">
+        {accountsQ.isPending ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Spinner />
+            <span>{t('admin.usersBillingAccountLoading')}</span>
+          </div>
+        ) : accountsQ.isError ? (
+          <Alert type="error" title={t('admin.billingLoadError', { error: accountsQ.error.message })} />
+        ) : (
+          <Alert type="warning" title={t('admin.usersBillingAccountMissing')} />
+        )}
+      </div>
+    </Dialog>
   );
 }
 
