@@ -263,8 +263,7 @@ app.example.com?" does not help, because the owner knows the name.
 So `authorize` never starts a sign-in on a custom name, and `grant` and `redeem` refuse one. A stranger who takes the
 domain can then reach only what was public already.
 
-**Orbit looks at DNS itself.** Cloudflare still reported a name active 2 hours and 17 minutes after its record was
-deleted, so its state says when a name starts to work and not when it stops. For a bare domain Orbit never sees the CNAME:
+**Orbit looks at DNS itself.** Cloudflare still reported a name active 31 hours after its record was deleted, so its state says when a name starts to work and not when it stops. For a bare domain Orbit never sees the CNAME:
 "DNS changed" is then the TXT record gone, or addresses that are not Cloudflare's.
 
 This leaves the owner's Cloudflare proxy harmless as well. If it is turned on after the domain is live, Orbit can no
@@ -299,8 +298,7 @@ resolved to its route beside it.
 name and a tunnel of the lab's own, so no request to an existing app passes through anything new. Everything is removed
 afterwards.
 
-Cloudflare for SaaS is off on all our zones (read 2026-12-31: "No quota has been allocated"). It is turned on in the
-dashboard, with payment details, by the owner of the Cloudflare account.
+Cloudflare for SaaS was turned on for `orbitd.app` on 2026-12-31, in the dashboard, by the owner of the Cloudflare account.
 
 | # | Question | Passes when |
 | --- | --- | --- |
@@ -313,7 +311,7 @@ dashboard, with payment details, by the owner of the Cloudflare account.
 | 7 | The record is removed, comes back, moves to another app | The states Cloudflare reports, and how fast |
 | 8 | Before the certificate, and after removal | What a visitor sees, for the copy in §4.6 |
 
-**So far (2026-12-31).** The lab runs on `orbitd.app` with a tunnel of its own.
+**So far (2027-01-01).** The lab runs on `orbitd.app` with a tunnel of its own.
 
 | # | Result |
 | --- | --- |
@@ -323,7 +321,7 @@ dashboard, with payment details, by the owner of the Cloudflare account.
 | 4 | Not redirected by itself. The tunnel does tell the origin `X-Forwarded-Proto: http` or `https` correctly, so the gateway can redirect once it believes the tunnel (§6.1). No setting of the whole zone is needed |
 | 5 | Passed: a WebSocket, and five events one second apart |
 | 6 | The site stays up, and the CNAME disappears from DNS, as §6.3 expects |
-| 7 | A second registration of a name is refused ("Duplicate custom hostname"). A deleted record goes unnoticed: still active and still served after 2 h 17 min. Moving to another app is still to be tested |
+| 7 | A second registration of a name is refused ("Duplicate custom hostname"). A deleted record goes unnoticed: still active and still served after 31 hours. Moved to another app's address: active and served throughout, and Cloudflare reports nothing, so only Orbit's own look at the CNAME can move the name |
 | 8 | Name not active: HTTP 530, "error code: 1016". Removed with the record left: whatever the Cloudflare zone of the owner answers, here a 404 |
 | | Not asked, found: a `.js` file without cache headers was served from Cloudflare's cache on the custom name (MISS, then HIT) and never on an `orbitd.app` name |
 
