@@ -8,6 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeId } from '../lib/idCodec';
 import { ProjectDetailPage } from './ProjectsPage';
 
+// The start card's own reads are its own suite's; here only where its "View tasks" goes.
+vi.mock('../components/StartProjectCard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ProjectStartDialog: ({ onViewTasks }: { onViewTasks?: () => void }) => (
+    <button type="button" data-testid="view-tasks" onClick={onViewTasks} />
+  ),
+}));
+
 /** The project page's pinned bar: Back in every state, and the name once the large title is behind it. */
 const P1 = '11111111-1111-4111-8111-111111111111';
 const TITLE = 'Walk through the pages';
@@ -123,5 +131,18 @@ describe('the project page’s pinned bar', () => {
     expect(css).toMatch(/\n  \.app-view--doc,\s*\.wk-chat-host--doc \{\s*padding: 16px;/);
     expect(css).toMatch(/@media \(max-width: 960px\) \{\s*\.project-detail-topbar \{\s*top: -16px;/);
     expect(css).toMatch(/\.app-view--doc:has\(\.project-detail-topbar\) \{\s*scroll-padding-top: 46px;/);
+  });
+
+  it('scrolls the start card’s View tasks to something with a box of its own', async () => {
+    await mount(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ ...DOCUMENT, startedAt: null }) } as Response));
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+    try {
+      await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="view-tasks"]')!.click());
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+    // A page block is `display: contents`: scrolling to one moves nothing.
+    expect(scrolled.map((el) => el.id)).toEqual(['project-tasks']);
   });
 });

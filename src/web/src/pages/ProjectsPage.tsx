@@ -1462,9 +1462,8 @@ export function ProjectDetailPage() {
             onClose={() => setStarting(false)}
             onViewTasks={() => {
               setStarting(false);
-              document
-                .querySelector('[data-project-block="tasks"]')
-                ?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+              // The anchor, not the block after it: a block is `display: contents`, with no box to scroll to.
+              document.getElementById('project-tasks')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
             }}
           />
 
