@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { enterAccount, setAccounts } from '../lib/accounts';
+import { acme, OWN } from '../test/teamAccount';
 import {
   LIST_ROWS,
   PSQL_APPROVAL,
@@ -104,6 +106,8 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   host?.remove();
+  setAccounts(null);
+  enterAccount(null);
   vi.useRealTimers();
 });
 
@@ -174,6 +178,18 @@ describe('Scheduled: a scheduled task’s four kinds of card (board 2/2 ④)', (
     await open();
     expect(read(card('SCHEDULE_HELD')).why)
       .toBe('It could not start on Monday 09:00: its agent is disabled. Nothing runs until it is enabled and you resume.');
+  });
+
+  it.each([['MEMBER', true], ['ADMIN', true], ['OWNER', true], ['VIEWER', false]] as const)('offers a %s of the team Pause schedule and Resume: %s', async (role, offered) => {
+    setAccounts([OWN, acme(role)]);
+    enterAccount(acme(role));
+    serve();
+    await open();
+    expect(read(card('SCHEDULE_FAILED')).title).toBe('Nightly pg spec sweep failed 3 runs in a row');
+    expect(read(card('SCHEDULE_FAILED')).doors).toEqual(['Open run', ...(offered ? ['Pause schedule'] : [])]);
+    expect(read(card('SCHEDULE_HELD')).why).toContain('Nothing runs until');
+    expect(read(card('SCHEDULE_HELD')).doors).toHaveLength(offered ? 2 : 1);
+    expect(read(card('SCHEDULE_HELD')).doors.includes('Resume')).toBe(offered);
   });
 
   it('a run’s approval: the command, the deadline, and Always allow with what it covers', async () => {
