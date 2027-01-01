@@ -1728,6 +1728,8 @@ export class QueueService {
     now: Date,
     db: Prisma.TransactionClient | PrismaService = this.prisma,
   ): Promise<string | null> {
+    // Orbit models bring the gateway credential, even on machines that forbid local OpenCode setup.
+    if (session.provider === ORBIT_MODELS_PROVIDER_SLUG && orbitModelsEnabled()) return null;
     const env = engineBaseEnv(workspaceMachineEnv(session.workspace?.env, session.workspaceMachine?.env), session.env);
     const refusal = noLoginHere(engine, runner, { env, model: session.model });
     if (!refusal || !session.provider || isBuiltinProvider(session.provider, session.providerBuiltin)) return refusal;

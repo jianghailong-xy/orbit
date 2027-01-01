@@ -1,7 +1,8 @@
 import { Prisma, type ManagedRunner } from '@prisma/client';
 import { AgentProvider, OPENCODE_FREE_DEFAULT_MODEL } from '@orbit/shared';
 import { managedFirstSessionKey, managedInitialProvider, managedUnreadyTrialDefault } from '../managed-runners/managed-runner-supply';
-import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { hasOrbitModels, hasOrbitModelsCredit } from '../providers/orbit-models-credit';
 import { ORBIT_MODELS_SEED, orbitModelsByDefault } from '../providers/orbit-models-offer';
 import { legacySessionEngine, recordedEngine } from '../providers/session-engine';
 import { applyTrialDefault, consentedWorkspaces } from './trial-default';
@@ -192,6 +193,9 @@ export async function lastProviderByWorkspace(
     )
   `);
   const seeds = new Map<string, AgentProviderSeed>();
+  const unavailableOrbitHistory: string[] = [];
+  const orbitAccounts = new Map<string, boolean>();
+  const orbitEnabled = orbitModelsEnabled();
   for (const r of rows) {
     // A managed runner not found ready yet: the owner's own key its first session waits for it on, on
     // the engine the key's row names; else the OpenCode free-model trial while the Cloud switch is on
@@ -211,10 +215,22 @@ export async function lastProviderByWorkspace(
       }
       continue;
     }
-    // A managed runner READY on Orbit's own models, for as long as they are the owner's default (applyTrialDefault).
-    if (r.managed_owner_id && r.provider === ORBIT_MODELS_PROVIDER_SLUG) {
-      seeds.set(r.workspace_id, ORBIT_MODELS_SEED);
-      continue;
+    if (r.provider === ORBIT_MODELS_PROVIDER_SLUG) {
+      // Model supply can make the Team Cloud Machine ready. Only the personal free offer can
+      // choose Orbit models for a workspace with no history.
+      if (r.managed_owner_id) {
+        if (orbitEnabled && await hasOrbitModelsCredit(prisma, r.managed_owner_id)) {
+          seeds.set(r.workspace_id, ORBIT_MODELS_SEED);
+        }
+        continue;
+      }
+      if (orbitEnabled && r.owner_id && !orbitAccounts.has(r.owner_id)) {
+        orbitAccounts.set(r.owner_id, await hasOrbitModels(prisma, r.owner_id));
+      }
+      if (!r.owner_id || !orbitAccounts.get(r.owner_id)) {
+        unavailableOrbitHistory.push(r.workspace_id);
+        continue;
+      }
     }
     // A managed runner READY on one of its owner's model keys: that key, on the engine its row names.
     if (r.managed_owner_id && !recordedEngine(r.provider)) {
@@ -223,6 +239,9 @@ export async function lastProviderByWorkspace(
       continue;
     }
     seeds.set(r.workspace_id, await historySeed(prisma, r));
+  }
+  if (unavailableOrbitHistory.length > 0) {
+    for (const [id, seed] of await lastUntrialledByWorkspace(prisma, unavailableOrbitHistory)) seeds.set(id, seed);
   }
   if (consented.length > 0) await applyTrialDefault(prisma, consented, seeds, (past) => lastUntrialledByWorkspace(prisma, past));
   return seeds;

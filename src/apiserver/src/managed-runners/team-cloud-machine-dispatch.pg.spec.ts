@@ -33,12 +33,14 @@ import {
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { BILLING_ENABLED_ENV } from '../accounts/billing-switch';
 import { call, type Reply } from '../auth/pat-test-apiserver';
 import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fixtures';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { LandingVerifierService } from '../projects/landing-verifier.service';
+import { ORBIT_MODELS_FLAG, ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
 import { RealtimeService } from '../realtime/realtime.service';
 import '../test-support/daemon-routes-over-http';
 import { bootDriveChatApp, type DriveChatApp } from '../test-support/drive-chat-cloud-app';
@@ -170,6 +172,75 @@ test('Team Cloud Machine: default placement, team-keys-only dispatch, no browser
   await signInSeat(alice, alices, 'claude');
   await beat(danas);
   await db.managedRunner.update({ where: { runnerId: danas }, data: { managementState: 'READY', desiredState: 'RUNNING', lastError: Prisma.DbNull } });
+
+  await t.test('Orbit models on the Team Cloud Machine use only the team balance', async (part) => {
+    const billing = process.env[BILLING_ENABLED_ENV];
+    part.after(() => {
+      delete process.env[ORBIT_MODELS_FLAG];
+      if (billing === undefined) delete process.env[BILLING_ENABLED_ENV];
+      else process.env[BILLING_ENABLED_ENV] = billing;
+    });
+
+    const agent = ok(await api(blair, 'POST', '/api/workspaces', {
+      name: 'first-message', newFolder: 'first-message',
+    }), 'agent for a member without a machine').json;
+    assert.equal(toUuid(agent.runnerId), teamMachine);
+    const offer = async (who: CensusAccount) => api(who, 'GET', `/api/free-model-trial?workspaceId=${agent.id}&runnerId=${teamMachine}`);
+    const providers = async () => ok(await api(blair, 'GET', '/api/providers'), 'team picker').json as { slug: string }[];
+    const create = (provider: string) => api(blair, 'POST', '/api/sessions', { workspaceId: agent.id, provider, prompt: 'x' });
+    const baseline = ok(await offer(blair), 'first-message eligibility with the switch unset').json;
+    assert.equal(baseline.eligible, false);
+    assert.equal('orbitModels' in baseline, false);
+
+    process.env[ORBIT_MODELS_FLAG] = 'true';
+    ok(await api(people.blair, 'POST', '/api/orbit-models/credit'), 'member accepts personal credit');
+    const teamCredit = await api(blair, 'POST', '/api/orbit-models/credit');
+    assert.deepEqual([teamCredit.status, teamCredit.json.code], [403, 'ORBIT_MODELS_CREDIT_PERSONAL_ONLY']);
+    const { orbitModels, ...legacyTrial } = ok(await offer(blair), 'team first-message eligibility').json;
+    assert.deepEqual(legacyTrial, baseline);
+    assert.deepEqual([orbitModels.eligible, orbitModels.accepted, orbitModels.reason], [false, false, 'TEAM_ACCOUNT']);
+    assert.equal((await offer(people.blair)).status, 404);
+    assert.equal((await providers()).some(row => row.slug === ORBIT_MODELS_PROVIDER_SLUG), false);
+    const unpaid = await create(ORBIT_MODELS_PROVIDER_SLUG);
+    assert.deepEqual([unpaid.status, unpaid.json.code], [400, 'ORBIT_MODELS_CREDIT_NONE']);
+
+    const queued = idOf(await create('claude'), 'first message without a team key');
+    const pending = ok(await api(blair, 'GET', `/api/sessions/${queued}`), 'first message waits on the server').json;
+    assert.deepEqual([pending.waitingOn, pending.holdReason], ['HOLD', 'NO_TEAM_KEY']);
+    assert.equal(await claim(teamMachine), null);
+    await over(queued);
+
+    process.env[BILLING_ENABLED_ENV] = 'true';
+    const billingAdmin = await account('model-billing-admin', 'ADMIN');
+    ok(await api(billingAdmin, 'POST', `/api/admin/accounts/${acme}/grants`, {
+      amount: 100, currency: 'USD', reason: 'test grant',
+    }), 'fund the team balance');
+    ok(await api(billingAdmin, 'POST', `/api/admin/accounts/${acme}/plan`, {
+      plan: 'TEAM', seats: 2, currency: 'USD',
+    }), 'start the team plan');
+    const paying = { paying: true, monthlyLimit: 5, continueOnQuota: false };
+    ok(await api(olga, 'PUT', '/api/account/orbit-models', paying), 'team owner enables payment');
+    assert.equal((await providers()).some(row => row.slug === ORBIT_MODELS_PROVIDER_SLUG), true);
+    assert.equal(ok(await offer(blair), 'paid models are a picker choice').json.orbitModels.eligible, false);
+    const paid = idOf(await create(ORBIT_MODELS_PROVIDER_SLUG), 'explicit paid session');
+    const claimed = await claim(teamMachine);
+    assert.ok(claimed);
+    assert.equal(toUuid(claimed.sessionId), paid);
+    assert.equal(claimed.agent.provider, AgentProvider.OPENCODE);
+    const token = await db.orbitModelToken.findFirstOrThrow({
+      where: { sessionId: paid }, select: { accountId: true, userId: true },
+    });
+    assert.deepEqual(token, { accountId: acme, userId: blair.userId });
+    const remembered = async () => ok(await api(blair, 'GET', `/api/workspaces/${agent.id}`), 'agent default provider').json.lastProvider;
+    assert.equal(await remembered(), ORBIT_MODELS_PROVIDER_SLUG);
+    await over(paid);
+
+    delete process.env[ORBIT_MODELS_FLAG];
+    assert.deepEqual(ok(await offer(blair), 'first-message eligibility after switching off').json, baseline);
+    assert.equal((await providers()).some(row => row.slug === ORBIT_MODELS_PROVIDER_SLUG), false);
+    assert.equal(await remembered(), 'claude');
+    assert.equal((await create(ORBIT_MODELS_PROVIDER_SLUG)).status, 400);
+  });
 
   // ── (1) Default machine for new work ──────────────────────────────────────────────────────────────────────────────
 
