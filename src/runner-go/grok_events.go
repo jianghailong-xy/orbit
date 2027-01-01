@@ -561,6 +561,7 @@ func (m *grokEventMapper) settle(turnID string, result map[string]interface{}, e
 			request.Error = err.Error()
 		}
 		request.Failure = classified.wire()
+		request.FailureCode = errorCode(err)
 	case stop == "end_turn" || stop == "max_tokens":
 		// Completed normally.
 	case stop == "cancelled":
@@ -568,6 +569,7 @@ func (m *grokEventMapper) settle(turnID string, result map[string]interface{}, e
 	default:
 		request.Status, request.Subtype = stFailed, "error"
 		request.Error = fmt.Sprintf("Grok Build ended the turn with an unknown stop reason: %q", stop)
+		request.FailureCode = stopReasonCode(stop)
 	}
 
 	// Grok Build completes manual `/compact` turns with `_x.ai/session_notification` frames and
@@ -616,7 +618,7 @@ func (m *grokEventMapper) settle(turnID string, result map[string]interface{}, e
 		request.Admission = turnAdmission(turn.produced || len(turn.order) > 0 || turn.plans > 0, usage, 0)
 	}
 	if request.Error != "" {
-		m.emitFor(turnID, evError, map[string]interface{}{"message": request.Error})
+		m.emitFor(turnID, evError, errorEvent(request.Error, request.FailureCode))
 	}
 
 	end := map[string]interface{}{"subtype": request.Subtype, "numTurns": numTurns}
@@ -637,7 +639,7 @@ func (m *grokEventMapper) settle(turnID string, result map[string]interface{}, e
 	m.active = nil
 	m.settled[turnID] = true
 	m.mu.Unlock()
-	return request, true
+	return request.promptTaken(), true
 }
 
 func (m *grokEventMapper) abandon(turnID string) {

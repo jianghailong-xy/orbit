@@ -406,6 +406,8 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /admin/integrations/dingtalk',
       'GET /admin/sandboxes/usage',
       'GET /admin/sandboxes/usage/:userId',
+      'GET /admin/accounts/billing',
+      'GET /admin/accounts/:id/billing/entries',
       'POST /admin/managed-runners/:id/volume-switch',
     ],
   },

@@ -40,9 +40,10 @@ export const UNCLASSIFIED_FAILURE = 'UNCLASSIFIED';
 export const SESSION_FAILURE_CODE_CLASSES = {
   /** The engine did not come up in time (the Codex app-server handshake, a checkout never prepared). */
   ENGINE_START_TIMEOUT: 'HARNESS',
-  /** The engine process exited under a turn (the Kimi server). */
+  /** The engine process exited under a turn, or as it was starting (the Codex app-server). */
   ENGINE_EXITED: 'HARNESS',
-  /** The engine broke the protocol the runner speaks with it. */
+  /** The engine broke the protocol the runner speaks with it: unreadable output, an unknown stop reason or protocol
+   *  version, no answer to a message. */
   ENGINE_PROTOCOL: 'HARNESS',
   /** The engine never reported a session id (the reaper's `<engine> runtime not initialized`). */
   RUNTIME_NOT_INITIALIZED: 'HARNESS',
@@ -54,6 +55,16 @@ export const SESSION_FAILURE_CODE_CLASSES = {
   CHECK_INTERRUPTED: 'HARNESS',
   /** An engine reported a failure without a reason (the visible form of the plan's section 2 defect). */
   REASON_MISSING: 'HARNESS',
+  /** The engine's process could not be started. */
+  ENGINE_START_FAILED: 'HARNESS',
+  /** Orbit could not prepare, read or write the private files, state or turn record it keeps for the engine. */
+  ENGINE_STATE_UNUSABLE: 'HARNESS',
+  /** Antigravity's approval hook was no longer in force, so Orbit stopped it. */
+  APPROVAL_GATE_LOST: 'HARNESS',
+  /** The runner gave up sending the session's events. */
+  EVENTS_GIVEN_UP: 'HARNESS',
+  /** The server refused to activate or release the runner's claim on the session's messages. */
+  RUNNER_LINK_FAILED: 'HARNESS',
   /** The engine CLI is not installed and could not be. */
   ENGINE_NOT_INSTALLED: 'SETUP',
   /** The runner has no driver for the session's engine, or reports a finished check without its exit code: it must be
@@ -64,6 +75,11 @@ export const SESSION_FAILURE_CODE_CLASSES = {
   WORK_DIR_UNUSABLE: 'SETUP',
   /** The task's check found no tool to run. */
   CHECK_TOOL_MISSING: 'SETUP',
+  /** What the machine holds keeps the session's permission mode from being enforced: a configuration file the engine
+   *  loads without asking, or a sandbox that does not start. */
+  SETTINGS_NOT_ENFORCEABLE: 'SETUP',
+  /** The conversation could not be carried to the account the session runs on now. */
+  CONVERSATION_NOT_RESUMABLE: 'SETUP',
   /** The task's own command ran and exited with another code than the one it declares. */
   CHECK_MISMATCH: 'TASK_CHECK',
 } as const satisfies Record<string, SessionFailureClass>;
@@ -101,6 +117,13 @@ export const RUNNER_FAILURE_CODES: readonly SessionFailureCode[] = [
   'REASON_MISSING',
   'CHECK_INTERRUPTED',
   'CHECK_TOOL_MISSING',
+  'ENGINE_START_FAILED',
+  'ENGINE_STATE_UNUSABLE',
+  'APPROVAL_GATE_LOST',
+  'EVENTS_GIVEN_UP',
+  'RUNNER_LINK_FAILED',
+  'SETTINGS_NOT_ENFORCEABLE',
+  'CONVERSATION_NOT_RESUMABLE',
 ];
 
 /** The provider's failure kinds and their classes: a kind is the provider's claim, never Orbit's guess. */

@@ -388,6 +388,12 @@ func failUndeliveredTurn(turnID string, cause error, job *ClaimedSession, comple
 }
 
 func failUndeliveredTurnWithSubtype(turnID, subtype string, cause error, job *ClaimedSession, completeTurn turnCompleter) {
+	// Unconfirmed is only ever decided of an engine process that ended (settleUndeliveredMessages). No admission goes
+	// with the code: whether anything ran is not known, so the control plane never re-sends the message by itself.
+	code := ""
+	if subtype == subtypeDeliveryUnconfirmed {
+		code = failureCodeEngineExited
+	}
 	if err := completeTurn(TurnCompleteRequest{
 		TurnID:           turnID,
 		Status:           stFailed,
@@ -395,7 +401,7 @@ func failUndeliveredTurnWithSubtype(turnID, subtype string, cause error, job *Cl
 		Subtype:          subtype,
 		RuntimeSessionID: currentRuntimeSessionID(job),
 		BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
-	}); err != nil {
+	}.withFailureCode(code)); err != nil {
 		logln("delivery-failure turn-complete failed for", job.SessionID+":", err)
 	}
 }
