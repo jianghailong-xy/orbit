@@ -986,7 +986,7 @@ final class WikiStartParityTests: XCTestCase {
                             "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiMaintenanceOn"], "the native facts")
         assertSays(card, "if request.kind == .wikiCreate { wikiCreateActions } else { kindActions }", in: "OwnerRequestViews.swift")
         let actions = try slice(card, from: "private var wikiCreateActions: some View {", to: "private var declineForm: some View {")
-        assertOrder(actions, ["try await model.createWiki(request)", "await appModel.wiki?.loadSpaces()", "Text(OwnerRequests.primaryLabel(request.kind, l10n: l10n)).bold()",
+        assertOrder(actions, ["try await model.createWiki(request)", "await appModel.wiki?.loadSpaces()", "primaryLabel(OwnerRequests.primaryLabel(request.kind, l10n: l10n), dead: busy || closed)",
                               ".cardAction(.primary)", "Button { changingSettings = true } label: {",
                               "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiChangeSettings)).approvalActionLabel()", "chat",
                               "Button(l10n.t(request.repoUrlNorm == nil ? OrbitL10n.Sessions.ownerRequestWikiNotThisWorkspace : OrbitL10n.Sessions.ownerRequestWikiNotHere)) {",
