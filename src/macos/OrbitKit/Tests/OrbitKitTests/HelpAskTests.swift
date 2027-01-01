@@ -325,17 +325,19 @@ final class HelpAskLogicTests: XCTestCase {
     }
 
     func testCitationsOpenTheHelpCenterOnTheServer() {
-        let server = URL(string: "https://orbit.example.com")
+        let server = URL(string: "https://orbit.example.com"), en = OrbitL10n(.en)
         let answer = HelpAskLogic.parseAnswer("Raise it [1], or wait [2].\n\nSources:\n[1] [Limits](orbit:/help/machines/limits)")
-        XCTAssertEqual(HelpAskLogic.markdown(answer, server: server),
-                       #"Raise it [[1]](https://orbit.example.com/help/machines/limits), or wait [2]."#)
+        let limits = AskCitation(n: 1, label: "Source 1: Limits", url: URL(string: "https://orbit.example.com/help/machines/limits"))
+        XCTAssertEqual(HelpAskLogic.citations(answer, server: server, l10n: en), [1: limits])
         // Its source comes last, so a citation in an answer still being written goes nowhere yet.
-        XCTAssertEqual(HelpAskLogic.markdown(HelpAskLogic.parseDraft("Raise it [1] and"), server: server), "Raise it [1] and")
+        XCTAssertEqual(HelpAskLogic.citations(HelpAskLogic.parseDraft("Raise it [1] and"), server: server, l10n: en),
+                       [1: AskCitation(n: 1, label: "Source 1", url: nil)])
         // What the Markdown view mends before it draws leaves two in a row as they are.
-        let two = HelpAskLogic.markdown(HelpAskLogic.parseAnswer(
-            "Do it [1][2].\n\nSources:\n[1] [A](orbit:/help/m/a)\n[2] [B](orbit:/help/m/b)"), server: server)
-        XCTAssertEqual(two, "Do it [[1]](https://orbit.example.com/help/m/a) [[2]](https://orbit.example.com/help/m/b).")
-        XCTAssertEqual(mendCjkMarkdown(two), two)
+        let two = HelpAskLogic.parseAnswer(
+            "Do it [1][2].\n\nSources:\n[1] [A](orbit:/help/m/a)\n[2] [B](orbit:/help/m/b)")
+        XCTAssertEqual(two.body, "Do it [1](cite:1) [2](cite:2).")
+        XCTAssertEqual(mendCjkMarkdown(two.body), two.body)
+        XCTAssertEqual(HelpAskLogic.citations(two, server: server, l10n: en).mapValues(\.label), [1: "Source 1: A", 2: "Source 2: B"])
         XCTAssertEqual(HelpAskLogic.webURL("/settings/general#top", server: server)?.absoluteString,
                        "https://orbit.example.com/settings/general#top")
     }

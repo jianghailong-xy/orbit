@@ -19,6 +19,15 @@ public struct AskLinkButton: Equatable, Sendable {
     public let href: String
 }
 
+/// A citation in an answer's text, as the app's Markdown view draws it.
+public struct AskCitation: Hashable, Sendable {
+    public let n: Int
+    /// What VoiceOver says for it.
+    public let label: String
+    /// The source's article, or nil while the answer is still being written: the list that names it comes last.
+    public let url: URL?
+}
+
 public struct ParsedAnswer: Equatable, Sendable {
     /// The answer's Markdown without its source list, `[n]` turned into `[n](cite:n)` and app links into words.
     public let body: String
@@ -191,18 +200,24 @@ public enum HelpAskLogic {
         return n
     }
 
-    /// The body for the app's own Markdown view: each citation is a link to its article on `server`, and one whose
-    /// source is not known yet (the answer is still being written) stays a plain `[n]`.
-    /// The brackets are not escaped: `mendCjkMarkdown` would take a digit between two escapes for one it had held.
-    public static func markdown(_ answer: ParsedAnswer, server: URL?) -> String {
-        citationLink.replace(answer.body) { m in
-            let source = Int(m[1]).flatMap { n in answer.sources.first { $0.n == n } }
-            guard let url = source.flatMap({ webURL($0.path, server: server) }) else { return "[\(m[1])]" }
-            return "[[\(m[1])]](\(url.absoluteString))"
+    /// What each `cite:n` link in an answer's body stands for, by its number.
+    public static func citations(_ answer: ParsedAnswer, server: URL?, l10n: OrbitL10n) -> [Int: AskCitation] {
+        var out: [Int: AskCitation] = [:]
+        for n in citationLink.groups(answer.body).compactMap({ Int($0[1]) }) where out[n] == nil {
+            let source = answer.sources.first { $0.n == n }
+            let label = source.map { sourceLabel($0, l10n: l10n) }
+                ?? l10n.t(OrbitL10n.Common.helpAskSourceNumber, ["n": .text(String(n))])
+            out[n] = AskCitation(n: n, label: label, url: source.flatMap { webURL($0.path, server: server) })
         }
+        return out
     }
 
-    private static let citationLink = pattern(#"\[([0-9]{1,2})\]\(cite:[0-9]{1,2}\)"#)
+    /// "Source 1: Add a second machine": a citation and its row in the list say the same.
+    public static func sourceLabel(_ source: AskSource, l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Common.helpAskSourceTitled, ["n": .text(String(source.n)), "title": .text(source.title)])
+    }
+
+    private static let citationLink = pattern(#"\[[0-9]{1,2}\]\(cite:([0-9]{1,2})\)"#)
 
     /// A web path (`/help/<category>/<slug>`, or what `resolve` answers) on `server`.
     public static func webURL(_ path: String, server: URL?) -> URL? {

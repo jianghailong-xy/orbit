@@ -122,6 +122,11 @@ private func addLinkGaps(_ spans: [NSRange], contentStart: Int, em: CGFloat, to 
     }
 }
 
+extension NSAttributedString.Key {
+    /// What Copy puts for a citation's mark (`CitationMark.attachment`), which is a picture in the text.
+    static let orbitCitation = NSAttributedString.Key("io.orbitd.citation")
+}
+
 #if os(iOS)
 
 /// A read-only, self-sizing `UITextView` that renders inline-Markdown (or plain) prose with native
@@ -177,6 +182,7 @@ struct SelectableText: UIViewRepresentable {
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
     @Environment(\.sessionFindHighlight) private var findHighlight
+    @Environment(\.citations) private var citations
     @Environment(\.colorScheme) private var colorScheme
 
     /// Remembers what a text view was last built from, so `updateUIView` can no-op when nothing
@@ -193,6 +199,7 @@ struct SelectableText: UIViewRepresentable {
         hasher.combine(tail)
         hasher.combine(dynamicTypeSize)
         hasher.combine(findHighlight)
+        hasher.combine(citations)
         hasher.combine(colorScheme)
         return hasher.finalize()
     }
@@ -396,6 +403,17 @@ struct SelectableText: UIViewRepresentable {
             let isItalic = intent?.contains(.emphasized) == true
             let isCode = intent?.contains(.code) == true
             let isFileRef = run.link.map { AttachmentLink.isFileReference($0) } == true
+
+            if let citation = run.link.flatMap({ HelpAskLogic.citation(of: $0.absoluteString) }).flatMap({ citations[$0] }) {
+                let mark = NSMutableAttributedString(attachment: CitationMark.attachment(
+                    citation, capHeight: base.capHeight, dark: colorScheme == .dark))
+                var attrs: [NSAttributedString.Key: Any] = [.font: base, .paragraphStyle: para, .orbitCitation: "[\(citation.n)]"]
+                if let url = citation.url { attrs[.link] = url }
+                mark.addAttributes(attrs, range: NSRange(location: 0, length: mark.length))
+                result.append(mark)
+                previousLink = run.link
+                continue
+            }
 
             var font = base
             if isCode && !isFileRef {
@@ -776,7 +794,15 @@ extension SelectableText {
 final class SelectableTextView: UITextView {
     override func copy(_ sender: Any?) {
         super.copy(sender)
-        guard let copied = UIPasteboard.general.string else { return }
+        guard var copied = UIPasteboard.general.string else { return }
+        let selected = NSMutableAttributedString(attributedString: attributedText.attributedSubstring(from: selectedRange))
+        var cites = false
+        selected.enumerateAttribute(.orbitCitation, in: NSRange(location: 0, length: selected.length), options: .reverse) { words, range, _ in
+            guard let words = words as? String else { return }
+            selected.replaceCharacters(in: range, with: words)
+            cites = true
+        }
+        if cites { copied = selected.string }
         let clean = copied
             .replacingOccurrences(of: "\u{2028}", with: "\n")
             .replacingOccurrences(of: "\u{FFFC}\u{202F}", with: "")
@@ -1789,6 +1815,11 @@ final class MacSelectableTextView: NSTextView {
         attributed.enumerateAttributes(in: full, options: []) { attrs, range, _ in
             if (attrs[.orbitMarkdownTail] as? Bool) == true { return }
             if (attrs[.orbitChipSpacer] as? Bool) == true { return }
+            if let words = attrs[.orbitCitation] as? String {
+                justDroppedCheckbox = false
+                out += words
+                return
+            }
             if (attrs[.orbitDropOnCopy] as? Bool) == true {
                 let raw = (attributed.string as NSString).substring(with: range)
                 if raw == "\u{FFFC}" { justDroppedCheckbox = true }
@@ -1949,6 +1980,7 @@ struct SelectableText: NSViewRepresentable {
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
     @Environment(\.sessionFindHighlight) private var findHighlight
+    @Environment(\.citations) private var citations
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1961,6 +1993,7 @@ struct SelectableText: NSViewRepresentable {
         hasher.combine(textScale)   // the fonts are baked at the text size of the build
         hasher.combine(sessionPreview?.sessionID)
         hasher.combine(findHighlight)
+        hasher.combine(citations)
         return hasher.finalize()
     }
 
@@ -2000,7 +2033,8 @@ struct SelectableText: NSViewRepresentable {
             defaultInk: ink,
             tail: tail,
             sessionID: sessionPreview?.sessionID,
-            dark: colorScheme == .dark
+            dark: colorScheme == .dark,
+            citations: citations
         ))
         Self.applyFindHighlight(to: built, context: findHighlight)
         let priorSelection = tv.selectedRange()
@@ -2087,7 +2121,8 @@ struct SelectableText: NSViewRepresentable {
         defaultInk: ProseInk = .transcript,
         tail: MarkdownTail? = nil,
         sessionID: String? = nil,
-        dark: Bool = false
+        dark: Bool = false,
+        citations: [Int: AskCitation] = [:]
     ) -> NSAttributedString {
         let result = NSMutableAttributedString()
         var nextChipID = 0
@@ -2099,6 +2134,7 @@ struct SelectableText: NSViewRepresentable {
                 color: (seg.ink ?? defaultInk).nsColor,
                 sessionID: sessionID,
                 dark: dark,
+                citations: citations,
                 nextChipID: &nextChipID,
                 lastMarkerIndent: &lastMarkerIndent,
                 trailingNewline: i < segments.count - 1
@@ -2138,6 +2174,7 @@ struct SelectableText: NSViewRepresentable {
         color: NSColor,
         sessionID: String?,
         dark: Bool,
+        citations: [Int: AskCitation],
         nextChipID: inout Int,
         lastMarkerIndent: inout CGFloat,
         trailingNewline: Bool
@@ -2207,6 +2244,20 @@ struct SelectableText: NSViewRepresentable {
             let piece = String(attributed[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}")
             guard !piece.isEmpty else { continue }
             let intent = run.inlinePresentationIntent
+
+            if let citation = run.link.flatMap({ HelpAskLogic.citation(of: $0.absoluteString) }).flatMap({ citations[$0] }) {
+                activeCodeChipIndex = nil
+                activeFileURL = nil
+                activeRefURL = nil
+                let mark = NSMutableAttributedString(attachment: CitationMark.attachment(
+                    citation, capHeight: base.capHeight, dark: dark))
+                var attrs: [NSAttributedString.Key: Any] = [.font: base, .paragraphStyle: para, .orbitCitation: "[\(citation.n)]"]
+                if let url = citation.url { attrs[.link] = url }
+                if seg.isQuote { attrs[.orbitQuoteBar] = indentBase }
+                mark.addAttributes(attrs, range: NSRange(location: 0, length: mark.length))
+                result.append(mark)
+                continue
+            }
 
             if seg.markdown, let fileURL = run.link, AttachmentLink.isFileReference(fileURL) {
                 activeCodeChipIndex = nil

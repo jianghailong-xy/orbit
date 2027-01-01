@@ -349,6 +349,48 @@ final class MacAssistantPanelTests: XCTestCase {
         }
     }
 
+    // MARK: citations
+
+    /// A citation in the text is its number's mark, which says its source, opens it, and copies as it was written.
+    func testACitationIsItsSourcesNumber() async throws {
+        let answer = HelpAskLogic.parseAnswer(
+            "Raise it [1][2].\n\n| Limit | Where |\n| --- | --- |\n| Sessions | Settings [2] |\n\nSources:\n[1] [Limits](orbit:/help/m/a)\n[2] [Machines](orbit:/help/m/b)")
+        let citations = HelpAskLogic.citations(answer, server: URL(string: "https://orbit.example.com"), l10n: OrbitL10n(.en))
+        var opened: [String] = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 300), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: MarkdownView(source: answer.body)
+            .environment(\.citations, citations)
+            .environment(\.openURL, OpenURLAction { opened.append($0.absoluteString); return .handled }))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        try await pump(0.5)
+
+        func textViews(_ view: NSView) -> [MacSelectableTextView] {
+            (view as? MacSelectableTextView).map { [$0] } ?? view.subviews.flatMap(textViews)
+        }
+        let views = textViews(try XCTUnwrap(window.contentView))
+        XCTAssertEqual(views.map { MacSelectableTextView.plainText(for: $0.attributedString()) }.sorted(),
+                       ["Raise it [1] [2].", "Settings [2]"])
+        for view in views {
+            XCTAssertFalse(view.string.contains("["), "brackets in the text drawn")
+            let text = view.attributedString()
+            text.enumerateAttribute(.orbitCitation, in: NSRange(location: 0, length: text.length)) { words, range, _ in
+                guard words != nil, let container = view.textContainer else { return }
+                let rect = view.proseLayoutManager.boundingRect(forGlyphRange: range, in: container)
+                guard let hit = view.linkAt(localPoint: NSPoint(x: rect.midX, y: rect.midY)) else {
+                    return XCTFail("nothing to press at \(range)")
+                }
+                _ = view.delegate?.textView?(view, clickedOnLink: hit.link, at: hit.charIndex)
+            }
+        }
+        XCTAssertEqual(opened.sorted(), ["https://orbit.example.com/help/m/a", "https://orbit.example.com/help/m/b",
+                                         "https://orbit.example.com/help/m/b"])
+        XCTAssertNotNil(find("Source 1: Limits", window), "VoiceOver is not told the source")
+        XCTAssertNotNil(find("Source 2: Machines", window))
+    }
+
     // MARK: pictures
 
     func testPictures() async throws {

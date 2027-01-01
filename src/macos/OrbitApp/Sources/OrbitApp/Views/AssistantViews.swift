@@ -553,6 +553,54 @@ private struct AssistantExchange: View {
     }
 }
 
+/// A source's number on the light blue square, in the list under an answer and where its text cites it.
+struct CitationMark: View {
+    let n: Int
+
+    var body: some View {
+        Text(String(n))
+            .font(.orbitMicroLabel)
+            .foregroundStyle(AssistantInk.brand)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 15, minHeight: 15)
+            .background(AssistantInk.brandTint, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+
+    /// The mark as one character of a text view's text, centred on its capitals, with the web's 2pt each side.
+    @MainActor static func attachment(_ citation: AskCitation, capHeight: CGFloat, dark: Bool) -> NSTextAttachment {
+        let attachment = NSTextAttachment()
+        let renderer = ImageRenderer(content: CitationMark(n: citation.n).padding(.horizontal, 2)
+            .environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = 3
+        #if os(macOS)
+        let image = renderer.nsImage
+        image?.accessibilityDescription = citation.label
+        #else
+        let image = renderer.uiImage
+        image?.accessibilityLabel = citation.label
+        attachment.accessibilityLabel = citation.label
+        #endif
+        if let image {
+            attachment.image = image
+            attachment.bounds = CGRect(x: 0, y: (capHeight - image.size.height) / 2,
+                                       width: image.size.width, height: image.size.height)
+        }
+        return attachment
+    }
+}
+
+private struct CitationsKey: EnvironmentKey {
+    static let defaultValue: [Int: AskCitation] = [:]
+}
+
+extension EnvironmentValues {
+    /// What the `cite:n` links of the Markdown below stand for; empty outside an assistant's answer.
+    var citations: [Int: AskCitation] {
+        get { self[CitationsKey.self] }
+        set { self[CitationsKey.self] = newValue }
+    }
+}
+
 /// The answer's words, its sources, which open the web's Help center, and the pages it names.
 private struct AssistantAnswer: View {
     @Environment(\.l10n) private var l10n
@@ -561,7 +609,8 @@ private struct AssistantAnswer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            MarkdownView(source: HelpAskLogic.markdown(parsed, server: model.baseURL))
+            MarkdownView(source: parsed.body)
+                .environment(\.citations, HelpAskLogic.citations(parsed, server: model.baseURL, l10n: l10n))
                 .foregroundStyle(AssistantInk.text1)
             if !parsed.sources.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -599,18 +648,13 @@ private struct AssistantAnswer: View {
             if let url = HelpAskLogic.webURL(source.path, server: model.baseURL) { model.openExternal(url) }
         } label: {
             HStack(spacing: 6) {
-                Text(String(source.n))
-                    .font(.orbitMicroLabel)
-                    .foregroundStyle(AssistantInk.brand)
-                    .padding(.horizontal, 4)
-                    .frame(minWidth: 15, minHeight: 15)
-                    .background(AssistantInk.brandTint, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                CitationMark(n: source.n)
                 Text(source.title).font(AssistantType.note).foregroundStyle(AssistantInk.text1).multilineTextAlignment(.leading)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(l10n.t(OrbitL10n.Common.helpAskSourceTitled, ["n": .text(String(source.n)), "title": .text(source.title)]))
+        .accessibilityLabel(HelpAskLogic.sourceLabel(source, l10n: l10n))
         .accessibilityAddTraits(.isLink)
     }
 }
