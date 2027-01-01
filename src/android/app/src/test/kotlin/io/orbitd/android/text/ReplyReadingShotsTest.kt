@@ -71,6 +71,24 @@ class ReplyReadingShotsTest {
         assertEquals(ended, writing, 0.5f)
     }
 
+    /** A code block is one from its first line: its lines stand where they will stand once it closes. */
+    @Test fun aCodeBlockDoesNotJumpWhenItCloses() {
+        for (before in listOf("## Before it\n\n", "Before it.\n\n", "Before it:\n", "")) aCodeBlockStays(before)
+    }
+
+    private fun aCodeBlockStays(before: String) {
+        val open = "$before```text\nZadig\n├── Reforge"
+        show { StreamingText(open, open = {}) }
+        if (before.startsWith("#")) capture("streaming-fence-open")
+        compose.onNodeWithText("```", substring = true).assertDoesNotExist()
+        val writing = compose.onNodeWithText("Zadig\n├── Reforge").getUnclippedBoundsInRoot()
+        show { StreamingText("$open\n```\n", open = {}) }
+        if (before.startsWith("#")) capture("streaming-fence-closed")
+        val closed = compose.onNodeWithText("Zadig\n├── Reforge").getUnclippedBoundsInRoot()
+        assertEquals(before, closed.top.value, writing.top.value, 0.5f)
+        assertEquals(before, closed.bottom.value, writing.bottom.value, 0.5f)
+    }
+
     private companion object {
         const val TASK = "orbit-task:34TqaiSUMbQfgTGgyTuNK"
         val SAMPLE = """

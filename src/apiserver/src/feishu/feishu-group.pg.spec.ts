@@ -28,6 +28,8 @@
  *       are turns of it, answered in place; connected again it keeps the session; removed, it is sent nothing.
  *  (18) `/help`, also inside a topic, and `help` are answered with what can be sent in that kind of group and write nothing;
  *       a bare `help` inside a session's topic is a turn of it.
+ *  (19) `/off` from the owner switches the group off and stops what it started and what it follows, not what it followed before; `/on`
+ *       brings it back as it was; an older command handled late changes nothing; what was on its way when it came starts nothing.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-group.pg.spec.ts
  */
@@ -81,6 +83,7 @@ const ROUTE_MODE = 'acceptEdits';
 
 /** The sentences the bot answers with, spelled out here so the spec pins the words themselves. */
 const HELP_END = `• @${X.botName} /switch and a session's link has this group follow that session. Only the bot's owner, or an admin of its team, can do this.
+• @${X.botName} /off stops the bot in this group, and the work it is doing here. @${X.botName} /on switches it back on. Only the bot's owner, or an admin of its team, can do this.
 • @${X.botName} connect lets the bot's owner choose who can give work here.
 • @${X.botName} /help shows this message.`;
 const HELP = `What you can send in this group:
@@ -208,12 +211,12 @@ test('Feishu: a connected group sends work, one topic per request', {
 
   let seq = 0;
   /** Push one group message that @-mentions the bot and wait until the inbox processed it. */
-  async function mention(chatId: string, openId: string, text: string, topic?: { root: string; parent?: string }, image?: string) {
+  async function mention(chatId: string, openId: string, text: string, topic?: { root: string; parent?: string }, image?: string, sentAt = Date.now()) {
     const eventId = `ev-group-work-${RUN}-${++seq}`;
     const messageId = `om_${eventId}`;
     const ack = await fake.push(connection, {
       schema: '2.0',
-      header: { event_id: eventId, event_type: 'im.message.receive_v1', app_id: X.appId, create_time: String(Date.now()), token: '' },
+      header: { event_id: eventId, event_type: 'im.message.receive_v1', app_id: X.appId, create_time: String(sentAt), token: '' },
       event: {
         sender: { sender_id: { open_id: openId }, sender_type: 'user' },
         message: {
@@ -243,7 +246,8 @@ test('Feishu: a connected group sends work, one topic per request', {
   const runnerRoute = (sessionId: string, rest: string) => `/api/runner/sessions/${uuidToBase62(sessionId)}/${rest}`;
   const leases = new Map<string, { owner: string; generation: string }>();
   let eventSeq = 0;
-  async function runTurn(sessionId: string, turnId: string, text: string, during?: () => Promise<void>) {
+  /** The session and the turn handed to the runner. */
+  async function claim(sessionId: string, turnId: string) {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -269,6 +273,10 @@ test('Feishu: a connected group sends work, one topic per request', {
               "lease_generation" = $2::uuid
         WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
+    return lease;
+  }
+  async function runTurn(sessionId: string, turnId: string, text: string, during?: () => Promise<void>) {
+    const lease = await claim(sessionId, turnId);
     await during?.();
     const posted = await runner('POST', runnerRoute(sessionId, 'events'), {
       leaseOwner: lease.owner,
@@ -869,5 +877,114 @@ test('Feishu: a connected group sends work, one topic per request', {
       return found?.status === 'GAVE_UP' ? found : null;
     });
     assert.equal(given.lastError, 'The group no longer follows this session');
+  });
+
+  // ── a group's switch (docs/feishu-bot-design.md §8.7) ─────────────────────────────────────────────────────────────
+  await t.test('(19) @bot /off stops one group and its work; /on brings it back as it was', async () => {
+    const OFF = `The bot is now off in this group, and the work it was doing here was stopped. To switch it back on, send "@${X.botName} /on".`;
+    const ON = 'The bot is on in this group, with the same settings as before.';
+    const NOT_OWNER = "Nothing was changed: only the bot's owner, or an admin of its team, can switch the bot off or on in this group.";
+    const IS_OFF = "The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on.";
+    const NOT_CONNECTED = `This group isn't connected, so nothing was started. The bot's owner can connect it by sending "@${X.botName} connect" here.`;
+    const chatId = `oc_power_${RUN}`;
+    const other = `oc_power_other_${RUN}`;
+    for (const chat of [chatId, other]) {
+      await db.feishuChatRoute.create({
+        data: { ownerId, appId: X.appId, chatId: chat, chatName: chat, workspaceId: team.id, permissionMode: ROUTE_MODE, allowedOpenIds: [], maxConcurrentSessions: 5, sessionsPerDay: 50, enabled: true, confirmedAt: new Date() },
+      });
+    }
+    const row = async (chat = chatId) => without(await db.feishuChatRoute.findUniqueOrThrow({ where: { appId_chatId: { appId: X.appId, chatId: chat } } }) as unknown as Row, 'updatedAt');
+    const says = async (words: string, answer: string, by = ALICE, chat = chatId, topic?: { root: string }) => {
+      const m = await mention(chat, by, words, topic);
+      assert.deepEqual(textsTo(m.messageId), [answer]);
+      assert.doesNotMatch(answer.replaceAll(X.botName, ''), /orbit|https?:/i);
+      return m;
+    };
+    const starts = async (words: string) => {
+      const m = await mention(chatId, BOB, words);
+      return { ...m, sessionId: feishuDerivedUuid('feishu-group-session', X.appId, m.messageId) };
+    };
+    const state = async (id: string) => (await db.session.findUniqueOrThrow({ where: { id } })).turnState;
+    const stops = (id: string) => db.conversationTurn.count({ where: { sessionId: id, kind: 'interrupt' } });
+    /** Its last turn, the prompt's if it has none yet, is running. */
+    const runs = async (id: string) => {
+      const turn = await db.conversationTurn.findFirst({ where: { sessionId: id, kind: 'message' }, orderBy: { seq: 'desc' } })
+        ?? await db.conversationTurn.create({ data: { sessionId: id, seq: 1, clientTurnId: `initial-${id}`, kind: 'message', status: 'PENDING', content: 'Go' } });
+      await claim(id, turn.id);
+    };
+    const link = (id: string) => `/switch https://orbit.example/sessions/${uuidToBase62(id)}`;
+    const before = await row();
+
+    for (const words of ['/off', '/on']) await says(words, NOT_OWNER, BOB);
+    assert.deepEqual(await row(), before);
+
+    // A turn running, a turn queued, a retry armed. Sent inside a topic too, it is the group's.
+    const [running, queued, armed] = [await starts('Run it'), await starts('Then this'), await starts('Retry it')];
+    await runs(running.sessionId);
+    await sql.query(`UPDATE session SET turn_state = NULL, started_at = now(), num_turns = 1, retry_at = now() + interval '1 hour' WHERE id = $1`, [armed.sessionId]);
+    const elsewhere = feishuDerivedUuid('feishu-session', X.appId, (await dm('My own work')).messageId);
+    const off = await says('/OFF', OFF, ALICE, chatId, { root: running.messageId });
+    assert.deepEqual(await row(), { ...before, enabled: false, disabledReason: 'OWNER' });
+    assert.deepEqual([await stops(running.sessionId), await state(queued.sessionId), await state(elsewhere)], [1, null, 'QUEUED']);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: armed.sessionId } })).retryAt, null);
+    const activity = (await feishuActivity()).at(-1)!;
+    assert.deepEqual([activity.type, activity.payload], ['feishu.group.off', { chatId, appId: X.appId, openId: ALICE, messageId: off.messageId }]);
+    const sessions = await sessionCount();
+    await says('Anything?', IS_OFF, BOB);
+    await says('And here?', IS_OFF, BOB, chatId, { root: running.messageId });
+    assert.equal(await sessionCount(), sessions);
+
+    // On again. The `/off` handled once more, and one sent before the `/on` that arrives only now, change nothing.
+    await says('/on', ON);
+    assert.deepEqual(await row(), before);
+    await again(off.eventId);
+    assert.deepEqual([await row(), textsTo(off.messageId).length, await stops(running.sessionId)], [before, 1, 1]);
+    const late = await mention(chatId, ALICE, '/off', undefined, undefined, Date.now() - 60_000);
+    assert.deepEqual([await row(), textsTo(late.messageId)], [before, []]);
+
+    // Switched off between the routing of a message and its turn or session: neither is left to run.
+    const lockedOff = async (lock: string, id: string, words: string, topic?: { root: string }) => {
+      await sql.query('BEGIN');
+      await sql.query(lock, [id]);
+      const asked = mention(chatId, BOB, words, topic);
+      // The message has read the group as it was, still on, and now waits for this transaction.
+      await until('the message waiting', async () => (await db.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks WHERE NOT granted`).length);
+      await sql.query(`UPDATE feishu_chat_route SET enabled = false, disabled_reason = 'OWNER' WHERE app_id = $1 AND chat_id = $2`, [X.appId, chatId]);
+      await sql.query('COMMIT');
+      const m = await asked;
+      assert.deepEqual(textsTo(m.messageId), [IS_OFF]);
+      await sql.query(`UPDATE feishu_chat_route SET enabled = true, disabled_reason = NULL WHERE app_id = $1 AND chat_id = $2`, [X.appId, chatId]);
+      return m;
+    };
+    await lockedOff('SELECT 1 FROM feishu_chat_route WHERE id = $1 FOR UPDATE', before.id as string, 'A turn too late', { root: armed.messageId });
+    assert.equal(await db.conversationTurn.count({ where: { sessionId: armed.sessionId, content: 'A turn too late' } }), 0);
+    const made = await lockedOff('SELECT 1 FROM workspace WHERE id = $1 FOR UPDATE', team.id, 'A session too late');
+    assert.notEqual(await state(feishuDerivedUuid('feishu-group-session', X.appId, made.messageId)), 'QUEUED');
+
+    // A group that follows a session: that one is stopped, and not the one it followed before.
+    const dms = [await dm('Followed before'), await dm('Followed now')].map((m) => feishuDerivedUuid('feishu-session', X.appId, m.messageId));
+    for (const id of dms) {
+      await mention(chatId, ALICE, link(id));
+      assert.equal((await row()).sessionId, id);
+      await mention(chatId, ALICE, 'Go on');
+      await runs(id);
+    }
+    await says('/off', OFF);
+    assert.deepEqual([await stops(dms[1]!), await stops(dms[0]!), await state(dms[0]!)], [1, 0, 'IN_FLIGHT']);
+
+    // Followed by another group since, it is not switched on beside it; taken out of the group, it is connected again.
+    await mention(other, ALICE, link(dms[1]!));
+    assert.equal((await row(other)).sessionId, dms[1]);
+    await says('/on', 'Nothing was switched on: another group already follows the same session.');
+    assert.equal((await row()).enabled, false);
+    await says('/off', OFF, ALICE, other);
+    await says('/on', ON);
+    await db.feishuChatRoute.updateMany({ where: { appId: X.appId, chatId }, data: { enabled: false, disabledReason: 'BOT_REMOVED' } });
+    await says('/on', NOT_CONNECTED);
+    assert.equal((await row()).enabled, false);
+
+    // The owner's own chat has no switch.
+    assert.deepEqual(textsTo((await dm('/off')).messageId), ['Nothing was changed. /off and /on work in a group: send them there, with an @mention of the bot.']);
+    await sql.query(`UPDATE session SET turn_state = NULL WHERE owner_id = $1`, [ownerId]);
   });
 });

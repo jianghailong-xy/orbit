@@ -69,6 +69,14 @@ public struct EventPage: Decodable, Sendable {
     public let after: Int?
     public let anchor: TranscriptAnchor?
 
+    /// Whether `moment` is older than everything on this page while older pages remain — so what
+    /// happened then belongs to one of those.
+    public func startsAfter(_ moment: String?) -> Bool {
+        guard hasMore, let at = ThinkingSummary.date(moment),
+              let oldest = events.lazy.compactMap({ ThinkingSummary.date($0.ts) }).min() else { return false }
+        return at < oldest
+    }
+
     enum CodingKeys: String, CodingKey { case events, markers, hasMore, before, after, anchor }
 
     public init(events: [RunEvent], markers: [TimelineMarker] = [], hasMore: Bool,

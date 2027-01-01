@@ -287,21 +287,15 @@ internal fun rememberSessionCardsEnv(
         WorkRef.of(session.snapshot?.detail))
 }
 
-/** One decision/request card rendered inline at its chronological moment or in the tail rail (matching iOS `DeliveredDecisionCardView`). */
+/** The frame a card in the conversation is drawn in: what brings it into view when it is asked for by [key], and reports where it stands. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SessionCardItem(
-    card: InteractionCard,
-    cards: SessionCardsModel,
-    env: SessionCardsEnv,
-    open: (String) -> Unit,
-    discuss: ((String) -> Unit)? = null,
-) {
+private fun SessionCardFrame(key: String, env: SessionCardsEnv, modifier: Modifier = Modifier.conversationCard(), content: @Composable BoxScope.() -> Unit) {
     val session = env.session
     val requester = remember { BringIntoViewRequester() }
     val viewport = LocalCardViewport.current
     val waiting = env.asked == CardFocus.WAITING
-    if (env.focus != null && CardFocus.matches(env.focus, card.key) && (!waiting || viewport > 0)) LaunchedEffect(env.focus, card.key) {
+    if (env.focus != null && CardFocus.matches(env.focus, key) && (!waiting || viewport > 0)) LaunchedEffect(env.focus, key) {
         // Until it is held, the list's scroll is the card's, not the reader's.
         CardFocus.bringIn(session.id) {
             // The waiting card a project row opened onto shows its top, not its foot: a span from its top nearly the list's height.
@@ -311,13 +305,48 @@ internal fun SessionCardItem(
             // once the card has reported where it stands, which on a slow device can be a few frames after it was brought in:
             // holding before that would hold nothing, and the spent request would leave the card free to drift.
             withFrameNanos { }
-            repeat(30) { if (CardFocus.position(session.id, card.key) == null) withFrameNanos { } }
-            CardFocus.hold(session.id, card.key, waiting)
+            repeat(30) { if (CardFocus.position(session.id, key) == null) withFrameNanos { } }
+            CardFocus.hold(session.id, key, waiting)
             CardFocus.spend(session.id)
         }
     }
-    Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { CardFocus.report(session.id, card.key, it.positionInRoot().y) }
-        .then(if (CoordinatorQueue.isSent(card)) Modifier else Modifier.conversationCard())) {
+    Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { CardFocus.report(session.id, key, it.positionInRoot().y) }
+        .then(modifier), content = content)
+}
+
+/** The cards of one place in the conversation, in order: decisions an agent recorded one after another are one card (`DecisionRecords`). */
+@Composable
+internal fun SessionCardItems(
+    placed: List<InteractionCard>,
+    cards: SessionCardsModel,
+    env: SessionCardsEnv,
+    open: (String) -> Unit,
+    discuss: ((String) -> Unit)? = null,
+) = DecisionRecords.runs(placed).forEach { run ->
+    val first = run.first()
+    if (run.size == 1) key(cards.handle, first.key, first.binding) { SessionCardItem(first, cards, env, open, discuss) }
+    else key(cards.handle, "records", first.key) {
+        val asked = env.focus?.let { focus -> run.firstOrNull { CardFocus.matches(focus, it.key) }?.key }
+        // The record asked for stays the one this card is held by once the request is spent.
+        var held by remember { mutableStateOf(first.key) }
+        if (asked != null) held = asked
+        SessionCardFrame(held, env) {
+            CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { DecisionRecordsCard(run, asked) }
+        }
+    }
+}
+
+/** One decision/request card rendered inline at its chronological moment or in the tail rail (matching iOS `DeliveredDecisionCardView`). */
+@Composable
+internal fun SessionCardItem(
+    card: InteractionCard,
+    cards: SessionCardsModel,
+    env: SessionCardsEnv,
+    open: (String) -> Unit,
+    discuss: ((String) -> Unit)? = null,
+) {
+    val session = env.session
+    SessionCardFrame(card.key, env, if (CoordinatorQueue.isSent(card)) Modifier else Modifier.conversationCard()) {
         val preview = CardPreviews.preview(card, LocalOrbitL10n.current)
         val fresh = cards.fresh(session, card)
         val result = env.results[card.key]?.takeIf { it.binding == card.binding } ?: CardActionState()

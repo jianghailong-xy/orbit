@@ -440,8 +440,9 @@ public enum ConditionDisplay {
     // MARK: Waiting on you (board ⑥ ①)
 
     /// The buttons a condition's card carries: Pause and Look into it on a can't-read card of a schedule, Look into it
-    /// on a task's; the 30-day question's own two answers.
-    public static func waitingActions(_ item: ConditionWaitingItem, scheduleId: String?,
+    /// on a task's; the 30-day question's own two answers. No Pause for a team's viewer (`mayWork` false), whom the
+    /// server refuses it.
+    public static func waitingActions(_ item: ConditionWaitingItem, scheduleId: String?, mayWork: Bool = true,
                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         if item.isStillWaiting {
             // The question's own two answers are the client's words; any other label is the server's.
@@ -451,6 +452,6 @@ public enum ConditionDisplay {
             }
             return labels.isEmpty ? [l10n.t(C.keepWaiting), l10n.t(C.stop)] : labels
         }
-        return scheduleId != nil ? [l10n.t(C.pause), l10n.t(C.lookIntoIt)] : [l10n.t(C.lookIntoIt)]
+        return scheduleId != nil && mayWork ? [l10n.t(C.pause), l10n.t(C.lookIntoIt)] : [l10n.t(C.lookIntoIt)]
     }
 }

@@ -19,18 +19,31 @@
   } catch (e) {}
 })();
 
-// The splash in index.html is only the logo until this marks the page data-boot="app", for a signed-in visitor on a
-// page that loads the workspace: then it says "Loading your workspace…" from the first paint. The same mark hides the
-// prerendered home.html's marketing markup behind the splash on the root. The list is lib/bootScope.ts's, copied because
-// this runs before the bundle (bootScope.test.ts compares the two); BootGate decides again once the app runs, so a copy
-// of this file cached from before a change costs only the first moment's caption.
+// Decide how `#boot` paints before the bundle loads (mirrored from lib/bootScope.ts and verified by
+// bootScope.test.ts):
+// - `data-boot="app"` on signed-in workspace pages ("Loading your workspace…"), which also hides the
+//   prerendered home.html's marketing markup behind the splash on `/`;
+// - `data-boot="page"` on other gated pages (Settings, Admin, CLI login, runner browser, and signed-out
+//   setup checks) so every gated route shows the progress bar ("Loading…");
+// - unset on bypass routes (/login, /s/*, /help/*, etc.) and on the signed-out public homepage.
+var bootMode = null;
 (function () {
   try {
     var p = location.pathname.replace(/^\/a\/[^/]+(?=\/|$)/, '') || '/';
-    var workspace = ['', 'account', 'agents', 'documents', 'drive', 'files', 'following', 'get-started', 'guide', 'infrastructure', 'invite', 'lists', 'projects',
-      'providers', 'runners', 'scheduled', 'sessions', 'tasks', 'teams', 'waiting', 'welcome', 'wiki', 'workspaces'].indexOf(p.split('/')[1]) >= 0 &&
-      !/^\/runners\/[^/]+\/browser\/?$/.test(p);
-    if (workspace && localStorage.getItem('orbit_token')) document.documentElement.setAttribute('data-boot', 'app');
+    var bypass = ['/login', '/enroll', '/setup', '/team-invite', '/join', '/privacy', '/delete-account', '/delete-data', '/download', '/preview/open'].indexOf(p) >= 0 ||
+      p.indexOf('/s/') === 0 || p === '/help' || p.indexOf('/help/') === 0;
+    var signedIn = !!localStorage.getItem('orbit_token');
+    var publicHome = !signedIn && p === '/' && document.documentElement.getAttribute('data-homepage') === 'on';
+    if (!bypass && !publicHome) {
+      var workspace = signedIn &&
+        ['', 'account', 'agents', 'documents', 'drive', 'files', 'following', 'get-started', 'guide', 'invite', 'lists', 'projects',
+          'runners', 'scheduled', 'sessions', 'tasks', 'teams', 'waiting', 'welcome', 'wiki', 'workspaces'].indexOf(p.split('/')[1]) >= 0 &&
+        (p.indexOf('/runners') !== 0 || /^\/runners\/(?:register|[^/]+\/new)\/?$/.test(p)) &&
+        !/^\/(?:drive|files|documents)\/storage(?:\/|$)/.test(p) &&
+        !/^\/wiki\/[^/]+\/settings\/?$/.test(p);
+      bootMode = workspace ? 'app' : 'page';
+      document.documentElement.setAttribute('data-boot', bootMode);
+    }
   } catch (e) {}
 })();
 
@@ -59,7 +72,9 @@
   function paintCaption() {
     var caption = document.querySelector('#boot .boot-cap');
     if (!caption) return false;
-    caption.textContent = language === 'zh-Hans' ? '正在加载工作区…' : 'Loading your workspace…';
+    caption.textContent = bootMode === 'app'
+      ? (language === 'zh-Hans' ? '正在加载工作区…' : 'Loading your workspace…')
+      : (language === 'zh-Hans' ? '正在加载…' : 'Loading…');
     return true;
   }
   if (!paintCaption()) {

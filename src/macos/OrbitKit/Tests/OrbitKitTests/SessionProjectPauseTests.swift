@@ -96,8 +96,17 @@ final class SessionProjectPauseTests: XCTestCase {
         }
     }
 
-    /// Every place the apps draw a project's Resume asks the reader's role in the account.
-    func testEveryResumeInTheAppsAsksTheReadersRole() throws {
+    /// So does pausing: a viewer's running row has Pin and Move alone, and one with no coordinator nothing to swipe.
+    func testAViewersRunningRowOffersNoPause() throws {
+        let r = try row()
+        XCTAssertEqual(r.leadingActions(in: .open, mayWork: true), [.pause, .pin])
+        XCTAssertEqual(r.menuGroup(in: .open, mayWork: true), [.pause, .pin, .move])
+        XCTAssertEqual(r.leadingActions(in: .open, mayWork: false), [.pin])
+        XCTAssertEqual(r.menuGroup(in: .open, mayWork: false), [.pin, .move])
+    }
+
+    /// Every place the apps draw a project's Pause or its Resume asks the reader's role in the account.
+    func testEveryPauseAndResumeInTheAppsAsksTheReadersRole() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { root.deleteLastPathComponent() }
         func source(_ path: String) throws -> String {
@@ -112,7 +121,7 @@ final class SessionProjectPauseTests: XCTestCase {
         XCTAssertTrue(row.contains("if app.accounts.mayWork {\n                    Button { resume(project, calls: calls) }"), "the sessions page")
 
         let project = try source("ProjectsView.swift")
-        XCTAssertTrue(project.contains("if !paused || model.accounts.mayWork {\n                Button(paused ? RunSettings.resume : RunSettings.pause) {"),
+        XCTAssertTrue(project.contains("if model.accounts.mayWork {\n                Button(paused ? RunSettings.resume : RunSettings.pause) {"),
                       "How it runs")
         XCTAssertEqual(count("ProjectPage.primaryAction(row, mayWork: model.accounts.mayWork)", in: project), 1, "Open items")
         XCTAssertEqual(count("ProjectPage.primaryAction(", in: project), 1)

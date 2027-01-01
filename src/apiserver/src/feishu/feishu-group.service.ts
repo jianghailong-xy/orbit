@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpException, Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { roleCovers } from '../auth/team-role';
 import { hiddenWork } from '../auth/work-visibility';
 import type { UiLanguage } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -34,6 +35,7 @@ export function feishuGroupWorkReplies(locale: UiLanguage = 'en') {
     help: (bot: string, route: Pick<FeishuGroupRoute, 'followsSession' | 'openAccess'>) => [
       t(route.followsSession ? 'server.feishuGroupHelpFollowing' : 'server.feishuGroupHelpNew', { bot }),
       ...(route.openAccess ? [] : [t('server.feishuGroupHelpSwitch', { bot })]),
+      t('server.feishuGroupHelpPower', { bot }),
       t('server.feishuGroupHelpEnd', { bot }),
     ].join('\n'),
     notLinked: (bot: string) =>
@@ -50,6 +52,22 @@ export const FEISHU_GROUP_WORK_REPLIES = feishuGroupWorkReplies('en');
 
 /** What a group reads in place of a server's refusal that names Orbit (§15.1). */
 export const FEISHU_GROUP_NEUTRAL_REASON = "the bot's owner needs to look into it";
+
+/** What `/off` and `/on` are answered in a group (§8.7). */
+export function feishuPowerReplies(locale: UiLanguage = 'en') {
+  const { t } = uiTranslator(locale);
+  return {
+    off: (bot: string) => t('server.feishuGroupOff', { bot }),
+    /** Something the group had running could not be stopped. */
+    offUnfinished: (bot: string) => t('server.feishuGroupOffUnfinished', { bot }),
+    on: t('server.feishuGroupOn'),
+    followed: t('server.feishuGroupOnFollowed'),
+    notOwner: t('server.feishuGroupPowerNotOwner'),
+  };
+}
+
+/** A turn refused in its own transaction: the group was switched off since its message was routed. */
+class GroupSwitchedOff extends Error {}
 
 /**
  * A server's refusal as the group reads it (§15.1). Refusals are written for the account owner and may name Orbit, its
@@ -175,6 +193,92 @@ export class FeishuGroupService {
   }
 
   /**
+   * `/off` and `/on` in a group (§8.7), from the bot's owner, in a team an ADMIN: the group is switched off as Settings does it
+   * and what it has running is stopped, or it is switched back on as it was. In a group that uses the app's settings (§14.2)
+   * too, whose route is written for it if need be.
+   */
+  async power(
+    app: FeishuOwnerApp & { botName: string | null; accessMode: string }, actor: FeishuActor, message: Omit<FeishuGroupMention, 'files'>, sentAt: number, on: boolean, locale: UiLanguage,
+  ): Promise<void> {
+    const replies = feishuPowerReplies(locale);
+    const bot = app.botName ?? 'bot';
+    const inTopic = message.rootId !== undefined && message.rootId !== message.messageId;
+    const answer = (words: string) => this.reply(app, message.messageId, 'power', words, inTopic);
+    if (!app.ownerOpenId || message.openId !== app.ownerOpenId || (app.member && !roleCovers(app.member.role, 'ADMIN'))) return answer(replies.notOwner);
+    // Feishu names a group only when asked; the Groups card shows the name of one written here (setPower), in an open bot's alone.
+    const credentials = app.accessMode === 'AVAILABILITY_SCOPE' ? credentialsOf(app) : null;
+    const unnamed = credentials && (await this.prisma.feishuChatRoute.count({ where: { appId: app.appId, chatId: message.chatId } })) === 0;
+    const chatName = unnamed ? (await this.outbound.chatInfo(credentials, message.chatId))?.name ?? null : null;
+    const outcome = await withTransactionRetry(this.prisma, (tx) => this.setPower(tx, app, actor, message, sentAt, on, chatName), loggedRetry(this.logger, 'feishuGroup.power'));
+    this.logger.log(`feishu app ${app.appId}: ${on ? '/on' : '/off'} sent in a group by its owner (${outcome})`);
+    if (outcome === 'OVERTAKEN') return;
+    if (outcome === 'NOT_CONNECTED') return answer(feishuGroupReplies(locale).notConnected(bot));
+    if (outcome === 'FOLLOWED') return answer(replies.followed);
+    if (on) return answer(replies.on);
+    const stopped = await this.sessions.stopWork(app.ownerId, await this.sessionsToStop(app, message.chatId));
+    return answer(stopped ? replies.off(bot) : replies.offUnfinished(bot));
+  }
+
+  /**
+   * The switch itself, under the route's lock. Feishu's events are handled in no fixed order, and one that failed later than those
+   * after it, so each command leaves an activity row under an id derived from its message with when it was sent: one that was
+   * sent before another already carried out changes nothing, and one handled again neither.
+   */
+  private async setPower(
+    tx: Prisma.TransactionClient, app: FeishuOwnerApp & { accessMode: string }, actor: FeishuActor, message: Omit<FeishuGroupMention, 'files'>, sentAt: number, on: boolean, chatName: string | null,
+  ): Promise<'DONE' | 'OVERTAKEN' | 'NOT_CONNECTED' | 'FOLLOWED'> {
+    const { appId, ownerId } = app;
+    const { chatId, messageId, openId } = message;
+    const [route] = await tx.$queryRaw<Array<{ id: string; enabled: boolean; reason: string | null; usable: boolean; sessionId: string | null }>>`
+      SELECT "id", "enabled", "disabled_reason" AS "reason", ("confirmed_at" IS NOT NULL OR "source" = 'OPEN_ACCESS') AS "usable", "session_id" AS "sessionId"
+      FROM "feishu_chat_route" WHERE "app_id" = ${appId} AND "chat_id" = ${chatId} AND "owner_id" = ${ownerId}::uuid FOR UPDATE`;
+    const idOf = (sent: string) => feishuDerivedUuid('feishu-group-power', appId, sent);
+    if (await tx.activity.count({ where: { id: idOf(messageId) } })) return route?.enabled === on ? 'DONE' : 'OVERTAKEN';
+    const later = await tx.$queryRaw<Array<{ messageId: string }>>`
+      SELECT "payload" #>> '{event,message,message_id}' AS "messageId" FROM "feishu_inbound_event"
+      WHERE "app_id" = ${appId} AND "event_type" = 'im.message.receive_v1' AND "payload" #>> '{event,message,chat_id}' = ${chatId}
+        AND "payload" #>> '{event,message,content}' ~* '/(on|off)' AND ("payload" #>> '{header,create_time}')::numeric > ${sentAt}`;
+    if (later.length > 0 && (await tx.activity.count({ where: { id: { in: later.map((sent) => idOf(sent.messageId)) } } })) > 0) return 'OVERTAKEN';
+
+    if (!route?.usable) {
+      const open = !app.member && app.accessMode === 'AVAILABILITY_SCOPE'
+        && (await tx.feishuApp.count({ where: { appId, ownerId, openWorkspace: { is: { ownerId, deletedAt: null } } } })) > 0;
+      if (!open) return 'NOT_CONNECTED';
+      // A `connect` that was not confirmed keeps its ticket, and confirming it is the owner's to do.
+      const off = { source: 'OPEN_ACCESS', enabled: false, disabledReason: 'OWNER' };
+      if (!on) await tx.feishuChatRoute.upsert({ where: { appId_chatId: { appId, chatId } }, create: { ownerId, appId, chatId, chatName, ...off }, update: off });
+    } else if (!on) {
+      if (route.enabled) await tx.feishuChatRoute.update({ where: { id: route.id }, data: { enabled: false, disabledReason: 'OWNER' } });
+    } else if (!route.enabled) {
+      if (route.reason === 'BOT_REMOVED') return 'NOT_CONNECTED';
+      // Another group may have been switched to its session while it was off.
+      if (route.sessionId !== null && (await tx.feishuChatRoute.count({ where: { appId, ownerId, sessionId: route.sessionId, enabled: true } })) > 0) return 'FOLLOWED';
+      await tx.feishuChatRoute.update({ where: { id: route.id }, data: { enabled: true, disabledReason: null } });
+    }
+    await tx.activity.create({
+      data: { id: idOf(messageId), actorId: actor.actorId, type: on ? 'feishu.group.on' : 'feishu.group.off', credentialKind: 'FEISHU', payload: { chatId, appId, openId, messageId } },
+    });
+    return 'DONE';
+  }
+
+  /** The sessions the group started, whose topics are not marked as a following group's, and the one it follows. Not one it followed before. */
+  private async sessionsToStop(app: FeishuOwnerApp, chatId: string): Promise<string[]> {
+    const where = { appId: app.appId, ownerId: app.ownerId, chatId };
+    const [started, route] = await Promise.all([
+      this.prisma.feishuThread.findMany({ where: { ...where, isGroup: false }, select: { sessionId: true }, distinct: ['sessionId'] }),
+      this.prisma.feishuChatRoute.findFirst({ where, select: { sessionId: true } }),
+    ]);
+    return [...new Set([...started.map(({ sessionId }) => sessionId), ...(route?.sessionId ? [route.sessionId] : [])])];
+  }
+
+  /** The group is off. Locked against `/off`, which so finds what the caller's transaction writes, or is found by it. */
+  private async switchedOff(db: Pick<Prisma.TransactionClient, '$queryRaw'>, app: FeishuOwnerApp, chatId: string): Promise<boolean> {
+    const [route] = await db.$queryRaw<Array<{ enabled: boolean }>>`
+      SELECT "enabled" FROM "feishu_chat_route" WHERE "app_id" = ${app.appId} AND "chat_id" = ${chatId} AND "owner_id" = ${app.ownerId}::uuid FOR SHARE`;
+    return route?.enabled === false;
+  }
+
+  /**
    * Who the turn is from when it is not the account owner (§8.2, sender attribution): a group member, by open_id and
    * the name Feishu gives for them. The bot's owner speaking in a group is the owner, and is no outside sender. The
    * name is read each handling, and a replay's turn keeps the one it was written with.
@@ -241,6 +345,12 @@ export class FeishuGroupService {
       }
     }
     const opened = session;
+    // Switched off while it was being made: `/off` may have looked for what to stop before it was there.
+    if (await this.switchedOff(this.prisma, app, message.chatId)) {
+      await this.sessions.stopWork(route.ownerId, [opened.id]);
+      await this.reply(app, message.messageId, 'switched-off', feishuGroupReplies(locale).switchedOff, true);
+      return;
+    }
     await withTransactionRetry(this.prisma, async (tx) => {
       if ((open ? await openSlotStarted(tx, slot) : await this.openReserved(tx, app, message.chatId, message.messageId, opened.id))
         || await this.registerTopic(tx, app, route, message.chatId, message.messageId, opened.id)) {
@@ -316,6 +426,7 @@ export class FeishuGroupService {
         ...(sender ? { externalSender: sender } : { sentById: actor.actorId }),
         // Written with the turn, so a replay of this clientTurnId records nothing again.
         onTurnWritten: async (tx, turn) => {
+          if (await this.switchedOff(tx, app, message.chatId)) throw new GroupSwitchedOff();
           await this.registerTopic(tx, app, route, message.chatId, root, sessionId);
           await this.recordActivity(tx, actor, 'feishu.group.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
         },
@@ -328,6 +439,11 @@ export class FeishuGroupService {
         await this.sessions.resume(route.ownerId, sessionId, turn, opts);
       }
     } catch (error) {
+      if (error instanceof GroupSwitchedOff) {
+        await this.attachments.discard(app, message, sessionId);
+        await this.reply(app, message.messageId, 'switched-off', feishuGroupReplies(locale).switchedOff, inTopic);
+        return;
+      }
       if (!(error instanceof HttpException)) throw error;
       await this.attachments.discard(app, message, sessionId);
       this.logger.log(`feishu app ${app.appId}: a group message was not sent to session ${sessionId} (${error.getStatus()})`);

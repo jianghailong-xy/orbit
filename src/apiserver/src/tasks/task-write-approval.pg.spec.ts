@@ -7,7 +7,7 @@
  *
  * The policy is stated by caller, not by door (`docs/orbit-agent-contract.md` §2.4, §4.2): a
  * request that names an acting session is an agent writing on somebody's behalf, and creating a
- * task, creating a batch (including one that starts work at once) and restructuring a list's DAG
+ * task and creating a batch (including one that starts work at once)
  * each require the answered confirmation card the MCP tools and the in-session CLI raise. A request
  * that names no session — the owner's terminal, headless automation, a personal access token — is
  * the owner's own door and is left as it was.
@@ -226,33 +226,19 @@ test('a session write is the write its card approved', { skip: !URL, concurrency
   });
 
   // ── 3 ────────────────────────────────────────────────────────────────────────────────────────
-  await t.test('a DAG restructure is protected the same way, whichever door applies it', async () => {
+  // A restructure of a list's DAG took a card too. Lists are gone (common/task-lists-removed.ts): the door is shut to
+  // everybody, a card for it or not.
+  await t.test('a DAG restructure is refused, its answered card or not, and writes no edge', async () => {
     const sessionId = await sessionOf('a DAG session');
     const listId = await listOf('a list');
     const dependent = await taskOf('a listed task', { listId });
-    const prerequisite = await taskOf('a prerequisite');
-    const ops = [{ op: 'add', taskId: b62(dependent), dependsOnTaskId: b62(prerequisite) }];
-
-    refused(await dagApply(sessionId, listId, ops), 'an unapproved restructure');
-    assert.equal(await db.taskDependency.count({ where: { taskId: dependent } }), 0, 'no edge was written');
-
-    // A card about another list, or about other edges, approved nothing here.
-    const otherList = await listOf('another list');
-    await cardOf(sessionId, 'orbit_dag_change', { listId: b62(otherList), ops, preview: {} });
-    await cardOf(sessionId, 'orbit_dag_change', {
-      listId: b62(listId),
-      ops: [{ op: 'add', taskId: b62(dependent), dependsOnTaskId: b62(await taskOf('another prerequisite')) }],
-      preview: {},
-    });
-    refused(await dagApply(sessionId, listId, ops), 'a card about something else');
-
+    const ops = [{ op: 'add', taskId: b62(dependent), dependsOnTaskId: b62(await taskOf('a prerequisite')) }];
     await cardOf(sessionId, 'orbit_dag_change', { listId: b62(listId), ops, preview: { effectiveCount: 1 } });
-    ok(await dagApply(sessionId, listId, ops), 'the DAG card');
-    assert.equal(await db.taskDependency.count({ where: { taskId: dependent, dependsOnTaskId: prerequisite } }), 1);
-
-    // The same restructure over the same card is a retry, not a second question — and it settles.
-    ok(await dagApply(sessionId, listId, ops), 'the same restructure again');
-    assert.equal(await db.taskDependency.count({ where: { taskId: dependent } }), 1);
+    for (const asking of [sessionId, undefined]) {
+      const reply = await dagApply(asking, listId, ops);
+      assert.deepEqual([reply.status, reply.json?.code], [410, 'TASK_LISTS_REMOVED'], reply.text.slice(0, 400));
+    }
+    assert.equal(await db.taskDependency.count({ where: { taskId: dependent } }), 0, 'no edge was written');
   });
 
   // ── 4 ────────────────────────────────────────────────────────────────────────────────────────
@@ -283,10 +269,6 @@ test('a session write is the write its card approved', { skip: !URL, concurrency
   // taken off (or naming a session that cannot be acting), must not reach a write. `ORBIT_SESSION_ID`
   // is attribution, not authentication, so "no session" may be an agent that shed it.
   await t.test('the machine credential cannot write card-free: no session, a forged id, an ended session', async () => {
-    const listId = await listOf('a machine-credential list');
-    const dependent = await taskOf('a machine-credential node', { listId });
-    const prerequisite = await taskOf('a machine-credential prerequisite');
-    const ops = [{ op: 'add', taskId: b62(dependent), dependsOnTaskId: b62(prerequisite) }];
     const startAt = new Date(Date.now() + 60_000).toISOString();
     const items = [taskBody('a startNow item the credential tried to file', { runAt: startAt, autoRunWhenReady: true })];
     const cardsBefore = await cardsFiled();
@@ -294,14 +276,12 @@ test('a session write is the write its card approved', { skip: !URL, concurrency
 
     refusedForSession(await create(undefined, taskBody('a create with no session')), 'a create with no session');
     refusedForSession(await batch(undefined, items), 'a startNow batch with no session');
-    refusedForSession(await dagApply(undefined, listId, ops), 'a DAG apply with no session');
 
     // A uuid that names no session at all, and one whose conversation has ended, are the same
     // answer: there is no acting agent behind them.
     const forged = randomUUID();
     refusedForSession(await create(forged, taskBody('a create under a forged session')), 'a create under a forged session');
     refusedForSession(await batch(forged, items), 'a startNow batch under a forged session');
-    refusedForSession(await dagApply(forged, listId, ops), 'a DAG apply under a forged session');
 
     const ended = await sessionOf('an ended session');
     await db.session.update({ where: { id: ended }, data: { turnState: null, finishedAt: new Date(), completedAt: new Date() } });
@@ -312,7 +292,7 @@ test('a session write is the write its card approved', { skip: !URL, concurrency
     await cardOf(ended, 'orbit_task_batch', { tasks: endedBatch, preview: {} });
     refusedForSession(await batch(ended, endedBatch), 'a startNow batch under an ended session, even with a card');
 
-    // Nothing was written and nothing was started: no task, no edge, and no session for the
+    // Nothing was written and nothing was started: no task, and no session for the
     // startNow rows that were never created.
     for (const title of [
       'a create with no session', 'a startNow item the credential tried to file',
@@ -321,7 +301,6 @@ test('a session write is the write its card approved', { skip: !URL, concurrency
     ]) {
       assert.equal(await rows(title), 0, title);
     }
-    assert.equal(await db.taskDependency.count({ where: { taskId: dependent } }), 0, 'no edge');
     // A row that was never written cannot have been started: this session count is the fixture's
     // own plus the one `sessionOf` made after the snapshot, and nothing else.
     assert.equal(await db.session.count({ where: { ownerId } }), sessionsBefore + 1, 'no run was started for the refused rows');

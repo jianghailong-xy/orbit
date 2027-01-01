@@ -92,8 +92,8 @@ struct ConsoleView: View {
         // navigation chrome; 260 keeps it a capsule in wide columns instead of turning the
         // navigation bar into another content row.
         GeometryReader { geometry in
-            // The account's chip, for a person in several, takes its part of the bar.
-            let chip: CGFloat = appModel.accounts.several && !opensTasksOverPage ? (chipIsMark ? 30 : 72) : 0
+            // The team's chip takes its part of the bar.
+            let chip: CGFloat = appModel.accounts.team != nil && !opensTasksOverPage ? (chipIsMark ? 30 : 72) : 0
             consoleBody(navTitleWidth: min(max(geometry.size.width - 160 - chip, 0), 260))
         }
         #else
@@ -806,7 +806,7 @@ struct ConsoleView: View {
             // `Task ›`, `⋯`) strictly inside the conversation column so it stays clear of the
             // docked Task right sidebar; iPhone keeps the system navigation bar items here.
             if !opensTasksOverPage {
-                if appModel.accounts.several {
+                if appModel.accounts.team != nil {
                     ToolbarItem(placement: .topBarTrailing) { PageAccountChip(maxWidth: 92, markOnly: chipIsMark) }
                 }
                 // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
@@ -1406,7 +1406,8 @@ private final class TranscriptRowsMemo {
         let replacedAcceptedID: String?
     }
 
-    typealias Value = (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run])
+    typealias Value = (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run],
+                       records: [DecisionRecords.Run])
     private var last: (key: Key, value: Value)?
     private(set) var revision = 0
 
@@ -1749,7 +1750,7 @@ struct TranscriptView: View {
                 // prove `viewsPerElement == 1` for `ForEach(rows)` instead of scanning `DynamicViewList`
                 // per row during macOS `OutlineListCoordinator` diffs.
                 ZStack(alignment: .leading) {
-                    transcriptRow(row, folds: folded.folds)
+                    transcriptRow(row, folds: folded.folds, records: folded.records)
                 }
                     .modifier(AnchorRow(rowID: row.id, enabled: row.tracksViewport,
                                         ruler: ruler, recompute: recomputeStuck))
@@ -1975,10 +1976,12 @@ struct TranscriptView: View {
             #if os(iOS)
             transcriptScroll.halt()
             #endif
+            // A decision drawn inside a run's one card has no row of its own: its run's row is the one.
+            let rowID = foldedRows.records.first { $0.memberIDs.contains(request.rowID) }?.headID ?? request.rowID
             let sessionID = console.sessionID
             DispatchQueue.main.async {
-                landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .center, at: Date())
-                holdScroll(to: request.rowID, anchor: .center)
+                landing = TranscriptLanding(rowID: rowID, sessionID: sessionID, place: .center, at: Date())
+                holdScroll(to: rowID, anchor: .center)
             }
         }
         // A conversation opened from a project row that says it is waiting on you (owner
@@ -2205,7 +2208,7 @@ struct TranscriptView: View {
     /// The rows drawn, and the settled-items folds among them by their first card's row id.
     /// Settled exception cards directly above an open one fold into one row on a phone (board
     /// owner-card-ios-text, D1 = A): `settledFoldRow` draws it in the first one's place.
-    private var foldedRows: (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run]) {
+    private var foldedRows: TranscriptRowsMemo.Value {
         let key = TranscriptRowsMemo.Key(
             consoleID: ObjectIdentifier(console),
             stateRevision: console.stateRevision,
@@ -2231,14 +2234,16 @@ struct TranscriptView: View {
             undeliveredRetry: console.undeliveredRetryBubble,
             replacedAcceptedID: console.undeliveredPlaceholderID)
         return rowsMemo.value(for: key) {
-            let built = builtRows
+            let whole = builtRows
             #if os(iOS)
+            let records = DecisionRecords.runs(whole)
+            let built = DecisionRecords.fold(whole, runs: records)
             let runs = SettledExceptionFold.runs(built) { console.settledFoldStanding($0) }
-            guard !runs.isEmpty else { return (built, [:]) }
+            guard !runs.isEmpty else { return (built, [:], records) }
             return (SettledExceptionFold.fold(built, runs: runs, expanded: settledFoldsOpen),
-                    Dictionary(uniqueKeysWithValues: runs.map { ($0.headID, $0) }))
+                    Dictionary(uniqueKeysWithValues: runs.map { ($0.headID, $0) }), records)
             #else
-            return (built, [:])
+            return (whole, [:], [])
             #endif
         }
     }
@@ -2392,7 +2397,8 @@ struct TranscriptView: View {
 
     @ViewBuilder
     private func transcriptRow(_ row: TranscriptRow,
-                               folds: [String: SettledExceptionFold.Run] = [:]) -> some View {
+                               folds: [String: SettledExceptionFold.Run] = [:],
+                               records: [DecisionRecords.Run] = []) -> some View {
         switch row {
         case .chatBadge(let badge):
             SessionChatBadgeView(badge: badge).frame(maxWidth: .infinity, alignment: .leading)
@@ -2482,6 +2488,8 @@ struct TranscriptView: View {
             #if os(iOS)
             if let run = folds[card.id] {
                 settledFoldRow(run, card: card).orbitCardWidth()
+            } else if let run = records.first(where: { $0.headID == card.id }) {
+                DecisionRecordsCard(decided: run.decided).orbitCardWidth()
             } else {
                 DeliveredDecisionCardView(console: console, card: card).orbitCardWidth()
             }

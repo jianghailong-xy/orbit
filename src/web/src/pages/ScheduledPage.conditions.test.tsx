@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONDITION_KEEPS_AWAKE_LINE } from '@orbit/shared';
+import { enterAccount, setAccounts } from '../lib/accounts';
+import { acme, OWN } from '../test/teamAccount';
 import {
   CEPH_RUN,
   COMMAND_WIDEN_CARD,
@@ -118,6 +120,8 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   host?.remove();
+  setAccounts(null);
+  enterAccount(null);
   vi.useRealTimers();
 });
 
@@ -290,6 +294,14 @@ describe('Waiting on you: the can\'t-read card and the 30-day question (board â‘
     expect(buttons.map((b) => b.textContent)).toEqual(['Pause', 'Look into it']);
     await click(buttons[1]!);
     expect(text(host.querySelector('[data-where]'))).toBe(`/scheduled?id=${IDS.mon}`);
+  });
+
+  it.each([['MEMBER', true], ['ADMIN', true], ['OWNER', true], ['VIEWER', false]] as const)("offers a %s of the team Pause on the can't-read card: %s", async (role, offered) => {
+    setAccounts([OWN, acme(role)]);
+    enterAccount(acme(role));
+    await mount(<OwnerRequestCard request={MON_CANT_READ_ITEM as never} now={Date.parse(CONDITION_NOW)} />);
+    expect(text(host.querySelector('.owner-request-title'))).toBe("Can't read: Root disk below 5%");
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual([...(offered ? ['Pause'] : []), 'Look into it']);
   });
 
   it('pauses the schedule and settles the item on Pause', async () => {

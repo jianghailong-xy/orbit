@@ -193,6 +193,12 @@ its text. A group has no current session: an unquoted mention always starts one.
   of group: one that starts sessions, or one that follows a session (§5.2). So does `help`, but under a quote or with a picture it goes to
   the session. Whole message only, in any case. It starts nothing. Anyone else, and a group not connected or switched off, reads the line
   they read for any other message.
+- **`@bot /off` and `@bot /on`** (added 2027-01-01 at a user's request), from the owner alone, for that group alone. `/off` switches the group
+  off as Settings does, then stops what it has running: a turn is interrupted with its background work, a queued session is cancelled, an
+  armed retry is dropped. That covers the sessions the group started and the one it follows (§5.2), not one it followed before. None is
+  deleted: each goes on with the next message it is sent. In a group not open yet, `/off` keeps the first mention from opening it. `/on`
+  brings the group back with the settings it had, unless its owner removed it, or another group follows its session by now. If something
+  could not be stopped, the group is told to send `/off` again. In the direct chat both are answered with where they work.
 - **What the group reads.** That a session started, each finished turn's last words under the session's title, with no link, at most
   15,000 bytes, and one line when something is refused. Of a failed turn, only that it failed and a link to the session, which opens for
   those who may see it: not the reason, the key or the bill. None of the bot's own words names Orbit. Approvals and questions go to the owner alone, when their alerts

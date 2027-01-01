@@ -125,7 +125,7 @@ class SessionFailureCopyParityTest {
                 runner.contains("\"${error.substringBefore(": ")}: %w\""))
             val code = row.text("code")
             assertTrue("a Codex start-up message is a HARNESS failure or unclassified, never another class: $code",
-                code == null || code == "ENGINE_START_TIMEOUT")
+                code in setOf(null, "ENGINE_START_TIMEOUT", "ENGINE_EXITED", "ENGINE_START_FAILED"))
         }
     }
 

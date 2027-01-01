@@ -135,17 +135,16 @@ private fun Answer(answer: AssistantAnswer, links: AssistantLinks) {
         MarkdownText(answer.body, open = open)
         if (answer.sources.isNotEmpty()) {
             val name = l10n.t(Common.helpAskSourcesAria)
-            val shape = RoundedCornerShape(12.dp)
+            val shape = RoundedCornerShape(8.dp)
             Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, assistantTones().line, shape).semantics { contentDescription = name }) {
                 answer.sources.forEach { source ->
                     val label = l10n.t(Common.helpAskSourceTitled, mapOf("n" to source.n, "title" to source.title))
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { links.path(source.path) }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp)
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { links.path(source.path) }.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 4.dp)
                         .semantics(mergeDescendants = true) { contentDescription = label }.testTag("assistant-source"),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("${source.n}", Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                        Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Icon(painterResource(R.drawable.ic_arrow_up_right), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${source.n}", Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp),
+                            fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        Text(source.title, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

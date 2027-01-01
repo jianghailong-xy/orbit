@@ -12,6 +12,7 @@ import {
   isAuthErrorText,
   isConnectionFailureText,
   type RecordedFailureCode,
+  RunFailureKind,
   UNCLASSIFIED_FAILURE,
 } from '@orbit/shared';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
@@ -1023,9 +1024,12 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               onlyIfNotCancelling: true,
               taskFailure: 'REAPED_API_ERROR',
               // Nothing is in flight: the turn the error answered is the latest, and it fails with the reply as its error.
-              // An older runner's backstop read from the reply's words, which no code names: recorded unclassified, and
-              // read by the exact sentence it is written with (sessionFailureReason).
+              // An older runner's backstop read from the reply's words, which no code names: recorded unclassified, with
+              // the kind the words settle, which the failure's class is read from (sessionFailureReason).
               carryingTurn: { outcome: 'FAILED', orLatest: true, failureCode: UNCLASSIFIED_FAILURE },
+              failureKind: isAuthErrorText(text)
+                ? RunFailureKind.CREDENTIAL_REFUSED
+                : isConnectionFailureText(text) ? RunFailureKind.TRANSPORT : undefined,
             });
             continue;
           }
@@ -1364,6 +1368,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       carryingTurn?:
         | { outcome: 'FAILED'; orLatest: boolean; failureCode: RecordedFailureCode }
         | { outcome: 'CANCELLED'; orLatest: boolean };
+      /** What the failure was, where the words the decision read settle it. */
+      failureKind?: RunFailureKind;
       /**
        * The failure is Orbit's own and the server is what ended the run (a HARNESS code on `carryingTurn`): it is re-sent
        * once, 30 seconds later, when no engine event is under the turn it cut off (sessions/harness-retry.ts). The
@@ -1488,6 +1494,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           ...(carrying ? { lastTurnOutcome: carrying.outcome } : {}),
           // And the code a failure was recorded with, beside it (migration 2324).
           ...(carrying?.outcome === 'FAILED' ? { failureCode: carrying.failureCode } : {}),
+          ...(opts.failureKind ? { failureKind: opts.failureKind } : {}),
           cancelRequestedAt: new Date(),
           // Every status this writes is terminal, so the run this reaps stops being live here and
           // what it had running goes with it (CLEARED_RUNNING_WORK). A runner that is merely

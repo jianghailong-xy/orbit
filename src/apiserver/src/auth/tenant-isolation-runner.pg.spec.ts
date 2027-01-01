@@ -72,6 +72,7 @@ import {
   WRITE_TRAP,
   answerOf,
   censusFixtures,
+  listsRemoved,
   methodOf,
   pathOf,
   runnerTokenOf,
@@ -431,7 +432,8 @@ test('tenant isolation: past the runner gate and through the share links, anothe
     // Not due again until it expires: the evaluator's own clock writes nothing while the census runs.
     await sql.query(`UPDATE "watch" SET "next_evaluate_at" = "expires_at" WHERE "id" = $1`, [watchId]);
     const slugOf = async (id: string) => (await db.modelProvider.findUniqueOrThrow({ where: { id }, select: { slug: true } })).slug;
-    const listTaskId = await task('listed task', { listId: of.listId });
+    const listTaskId = await task('listed task');
+    await db.task.update({ where: { id: listTaskId }, data: { listId: of.listId } });
     const verifiedTaskId = await task('verified task', { projectId: of.projectId });
     const verifierTaskId = await task('verifier task', {
       projectId: of.projectId, verifiesTaskId: verifiedTaskId, completionCriterion: 'VERIFICATION',
@@ -828,6 +830,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
   // names nothing, asked first: a request every id is refused alike reaches no object, so it would
   // prove nothing about B's.
   const answeredByTheRoute = (reply: Reply, nothing: Reply) => {
+    if (listsRemoved(reply)) return assert.ok(listsRemoved(nothing), nothing.text.slice(0, 600));
     assert.ok(![401, 403, 404].includes(reply.status), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
     assert.notEqual(answerOf(reply), answerOf(nothing), `answered as an id that names nothing: ${reply.text.slice(0, 600)}`);
   };
@@ -847,6 +850,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
     'POST /runner/task-lists/:id/dag-apply',
   ]);
   const answeredByThePolicy = (route: string, reply: Reply, nothing: Reply) => {
+    if (listsRemoved(reply)) return assert.ok(listsRemoved(nothing), nothing.text.slice(0, 600));
     assert.equal(reply.status, 403, `${route} answered ${reply.status}: ${reply.text.slice(0, 600)}`);
     assert.equal(reply.json?.code, 'TASK_WRITE_NEEDS_OWNER_CARD', `${route}: ${reply.text.slice(0, 600)}`);
     // The same code for an id that names nothing: the refusal turns on the caller's credential, not
@@ -904,7 +908,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
   }
 
   // ── (3) O's private work, to the rest of the team's agents and machines ──────────────────────
-  const refused = (reply: Reply) => reply.status === 403 || reply.status === 404;
+  const refused = (reply: Reply) => reply.status === 403 || reply.status === 404 || listsRemoved(reply);
   /** Whether an answer says a word of the private set. A search gives back what it was asked for. */
   const tells = (reply: Reply) => reply.text.replace(`"q":"${PRIVATE_WORD}"`, '').includes(PRIVATE_WORD);
   type Ask = readonly [what: string, ask: () => Promise<Reply>];

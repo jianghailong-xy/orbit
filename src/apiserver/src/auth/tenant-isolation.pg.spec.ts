@@ -79,14 +79,14 @@ import {
 } from './tenant-isolation-cases';
 import { TEAM_ROLE_REQUIRED } from './team-role';
 import { TEAM_ROLE_CASES, VIEWER_POST_READS, VIEWER_WRITES } from './team-role-cases';
-import { WRITE_TRAP, answerOf, censusFixtures, headersOf, methodOf, pathOf, switchedOn, takeSingletonSweeps, upload, type CensusAccount } from './tenant-isolation-fixtures';
+import { WRITE_TRAP, answerOf, censusFixtures, headersOf, listsRemoved, methodOf, pathOf, switchedOn, takeSingletonSweeps, upload, type CensusAccount } from './tenant-isolation-fixtures';
 import { reachesHidden } from './work-places';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 const PROVIDER_SECRET_KEY = `tenant-isolation-${RUN}`;
 
-const refused = (status: number) => status === 403 || status === 404;
+const refused = (reply: Reply) => reply.status === 403 || reply.status === 404 || listsRemoved(reply);
 
 test('tenant isolation: every route that names something by path refuses another account its objects, and writes nothing', {
   skip: !URL, concurrency: 1, timeout: 1_800_000,
@@ -213,7 +213,7 @@ test('tenant isolation: every route that names something by path refuses another
     await t.test(`${route}: B on A's is answered 404 or 403 and writes nothing`, async () => {
       const { reply, written } = await fromB(route, kase.request(a, b));
       assert.deepEqual(
-        { answered: refused(reply.status) ? '404 or 403' : reply.status, written: shown(written) },
+        { answered: refused(reply) ? '404 or 403' : reply.status, written: shown(written) },
         { answered: '404 or 403', written: [] },
         reply.text.slice(0, 600),
       );
@@ -302,22 +302,23 @@ test('tenant isolation: every route that names something by path refuses another
   await t.test('B naming the team is answered 404 on every route behind JwtAuthGuard, and writes nothing', async (st) => {
     const routes = [...new Set((await jwtRoutes()).map((r) => r.route))];
     assert.ok(routes.length > 250 && cases.every(([route]) => routes.includes(route)), `read ${routes.length} routes`);
-    const requests = routes.map((route): [string, TenantRequest] => {
+    // The index of lists is answered, empty, before anybody is asked who they are.
+    const requests = routes.filter((route) => route !== 'GET /task-lists').map((route): [string, TenantRequest] => {
       const kase = TENANT_ISOLATION_CASES[route as keyof typeof TENANT_ISOLATION_CASES] as TenantCase | undefined;
       return [route, kase?.request(teams, teams) ?? { params: Object.fromEntries(paramsOf(route).map((param) => [param, randomUUID()])) }];
     });
-    assert.deepEqual(await sweep(requests, bNamingTeam, (reply) => reply.status !== 404), { faults: [], written: [] });
+    assert.deepEqual(await sweep(requests, bNamingTeam, (reply) => reply.status !== 404 && !listsRemoved(reply)), { faults: [], written: [] });
     st.diagnostic(`${routes.length} routes, ${cases.length} of them on the team's own objects`);
   });
 
   // ── (4) the team is one more account to its own members ─────────────────────────────────────
   await t.test("N acting in the team is answered 404 or 403 on A's objects, and writes nothing", async () => {
     const requests = cases.map(([route, kase]): [string, TenantRequest] => [route, kase.request(a, teams)]);
-    assert.deepEqual(await sweep(requests, { ...userN, accountId: teamId }, (reply) => !refused(reply.status)), { faults: [], written: [] });
+    assert.deepEqual(await sweep(requests, { ...userN, accountId: teamId }, (reply) => !refused(reply)), { faults: [], written: [] });
   });
   await t.test("N acting in their own account is answered 404 or 403 on the team's objects, and writes nothing", async () => {
     const requests = cases.map(([route, kase]): [string, TenantRequest] => [route, kase.request(teams, n)]);
-    assert.deepEqual(await sweep(requests, userN, (reply) => !refused(reply.status)), { faults: [], written: [] });
+    assert.deepEqual(await sweep(requests, userN, (reply) => !refused(reply)), { faults: [], written: [] });
   });
 
   // ── (4b) a VIEWER of the team, on the team's own objects ────────────────────────────────────
@@ -331,7 +332,7 @@ test('tenant isolation: every route that names something by path refuses another
   await t.test('V is refused, 403 TEAM_ROLE_REQUIRED, on every route that writes and is not theirs, and nothing is written', async (st) => {
     assert.ok(refusedToAViewer.length > 300, `${refusedToAViewer.length} routes`);
     assert.deepEqual(
-      await sweep(refusedToAViewer.map(onTheTeams), vInTeam, (reply) => reply.status !== 403 || reply.json?.code !== TEAM_ROLE_REQUIRED),
+      await sweep(refusedToAViewer.map(onTheTeams), vInTeam, (reply) => !listsRemoved(reply) && (reply.status !== 403 || reply.json?.code !== TEAM_ROLE_REQUIRED)),
       { faults: [], written: [] },
     );
     st.diagnostic(`${refusedToAViewer.length} routes, ${refusedToAViewer.filter((route) => route in TENANT_ISOLATION_CASES).length} of them on the team's own objects`);
@@ -412,7 +413,7 @@ test('tenant isolation: every route that names something by path refuses another
   for (const [name, who] of others) {
     await t.test(`${name} is answered 404 or 403 to every request that names O's private work or a row under it, and writes nothing`, async (st) => {
       const asked = who === mInTeam ? naming.filter((each) => !forAdmins(each)) : naming;
-      assert.deepEqual(await sweep(asked, who, (reply) => !refused(reply.status)), { faults: [], written: [] });
+      assert.deepEqual(await sweep(asked, who, (reply) => !refused(reply)), { faults: [], written: [] });
       st.diagnostic(`${asked.length} requests to ${new Set(asked.map(([route]) => route)).size} routes`);
     });
   }

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { stampThemeBootVersion } from './scripts/themeBootVersion.ts';
 
 // The repo version (the one `chore: bump to X` moves), not this package's own — src/web/package.json
 // carries a placeholder 0.1.0 that has never tracked a release. Reported on every request as
@@ -66,9 +67,20 @@ function deployedChineseCatalog(): Plugin {
   };
 }
 
+function versionThemeBoot(): Plugin {
+  return {
+    name: 'version-theme-boot',
+    apply: (config, { command }) => command === 'build' && !config.build?.ssr,
+    transformIndexHtml(html) {
+      const source = readFileSync(fileURLToPath(new URL('./public/theme-boot.js', import.meta.url)));
+      return stampThemeBootVersion(html, source);
+    },
+  };
+}
+
 // Dev proxies /api (REST + SSE) to the control plane, so the browser stays same-origin.
 export default defineConfig(({ command }) => ({
-  plugins: [react(), checkLazyChineseCatalog(), deployedChineseCatalog()],
+  plugins: [react(), versionThemeBoot(), checkLazyChineseCatalog(), deployedChineseCatalog()],
   // Public origin in the prerendered homepage's install commands (a page in a browser names its own). Baked in at build time
   // from PUBLIC_ORIGIN (the web image's build arg, sourced from .env); falls back to the
   // local gateway when unset. Build-time so the static image carries no runtime config.

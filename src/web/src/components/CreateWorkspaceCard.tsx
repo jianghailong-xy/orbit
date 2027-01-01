@@ -9,8 +9,11 @@ import { useToast } from '../lib/toast';
 import { useRefreshSessionLists } from '../lib/useControlPlane';
 import { MachineSetupCard, type HistoryChoice } from './MachineSetupCard';
 
-export function CreateWorkspaceCard(props: Pick<ComponentProps<typeof MachineSetupCard>,
-  'runner' | 'runners' | 'managed' | 'preferGithub' | 'onCancel'>) {
+export function CreateWorkspaceCard({
+  onCreated,
+  ...props
+}: Pick<ComponentProps<typeof MachineSetupCard>,
+  'runner' | 'runners' | 'managed' | 'preferGithub' | 'onCancel'> & { onCreated?: (workspaceId: string) => void }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const message = useToast();
@@ -24,7 +27,8 @@ export function CreateWorkspaceCard(props: Pick<ComponentProps<typeof MachineSet
     onSuccess: async (made, { history }) => {
       if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
       await qc.invalidateQueries({ queryKey: ['workspaces'] });
-      navigate(`/workspaces/${encodeId(made.id)}`);
+      if (onCreated) onCreated(made.id);
+      else navigate(`/workspaces/${encodeId(made.id)}`);
     },
   });
 
