@@ -329,7 +329,8 @@ final class SessionRunStartTests: XCTestCase {
         XCTAssertEqual(noRepo.lines, [])
 
         for hold in [QueuedClone.cloning, QueuedDiskLow.reason, "runner_disk_busy", QueuedMemoryLow.reason,
-                     SessionHoldReason.accountPaused.rawValue] {
+                     SessionHoldReason.accountPaused.rawValue,
+                     SessionHoldReason.noTeamKey.rawValue] {
             XCTAssertNil(SessionRunStart.card(
                 error: "runner offline", sourceState: nil, sourceRefusalCode: nil, sourceRefusalDetail: nil,
                 status: .pending, queuedReason: hold), "expected nil while held by \(hold)")

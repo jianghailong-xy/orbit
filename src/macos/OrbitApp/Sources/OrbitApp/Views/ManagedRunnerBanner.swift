@@ -20,6 +20,8 @@ struct ManagedRunnerBanner: View {
     @Environment(\.l10n) private var l10n
     @State private var askingSetup = false
 
+    private var managedRunner: ManagedRunnerModel? { model.managedRunner?.model(for: runnerID) }
+
     /// The kinds that ask for somebody's attention rather than time.
     private var attention: Bool {
         switch display.kind {
@@ -41,26 +43,27 @@ struct ManagedRunnerBanner: View {
                 Text(display.localizedTitle(l10n)).font(.orbitProse.bold())
             }
             Text(display.localizedDetail(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
-            if let error = model.managedRunner?.errorText {
+            if let error = managedRunner?.errorText {
                 Text(error).font(.orbitLabel).foregroundStyle(.red)
             }
-            if display.retry || display.ensure || display.signIn {
+            let signIn = display.signIn && managedRunner?.teamRunnerID == nil
+            if display.retry || display.ensure || signIn {
                 HStack(spacing: 10) {
-                    if display.signIn, let runnerID {
+                    if signIn, let runnerID {
                         Button(ManagedRunnerCopy.signIn(l10n)) { model.route(to: .runner(runnerID)) }
                             .buttonStyle(.bordered)
                     }
                     if display.retry {
-                        Button(ManagedRunnerCopy.retry(l10n)) { Task { await model.managedRunner?.retry() } }
+                        Button(ManagedRunnerCopy.retry(l10n)) { Task { await managedRunner?.retry() } }
                             .buttonStyle(.borderedProminent)
-                            .disabled(model.managedRunner?.acting == true)
+                            .disabled(managedRunner?.acting == true)
                     }
                     if display.ensure {
                         Button(ManagedRunnerCopy.ensure(l10n)) {
                             if confirmsSetup { askingSetup = true } else { ensure() }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.managedRunner?.acting == true)
+                        .disabled(managedRunner?.acting == true)
                     }
                 }
                 .padding(.top, 2)

@@ -451,6 +451,7 @@ object MachineSetup {
         workspaces: List<JsonObject>,
         nowMs: Long = System.currentTimeMillis(),
         managedStatus: ManagedRunner.Status? = null,
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN),
     ): List<NewWorkspaceMachine> {
         if (runners == null) return emptyList()
         val managedId = managedStatus?.runnerId ?: ManagedRunnerIdentity.runnerId
@@ -458,10 +459,10 @@ object MachineSetup {
             val id = runner.text("id") ?: return@mapNotNull null
             NewWorkspaceMachine(
                 id = id,
-                name = RunnerPage.displayName(runner, managedId),
+                name = RunnerPage.displayName(runner, managedId, l10n),
                 online = !RunnerPage.isOffline(runner, nowMs),
                 workspaces = workspaces.count { holds(it, id) },
-                whose = TeamMachines.listLine(runner),
+                whose = TeamMachines.listLine(runner, l10n),
             )
         }
     }

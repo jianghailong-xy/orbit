@@ -134,10 +134,12 @@ struct RunnersListView: View {
             // The managed runner's entry above the machines: for an account with no runner at all,
             // and for an existing account while the server offers it one (`ManagedRunnerLogic.onboarding`,
             // D1). Once mapped it is one machine row instead (D4).
-            let managed = runners.loadState.hasLoaded
+            // Beside the Team Cloud Machine it is a row of its own, under the machines (board 14).
+            let managed = runners.loadState.hasLoaded && TeamMachines.shared(runners.runners) == nil
                 ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners.runners.count,
                                                 status: model.managedRunner?.status, teamRole: model.accounts.team?.role)
                 : nil
+            let shared = TeamMachines.shared(runners.runners)
             let seatsTaken = TeamMachines.seatsTaken(model.managedRunner?.status, role: model.accounts.team?.role)
             // Runners' stack projection — the record on top — and only where there is a detail
             // column to select into.
@@ -166,15 +168,20 @@ struct RunnersListView: View {
                     let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
                     let order = RunnerPageFormat.managedFirst(runners.runners, managedRunnerID: managedID)
                     let pinned = order.first.flatMap { RunnerPageFormat.isOwnManaged($0, managedRunnerID: managedID) ? $0 : nil }
-                    let movable = pinned == nil ? order : Array(order.dropFirst())
+                    let movable = order.filter { !RunnerPageFormat.leads($0, managedRunnerID: managedID) }
                     Section {
                         if let pinned {
-                            row(pinned, isManaged: true, separates: !movable.isEmpty)
+                            row(pinned, isManaged: true, separates: shared != nil || !movable.isEmpty)
                                 .listRowSeparator(.hidden, edges: .bottom)
                         }
+                        if let shared {
+                            row(shared, isManaged: true)
+                                .listRowSeparator(pinned != nil ? .hidden : .automatic, edges: .top)
+                        }
+                        if model.teamMachineNeedsKey { TeamMachineAddKeyRow() }
                         ForEach(movable) { r in
                             row(r, isManaged: r.assignedTo != nil)
-                                .listRowSeparator(pinned != nil && r.id == movable.first?.id ? .hidden : .automatic,
+                                .listRowSeparator(pinned != nil && shared == nil && r.id == movable.first?.id ? .hidden : .automatic,
                                                   edges: .top)
                                 // Another member's Cloud Machine, or nobody's: the server removes none.
                                 .deleteDisabled(r.assignedTo != nil)
@@ -189,6 +196,9 @@ struct RunnersListView: View {
                                             trailing: MachinesAndModels.machinesCount(runners.runners, l10n: l10n))
                     } footer: {
                         Text(MachinesAndModels.machinesDetail(l10n))
+                    }
+                    if model.offersOwnMachine {
+                        Section { TeamMachineSetUpRow(onEnsured: openManagedRunner) }
                     }
                     if model.accounts.manages { RunnerAddSection { addingRunner = true } }
                 }
@@ -245,10 +255,10 @@ struct RunnersListView: View {
         let row = VStack(spacing: 6) {
             RunnerRow(runner: r, workspaces: model.runners?.agents(forRunner: r.id) ?? [],
                       latestVersion: model.runners?.latestVersion,
-                      managed: ManagedRunnerLogic.row(runnerID: r.id, status: model.managedRunner?.status, l10n: l10n),
+                      managed: ManagedRunnerLogic.row(runnerID: r.id, status: model.managedRunner?.status(for: r.id), l10n: l10n),
                       isManaged: isManaged,
-                      updateAvailable: ManagedRunnerLogic.row(runnerID: r.id, status: model.managedRunner?.status) != nil
-                          && ManagedRunnerUpdateLogic.showsDot(model.managedRunner?.status),
+                      updateAvailable: ManagedRunnerLogic.row(runnerID: r.id, status: model.managedRunner?.status(for: r.id)) != nil
+                          && ManagedRunnerUpdateLogic.showsDot(model.managedRunner?.status(for: r.id)),
                       disclosure: rowNavigation == .push)
             if separates { Divider() }
         }
@@ -345,7 +355,7 @@ struct RunnersListView: View {
     /// (Preparing, Asleep…) is shown instead, on its row.
     private func isManagedOffline(_ item: MachinesAndModels.Attention) -> Bool {
         guard case .offline(let runnerID) = item.kind else { return false }
-        return ManagedRunnerLogic.row(runnerID: runnerID, status: model.managedRunner?.status) != nil
+        return ManagedRunnerLogic.row(runnerID: runnerID, status: model.managedRunner?.status(for: runnerID)) != nil
     }
 
     /// A line of Needs you, opened: the machine's record, the pool's page.
@@ -592,7 +602,7 @@ struct RunnerRow: View {
                                 .foregroundStyle(Color.secondary)
                         }
                     }
-                    if let assigned = TeamMachines.listLine(runner) {
+                    if let assigned = TeamMachines.listLine(runner, l10n: l10n) {
                         Text(assigned)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
@@ -613,7 +623,7 @@ struct RunnerRow: View {
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
                             .lineLimit(2)
-                    } else {
+                    } else if runner.teamShared != true {
                         Text(MachinesAndModels.machineLine(runner, now: now, l10n: l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
@@ -801,29 +811,37 @@ struct RunnerDetailContent: View {
             .filter { !(managed != nil && $0.kind == .offline) }
         Form {
             head(now: now)
-            sharedSection
-            assignedSection
-            if let managedDisplay, managedDisplay.kind != .available {
+            if teamShared {
+                TeamMachineSharedBySection(runner: runner)
+                TeamMachinePowerSection(runnerID: runner.id)
+            } else {
+                sharedSection
+                assignedSection
+            }
+            // The Team Cloud Machine has no sign-in to ask for: its Engines say which key is missing.
+            if let managedDisplay, managedDisplay.kind != .available, !(teamShared && managedDisplay.kind == .modelUnavailable) {
                 Section {
                     ManagedRunnerBanner(display: managedDisplay, runnerID: runner.id)
                 }
-                .disabled(!access.signsIn)
+                .disabled(teamShared ? !access.manages : !access.signsIn)
                 .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
             }
             // A managed runner that has not reported yet has no release, readings or engines to show:
             // no Update card, and one quiet line where Resources and Engines would be.
-            if managed != nil, let managedRunner = model.managedRunner {
-                ManagedRunnerUpdateSection(managedRunner: managedRunner, onNotice: show)
-                    .disabled(!access.signsIn)
-            } else if !managedWaiting, let latest = RunnerBetaHeld.held(runner.betaHeld) {
+            if managed != nil, let managedRunner = model.managedRunner?.model(for: runner.id) {
+                if !teamShared || access.manages {
+                    ManagedRunnerUpdateSection(managedRunner: managedRunner, onNotice: show)
+                        .disabled(!access.signsIn)
+                }
+            } else if !managedWaiting, (!teamShared || access.manages), let latest = RunnerBetaHeld.held(runner.betaHeld) {
                 // Held back from a newer beta by the account's Beta updates: that line, in the Update card's place.
                 RunnerBetaHeldSection(latest: latest)
                     .disabled(!access.manages)
-            } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {
+            } else if !managedWaiting, (!teamShared || access.manages), let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {
                 updateSection(card)
                     .disabled(!access.manages)
             }
-            if !items.isEmpty {
+            if !items.isEmpty, !teamShared || access.manages {
                 attentionSection(items, now: now)
             }
             #if os(macOS)
@@ -832,17 +850,20 @@ struct RunnerDetailContent: View {
                     .disabled(!access.manages)
             }
             #endif
+            if teamShared { enginesSection(offline: offline, now: now) }
             #if os(macOS)
             // The web's order: Resources, Engines, then Capacity. The iPhone keeps its own below.
             if managedWaiting {
                 managedWaitingSection(RunnerPageCopy.resources(l10n))
-                managedWaitingSection(RunnerPageCopy.engines(l10n))
+                if !teamShared { managedWaitingSection(RunnerPageCopy.engines(l10n)) }
                 capacitySection(now: now)
                     .disabled(!access.manages)
             } else {
                 resourcesSection(workspaces, now: now)
-                enginesSection(offline: offline, now: now)
-                memberLoginsSection
+                if !teamShared {
+                    enginesSection(offline: offline, now: now)
+                    memberLoginsSection
+                }
                 capacitySection(now: now)
                     .disabled(!access.manages)
             }
@@ -851,13 +872,15 @@ struct RunnerDetailContent: View {
                 managedWaitingSection(RunnerPageCopy.resources(l10n))
                 capacitySection(now: now)
                     .disabled(!access.manages)
-                managedWaitingSection(RunnerPageCopy.engines(l10n))
+                if !teamShared { managedWaitingSection(RunnerPageCopy.engines(l10n)) }
             } else {
                 resourcesSection(workspaces, now: now)
                 capacitySection(now: now)
                     .disabled(!access.manages)
-                enginesSection(offline: offline, now: now)
-                memberLoginsSection
+                if !teamShared {
+                    enginesSection(offline: offline, now: now)
+                    memberLoginsSection
+                }
             }
             #endif
             Group {
@@ -1043,6 +1066,8 @@ struct RunnerDetailContent: View {
         }
     }
 
+    private var teamShared: Bool { runner.teamShared == true }
+
     /// A Cloud Machine by its build and version: the reader's own, or in a team another member's or nobody's, whose managed
     /// status is not the reader's to read.
     private var isCloudMachine: Bool { managedRow != nil || runner.assignedTo != nil }
@@ -1057,13 +1082,13 @@ struct RunnerDetailContent: View {
     /// This machine as the managed runner's row, when it is the account's managed runner (D4): nil for
     /// any other runner, and with the feature off.
     private var managedRow: ManagedRunnerRow? {
-        ManagedRunnerLogic.row(runnerID: runner.id, status: model.managedRunner?.status, l10n: l10n)
+        ManagedRunnerLogic.row(runnerID: runner.id, status: model.managedRunner?.status(for: runner.id), l10n: l10n)
     }
 
     /// The managed runner's shared display for this machine's page: nil for any other runner, and
     /// with the feature off.
     private var managedDisplay: ManagedRunnerDisplay? {
-        guard let status = model.managedRunner?.status, let id = status.runnerId,
+        guard let status = model.managedRunner?.status(for: runner.id), let id = status.runnerId,
               PublicID.storageKey(id) == PublicID.storageKey(runner.id) else { return nil }
         return ManagedRunnerLogic.display(status)
     }
@@ -1259,11 +1284,13 @@ struct RunnerDetailContent: View {
                             .foregroundStyle(Color.secondary)
                             .monospacedDigit()
                     }
-                    Button(RunnerPageCopy.edit(l10n)) {
-                        editingMax = true
+                    if !teamShared || access.manages {
+                        Button(RunnerPageCopy.edit(l10n)) {
+                            editingMax = true
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(RunnerPageCopy.edit(l10n)) \(RunnerPageCopy.maxConcurrent(l10n))")
                     }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("\(RunnerPageCopy.edit(l10n)) \(RunnerPageCopy.maxConcurrent(l10n))")
                 }
                 if let slots {
                     RunnerGauge(fraction: slots.fraction,
@@ -1296,12 +1323,16 @@ struct RunnerDetailContent: View {
                 }
                 .padding(.vertical, 4)
             }
-            Picker(RunnerPageCopy.keepFree(l10n), selection: $keepFree) {
-                ForEach(RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb, l10n: l10n), id: \.label) { tier in
-                    Text(tier.label).tag(tier.mb)
+            if teamShared && !access.manages {
+                aboutRow(RunnerPageCopy.keepFree(l10n), RunnerAttention.keepFreeLabel(runner.minFreeDiskMb, l10n: l10n))
+            } else {
+                Picker(RunnerPageCopy.keepFree(l10n), selection: $keepFree) {
+                    ForEach(RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb, l10n: l10n), id: \.label) { tier in
+                        Text(tier.label).tag(tier.mb)
+                    }
                 }
+                .pickerStyle(.menu)
             }
-            .pickerStyle(.menu)
         } header: {
             RunnerSectionHeader(RunnerPageCopy.capacity(l10n))
         } footer: {
@@ -1349,13 +1380,17 @@ struct RunnerDetailContent: View {
     /// on all of them.
     @ViewBuilder private func enginesSection(offline: Bool, now: Date) -> some View {
         Section {
-            if runner.engines == nil {
-                Text(l10n.t(OrbitL10n.Projects.runnerEnginesNotReported))
-                    .foregroundStyle(Color.secondary)
-            }
-            // Cursor CLI's row once a runner of the account knows it — on this machine too if it predates it.
-            ForEach(RunnerPageFormat.engines(runner, fleet: runners.runners)) { health in
-                engineRow(health, offline: offline, now: now)
+            if teamShared {
+                TeamMachineEngineRows(runner: runner)
+            } else {
+                if runner.engines == nil {
+                    Text(l10n.t(OrbitL10n.Projects.runnerEnginesNotReported))
+                        .foregroundStyle(Color.secondary)
+                }
+                // Cursor CLI's row once a runner of the account knows it — on this machine too if it predates it.
+                ForEach(RunnerPageFormat.engines(runner, fleet: runners.runners)) { health in
+                    engineRow(health, offline: offline, now: now)
+                }
             }
             // Every engine on the machine at once: an owner's or admin's in a team.
             if !offline, access.manages {
@@ -1404,7 +1439,7 @@ struct RunnerDetailContent: View {
             }
             #if os(macOS)
             // The web's card foot: the account's API keys as the other way to run the engines above.
-            if access.manages { EngineKeysFootView(runner: runner) }
+            if access.manages && !teamShared { EngineKeysFootView(runner: runner) }
             #endif
         } header: {
             RunnerSectionHeader(RunnerPageCopy.engines(l10n),
@@ -1413,7 +1448,9 @@ struct RunnerDetailContent: View {
             // A machine blocked for the Claude region says why under its engines, and where Claude's
             // connection came out (board 03's group footnote) — not that a session spends a
             // subscription signed in here, which its Claude ones don't.
-            if let region = RunnerPageFormat.claudeRegionNote(runner, now: now, l10n: l10n) {
+            if teamShared {
+                Text(l10n.t(OrbitL10n.Settings.teamMachineEnginesNote))
+            } else if let region = RunnerPageFormat.claudeRegionNote(runner, now: now, l10n: l10n) {
                 ClaudeRegionNoteView(region: region, offline: offline)
             } else if access.inTeam {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1425,6 +1462,7 @@ struct RunnerDetailContent: View {
             }
         }
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
+        .task { if teamShared { await model.agents?.loadOwnKeys() } }
     }
 
     /// Where it runs: each workspace and how many of its sessions are running. A row opens the
@@ -1434,18 +1472,23 @@ struct RunnerDetailContent: View {
             if workspaces.isEmpty {
                 Text(MachineSetupCopy.machineEmptyHere(machine: RunnerPageFormat.displayName(runner, l10n: l10n), l10n: l10n))
                     .foregroundStyle(Color.secondary)
-                Button(MachineSetupCopy.startASession(l10n)) { startSession() }
+                if !teamShared || access.manages {
+                    Button(MachineSetupCopy.startASession(l10n)) { startSession() }
+                }
             }
             ForEach(RunnerPageFormat.listedWorkspaces(workspaces, counts: runners.sessionCounts)) { workspace in
-                Button { openWorkspace(workspace.id) } label: {
-                    RunnerWorkspaceRow(workspace: workspace,
-                                       runnerID: runner.id,
-                                       running: RunnerPageFormat.runningCount(workspace,
-                                                                              counts: runners.sessionCounts))
-                        .foregroundStyle(Color.primary)
-                        .contentShape(Rectangle())
+                let row = RunnerWorkspaceRow(workspace: workspace, runnerID: runner.id,
+                                             running: RunnerPageFormat.runningCount(workspace, counts: runners.sessionCounts))
+                if teamShared && !access.manages {
+                    row
+                } else {
+                    Button { openWorkspace(workspace.id) } label: {
+                        row
+                            .foregroundStyle(Color.primary)
+                            .contentShape(Rectangle())
+                    }
+                    .runnerRowButtonStyle()
                 }
-                .runnerRowButtonStyle()
             }
             // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet,
             // Start a session above is the way to its first.
@@ -1604,7 +1647,7 @@ struct RunnerDetailContent: View {
             #endif
             // Only while a release is waiting: a check with nothing newer to install is not offered, nor one for a beta
             // the account's Beta updates holds back.
-            if RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion), RunnerBetaHeld.held(runner.betaHeld) == nil,
+            if RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion), RunnerBetaHeld.held(runner.betaHeld) == nil, !teamShared,
                RunnerAttention.runnerCanUpdateNow(runner, nowMs: RunnerPageFormat.nowMs(now)) {
                 Button(RunnerPageCopy.updateRunnerNow(l10n)) { updateRunner() }
             }

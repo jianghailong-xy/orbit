@@ -16,14 +16,16 @@ export interface TeamPerson {
 /** `assignedTo` is on a team's Cloud Machine alone: the member it is assigned to, or null while it is nobody's. */
 export interface WhoseMachine {
   assignedTo?: TeamPerson | null;
+  teamShared?: boolean;
+  canEnsureOwnMachine?: boolean;
 }
 
 /** Whether a Cloud Machine is the reader's own: a personal account's always is, a team's only where it is assigned to them. */
-export const isMyMachine = (runner: WhoseMachine): boolean => runner.assignedTo === undefined || isMe(runner.assignedTo?.id);
+export const isMyMachine = (runner: WhoseMachine): boolean => !runner.teamShared && (runner.assignedTo === undefined || isMe(runner.assignedTo?.id));
 
 /** Whose a team's Cloud Machine is, in a list or on its page; null for any other runner. */
-export const machineHolder = (runner: WhoseMachine): string | null =>
-  runner.assignedTo === undefined ? null : runner.assignedTo ? runner.assignedTo.name : 'Nobody yet';
+export const machineHolder = (runner: WhoseMachine, t: TranslateFn = englishT): string | null =>
+  runner.teamShared ? t('settings.sharedByTeam') : runner.assignedTo === undefined ? null : runner.assignedTo ? runner.assignedTo.name : 'Nobody yet';
 
 /** Whether the reader changes this account's machines: everybody in their own, a team's owners and admins. */
 export function useManagesMachines(): boolean {

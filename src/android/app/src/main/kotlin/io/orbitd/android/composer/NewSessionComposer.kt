@@ -42,6 +42,7 @@ import io.orbitd.android.management.KeyFix
 import io.orbitd.android.management.KeyFixHandoffs
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.RunnerPage
+import io.orbitd.android.management.TeamMachines
 import io.orbitd.android.management.rememberNow
 import io.orbitd.android.management.rememberResumed
 import io.orbitd.android.navigation.*
@@ -77,6 +78,7 @@ fun NewSessionComposer(
     val coordinatorFor = route.coordinatorFor
     val target = remember(workspaceId, route.folderId, coordinatorFor) { DraftTarget(workspaceId, route.folderId, coordinatorFor = coordinatorFor) }
     val model = remember(handle, target) { app.composer(handle, target.key, target) }
+    val managementApi = remember(handle) { ManagementApi(app.session, handle, app.processScope) }
     val state by model.state.collectAsState()
     // Start a new coordinator's draft (board coordinator-replace-model ⑦): it opens ready to send — the project referenced as a `#`
     // pick puts it, and an instruction to take over — unless something is typed already, so picking the model and Send is enough.
@@ -136,8 +138,11 @@ fun NewSessionComposer(
     val placementKey = listOf(config?.text("engine") ?: config?.text("lastEngine"), config?.text("provider") ?: config?.text("lastProvider"), config?.text("model"))
     var preview by remember(target) { mutableStateOf<ComposerMachine.Preview?>(null) }
     // Auto's live pick and each machine's reason, read again when what the session would run on changes, and every minute.
-    LaunchedEffect(handle, target, machines.size > 1, detail?.text("recommendedMachineId"), placementKey, l10n.language) {
-        if (machines.size < 2) { preview = null; return@LaunchedEffect }
+    val hasSharedRunner = machines.any { it.runner?.teamShared == true } ||
+        TeamMachines.isShared(detail?.get("runner") as? JsonObject)
+    val previewsPlacement = machines.size > 1 || hasSharedRunner
+    LaunchedEffect(handle, target, previewsPlacement, detail?.text("recommendedMachineId"), placementKey, l10n.language) {
+        if (!previewsPlacement) { preview = null; return@LaunchedEffect }
         val api = ComposerApi(app.session, handle, target.key, target) { l10n }
         while (true) {
             preview = try { api.resolveMachine(workspaceId, placementKey[0], placementKey[1], placementKey[2]) }
@@ -148,7 +153,14 @@ fun NewSessionComposer(
     val recommended = detail?.let { d ->
         if (preview?.refusal != null) null else ComposerMachine.recommended(d, preview?.machineId ?: d.text("recommendedMachineId"))
     }
-    val composerRunnerId = picked?.runnerId ?: recommended?.runnerId ?: machines.firstOrNull()?.runnerId ?: detail?.text("runnerId")
+    val composerRunnerId = picked?.runnerId ?: preview?.runnerId ?: recommended?.runnerId ?: machines.firstOrNull()?.runnerId ?: detail?.text("runnerId")
+    val actualRunner = data.effectiveRunnerRows.firstOrNull { ObjectId.same(it.text("id"), composerRunnerId) }
+    val workspaceRunner = if (machines.isNotEmpty()) (recommended ?: machines.first()).runner?.teamShared == true
+        else TeamMachines.isShared(detail?.get("runner") as? JsonObject)
+    val teamShared = picked?.let { it.runner?.teamShared ?: TeamMachines.isShared(actualRunner) }
+        ?: preview?.teamShared ?: actualRunner?.let(TeamMachines::isShared) ?: workspaceRunner
+    val canEnsure = (if (picked == null) preview?.canEnsureOwnMachine else null)
+        ?: actualRunner?.flag("canEnsureOwnMachine") ?: false
     val addMachine = { open(OrbitRoute(Destination.SETTINGS, "workspace", workspaceId, recordId = ADD_MACHINE_ANCHOR)) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val composerHeight = if (maxHeight < 320.dp) maxHeight else maxHeight * 0.65f
@@ -244,6 +256,13 @@ fun NewSessionComposer(
                     }, dismiss = { KeyFixHandoffs.pending = null })
                 }
                 // The managed runner asleep is no fault: sending wakes it, and the composer says so (the shared composer line).
+                if (coordinatorFor == null && state.draft.pending == null) {
+                    TeamMachinePrivateNotice(managementApi, teamShared, canEnsure,
+                        WorkVisibility.of(state.draft.resumeConfig.text("visibility"))) {
+                        app.realtime.refreshDirectory()
+                        retry++
+                    }
+                }
                 ManagedRunnerAsleepLine(composerRunnerId, LocalManagedRunnerStatus.current)
                 // The page opens with the box focused and the keyboard up, as iOS's draft does (`focusesComposer`): asked for once the
                 // draft is restored, since the box can't take the focus before (it is disabled until then).

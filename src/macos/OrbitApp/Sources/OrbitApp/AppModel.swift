@@ -1901,6 +1901,7 @@ final class AppModel {
         await ownerRequests?.refreshIfDue(live: controlPlaneLive)
         await refreshScheduledIfDue()
         await projects?.refreshIfDue(live: controlPlaneLive)
+        managedRunner?.followTeamMachine(in: agents?.runnerRows ?? [])
         await managedRunner?.refreshIfDue()
     }
 
@@ -2071,6 +2072,7 @@ final class AppModel {
     /// tick's own read waits a whole interval after them.
     private func adoptRunnerRows(_ rows: [Runner]) {
         agents?.adoptRunnerSnapshot(rows)
+        managedRunner?.followTeamMachine(in: rows)
         runnerSnapshotRefreshNotBefore = Date().addingTimeInterval(Self.runnerSnapshotRefreshInterval)
     }
 
@@ -6229,6 +6231,8 @@ final class AppModel {
     /// Machines & models section, and its engine's page over it, where signing in and installing live.
     func openRunnerEngine(_ runnerID: String, engine: String) {
         route(to: .runner(runnerID))
+        // Nobody signs in on the Team Cloud Machine: its own page says which team key runs each engine.
+        guard TeamMachines.shared(agents?.runnerRows ?? []).map({ PublicID.storageKey($0.id) }) != PublicID.storageKey(runnerID) else { return }
         push(.runnerEngine(runnerID: runnerID, engine: engine))
     }
 

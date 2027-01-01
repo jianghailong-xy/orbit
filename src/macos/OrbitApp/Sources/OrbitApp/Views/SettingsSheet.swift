@@ -537,7 +537,7 @@ private struct SettingsMachinesSection: View {
         let runners = model.runners
         let status = model.managedRunner?.status
         let managedID = model.managedRunner?.display == nil ? nil : status?.runnerId
-        let onboarding = runners?.loadState.hasLoaded == true
+        let onboarding = runners?.loadState.hasLoaded == true && TeamMachines.shared(runners?.runners ?? []) == nil
             ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners?.runners.count ?? 0,
                                             status: status, teamRole: model.accounts.team?.role)
             : nil
@@ -555,12 +555,20 @@ private struct SettingsMachinesSection: View {
                 TeamSeatsTakenNote(text: seatsTaken)
             }
             ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID)) { r in
+                let status = model.managedRunner?.status(for: r.id)
                 let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status, l10n: l10n)
                 SettingsLink(NavNode.runnerDetail(runnerID: r.id)) {
                     RunnerRow(runner: r, workspaces: runners?.agents(forRunner: r.id) ?? [],
                               latestVersion: runners?.latestVersion, managed: managed,
                               isManaged: RunnerPageFormat.isManaged(r, managedRunnerID: managedID),
                               updateAvailable: managed != nil && ManagedRunnerUpdateLogic.showsDot(status))
+                }
+                if r.teamShared == true, model.teamMachineNeedsKey { TeamMachineAddKeyRow() }
+            }
+            if model.offersOwnMachine {
+                TeamMachineSetUpRow { id in
+                    Task { await model.runners?.load() }
+                    model.push(.runnerDetail(runnerID: id))
                 }
             }
             if model.accounts.manages {

@@ -1071,10 +1071,13 @@ public enum RunnerAttention {
     public static func runnerAttention(runner: Runner, workspaces: [Agent], nowMs: Int64,
                                        latestVersion: String?, managed: Bool? = nil,
                                        l10n: OrbitL10n = OrbitL10n(.en), team: Bool = false) -> [RunnerAttentionItem] {
-        runnerAttention(RunnerAttentionInput(runner: runner, workspaces: workspaces, nowMs: nowMs,
-                                             latestVersion: latestVersion,
-                                             managed: managed ?? RunnerPageFormat.isManaged(runner),
-                                             team: team), l10n: l10n)
+        let items = runnerAttention(RunnerAttentionInput(runner: runner, workspaces: workspaces, nowMs: nowMs,
+                                                         latestVersion: latestVersion,
+                                                         managed: managed ?? RunnerPageFormat.isManaged(runner),
+                                                         team: team), l10n: l10n)
+        // The Team Cloud Machine runs on the team's keys: no sign-in there is missing, and none has a quota.
+        guard runner.teamShared == true else { return items }
+        return items.filter { ![.engineSignedOut, .noCliSignedIn, .quotaNearLimit].contains($0.kind) }
     }
 
     /// Whether Update Runner Now can do anything here. Only a runner that reports its updates takes

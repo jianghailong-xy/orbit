@@ -143,6 +143,9 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     val managedStatus = managed.shown?.status
     val managedRunnerId = managedStatus?.runnerId?.let { id -> machines.runners.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("id") }
     val managedRow = ManagedRunner.row(managedRunnerId, managedStatus)
+    val sharedRunner = machines.runners.firstOrNull(TeamMachines::isShared)
+    val canSetUpTeamMachine = TeamMachines.canSetUp(accounts, sharedRunner)
+    val addTeamKey = manages && model.keysLoaded && model.keys.none { it.bool("enabled") != false }
     // Set up: the server's answer names the runner, whose page opens; a refusal is the server's own sentence.
     fun setUp() = scope.launch {
         managed.ensure()
@@ -199,7 +202,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
                 Text(it, Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("managed-runner-seats"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             }
             // A team's members each set up their own.
-            if (machinesHalf && accounts.role >= AccountRole.MEMBER) managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
+            if (machinesHalf && sharedRunner == null && accounts.role >= AccountRole.MEMBER) managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
                 ManagedRunnerSection(shown.display, busy = managed.busy) {
                     // An account with a machine or a workspace is asked first (D3); a new one sets it up at once.
                     if (machines.runners.isNotEmpty() || machines.workspaces.isNotEmpty()) confirmingSetup = true else setUp()
@@ -208,8 +211,11 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
             if (machinesHalf) {
                 if (machines.loaded && machines.runners.isNotEmpty()) {
                     FormSection(MachinesAndModels.machines(l10n), MachinesAndModels.machinesCount(machines.runners, l10n), MachinesAndModels.machinesDetail(l10n)) {
-                        MachineRows(machines, now, ::runner, managedStatus, remove = if (manages) { { removing = it } } else null)
+                        MachineRows(machines, now, ::runner, managedStatus, remove = if (manages) { { removing = it } } else null, addTeamKey = addTeamKey)
                     }
+                }
+                if (canSetUpTeamMachine) FormSection {
+                    TeamMachineSetupRow(managed.busy) { setUp() }
                 }
                 if (manages) FormSection(footer = l10n.t(Settings.runnerAddFooter)) { TextButton(onClick = { adding = true }) { Text(l10n.t(Settings.runnerAdd)) } }
             }

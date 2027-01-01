@@ -130,15 +130,23 @@ public struct WorkspaceMachinePreview: Decodable, Equatable, Sendable {
     }
 
     public let machineId: String?
+    public let runnerId: String?
     public let machines: [Candidate]?
     public let message: String?
     public let full: SlotUse?
+    /// The pick is the Team Cloud Machine, and whether the reader can have one of their own.
+    public let teamShared: Bool?
+    public let canEnsureOwnMachine: Bool?
 
-    public init(machineId: String?, machines: [Candidate]? = nil, message: String? = nil, full: SlotUse? = nil) {
+    public init(machineId: String?, machines: [Candidate]? = nil, message: String? = nil, full: SlotUse? = nil,
+                teamShared: Bool? = nil, canEnsureOwnMachine: Bool? = nil, runnerId: String? = nil) {
         self.machineId = machineId
+        self.runnerId = runnerId
         self.machines = machines
         self.message = message
         self.full = full
+        self.teamShared = teamShared
+        self.canEnsureOwnMachine = canEnsureOwnMachine
     }
 }
 

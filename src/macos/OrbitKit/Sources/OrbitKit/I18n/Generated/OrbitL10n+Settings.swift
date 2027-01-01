@@ -2837,10 +2837,22 @@ extension OrbitL10n {
         public static let teamGuideAskOwnServer = "settings.teamGuideAskOwnServer"
         public static let teamGuideAskRoles = "settings.teamGuideAskRoles"
         public static let teamGuideAskDefaultVisibility = "settings.teamGuideAskDefaultVisibility"
+        public static let sharedByTeam = "settings.sharedByTeam"
+        public static let teamMachineSharedBy = "settings.teamMachineSharedBy"
+        public static let teamMachineStartsHere = "settings.teamMachineStartsHere"
+        public static let teamMachineEnginesNote = "settings.teamMachineEnginesNote"
+        public static let teamMachineNoKey = "settings.teamMachineNoKey"
+        public static let teamMachineAddKey = "settings.teamMachineAddKey"
+        public static let teamMachineAddKeyDetail = "settings.teamMachineAddKeyDetail"
+        public static let teamMachineSetUp = "settings.teamMachineSetUp"
+        public static let teamMachineSetUpDetail = "settings.teamMachineSetUpDetail"
+        public static let teamMachineWake = "settings.teamMachineWake"
+        public static let teamMachineSleep = "settings.teamMachineSleep"
+        public static let teamMachineKey = "settings.teamMachineKey"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2836)
+        var m = [String: [Node]](minimumCapacity: 2848)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -5794,10 +5806,22 @@ extension OrbitL10n {
         m["settings.teamGuideAskOwnServer"] = [.text("Can we connect our own server to the team?")]
         m["settings.teamGuideAskRoles"] = [.text("What's the difference between Member and Viewer?")]
         m["settings.teamGuideAskDefaultVisibility"] = [.text("Can new work in the team be shared by default?")]
+        m["settings.sharedByTeam"] = [.text("Shared by the team")]
+        m["settings.teamMachineSharedBy"] = [.text("Shared by")]
+        m["settings.teamMachineStartsHere"] = [.text("Members without a Cloud Machine of their own start here.")]
+        m["settings.teamMachineEnginesNote"] = [.text("This machine uses only the team's keys. Sign in with your own account on your own Cloud Machine.")]
+        m["settings.teamMachineNoKey"] = [.text("No team key yet")]
+        m["settings.teamMachineAddKey"] = [.text("Add a team key")]
+        m["settings.teamMachineAddKeyDetail"] = [.text("Sessions on this machine start once the team has a key.")]
+        m["settings.teamMachineSetUp"] = [.text("Set up my Cloud Machine")]
+        m["settings.teamMachineSetUpDetail"] = [.text("For private work and your own sign-ins. Uses your seat.")]
+        m["settings.teamMachineWake"] = [.text("Wake")]
+        m["settings.teamMachineSleep"] = [.text("Put to sleep")]
+        m["settings.teamMachineKey"] = [.text("Team key: "), .arg("name")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2836)
+        var m = [String: [Node]](minimumCapacity: 2848)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -8751,5 +8775,17 @@ extension OrbitL10n {
         m["settings.teamGuideAskOwnServer"] = [.text("可以用我们自己的服务器跑 Agent 吗？")]
         m["settings.teamGuideAskRoles"] = [.text("成员（Member）和查看者（Viewer）有什么权限区别？")]
         m["settings.teamGuideAskDefaultVisibility"] = [.text("可以把团队新会话的默认可见性改成全员可见吗？")]
+        m["settings.sharedByTeam"] = [.text("由团队共用")]
+        m["settings.teamMachineSharedBy"] = [.text("共用者")]
+        m["settings.teamMachineStartsHere"] = [.text("没有自己云机器的成员会在这里启动会话。")]
+        m["settings.teamMachineEnginesNote"] = [.text("这台机器仅使用团队密钥。请在自己的云机器上登录个人账号。")]
+        m["settings.teamMachineNoKey"] = [.text("暂无团队密钥")]
+        m["settings.teamMachineAddKey"] = [.text("添加团队密钥")]
+        m["settings.teamMachineAddKeyDetail"] = [.text("团队添加密钥后，这台机器上的会话即可启动。")]
+        m["settings.teamMachineSetUp"] = [.text("设置我的云机器")]
+        m["settings.teamMachineSetUpDetail"] = [.text("用于私密工作和个人登录，占用你的席位。")]
+        m["settings.teamMachineWake"] = [.text("唤醒")]
+        m["settings.teamMachineSleep"] = [.text("休眠")]
+        m["settings.teamMachineKey"] = [.text("团队密钥："), .arg("name")]
     }
 }

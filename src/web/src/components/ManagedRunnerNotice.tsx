@@ -79,11 +79,15 @@ export function ManagedRunnerNotice({
   managed,
   className,
   confirmEnsure = false,
+  sharedRunnerId,
+  ensureLabel,
   onEnsured,
   onConnectModel,
 }: {
   managed: ManagedRunner;
   className?: string;
+  sharedRunnerId?: string;
+  ensureLabel?: string;
   /**
    * Ask before Set up (D3 of docs/managed-runner-existing-account-entry-design.md): an account that already
    * has a runner or a workspace is told what it adds. The new account's landing sets up at one click.
@@ -96,7 +100,7 @@ export function ManagedRunnerNotice({
   onConnectModel?: () => void;
 }) {
   const { t, resolved } = useLocale();
-  const { retry, ensure } = useManagedRunnerActions();
+  const { retry, ensure } = useManagedRunnerActions(sharedRunnerId);
   const [confirm, confirmation] = useConfirm();
   const { status, display } = managed;
   const setUp = () => ensure.mutate(undefined, { onSuccess: (answer) => onEnsured?.(answer) });
@@ -106,7 +110,7 @@ export function ManagedRunnerNotice({
       title: t('sessions.consoleManagedConfirm'),
       description: t('sessions.consoleManagedConfirmBody'),
       cancelText: t('common.cancel'),
-      confirmText: t('sessions.consoleManagedSetUp'),
+      confirmText: ensureLabel ?? t('sessions.consoleManagedSetUp'),
       onConfirm: setUp,
     });
   };
@@ -153,7 +157,7 @@ export function ManagedRunnerNotice({
           )}
           {display.ensure && (
             <Button size="small" variant="primary" loading={ensure.isPending} onClick={pressSetUp}>
-              {t('sessions.consoleManagedSetUp')}
+              {ensureLabel ?? t('sessions.consoleManagedSetUp')}
             </Button>
           )}
         </div>

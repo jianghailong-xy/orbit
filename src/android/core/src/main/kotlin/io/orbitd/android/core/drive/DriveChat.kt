@@ -75,6 +75,8 @@ data class DriveChatCloud(
     val runnerId: String? = null,
     val reason: DriveChatCloudReason? = null,
     val seed: DriveChatSeed? = null,
+    val teamShared: Boolean = false,
+    val canEnsureOwnMachine: Boolean = false,
 )
 
 /** `GET /api/drive/chats`. */

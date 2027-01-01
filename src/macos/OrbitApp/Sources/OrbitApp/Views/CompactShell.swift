@@ -1512,7 +1512,7 @@ struct NavigationDrawer: View {
     /// reuses OrbitKit's `WorkspaceRowMenuItem` for parity with Android, macOS, and web.
     @ViewBuilder
     private func workspaceContextMenu(_ agent: Agent) -> some View {
-        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status(for: agent.runnerId)), id: \.self) { item in
             switch item {
             case .wakeMachine:
                 Button {
@@ -1520,7 +1520,7 @@ struct NavigationDrawer: View {
                 } label: {
                     Label(l10n.t(OrbitL10n.Common.wakeMachine), systemImage: "bolt")
                 }
-                .disabled(model.managedRunner?.acting == true)
+                .disabled(model.managedRunner?.model(for: agent.runnerId).acting == true)
             case .newSession:
                 Button {
                     open(.workspace(agentID: agent.id))

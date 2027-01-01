@@ -21,6 +21,7 @@ import io.orbitd.android.chat.*
 import io.orbitd.android.composer.ChatDoor
 import io.orbitd.android.composer.ComposerApi
 import io.orbitd.android.composer.DraftTarget
+import io.orbitd.android.composer.TeamMachinePrivateNotice
 import io.orbitd.android.composer.SessionComposer
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.drive.*
@@ -351,6 +352,8 @@ private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, scope: @Composab
     val app = store.app
     val handle = store.handle
     val list = chats.list!!
+    val management = remember(handle) { io.orbitd.android.management.ManagementApi(app.session, handle, app.processScope) }
+    val scopeOfSetup = rememberCoroutineScope()
     // The hidden workspace is no row of any list and does not exist before the first chat: the composer reads cloud.seed instead of it.
     val detailOf = remember(list.cloud, list.workspace) { DriveChatLogic.composerDetail(list.cloud, list.workspace) }
     val target = remember(detailOf) { DraftTarget("", chat = "drive", detail = detailOf) }
@@ -371,6 +374,9 @@ private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, scope: @Composab
         Box(Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap(dismissKeyboard), contentAlignment = Alignment.BottomCenter) {
             if (state.draft.text.isEmpty()) ChatExamples(origin, useExample = { model.edit(it, it.length, it.length) },
                 Modifier.verticalScroll(rememberScrollState()))
+        }
+        if (state.draft.pending == null) TeamMachinePrivateNotice(management, list.cloud.teamShared, list.cloud.canEnsureOwnMachine) {
+            scopeOfSetup.launch { chats.refresh(); app.realtime.refreshDirectory() }
         }
         if (asleep) Text(DriveChatCopy.cloudAsleep(l10n), Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).testTag("drive-chat-asleep"),
             fontSize = 14.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)

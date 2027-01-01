@@ -103,6 +103,7 @@ object ManagedRunner {
         /** `betaHeld.latest`: the newer beta the account's Beta updates holds it back from (docs/runner-beta-updates-design.md); null when
          *  none is held, and from an older server. */
         val betaHeld: String? = null,
+        val canSleep: Boolean = false,
     )
 
     data class Display(
@@ -150,6 +151,7 @@ object ManagedRunner {
             canEnsure = actions?.bool("canEnsure") == true,
             canWake = actions?.bool("canWake") == true,
             canRetry = actions?.bool("canRetry") == true,
+            canSleep = actions?.bool("canSleep") == true,
             update = ManagedRunnerUpdateLogic.update(o),
             reasonRetryable = reason?.bool("retryable") == true,
             nextAttemptAt = o.str("nextAttemptAt"),
