@@ -549,6 +549,22 @@ describe("Orbit's model on a first message", { timeout: 60_000 }, () => {
     createMock.mockResolvedValue({ id: NEW_SESSION });
   });
 
+  it.each([false, true])('sends a team first message without a free-model card when Orbit models are enabled: %s', async (enabled) => {
+    orbit = enabled ? { eligible: false, reason: 'TEAM_ACCOUNT', accepted: false } : null;
+    await mountSession(() => expect(composer()).not.toBeNull(), NEW_PAGE, {
+      runner: { ...RUNNER, teamShared: true },
+    });
+    await pressEnter(await type(WORDS));
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+    const [body] = createMock.mock.calls[0];
+    expect(body).toMatchObject({ prompt: WORDS, workspaceId: WORKSPACE_PUBLIC });
+    expect(body).not.toHaveProperty('provider');
+    expect(body).not.toHaveProperty('freeTrial');
+    expect(card()).toBeNull();
+    expect(eligibilityReads).toEqual([]);
+    expect(credits).toBe(0);
+  });
+
   it('holds the message under the card, in the words of board 01, and sends nothing', async () => {
     await sendFirstMessage();
     await waitForUi(() => expect(card()).not.toBeNull());
