@@ -357,6 +357,9 @@ final class MacAssistantPanelTests: XCTestCase {
             "Raise it [1][2].\n\n| Limit | Where |\n| --- | --- |\n| Sessions | Settings [2] |\n\nSources:\n[1] [Limits](orbit:/help/m/a)\n[2] [Machines](orbit:/help/m/b)")
         let citations = HelpAskLogic.citations(answer, server: URL(string: "https://orbit.example.com"), l10n: OrbitL10n(.en))
         var opened: [String] = []
+        // Until it is on, SwiftUI leaves the text views out of what accessibility sees.
+        _ = NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+                                         with: kCFBooleanTrue, with: "AXEnhancedUserInterface")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 300), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

@@ -184,6 +184,7 @@ struct SelectableText: UIViewRepresentable {
     @Environment(\.sessionFindHighlight) private var findHighlight
     @Environment(\.citations) private var citations
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
     /// Remembers what a text view was last built from, so `updateUIView` can no-op when nothing
     /// changed. That matters twice over: the transcript re-evaluates its rows on every stream publish
@@ -201,6 +202,7 @@ struct SelectableText: UIViewRepresentable {
         hasher.combine(findHighlight)
         hasher.combine(citations)
         hasher.combine(colorScheme)
+        hasher.combine(displayScale)
         return hasher.finalize()
     }
 
@@ -406,7 +408,7 @@ struct SelectableText: UIViewRepresentable {
 
             if let citation = run.link.flatMap({ HelpAskLogic.citation(of: $0.absoluteString) }).flatMap({ citations[$0] }) {
                 let mark = NSMutableAttributedString(attachment: CitationMark.attachment(
-                    citation, capHeight: base.capHeight, dark: colorScheme == .dark))
+                    citation, capHeight: base.capHeight, dark: colorScheme == .dark, scale: displayScale))
                 var attrs: [NSAttributedString.Key: Any] = [.font: base, .paragraphStyle: para, .orbitCitation: "[\(citation.n)]"]
                 if let url = citation.url { attrs[.link] = url }
                 mark.addAttributes(attrs, range: NSRange(location: 0, length: mark.length))
@@ -808,7 +810,26 @@ final class SelectableTextView: UITextView {
             .replacingOccurrences(of: "\u{FFFC}\u{202F}", with: "")
             .replacingOccurrences(of: "\u{FFFC}\u{2009}", with: "")
             .replacingOccurrences(of: "\u{FFFC}\t", with: "")
-        if clean != copied { UIPasteboard.general.string = clean }
+        if cites || clean != copied { UIPasteboard.general.string = clean }
+    }
+
+    /// UIKit gives each link an element that says the link's characters. A citation's is a picture, so it gets its label.
+    override var accessibilityElements: [Any]? {
+        get {
+            let paragraphs = super.accessibilityElements
+            var labels: [String] = []
+            textStorage.enumerateAttribute(.orbitCitation, in: NSRange(location: 0, length: textStorage.length)) { words, range, _ in
+                let attrs = textStorage.attributes(at: range.location, effectiveRange: nil)
+                guard words != nil, attrs[.link] != nil, let mark = attrs[.attachment] as? NSTextAttachment else { return }
+                labels.append(mark.accessibilityLabel ?? "")
+            }
+            guard !labels.isEmpty else { return paragraphs }
+            let marks = (paragraphs ?? []).flatMap { ($0 as? NSObject)?.accessibilityElements ?? [] }
+                .compactMap { $0 as? NSObject }.filter { $0.accessibilityLabel == "\u{FFFC}" }
+            for (mark, label) in zip(marks, labels) { mark.accessibilityLabel = label }
+            return paragraphs
+        }
+        set { super.accessibilityElements = newValue }
     }
 }
 
@@ -1572,6 +1593,28 @@ final class MacSelectableTextView: NSTextView {
         }
     }
 
+    /// Set while `accessibilityChildren` names citations: a link asked for its label asks this view for its children.
+    private var namesCitations = false
+
+    /// AppKit gives each link an element that says the link's characters. A citation's is a picture, so it gets its label.
+    override func accessibilityChildren() -> [Any]? {
+        let children = super.accessibilityChildren()
+        guard !namesCitations, let storage = textStorage else { return children }
+        var labels: [String] = []
+        storage.enumerateAttribute(.orbitCitation, in: NSRange(location: 0, length: storage.length)) { words, range, _ in
+            let attrs = storage.attributes(at: range.location, effectiveRange: nil)
+            guard words != nil, attrs[.link] != nil, let mark = attrs[.attachment] as? NSTextAttachment else { return }
+            labels.append(mark.image?.accessibilityDescription ?? "")
+        }
+        guard !labels.isEmpty else { return children }
+        namesCitations = true
+        defer { namesCitations = false }
+        let marks = (children ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+            .filter { $0.accessibilityRole() == .link && $0.accessibilityLabel() == "\u{FFFC}" }
+        for (mark, label) in zip(marks, labels) { mark.setAccessibilityLabel(label) }
+        return children
+    }
+
     /// Length of the selectable content, excluding any trailing `.orbitMarkdownTail` control
     /// ("  Translated · Show original") so dragging to the end of a translated message never
     /// visually highlights the translation toggle while keeping its link clickable.
@@ -2250,7 +2293,7 @@ struct SelectableText: NSViewRepresentable {
                 activeFileURL = nil
                 activeRefURL = nil
                 let mark = NSMutableAttributedString(attachment: CitationMark.attachment(
-                    citation, capHeight: base.capHeight, dark: dark))
+                    citation, capHeight: base.capHeight, dark: dark, scale: 2))
                 var attrs: [NSAttributedString.Key: Any] = [.font: base, .paragraphStyle: para, .orbitCitation: "[\(citation.n)]"]
                 if let url = citation.url { attrs[.link] = url }
                 if seg.isQuote { attrs[.orbitQuoteBar] = indentBase }

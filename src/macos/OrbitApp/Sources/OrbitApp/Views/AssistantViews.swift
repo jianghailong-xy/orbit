@@ -566,12 +566,13 @@ struct CitationMark: View {
             .background(AssistantInk.brandTint, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 
-    /// The mark as one character of a text view's text, centred on its capitals, with the web's 2pt each side.
-    @MainActor static func attachment(_ citation: AskCitation, capHeight: CGFloat, dark: Bool) -> NSTextAttachment {
+    /// The mark as one character of a text view's text, centred on its capitals, with the web's 2pt each side. `scale` is
+    /// the screen's: a picture made for another one is blurred there.
+    @MainActor static func attachment(_ citation: AskCitation, capHeight: CGFloat, dark: Bool, scale: CGFloat) -> NSTextAttachment {
         let attachment = NSTextAttachment()
         let renderer = ImageRenderer(content: CitationMark(n: citation.n).padding(.horizontal, 2)
             .environment(\.colorScheme, dark ? .dark : .light))
-        renderer.scale = 3
+        renderer.scale = scale
         #if os(macOS)
         let image = renderer.nsImage
         image?.accessibilityDescription = citation.label
