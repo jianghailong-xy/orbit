@@ -79,9 +79,13 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   await startPlan(accountIdOf(proUser), 'PRO', null, 'CNY');
   await startPlan(teamStartedId, 'TEAM', 3, 'USD');
 
-  // Give freeWithBalance $20 USD and negUser $1 USD, then add usage so negUser's available balance goes below zero.
+  // Give freeWithBalance $20 USD and negUser $1 USD, then add usage after the Free period opened so negUser's available balance goes below zero.
   ok(await api(admin, 'POST', `/api/admin/accounts/${accountIdOf(freeWithBalance)}/grants`, { amount: 20, currency: 'USD', reason: 'Trial credit' }), 'grant free');
   ok(await api(admin, 'POST', `/api/admin/accounts/${accountIdOf(negUser)}/grants`, { amount: 1, currency: 'USD', reason: 'Small credit' }), 'grant neg');
+  await db.billingPeriod.updateMany({
+    where: { billingAccount: { accountId: accountIdOf(negUser) } },
+    data: { startsAt: new Date(Date.now() - 4 * HOUR_MS) },
+  });
 
   const addUsage = (accountId: string, coreHours: number) =>
     db.managedSandbox.create({
