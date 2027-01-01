@@ -9,12 +9,15 @@ import io.orbitd.android.NavShell
 import io.orbitd.android.NavShellApplication
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.i18n.UiLanguagePreference
 import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -44,16 +47,60 @@ class AssistantShotsTest {
     @Test @Config(qualifiers = "w393dp-h852dp-notnight-xhdpi") fun light() = shots("light")
     @Test @Config(qualifiers = "w393dp-h852dp-night-xhdpi") fun dark() = shots("dark")
 
-    private fun shots(theme: String) {
+    // The change's links and the drafted report, in both languages at the normal and a large font size.
+    @Test @Config(qualifiers = "w393dp-h852dp-notnight-xhdpi") fun cardsEnglish() = cards("en", "1x")
+    @Test @Config(qualifiers = "w393dp-h852dp-notnight-xhdpi", fontScale = 1.5f) fun cardsEnglishLarge() = cards("en", "large")
+    @Test @Config(qualifiers = "w393dp-h852dp-notnight-xhdpi") fun cardsChinese() = cards("zh-Hans", "1x")
+    @Test @Config(qualifiers = "w393dp-h852dp-notnight-xhdpi", fontScale = 1.5f) fun cardsChineseLarge() = cards("zh-Hans", "large")
+
+    private fun cards(language: String, size: String) {
+        val app = signIn()
+        compose.onNodeWithContentDescription("Open navigation").performClick()
+        await("drawer:assistant")
+        compose.onNodeWithTag("drawer:assistant").performClick()
+        await("assistant-new-conversation")
+        val handle = (app.session.state.value as AuthState.SignedIn).handle
+        val store = AssistantStore.of(app, handle)
+        compose.runOnUiThread { app.l10nStore.update(handle.account, UiLanguagePreference.fromStored(language)) }
+        fun open() {
+            compose.runOnUiThread { store.newConversation() }; compose.waitForIdle()
+            compose.runOnUiThread { store.conversations.clear(); store.show("q1") }
+        }
+        AssistantFake.said("Turn on recaps for long sessions", "I can turn them on.", AssistantFake.CHANGE)
+        AssistantFake.actions = AssistantFake.change("approved")
+        open(); await("assistant-open-setting")
+        compose.onNodeWithTag("assistant-open-setting").performScrollTo()
+        // The second link shares the first's line, or starts the line right under it.
+        val undo = compose.onNodeWithTag("assistant-undo").fetchSemanticsNode().boundsInRoot
+        val setting = compose.onNodeWithTag("assistant-open-setting").fetchSemanticsNode().boundsInRoot
+        assertTrue("$undo $setting", abs(setting.center.y - undo.center.y) <= 1f || abs(setting.top - undo.bottom) <= 1f)
+        shot("card-applied-$language-$size")
+        AssistantFake.said("Recaps stop after a day", "That is a bug. I drafted a report.", AssistantFake.REPORT_CARD)
+        AssistantFake.actions = ""; AssistantFake.feedback = AssistantFake.report()
+        open(); await("assistant-feedback-send")
+        compose.onNodeWithTag("assistant-feedback-edit").performScrollTo()
+        shot("card-report-$language-$size")
+    }
+
+    private fun signIn(): OrbitApplication {
         val app = compose.activity.application as OrbitApplication
         compose.waitUntil(60_000) { app.session.state.value is AuthState.SignedOut }
         app.realtime.setNetwork(true, "fixture")
         runBlocking { NavShell.signIn(app.session) }
         compose.waitUntil(60_000) { compose.waitForIdle(); app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
+        return app
+    }
+
+    private fun shots(theme: String) {
+        val app = signIn()
         compose.onNodeWithContentDescription("Open navigation").performClick()
         await("drawer:assistant"); shot("1-drawer-$theme")
         compose.onNodeWithTag("drawer:assistant").performClick()
         await("assistant-new-conversation"); shot("2-new-$theme")
+        // The question box: its hint, the hint with the cursor, and typed words.
+        compose.onNodeWithTag("assistant-input").performClick(); shot("2-new-cursor-$theme")
+        compose.onNodeWithTag("assistant-input").performTextInput("Why is build-box slow?"); shot("2-new-typed-$theme")
+        compose.onNodeWithTag("assistant-input").performTextClearance()
         val store = AssistantStore.of(app, (app.session.state.value as AuthState.SignedIn).handle)
         fun open() {
             compose.runOnUiThread { store.newConversation() }; compose.waitForIdle()

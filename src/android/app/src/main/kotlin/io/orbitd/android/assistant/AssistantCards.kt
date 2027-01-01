@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -132,6 +134,42 @@ private fun NoteLink(label: String, enabled: Boolean, tag: String, modifier: Mod
         Text(label, style = MaterialTheme.typography.bodySmall)
     }
 
+/** A link among a [DottedRow]'s words: only as tall as they are, so wrapped lines keep their gap. Touches still get Compose's
+ * 48 dp target around it. */
+@Composable
+private fun RowLink(label: String, enabled: Boolean, tag: String, press: () -> Unit) =
+    Text(label, Modifier.testTag(tag).clickable(enabled = enabled, role = Role.Button, onClick = press), style = MaterialTheme.typography.bodySmall,
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+
+/** Words in a row with "·" between them, wrapping as a line of text does: a word that starts a new line has no "·". */
+@Composable
+private fun DottedRow(items: @Composable () -> Unit) =
+    Layout(listOf(items, { repeat(2) { CardNote(" · ") } }), Modifier.fillMaxWidth()) { (words, dots), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val dot = dots.map { it.measure(loose) }
+        val lines = mutableListOf<MutableList<Placeable>>()
+        var used = 0
+        words.map { it.measure(loose) }.forEachIndexed { i, word ->
+            if (i > 0 && used + dot[i - 1].width + word.width <= constraints.maxWidth) {
+                lines.last() += listOf(dot[i - 1], word)
+                used += dot[i - 1].width + word.width
+            } else {
+                lines += mutableListOf(word)
+                used = word.width
+            }
+        }
+        val heights = lines.map { line -> line.maxOf { it.height } }
+        val height = maxOf(heights.sum(), 48.dp.roundToPx())
+        layout(constraints.maxWidth, height) {
+            var y = (height - heights.sum()) / 2
+            lines.forEachIndexed { i, line ->
+                var x = 0
+                line.forEach { it.placeRelative(x, y + (heights[i] - it.height) / 2); x += it.width }
+                y += heights[i]
+            }
+        }
+    }
+
 /** A command to run by hand: copying it is all this card does. */
 @Composable
 internal fun CommandCard(card: AssistantCard.CopyCommand) {
@@ -173,17 +211,12 @@ internal fun ActionCard(store: AssistantStore, id: String, action: AssistantActi
             "assistant-action:approved", error = error) {
             if (setting != null) SettingLine(name!!, value(setting.to))
             resend?.let { Text(it.sessionTitle, style = MaterialTheme.typography.bodyMedium) }
-            FlowRow {
-                val middle = Modifier.align(Alignment.CenterVertically)
-                CardNote(l10n.t(Sessions.approvalRecordApproved, mapOf("time" to AssistantLogic.saidAt(action.decidedAt, Instant.now(), l10n))), middle)
+            DottedRow {
+                CardNote(l10n.t(Sessions.approvalRecordApproved, mapOf("time" to AssistantLogic.saidAt(action.decidedAt, Instant.now(), l10n))))
                 if (setting != null) {
-                    CardNote(" · ", middle)
-                    if (action.id in store.undone) CardNote(l10n.t(Sessions.approvalSettingsUndone), middle)
-                    else NoteLink(l10n.t(Common.undo), !busy, "assistant-undo", middle) { store.undo(id, action, setting) }
-                    if (place != null) {
-                        CardNote(" · ", middle)
-                        NoteLink(l10n.t(Sessions.approvalSettingsOpen), true, "assistant-open-setting", middle) { links.follow("orbit-settings:${setting.key}") }
-                    }
+                    if (action.id in store.undone) CardNote(l10n.t(Sessions.approvalSettingsUndone))
+                    else RowLink(l10n.t(Common.undo), !busy, "assistant-undo") { store.undo(id, action, setting) }
+                    if (place != null) RowLink(l10n.t(Sessions.approvalSettingsOpen), true, "assistant-open-setting") { links.follow("orbit-settings:${setting.key}") }
                 }
             }
         }

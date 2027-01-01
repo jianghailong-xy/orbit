@@ -185,7 +185,7 @@ class AssistantShellTest {
         // The links are on the "Approved by you" line, or go on from it, each on a full target.
         compose.onNodeWithTag("assistant-undo").performScrollTo()
         assertEquals(bounds(hasText("Approved by you", substring = true)).center.y, bounds(hasTestTag("assistant-undo")).center.y, 1f)
-        for (link in listOf("assistant-undo", "assistant-open-setting")) compose.onNodeWithTag(link).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        for (link in listOf("assistant-undo", "assistant-open-setting")) compose.onNodeWithTag(link).assertTouchHeightIsEqualTo(48.dp)
         compose.onNodeWithTag("assistant-undo").performClick()
         await { compose.onAllNodesWithText("Undone").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("""PATCH users/me/preferences {"recaps":false}""", AssistantFake.writes.last())
