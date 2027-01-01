@@ -106,7 +106,7 @@ import io.orbitd.android.cards.LocalSessionSandboxes
 import io.orbitd.android.cards.LocalSteerDeliveries
 import io.orbitd.android.cards.NeedsYouGlyph
 import io.orbitd.android.cards.NeedsYouLogic
-import io.orbitd.android.cards.SessionCardItem
+import io.orbitd.android.cards.SessionCardItems
 import io.orbitd.android.cards.SessionCardsReads
 import io.orbitd.android.cards.SessionDoneCardItem
 import io.orbitd.android.cards.SessionPromotionReceiptItem
@@ -1549,7 +1549,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         rowItem(key = "head-cards") {
                             Column(Modifier.fillMaxWidth().testTag("head-decision-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 cardsEnv?.let { env ->
-                                    placedCards.head.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
+                                    SessionCardItems(placedCards.head, cards, env, openLink, discussCard)
                                     if (doneAtHead) SessionDoneCardItem(cards, env, openLink)
                                 }
                                 placedMerges.head.forEach { receipt -> key(receipt.id) { SessionPromotionReceiptItem(cards, receipt) } }
@@ -1676,7 +1676,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 asked?.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard, work) } } }
                                 crossings?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { approve -> crossingStore.decide(coordinated, route.id, it, approve) } } } }
                                 cardsEnv?.let { env ->
-                                    decisionThings?.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
+                                    decisionThings?.let { SessionCardItems(it, cards, env, openLink, discussCard) }
                                     if (doneHere) SessionDoneCardItem(cards, env, openLink)
                                 }
                                 mergeThings?.forEach { receipt -> key(receipt.id) { SessionPromotionReceiptItem(cards, receipt) } }
