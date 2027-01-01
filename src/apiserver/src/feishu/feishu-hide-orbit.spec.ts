@@ -7,7 +7,7 @@ import { CONNECT_GROUP_BODY, CONNECT_GROUP_BUTTON, renderConnectGroupCard } from
 import { REPLY_CUT_NOTE_GROUP, renderSessionReply } from './cards/feishu-reply-cards';
 import { FEISHU_GROUP_REPLIES, feishuGroupReplies } from './feishu-chat-route.service';
 import { feishuOpenDirectReplies, refusalWords } from './feishu-direct.service';
-import { FEISHU_GROUP_NEUTRAL_REASON, FEISHU_GROUP_WORK_REPLIES, feishuGroupWorkReplies, groupReason } from './feishu-group.service';
+import { FEISHU_GROUP_NEUTRAL_REASON, FEISHU_GROUP_WORK_REPLIES, feishuGroupWorkReplies, feishuPowerReplies, groupReason } from './feishu-group.service';
 import { feishuOpenReplies } from './feishu-open-limits';
 import { FEISHU_OWNER_REPLIES, feishuOwnerReplies } from './feishu-owner.service';
 
@@ -18,6 +18,8 @@ import { FEISHU_OWNER_REPLIES, feishuOwnerReplies } from './feishu-owner.service
 /** A bot named the way an owner might name it, so a sentence that names nothing else passes only once it is removed. */
 const BOT = 'Orbitd';
 const withoutBot = (words: string) => words.split(`@${BOT}`).join('@<bot>');
+
+const FEISHU_POWER_REPLIES = feishuPowerReplies('en');
 
 const sentences: Array<[string, string, string]> = [
   ['connect sent', FEISHU_GROUP_REPLIES.connectSent, "I've sent you a link in our direct chat to finish connecting this group."],
@@ -36,6 +38,11 @@ const sentences: Array<[string, string, string]> = [
     'Nothing was started: pick a workspace bound to a runner.'],
   ['gone', FEISHU_GROUP_WORK_REPLIES.gone, 'Nothing was started: this group is no longer connected.'],
   ['not sent', FEISHU_GROUP_WORK_REPLIES.notSent('the session has ended'), "This wasn't sent to the session: the session has ended."],
+  ['off', FEISHU_POWER_REPLIES.off(BOT), `The bot is now off in this group, and the work it was doing here was stopped. To switch it back on, send "@${BOT} /on".`],
+  ['off, some still running', FEISHU_POWER_REPLIES.offUnfinished(BOT), `The bot is now off in this group, but some of its work here is still running. To stop it, send "@${BOT} /off" again in a moment.`],
+  ['on', FEISHU_POWER_REPLIES.on, 'The bot is on in this group, with the same settings as before.'],
+  ['on, followed elsewhere', FEISHU_POWER_REPLIES.followed, 'Nothing was switched on: another group already follows the same session.'],
+  ['off or on by a non-owner', FEISHU_POWER_REPLIES.notOwner, "Nothing was changed: only the bot's owner, or an admin of its team, can switch the bot off or on in this group."],
   ['topic not linked', FEISHU_GROUP_WORK_REPLIES.notLinked(BOT),
     `This topic isn't linked to a session. To start one, send "@${BOT} <request>" in the group, not in a topic.`],
   ['external group', FEISHU_GROUP_REPLIES.external,
@@ -112,6 +119,7 @@ test('§15.1 the connect card the owner gets in a direct chat: Connect <group>, 
 test('§15.1 zh-Hans group, open-access, and non-owner replies never name Orbit (except bot name)', () => {
   const group = feishuGroupReplies('zh-Hans');
   const work = feishuGroupWorkReplies('zh-Hans');
+  const power = feishuPowerReplies('zh-Hans');
   const open = feishuOpenReplies('zh-Hans');
   const openDirect = feishuOpenDirectReplies('zh-Hans');
   const owner = feishuOwnerReplies('zh-Hans');
@@ -135,6 +143,11 @@ test('§15.1 zh-Hans group, open-access, and non-owner replies never name Orbit 
     work.busy(2),
     work.dailyLimit(1),
     work.gone,
+    power.off(BOT),
+    power.offUnfinished(BOT),
+    power.on,
+    power.followed,
+    power.notOwner,
     open.notAvailable,
     open.personRunning(1),
     open.personRunning(3),

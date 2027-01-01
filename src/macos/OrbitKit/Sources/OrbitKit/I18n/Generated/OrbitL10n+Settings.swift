@@ -2757,10 +2757,90 @@ extension OrbitL10n {
         public static let teamAskGoneTitle = "settings.teamAskGoneTitle"
         public static let teamAskGoneText = "settings.teamAskGoneText"
         public static let teamAskLoadFailed = "settings.teamAskLoadFailed"
+        public static let teamGuideSkip = "settings.teamGuideSkip"
+        public static let teamGuideOpenWorkspace = "settings.teamGuideOpenWorkspace"
+        public static let teamGuideOpenWorkspaceLink = "settings.teamGuideOpenWorkspaceLink"
+        public static let teamGuideProgress = "settings.teamGuideProgress"
+        public static let teamGuideStepModel = "settings.teamGuideStepModel"
+        public static let teamGuideStepWorkspace = "settings.teamGuideStepWorkspace"
+        public static let teamGuideStepInvite = "settings.teamGuideStepInvite"
+        public static let teamGuideStepShare = "settings.teamGuideStepShare"
+        public static let teamGuideStepOf = "settings.teamGuideStepOf"
+        public static let teamGuideStepUnlocked = "settings.teamGuideStepUnlocked"
+        public static let teamGuideCloudMine = "settings.teamGuideCloudMine"
+        public static let teamGuideCloudHolder = "settings.teamGuideCloudHolder"
+        public static let teamGuideCloudSub = "settings.teamGuideCloudSub"
+        public static let teamGuideMachineOnline = "settings.teamGuideMachineOnline"
+        public static let teamGuideMachineOffline = "settings.teamGuideMachineOffline"
+        public static let teamGuideNoMachineTitle = "settings.teamGuideNoMachineTitle"
+        public static let teamGuideNoMachineSub = "settings.teamGuideNoMachineSub"
+        public static let teamGuideAddMachine = "settings.teamGuideAddMachine"
+        public static let teamGuideConnectMachine = "settings.teamGuideConnectMachine"
+        public static let teamGuideEnableCloud = "settings.teamGuideEnableCloud"
+        public static let teamGuideViewMachine = "settings.teamGuideViewMachine"
+        public static let teamGuideNeedsModel = "settings.teamGuideNeedsModel"
+        public static let teamGuideModelReady = "settings.teamGuideModelReady"
+        public static let teamGuideCloudWaking = "settings.teamGuideCloudWaking"
+        public static let teamGuideCloudWake = "settings.teamGuideCloudWake"
+        public static let teamGuideSayIntroCloud = "settings.teamGuideSayIntroCloud"
+        public static let teamGuideSayIntroMachine = "settings.teamGuideSayIntroMachine"
+        public static let teamGuideSayIntroNoMachine = "settings.teamGuideSayIntroNoMachine"
+        public static let teamGuideSayWorkspaceReady = "settings.teamGuideSayWorkspaceReady"
+        public static let teamGuideModelTitle = "settings.teamGuideModelTitle"
+        public static let teamGuideModelSharedGroup = "settings.teamGuideModelSharedGroup"
+        public static let teamGuideModelSharedBadge = "settings.teamGuideModelSharedBadge"
+        public static let teamGuideModelAddKey = "settings.teamGuideModelAddKey"
+        public static let teamGuideModelAddKeyDesc = "settings.teamGuideModelAddKeyDesc"
+        public static let teamGuideModelAddKeyAction = "settings.teamGuideModelAddKeyAction"
+        public static let teamGuideModelPool = "settings.teamGuideModelPool"
+        public static let teamGuideModelPoolDesc = "settings.teamGuideModelPoolDesc"
+        public static let teamGuideModelPoolAction = "settings.teamGuideModelPoolAction"
+        public static let teamGuideModelOwnGroup = "settings.teamGuideModelOwnGroup"
+        public static let teamGuideModelOwnWaiting = "settings.teamGuideModelOwnWaiting"
+        public static let teamGuideModelOwnDesc = "settings.teamGuideModelOwnDesc"
+        public static let teamGuideModelSignIn = "settings.teamGuideModelSignIn"
+        public static let teamGuideModelFreePrompt = "settings.teamGuideModelFreePrompt"
+        public static let teamGuideModelUseFree = "settings.teamGuideModelUseFree"
+        public static let teamGuideModelSkipPrompt = "settings.teamGuideModelSkipPrompt"
+        public static let teamGuideModelSkip = "settings.teamGuideModelSkip"
+        public static let teamGuideModelDoneSub = "settings.teamGuideModelDoneSub"
+        public static let teamGuideModelFreeSub = "settings.teamGuideModelFreeSub"
+        public static let teamGuideModelSkippedSub = "settings.teamGuideModelSkippedSub"
+        public static let teamGuideModelManage = "settings.teamGuideModelManage"
+        public static let teamGuideModelConnect = "settings.teamGuideModelConnect"
+        public static let teamGuideWorkspaceTitle = "settings.teamGuideWorkspaceTitle"
+        public static let teamGuideWorkspaceFoldedSub = "settings.teamGuideWorkspaceFoldedSub"
+        public static let teamGuideWorkspaceDoneSub = "settings.teamGuideWorkspaceDoneSub"
+        public static let teamGuideWorkspaceDoneWithMachine = "settings.teamGuideWorkspaceDoneWithMachine"
+        public static let teamGuideWorkspacePrivateMachineNote = "settings.teamGuideWorkspacePrivateMachineNote"
+        public static let teamGuideWorkspaceNoMachineBody = "settings.teamGuideWorkspaceNoMachineBody"
+        public static let teamGuideWorkspaceOfflineBody = "settings.teamGuideWorkspaceOfflineBody"
+        public static let teamGuideExpand = "settings.teamGuideExpand"
+        public static let teamGuideInviteTitle = "settings.teamGuideInviteTitle"
+        public static let teamGuideInviteFoldedSub = "settings.teamGuideInviteFoldedSub"
+        public static let teamGuideInviteDoneSub = "settings.teamGuideInviteDoneSub"
+        public static let teamGuideInviteEmailPrompt = "settings.teamGuideInviteEmailPrompt"
+        public static let teamGuideInviteApprove = "settings.teamGuideInviteApprove"
+        public static let teamGuideShareBody = "settings.teamGuideShareBody"
+        public static let teamGuideShareNoWorkspaceBody = "settings.teamGuideShareNoWorkspaceBody"
+        public static let teamGuideShareCreateWorkspaceFirst = "settings.teamGuideShareCreateWorkspaceFirst"
+        public static let teamGuideShareSessionIn = "settings.teamGuideShareSessionIn"
+        public static let teamGuideShareProjects = "settings.teamGuideShareProjects"
+        public static let teamGuideShareTasks = "settings.teamGuideShareTasks"
+        public static let teamGuideShareDoneSub = "settings.teamGuideShareDoneSub"
+        public static let teamGuideAllDoneTitle = "settings.teamGuideAllDoneTitle"
+        public static let teamGuideAllDoneBody = "settings.teamGuideAllDoneBody"
+        public static let teamGuideAllDoneEnter = "settings.teamGuideAllDoneEnter"
+        public static let teamGuideAllDoneSettings = "settings.teamGuideAllDoneSettings"
+        public static let teamGuideAskKeyVsLogin = "settings.teamGuideAskKeyVsLogin"
+        public static let teamGuideAskSeatsMachine = "settings.teamGuideAskSeatsMachine"
+        public static let teamGuideAskOwnServer = "settings.teamGuideAskOwnServer"
+        public static let teamGuideAskRoles = "settings.teamGuideAskRoles"
+        public static let teamGuideAskDefaultVisibility = "settings.teamGuideAskDefaultVisibility"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2756)
+        var m = [String: [Node]](minimumCapacity: 2836)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -2789,6 +2869,7 @@ extension OrbitL10n {
         fillSettingsEn25(&m)
         fillSettingsEn26(&m)
         fillSettingsEn27(&m)
+        fillSettingsEn28(&m)
         return m
     }()
 
@@ -5630,10 +5711,93 @@ extension OrbitL10n {
         m["settings.teamAskGoneTitle"] = [.text("This link no longer works")]
         m["settings.teamAskGoneText"] = [.text("It was replaced or turned off. Ask an owner or admin of the team for a new one.")]
         m["settings.teamAskLoadFailed"] = [.text("Couldn't open the link")]
+        m["settings.teamGuideSkip"] = [.text("Skip setup")]
+        m["settings.teamGuideOpenWorkspace"] = [.text("Open #"), .arg("name"), .text(" →")]
+        m["settings.teamGuideOpenWorkspaceLink"] = [.text("Open workspace ↗")]
+        m["settings.teamGuideProgress"] = [.text("Team setup progress")]
+        m["settings.teamGuideStepModel"] = [.text("Connect model")]
+        m["settings.teamGuideStepWorkspace"] = [.text("Create workspace")]
+        m["settings.teamGuideStepInvite"] = [.text("Invite people")]
+        m["settings.teamGuideStepShare"] = [.text("Share first work")]
+        m["settings.teamGuideStepOf"] = [.text("Step "), .arg("step"), .text(" of 4")]
+        m["settings.teamGuideStepUnlocked"] = [.text("Step 4 of 4 · Unlocked")]
+        m["settings.teamGuideCloudMine"] = [.text("Team Cloud Machine · assigned to you (1 per seat)")]
+        m["settings.teamGuideCloudHolder"] = [.text("Team Cloud Machine · assigned to "), .arg("holder")]
+        m["settings.teamGuideCloudSub"] = [.text("Team computer in Orbit Cloud")]
+        m["settings.teamGuideMachineOnline"] = [.text("Team machine · online")]
+        m["settings.teamGuideMachineOffline"] = [.text("Team machine · offline")]
+        m["settings.teamGuideNoMachineTitle"] = [.text("No team machine yet")]
+        m["settings.teamGuideNoMachineSub"] = [.text("Connect a machine to run agents and create a workspace")]
+        m["settings.teamGuideAddMachine"] = [.text("+ Add a team machine")]
+        m["settings.teamGuideConnectMachine"] = [.text("Add a team machine")]
+        m["settings.teamGuideEnableCloud"] = [.text("Set up Cloud Machine")]
+        m["settings.teamGuideViewMachine"] = [.text("Check machine")]
+        m["settings.teamGuideNeedsModel"] = [.text("Needs a model")]
+        m["settings.teamGuideModelReady"] = [.text("Model ready")]
+        m["settings.teamGuideCloudWaking"] = [.text("Waking up to sign in…")]
+        m["settings.teamGuideCloudWake"] = [.text("Wake machine")]
+        m["settings.teamGuideSayIntroCloud"] = [.text("Welcome to "), .arg("team"), .text("! "), .arg("machine"), .text(" is ready for your team—nothing to install. Connect a model and create your first workspace below, or copy the group link anytime to invite teammates.")]
+        m["settings.teamGuideSayIntroMachine"] = [.text("Welcome to "), .arg("team"), .text("! "), .arg("machine"), .text(" is connected. Connect a model and create your first workspace below, or copy the group link anytime to invite teammates.")]
+        m["settings.teamGuideSayIntroNoMachine"] = [.text("Welcome to "), .arg("team"), .text("! You can copy the group link below right away to invite teammates, and connect a team model and machine to set up your first workspace.")]
+        m["settings.teamGuideSayWorkspaceReady"] = [.text("#"), .arg("workspace"), .text(" is ready! Finish what is left now or come back later—Get started stays in the sidebar until everything is done.")]
+        m["settings.teamGuideModelTitle"] = [.text("Connect a model for the team")]
+        m["settings.teamGuideModelSharedGroup"] = [.text("Shared with the team")]
+        m["settings.teamGuideModelSharedBadge"] = [.text("Recommended · all members & background tasks")]
+        m["settings.teamGuideModelAddKey"] = [.text("Add a team API key")]
+        m["settings.teamGuideModelAddKeyDesc"] = [.text("Anthropic, OpenAI, DeepSeek, or any vendor; write-only once saved and shared across the team")]
+        m["settings.teamGuideModelAddKeyAction"] = [.text("Add team key")]
+        m["settings.teamGuideModelPool"] = [.text("Set up a team account pool")]
+        m["settings.teamGuideModelPoolDesc"] = [.text("Rotate across multiple accounts or API keys; members can also add their own accounts")]
+        m["settings.teamGuideModelPoolAction"] = [.text("Configure pool")]
+        m["settings.teamGuideModelOwnGroup"] = [.text("Sign in with your own subscription on this machine (used only for sessions you start, never shared)")]
+        m["settings.teamGuideModelOwnWaiting"] = [.text("Personal subscription sign-ins appear here once "), .arg("machine"), .text(" finishes starting.")]
+        m["settings.teamGuideModelOwnDesc"] = [.text("Stored in your slot on "), .arg("machine"), .text("; other members cannot run on it")]
+        m["settings.teamGuideModelSignIn"] = [.text("Sign in")]
+        m["settings.teamGuideModelFreePrompt"] = [.text("No team key yet? Start on a free model: "), .arg("model"), .text(", through OpenCode.")]
+        m["settings.teamGuideModelUseFree"] = [.text("Use free model for now")]
+    }
+
+    private static func fillSettingsEn28(_ m: inout [String: [Node]]) {
+        m["settings.teamGuideModelSkipPrompt"] = [.text("No key ready yet? Create your workspace and invite teammates first, then connect a model before your first message.")]
+        m["settings.teamGuideModelSkip"] = [.text("Skip for now →")]
+        m["settings.teamGuideModelDoneSub"] = [.text("Model connected · ready for sessions")]
+        m["settings.teamGuideModelFreeSub"] = [.text("Using free trial model for now")]
+        m["settings.teamGuideModelSkippedSub"] = [.text("Skipped for now · asked before first message")]
+        m["settings.teamGuideModelManage"] = [.text("Manage models")]
+        m["settings.teamGuideModelConnect"] = [.text("Connect model")]
+        m["settings.teamGuideWorkspaceTitle"] = [.text("Create a team workspace")]
+        m["settings.teamGuideWorkspaceFoldedSub"] = [.text("Clone a GitHub repository or pick a folder for the team")]
+        m["settings.teamGuideWorkspaceDoneSub"] = [.text("#"), .arg("name"), .text(" · open to all team members")]
+        m["settings.teamGuideWorkspaceDoneWithMachine"] = [.text("#"), .arg("name"), .text(" · running on "), .arg("machine")]
+        m["settings.teamGuideWorkspacePrivateMachineNote"] = [.text("Your personal machines are never shared unless you explicitly add one to the team.")]
+        m["settings.teamGuideWorkspaceNoMachineBody"] = [.text("Register a dedicated machine for "), .arg("team"), .text(", or add one of your personal machines from Settings. Once a machine is online, you can create the workspace right here.")]
+        m["settings.teamGuideWorkspaceOfflineBody"] = [.arg("machine"), .text(" is currently offline. Bring it online or add another machine to create a workspace.")]
+        m["settings.teamGuideExpand"] = [.text("Expand")]
+        m["settings.teamGuideInviteTitle"] = [.text("Invite people to "), .arg("team")]
+        m["settings.teamGuideInviteFoldedSub"] = [.text("Share the group link (you approve each request) or invite by email")]
+        m["settings.teamGuideInviteDoneSub"] = [.plural("count", ["one": [.arg("count"), .text(" member in the team")], "other": [.arg("count"), .text(" members in the team")]])]
+        m["settings.teamGuideInviteEmailPrompt"] = [.text("Need to invite specific email addresses so they join directly with a chosen role?")]
+        m["settings.teamGuideInviteApprove"] = [.text("Review →")]
+        m["settings.teamGuideShareBody"] = [.text("New work in a team is private to its creator by default. Start a team-shared session—or share a project or task—so people who join have something to open.")]
+        m["settings.teamGuideShareNoWorkspaceBody"] = [.text("Sessions run inside a workspace—create a workspace first to start a shared session, or share a project or task right away.")]
+        m["settings.teamGuideShareCreateWorkspaceFirst"] = [.text("Create workspace first →")]
+        m["settings.teamGuideShareSessionIn"] = [.text("New shared session in #"), .arg("workspace")]
+        m["settings.teamGuideShareProjects"] = [.text("Open projects")]
+        m["settings.teamGuideShareTasks"] = [.text("or share a task")]
+        m["settings.teamGuideShareDoneSub"] = [.text("At least one session, project, or task is shared with the team")]
+        m["settings.teamGuideAllDoneTitle"] = [.arg("team"), .text(" is all set up")]
+        m["settings.teamGuideAllDoneBody"] = [.text("Your workspace, teammates, and first shared work are all in place. Get started leaves the sidebar once you move on; you can manage members, visibility, and machines anytime in Settings → Team.")]
+        m["settings.teamGuideAllDoneEnter"] = [.text("Open #"), .arg("workspace")]
+        m["settings.teamGuideAllDoneSettings"] = [.text("Team settings")]
+        m["settings.teamGuideAskKeyVsLogin"] = [.text("What's the difference between a team API key and my own sign-in?")]
+        m["settings.teamGuideAskSeatsMachine"] = [.text("Does each member get their own Cloud Machine?")]
+        m["settings.teamGuideAskOwnServer"] = [.text("Can we connect our own server to the team?")]
+        m["settings.teamGuideAskRoles"] = [.text("What's the difference between Member and Viewer?")]
+        m["settings.teamGuideAskDefaultVisibility"] = [.text("Can new work in the team be shared by default?")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2756)
+        var m = [String: [Node]](minimumCapacity: 2836)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -5662,6 +5826,7 @@ extension OrbitL10n {
         fillSettingsZhHans25(&m)
         fillSettingsZhHans26(&m)
         fillSettingsZhHans27(&m)
+        fillSettingsZhHans28(&m)
         return m
     }()
 
@@ -8503,5 +8668,88 @@ extension OrbitL10n {
         m["settings.teamAskGoneTitle"] = [.text("这个链接已失效")]
         m["settings.teamAskGoneText"] = [.text("它已被更换或关闭。请向团队的所有者或管理员索取新链接。")]
         m["settings.teamAskLoadFailed"] = [.text("无法打开链接")]
+        m["settings.teamGuideSkip"] = [.text("稍后设置")]
+        m["settings.teamGuideOpenWorkspace"] = [.text("打开 #"), .arg("name"), .text(" →")]
+        m["settings.teamGuideOpenWorkspaceLink"] = [.text("进入工作区 ↗")]
+        m["settings.teamGuideProgress"] = [.text("团队设置进度")]
+        m["settings.teamGuideStepModel"] = [.text("连接模型")]
+        m["settings.teamGuideStepWorkspace"] = [.text("创建工作区")]
+        m["settings.teamGuideStepInvite"] = [.text("邀请成员")]
+        m["settings.teamGuideStepShare"] = [.text("分享首项工作")]
+        m["settings.teamGuideStepOf"] = [.text("第 "), .arg("step"), .text(" 步，共 4 步")]
+        m["settings.teamGuideStepUnlocked"] = [.text("第 4 步，共 4 步 · 已解锁")]
+        m["settings.teamGuideCloudMine"] = [.text("团队云主机 · 已分配给你（每成员席位可配 1 台）")]
+        m["settings.teamGuideCloudHolder"] = [.text("团队云主机 · 已分配给 "), .arg("holder")]
+        m["settings.teamGuideCloudSub"] = [.text("团队云主机 · 位于 Orbit 云端")]
+        m["settings.teamGuideMachineOnline"] = [.text("团队机器 · 在线")]
+        m["settings.teamGuideMachineOffline"] = [.text("团队机器 · 离线")]
+        m["settings.teamGuideNoMachineTitle"] = [.text("尚未连接团队机器")]
+        m["settings.teamGuideNoMachineSub"] = [.text("接入一台团队机器后即可创建工作区")]
+        m["settings.teamGuideAddMachine"] = [.text("+ 添加团队自有机器")]
+        m["settings.teamGuideConnectMachine"] = [.text("添加团队机器")]
+        m["settings.teamGuideEnableCloud"] = [.text("启用团队云主机")]
+        m["settings.teamGuideViewMachine"] = [.text("查看机器状态")]
+        m["settings.teamGuideNeedsModel"] = [.text("待连接模型")]
+        m["settings.teamGuideModelReady"] = [.text("模型已就绪")]
+        m["settings.teamGuideCloudWaking"] = [.text("正在唤醒以完成登录…")]
+        m["settings.teamGuideCloudWake"] = [.text("唤醒机器")]
+        m["settings.teamGuideSayIntroCloud"] = [.text("欢迎创建 "), .arg("team"), .text("！系统已为团队准备好云主机 "), .arg("machine"), .text("，无需安装任何软件。先为团队连接模型、创建第一个工作区；你也可以随时复制下方的入群链接邀请同事。")]
+        m["settings.teamGuideSayIntroMachine"] = [.text("欢迎创建 "), .arg("team"), .text("！团队机器 "), .arg("machine"), .text(" 已连接。先为团队连接模型、创建第一个工作区；你也可以随时复制下方的入群链接邀请同事。")]
+        m["settings.teamGuideSayIntroNoMachine"] = [.text("欢迎创建 "), .arg("team"), .text("！你现在就可以复制下方的入群链接邀请同事，同时为团队配置模型并连接机器以创建第一个工作区。")]
+        m["settings.teamGuideSayWorkspaceReady"] = [.text("#"), .arg("workspace"), .text(" 已准备就绪！剩下的步骤可以现在完成，也可以稍后再来——在全部完成前，「开始使用」会一直留在侧边栏顶部。")]
+        m["settings.teamGuideModelTitle"] = [.text("为团队连接模型")]
+        m["settings.teamGuideModelSharedGroup"] = [.text("团队共享模型")]
+        m["settings.teamGuideModelSharedBadge"] = [.text("推荐 · 全员与后台任务可用")]
+        m["settings.teamGuideModelAddKey"] = [.text("添加团队 API Key")]
+        m["settings.teamGuideModelAddKeyDesc"] = [.text("支持 Anthropic、OpenAI、DeepSeek 等任意厂商；密钥写入后不可回读，团队成员共享使用")]
+        m["settings.teamGuideModelAddKeyAction"] = [.text("添加团队 Key")]
+        m["settings.teamGuideModelPool"] = [.text("配置团队账号池")]
+        m["settings.teamGuideModelPoolDesc"] = [.text("多个账号或 API Key 汇入共享池自动轮询，成员也可在池中添加各自账号")]
+        m["settings.teamGuideModelPoolAction"] = [.text("配置账号池")]
+        m["settings.teamGuideModelOwnGroup"] = [.text("在此机器登录你自己的订阅（仅你自己发起的会话可用，不会共享给他人）")]
+        m["settings.teamGuideModelOwnWaiting"] = [.arg("machine"), .text(" 启动完成后即可在此登录你的个人订阅（仅你自己发起的会话可用）。")]
+        m["settings.teamGuideModelOwnDesc"] = [.text("登录在 "), .arg("machine"), .text(" 你的专属槽位中，其他成员无法调用")]
+        m["settings.teamGuideModelSignIn"] = [.text("登录")]
+        m["settings.teamGuideModelFreePrompt"] = [.text("还没有团队密钥？可先使用免费模型："), .arg("model"), .text("（通过 OpenCode）。")]
+        m["settings.teamGuideModelUseFree"] = [.text("先用免费模型")]
+    }
+
+    private static func fillSettingsZhHans28(_ m: inout [String: [Node]]) {
+        m["settings.teamGuideModelSkipPrompt"] = [.text("暂时还没准备好密钥？可先创建工作区和邀请同事，首次发消息前再连接模型。")]
+        m["settings.teamGuideModelSkip"] = [.text("暂时跳过 →")]
+        m["settings.teamGuideModelDoneSub"] = [.text("已连接可用模型 · 团队会话可直接运行")]
+        m["settings.teamGuideModelFreeSub"] = [.text("当前暂用免费试用模型")]
+        m["settings.teamGuideModelSkippedSub"] = [.text("已暂时跳过 · 首次发消息前再连接")]
+        m["settings.teamGuideModelManage"] = [.text("管理模型")]
+        m["settings.teamGuideModelConnect"] = [.text("去连接")]
+        m["settings.teamGuideWorkspaceTitle"] = [.text("创建团队工作区")]
+        m["settings.teamGuideWorkspaceFoldedSub"] = [.text("从 GitHub 克隆仓库或在团队机器上选择目录")]
+        m["settings.teamGuideWorkspaceDoneSub"] = [.text("#"), .arg("name"), .text(" · 对团队全员开放")]
+        m["settings.teamGuideWorkspaceDoneWithMachine"] = [.text("#"), .arg("name"), .text(" · 运行于 "), .arg("machine")]
+        m["settings.teamGuideWorkspacePrivateMachineNote"] = [.text("你自己的个人机器除非主动添加到团队，否则绝不会共享。")]
+        m["settings.teamGuideWorkspaceNoMachineBody"] = [.text("为 "), .arg("team"), .text(" 注册一台专属机器，或在设置中将你个人账号下的机器添加到团队。机器上线后即可直接在此创建工作区。")]
+        m["settings.teamGuideWorkspaceOfflineBody"] = [.text("团队机器 "), .arg("machine"), .text(" 当前离线。启动该机器或添加新机器后即可创建工作区。")]
+        m["settings.teamGuideExpand"] = [.text("展开")]
+        m["settings.teamGuideInviteTitle"] = [.text("邀请成员加入 "), .arg("team")]
+        m["settings.teamGuideInviteFoldedSub"] = [.text("发入群链接由你逐个批准，或按邮箱直接邀请")]
+        m["settings.teamGuideInviteDoneSub"] = [.plural("count", ["one": [.text("团队已有 "), .arg("count"), .text(" 名成员")], "other": [.text("团队已有 "), .arg("count"), .text(" 名成员")]])]
+        m["settings.teamGuideInviteEmailPrompt"] = [.text("需要给指定邮箱发专属链接（对方免审直接按所选角色加入）？")]
+        m["settings.teamGuideInviteApprove"] = [.text("去批准 →")]
+        m["settings.teamGuideShareBody"] = [.text("团队内新建的内容默认仅自己可见。发起一个默认对全团队共享的会话（或分享项目、任务），让新加入的成员进来就有内容可看。")]
+        m["settings.teamGuideShareNoWorkspaceBody"] = [.text("会话运行在工作区中——先创建工作区即可发起共享会话；你也可以现在就去创建或分享团队项目与任务。")]
+        m["settings.teamGuideShareCreateWorkspaceFirst"] = [.text("先创建工作区 →")]
+        m["settings.teamGuideShareSessionIn"] = [.text("在 #"), .arg("workspace"), .text(" 新建共享会话")]
+        m["settings.teamGuideShareProjects"] = [.text("去项目列表")]
+        m["settings.teamGuideShareTasks"] = [.text("或去任务列表分享已有工作")]
+        m["settings.teamGuideShareDoneSub"] = [.text("团队已有全员可见的共享会话、项目或任务")]
+        m["settings.teamGuideAllDoneTitle"] = [.arg("team"), .text(" 已全部准备就绪")]
+        m["settings.teamGuideAllDoneBody"] = [.text("团队工作区、成员与第一项共享工作均已到位。离开此页面后，「开始使用」将自动从侧边栏收起；后续你和管理员仍可随时在「设置 → 团队」中管理成员、可见性与云主机分配。")]
+        m["settings.teamGuideAllDoneEnter"] = [.text("进入 #"), .arg("workspace"), .text(" 开始工作")]
+        m["settings.teamGuideAllDoneSettings"] = [.text("团队成员与设置")]
+        m["settings.teamGuideAskKeyVsLogin"] = [.text("团队 API Key 和个人订阅登录有什么区别？")]
+        m["settings.teamGuideAskSeatsMachine"] = [.text("成员加入后也会有自己的 Cloud Machine 吗？")]
+        m["settings.teamGuideAskOwnServer"] = [.text("可以用我们自己的服务器跑 Agent 吗？")]
+        m["settings.teamGuideAskRoles"] = [.text("成员（Member）和查看者（Viewer）有什么权限区别？")]
+        m["settings.teamGuideAskDefaultVisibility"] = [.text("可以把团队新会话的默认可见性改成全员可见吗？")]
     }
 }

@@ -15,6 +15,7 @@ import {
   type SharedSessionNow,
 } from '../api';
 import { PublicShell } from '../components/PublicShell';
+import { Spinner } from '../components/ui/Spinner';
 import { sanitizedTimelineMarkerInserts } from '../components/SanitizedTimelineMarker';
 import {
   ArtifactResolverContext,
@@ -104,12 +105,15 @@ const NO_DRAFTS: Drafts = { text: '', think: '' };
  *  it links to is outside the link, so each of those links is drawn as its words. */
 const NOTHING_ELSE_SHARED: PublicLinkResolver = () => null;
 
-/** What a public page shows while its link is being read. */
-export function SharedLoading() {
+/** What a public or guest page shows while its link or conversation is being read. */
+export function SharedLoading({ className }: { className?: string } = {}) {
   const { t } = useLocale();
   return (
-    <div className="share-page">
-      <div className="share-state">{t('common.loading')}</div>
+    <div className={`share-page${className ? ` ${className}` : ''}`}>
+      <div className="share-state share-state--loading" role="status" aria-busy="true">
+        <Spinner aria-hidden="true" />
+        <div>{t('common.loading')}</div>
+      </div>
     </div>
   );
 }

@@ -12,7 +12,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
  * The team's link and its Copy link, for an owner or admin (docs/team-onboarding-design.md §4). The link is made the
  * first time it is copied. `manage` adds replacing it and turning it off.
  */
-export function JoinLink({ manage, primary }: { manage?: boolean; primary?: boolean }) {
+export function JoinLink({ manage, primary, compact }: { manage?: boolean; primary?: boolean; compact?: boolean }) {
   const { t } = useLocale();
   const client = useQueryClient();
   const message = useToast();
@@ -36,13 +36,13 @@ export function JoinLink({ manage, primary }: { manage?: boolean; primary?: bool
     },
   };
   return (
-    <div className="team-link">
+    <div className={compact ? 'team-link team-link-compact' : 'team-link'}>
       {link && <span className="team-link-url">{link}</span>}
-      <Button variant={primary ? 'primary' : 'default'} loading={copy.isPending} disabled={link === undefined} onClick={() => copy.mutate()}>{t('settings.teamInviteCopy')}</Button>
+      <Button size={compact ? 'small' : undefined} variant={primary ? 'primary' : 'default'} loading={copy.isPending} disabled={link === undefined} onClick={() => copy.mutate()}>{t('settings.teamInviteCopy')}</Button>
       {manage && link && (
         <>
-          <Button onClick={() => setAsking('replace')}>{t('settings.teamLinkReplace')}</Button>
-          <Button onClick={() => setAsking('end')}>{t('settings.teamLinkEnd')}</Button>
+          <Button size={compact ? 'small' : undefined} onClick={() => setAsking('replace')}>{t('settings.teamLinkReplace')}</Button>
+          <Button size={compact ? 'small' : undefined} onClick={() => setAsking('end')}>{t('settings.teamLinkEnd')}</Button>
         </>
       )}
       {confirm && <ConfirmDialog open {...confirm} onClose={() => setAsking(null)} />}

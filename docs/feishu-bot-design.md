@@ -356,6 +356,7 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 | 回复会话 | `SessionsService.createTurn` | 主人私聊里的回复；或已绑定群路由的话题里、允许的发送者（§8.2） |
 | 回复已结束的会话 | `SessionsService.resume` | 主人私聊里的回复、别人在自己开的私聊链里的回复（§14.2）、群话题里允许的发送者的 @（§8.2）：用这条消息恢复会话，不改会话的任何设置；在回收站的不恢复 |
 | 开新会话 | `SessionsService.create` | 主人私聊：不带 `permissionMode`，用账号默认值（与 PAT §5.1 同一规则）；群路由：用主人为该路由确认的 mode（§8.1） |
+| 停下一个群的工作 | `SessionsService.stopWork` | 主人（团队里是 ADMIN）在群里发 `/off`（§8.7）：只停本群开的会话和正在跟进的会话，不删除 |
 | 答复工具审批 | `SessionsService.decideApproval` | `approvalsInFeishu` 开着；只收 `allow` / `deny`，不收 `rememberRules`（「总是允许」会放宽常设权限，留在 App 里） |
 | 答复 agent 的提问 | `SessionsService.decideApproval` 的 `answers` | 同上，且详情模式（默认模式下卡上看不到问题） |
 | 查「等我处理的」 | `PushService.needsYouSessions` 等只读方法 | — |
@@ -410,6 +411,7 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 - 与钉钉不同，飞书私聊没有「当前会话」：之后直接发的新消息仍开新会话。
 - 链接可用 base62 或 UUID。会话须属于本账号、不在 Trash、workspace 可见，团队里还须对发送者可见；否则一律回「找不到」。已结束的会话由下一条回复恢复。
 - 作为回复发送时不受理：那条链已属于别的会话，一条链只归一个会话。
+- 私聊里发 `/off`、`/on` 只回一句「请在群里用」，不作任何更改（§8.7）。
 - 链已写就不再写，`activity`（`feishu.session.switched`）只随第一次写链记录，事件重放得到同一条链、同一句回答。
 
 ### 7.4 卡片按钮
@@ -597,6 +599,18 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 - **一个会话一个群**：已有启用中的群跟进该会话时拒绝。
 - **回到每单一个话题**：在 Orbit 里移除这个群，再重新 `connect`；`connect` 本身不改变群跟进的会话（§8.5）。
 - **只切一次**：`activity`（`feishu.group.switched`）的 id 由消息派生，与路由在同一事务里写；事件重放看到它就不再改路由，只用同一 `uuid` 再说一遍。
+
+### 8.7 `@<bot> /off` 与 `@<bot> /on`：一个群的开关（2027-01-01，用户反馈，与钉钉一致）
+
+- **谁能用**：机器人的主人；团队应用里是 ADMIN。只影响发送命令的这个群，话题里发也一样。
+- **`/off`**：先像设置页那样关掉路由（`enabled = false`、`disabled_reason = 'OWNER'`），提交后再停下工作：正在跑的一轮连同后台任务被打断，排队的会话被取消，
+  等待中的自动重试被撤销。范围是本群开的会话和当前跟进的会话（§8.6），不含以前跟进过的。会话不删除，收到下一条消息就继续。
+  有没停下的，群里会提示再发一次 `/off`。
+- **`/on`**：按原来的设置重新打开。机器人曾被移出群（`BOT_REMOVED`）时仍须重新 `connect`；它跟进的会话已被另一个启用中的群跟进时拒绝。
+- **使用应用设置的开放群**（§14.2）也能用：还没有路由行时，`/off` 写一行关闭的 `OPEN_ACCESS` 路由。
+- **次序**：飞书事件不保证按序处理。每条命令在改路由的同一事务里写一行 `activity`（`feishu.group.off` / `feishu.group.on`，id 由消息派生）；
+  比它晚发出的命令已经执行过时，这条命令什么都不改，也不回话。
+- **关闭时正在路上的消息**：写 turn 的事务对路由行加 `FOR SHARE` 再查一次；新会话建好后也再查一次，已关闭就停掉并回「已关闭」。
 
 ### 8.4 与 tea-cli 派发器的关系
 
@@ -900,6 +914,11 @@ open_id；主人的消息链和接入过的群的话题这一列为空，不计�
 | notSent | `This wasn't sent to the session: <reason>.` |
 | 话题没关联会话 | `This topic isn't linked to a session. To start one, send "@<bot> <request>" in the group, not in a topic.` |
 | `/help` | `What you can send in this group:` 加逐条说明（§8.2） |
+| `/off` | `The bot is now off in this group, and the work it was doing here was stopped. To switch it back on, send "@<bot> /on".` |
+| `/off`，有没停下的 | `The bot is now off in this group, but some of its work here is still running. To stop it, send "@<bot> /off" again in a moment.` |
+| `/on` | `The bot is on in this group, with the same settings as before.` |
+| `/on`，会话已有别的群跟进 | `Nothing was switched on: another group already follows the same session.` |
+| 非主人发 `/off`、`/on` | `Nothing was changed: only the bot's owner, or an admin of its team, can switch the bot off or on in this group.` |
 | 外部群 | `This bot works only in groups inside your organization. This group has members from other organizations.` |
 | 非主人发 connect | `Only the owner of this bot can connect this group.` |
 | 读不到群信息 | `The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.` |

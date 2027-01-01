@@ -1298,6 +1298,7 @@ function NotStartedCard({ schedule: row, detail, opening, run, onOpenRun, onRan 
   onRan: (runId: string) => void;
 }): JSX.Element {
   const { t } = useLocale();
+  const mayWork = useMayWork();
   const qc = useQueryClient();
   const timezone = viewerTimezone();
   const now = new Date();
@@ -1372,7 +1373,7 @@ function NotStartedCard({ schedule: row, detail, opening, run, onOpenRun, onRan 
         <Button size="small" variant="primary" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('run')}>
           {t(C.actions.runNow)}
         </Button>
-        {s.state === 'PAUSED' || s.state === 'HELD' ? (
+        {!mayWork ? null : s.state === 'PAUSED' || s.state === 'HELD' ? (
           <Button size="small" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('resume')}>{t(C.actions.resume)}</Button>
         ) : (
           <Button size="small" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('pause')}>{t(C.actions.pause)}</Button>

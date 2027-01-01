@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -33,8 +34,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Resuming a project, and lifting its coordinator's daily-limit pause, need a MEMBER of the team (apiserver auth/team-role-cases.ts):
- * a viewer reads that the project is paused and is offered neither, in every place a member and somebody in their own account are. */
+/** Pausing and resuming a project and lifting its coordinator's daily-limit pause need a MEMBER of
+ * the team (apiserver auth/team-role-cases.ts): a viewer reads that it is paused and is offered none of them, in every place a member
+ * and somebody in their own account are. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h1400dp")
 class ViewerResumeTest {
@@ -44,10 +46,11 @@ class ViewerResumeTest {
 
     /** The page's content as each reader sees it, null being somebody in their own account. */
     private fun forEachReader(content: @Composable () -> Unit, check: (who: String, mayResume: Boolean) -> Unit) {
-        for (role in listOf(null, AccountRole.MEMBER, AccountRole.VIEWER)) {
+        for (role in listOf(null, AccountRole.OWNER, AccountRole.ADMIN, AccountRole.MEMBER, AccountRole.VIEWER)) {
             compose.runOnUiThread { compose.activity.setContent {
                 CompositionLocalProvider(LocalAccounts provides accountsAs(role)) { OrbitTheme(darkTheme = false) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) { content() }
+                    // The next reader starts from a page of their own.
+                    key(content, role) { Column(Modifier.verticalScroll(rememberScrollState())) { content() } }
                 } }
             } }
             compose.waitForIdle()
@@ -57,6 +60,7 @@ class ViewerResumeTest {
     private fun count(matcher: SemanticsMatcher) = compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
     private fun offers(who: String, tag: String, offered: Boolean) = assertEquals("$who: $tag", if (offered) 1 else 0, count(hasTestTag(tag)))
 
+    private val running = j("""{"id":"p1","title":"Launch","status":"OPEN","startedAt":"2026-12-01T00:00:00Z"}""")
     private val owner = j("""{"id":"p1","title":"Launch","status":"OPEN","startedAt":"2026-12-01T00:00:00Z",
         "pausedAt":"2026-12-31T08:00:00Z","pausedReason":"OWNER"}""")
     private val limit = j("""{"id":"p1","title":"Launch","status":"OPEN","startedAt":"2026-12-01T00:00:00Z",
@@ -74,7 +78,7 @@ class ViewerResumeTest {
             pause = ProjectPause.of(project), listedAt = "2026-12-31T08:00:00Z")
     }
 
-    @Test fun howItRunsOffersResumeProject() {
+    @Test fun howItRunsOffersPauseAndResumeProject() {
         val settings = listOf(
             "not a repository" to { ProjectPageState().apply { integration = j("""{"folderNotGit":true,"deliveryMode":"PLATFORM"}""") } },
             "a landing policy" to { ProjectPageState().apply { landingPolicy = ProjectLandingPolicy(id = "pol1", projectId = "p1",
@@ -82,9 +86,15 @@ class ViewerResumeTest {
                 hardGuardrails = emptyList(), policyRevision = 1, confirmedAt = "2026-12-07T12:00:00Z") } },
             "no landing policy" to { ProjectPageState().apply { integration = j("""{"line":"MAIN","ref":"main","upstreamRef":"main"}""") } },
         )
-        for ((kind, state) in settings) forEachReader({ RunSettingsSection(state(), owner, now, true, {}, {}, {}) }) { who, mayResume ->
-            assertEquals("it says since when: $kind, $who", 1, count(hasText("Paused 2h ago.", substring = true)))
-            offers("$kind, $who", "project-pause", mayResume)
+        for ((kind, state) in settings) {
+            forEachReader({ RunSettingsSection(state(), owner, now, true, {}, {}, {}) }) { who, mayResume ->
+                assertEquals("it says since when: $kind, $who", 1, count(hasText("Paused 2h ago.", substring = true)))
+                offers("$kind, $who", "project-pause", mayResume)
+            }
+            forEachReader({ RunSettingsSection(state(), running, now, true, {}, {}, {}) }) { who, mayPause ->
+                offers("not paused, $kind, $who", "project-pause", mayPause)
+                assertEquals("Pause project: $kind, $who", if (mayPause) 1 else 0, count(hasText("Pause project")))
+            }
         }
     }
 
@@ -95,8 +105,8 @@ class ViewerResumeTest {
         }
     }
 
-    @Test fun theProjectsRowOffersResumeInItsSwipeAndItsMenu() {
-        for (project in listOf(owner, limit)) {
+    @Test fun theProjectsRowOffersPauseOrResumeInItsSwipeAndItsMenu() {
+        for ((project, action) in listOf(running to "Pause", owner to "Resume", limit to "Resume")) {
             forEachReader({ CompositionLocalProvider(LocalRowSwipeState provides rememberRowSwipeState()) {
                 SwipeableProjectRow(row(project), SessionView.OPEN, fresh = true, onAction = {}) {
                     SessionProjectRowView(row(project), onOpen = {}, onOptions = {})
@@ -105,11 +115,11 @@ class ViewerResumeTest {
                 compose.onNodeWithTag("project-swipe:p1").performTouchInput { swipeRight(width * 0.05f, width * 0.9f) }
                 compose.waitForIdle()
                 offers(who, "project-swipe-action:pin", true)
-                offers(who, "project-swipe-action:resume", mayResume)
+                offers(who, "project-swipe-action:${action.lowercase()}", mayResume)
             }
             forEachReader({ ProjectRowMenu(row(project), true, SessionView.OPEN, {}, {}, {}, {}, {}, {}, {}, {}, {}) }) { who, mayResume ->
                 assertEquals("Pin: $who", 1, count(hasText("Pin")))
-                assertEquals("Resume: $who", if (mayResume) 1 else 0, count(hasText("Resume")))
+                assertEquals("$action: $who", if (mayResume) 1 else 0, count(hasText(action)))
             }
         }
     }
