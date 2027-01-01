@@ -627,6 +627,9 @@ func TestSessionTearsDownPromptlyOnScannerError(t *testing.T) {
 	if !strings.Contains(msg, "claude stdout read failed") {
 		t.Errorf("evError message = %q, want claude stdout read failed prefix", msg)
 	}
+	if code := errEvents[0].Payload["failureCode"]; code != "ENGINE_PROTOCOL" {
+		t.Errorf("evError failure code = %v, want ENGINE_PROTOCOL", code)
+	}
 
 	settled := run.turnResult("turn-1")
 	if settled == nil || settled.Status != stFailed {

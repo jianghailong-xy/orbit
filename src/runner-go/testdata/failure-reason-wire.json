@@ -32,5 +32,18 @@
     "status": "FAILED",
     "subtype": "delivery_failed",
     "result": "message not delivered to the engine: claude stdin queue is full"
+  },
+  "engineNotStarted": {
+    "status": "FAILED",
+    "error": "failed to start DeepSeek Harness: fork/exec ENGINE: no such file or directory",
+    "failureCode": "ENGINE_START_FAILED",
+    "nothingRan": true
+  },
+  "engineExitedUnderTurn": {
+    "status": "FAILED",
+    "subtype": "error",
+    "error": "dsh ACP transport closed: EOF",
+    "failureCode": "ENGINE_EXITED",
+    "nothingRan": false
   }
 }

@@ -183,7 +183,7 @@ func (b *sessionEventBuffer) at() int {
 // Wait between crash respawns, escalating with the attempt number (5s, 10s, 15s at the
 // cap of 3). Long enough to outlast a transient hiccup, short enough not to park the
 // user's turn behind a dead engine.
-const crashRespawnBackoff = 5 * time.Second
+var crashRespawnBackoff = 5 * time.Second
 
 // Consecutive 500s on the same event batch before it is given up as unacceptable. Retries cap at
 // idempotentRetryMaxDelay, so this is roughly a minute of a server that keeps throwing — far

@@ -16,7 +16,7 @@
  *   (4) a runner's code on a failed finalize    → on the session and the carrying turn; the owner's revive clears the
  *                                                  session's code with its error, the turn keeps its own, and
  *                                                  failureReason goes
- *   (5) five failures once UNCLASSIFIED         → what the runner sends for each (testdata/failure-reason-wire.json, which
+ *   (5) failures once UNCLASSIFIED              → what the runner sends for each (testdata/failure-reason-wire.json, which
  *                                                  its Go tests hold it to) has a class; the same report without the code
  *                                                  and the kind, as an older runner sent it, has none. A message the
  *                                                  engine never took is classed by its subtype, so for that runner too
@@ -298,7 +298,7 @@ test('a failed turn and its session carry the failure code, and a revive clears 
     assert.equal(await reasonOf(run.id), null, 'a revived session carries no failure');
   });
 
-  await t.test('(5) a message not delivered, an engine not signed in and a pool without a signed-in account each carry a class', async () => {
+  await t.test('(5) every failure the runner names the cause of carries a class', async () => {
     const wire = JSON.parse(readFileSync(
       path.resolve(__dirname, '../../../runner-go/testdata/failure-reason-wire.json'), 'utf8',
     )) as Record<string, Record<string, unknown>>;
@@ -308,6 +308,8 @@ test('a failed turn and its session carry the failure code, and a revive clears 
       { name: 'poolAccountSignedOut', finalize: false, class: 'AUTH', code: 'CREDENTIAL_REFUSED' },
       { name: 'poolWithoutAccount', finalize: false, class: 'AUTH', code: 'CREDENTIAL_REFUSED' },
       { name: 'undeliveredMessage', finalize: false, class: 'HARNESS', code: 'ENGINE_PROTOCOL', fromSubtype: true },
+      { name: 'engineNotStarted', finalize: true, class: 'HARNESS', code: 'ENGINE_START_FAILED' },
+      { name: 'engineExitedUnderTurn', finalize: false, class: 'HARNESS', code: 'ENGINE_EXITED' },
     ];
     assert.deepEqual(Object.keys(wire), cases.map((c) => c.name));
     const w = await world(s.db, 'three-failures');

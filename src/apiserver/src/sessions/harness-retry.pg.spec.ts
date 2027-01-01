@@ -8,6 +8,9 @@
  *  - /turn-complete, a failed turn (Kimi's server killed under a turn);
  *  - the reaper's sweep, a run whose engine never reported in (RUNTIME_NOT_INITIALIZED).
  *
+ * What the runner says of the message itself (`nothingRan`) is read before `admission` (8), and an ERROR event it
+ * decided under a HARNESS code arms nothing by its text (9).
+ *
  * And the release is AutoRetryService's own sweep, so what it refuses is refused here too: a session filed away and
  * a paused list.
  *
@@ -425,5 +428,81 @@ test('a fault of Orbit\'s own is re-sent once after 30 s when nothing ran, and n
     assert.deepEqual({ status: notArmed.status, code: notArmed.code, retryAt: notArmed.retryAt },
       { status: 'FAILED', code: 'RUNTIME_NOT_INITIALIZED', retryAt: null });
     assert.notEqual(await taskStatus(h, ran), 'IN_PROGRESS', 'its task is released as before');
+  });
+
+  await t.test('(8) each code for a cause of Orbit\'s own: what the runner says of the message decides, over its admission', async () => {
+    for (const failureCode of ['ENGINE_START_FAILED', 'ENGINE_STATE_UNUSABLE', 'APPROVAL_GATE_LOST', 'EVENTS_GIVEN_UP', 'RUNNER_LINK_FAILED']) {
+      const failed = { status: RunStatus.FAILED, error: `what the runner says for ${failureCode}`, failureCode };
+      // No message had been handed over: one re-send, 30 seconds later.
+      const unsent = await running(h, 'nothing-ran');
+      const reportedAt = Date.now();
+      await h.api.finalize({ id: unsent.runnerId }, unsent.sessionId, { ...failed, nothingRan: true } as never);
+      const armed = await armOf(h, unsent.sessionId);
+      assertArmedIn30s(armed.retryAt, reportedAt, failureCode);
+      assert.equal(armed.code, failureCode);
+      // One had: never, at either door, though the engine had produced nothing of its own (`admission` true).
+      const ended = await running(h, 'handed-over-finalize');
+      await h.api.finalize({ id: ended.runnerId }, ended.sessionId, { ...failed, nothingRan: false, admission: true } as never);
+      const turn = await running(h, 'handed-over-turn');
+      await h.api.turnComplete({ id: turn.runnerId }, turn.sessionId, {
+        turnId: turn.turnId, ...failed, subtype: 'error', numTurns: 1, costUsd: 0, nothingRan: false, admission: true,
+      });
+      // And nobody measured it.
+      const unknown = await running(h, 'not-measured');
+      await h.api.finalize({ id: unknown.runnerId }, unknown.sessionId, failed as never);
+      for (const run of [ended, turn, unknown]) {
+        const end = await armOf(h, run.sessionId);
+        assert.deepEqual({ status: end.status, retryAt: end.retryAt, code: end.code }, { status: 'FAILED', retryAt: null, code: failureCode });
+        await sweepAt(h, run, new Date(Date.now() + 60 * 60_000));
+        assert.equal((await queuedTurns(h, run.sessionId)).length, 0, `${failureCode}: sent again though the engine may have acted`);
+      }
+    }
+  });
+
+  await t.test('(9) an error the runner decided under a code of Orbit\'s own does not arm the ladder, whatever its text', async () => {
+    const message = 'Antigravity exited during this turn: signal: killed';
+    const said = async (label: string, payload: Record<string, unknown>) => {
+      const run = await running(h, label);
+      await h.api.events({ id: run.runnerId }, run.sessionId, {
+        events: [
+          {
+            seq: 2, type: RunEventType.TOOL_USE, ts: new Date().toISOString(), turnId: run.turnId,
+            payload: { id: 'call_1', name: 'Bash', input: { command: 'git push origin main' } },
+          },
+          { seq: 3, type: RunEventType.ERROR, ts: new Date().toISOString(), turnId: run.turnId, payload },
+        ],
+      });
+      return run;
+    };
+    // An older runner sends the text alone, and the ladder is armed by it as before.
+    const older = await said('text-alone', { message });
+    assert.ok((await armOf(h, older.sessionId)).retryAt instanceof Date, 'this text arms the ladder');
+
+    // With the code, the turn's own report decides: a tool had run, so nothing is sent again.
+    const coded = await said('text-and-code', { message, failureCode: 'ENGINE_EXITED' });
+    assert.equal((await armOf(h, coded.sessionId)).retryAt, null, 'armed by the text of a coded error');
+    await h.api.turnComplete({ id: coded.runnerId }, coded.sessionId, {
+      turnId: coded.turnId, status: RunStatus.FAILED, subtype: 'error', error: message, failureCode: 'ENGINE_EXITED',
+      numTurns: 0, costUsd: 0, admission: false,
+    });
+    await h.api.finalize({ id: coded.runnerId }, coded.sessionId, {
+      status: RunStatus.FAILED, error: message, failureCode: 'ENGINE_EXITED', admission: false,
+    } as never);
+    const end = await armOf(h, coded.sessionId);
+    assert.deepEqual({ status: end.status, retryAt: end.retryAt, code: end.code }, { status: 'FAILED', retryAt: null, code: 'ENGINE_EXITED' });
+    await sweepAt(h, coded, new Date(Date.now() + 60 * 60_000));
+    assert.equal((await queuedTurns(h, coded.sessionId)).length, 0);
+  });
+
+  await t.test('(10) a message the provider refused is not sent again', async () => {
+    const run = await running(h, 'refused-request');
+    await h.api.turnComplete({ id: run.runnerId }, run.sessionId, {
+      turnId: run.turnId, status: RunStatus.FAILED, subtype: 'refusal', error: 'the model refused to answer this message',
+      failure: { kind: 'REQUEST_REFUSED', scope: 'request' }, numTurns: 1, costUsd: 0, admission: true,
+    });
+    const end = await armOf(h, run.sessionId);
+    assert.deepEqual({ status: end.status, retryAt: end.retryAt }, { status: 'FAILED', retryAt: null });
+    await sweepAt(h, run, new Date(Date.now() + 60 * 60_000));
+    assert.equal((await queuedTurns(h, run.sessionId)).length, 0);
   });
 });
