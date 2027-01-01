@@ -374,7 +374,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  vi.useRealTimers();
   if (root) {
     const mounted = root;
     await act(async () => mounted.unmount());
@@ -1273,8 +1272,6 @@ describe('Trash', () => {
   });
 
   it('lists Trash one row per deletion under day headings; several items open under a chevron and restore one by one', async () => {
-    // Only the clock's date is held: a date of another year is written with its year.
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-02T12:00:00.000Z') });
     const actor = { kind: 'AGENT', sessionId: null, runnerId: null };
     groups = [
       {
