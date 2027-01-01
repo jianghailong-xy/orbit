@@ -65,6 +65,7 @@ public enum SharePanelCopy {
         case .task:    return l10n.t(OrbitL10n.Settings.shareTitleTask)
         case .project: return l10n.t(OrbitL10n.Settings.shareTitleProject)
         case .wiki:    return l10n.t(OrbitL10n.Settings.shareTitleWiki)
+        case .ask:     return l10n.t(OrbitL10n.Settings.shareTitleAsk)
         }
     }
 
@@ -75,7 +76,7 @@ public enum SharePanelCopy {
 
     public static func publicDetail(_ kind: ShareRootKind, l10n: OrbitL10n) -> String {
         switch kind {
-        case .session:
+        case .session, .ask:
             return l10n.t(OrbitL10n.Settings.sharePublicDetailSession)
         case .task, .project, .wiki:
             return l10n.t(OrbitL10n.Settings.sharePublicDetailOther)
@@ -152,7 +153,7 @@ public struct ShareLayerRow: Equatable, Sendable, Identifiable {
 }
 
 /// The Share panel for one root — the native half of web's `ShareModal`, and one panel for a
-/// session, a task, a project and a wiki alike: Access (Only you / Anyone with the link), the public link,
+/// session, a task, a project, a wiki and an assistant conversation alike: Access (Only you / Anyone with the link), the public link,
 /// the layers it includes with how much each holds, the Live line, Expires, and how often it was
 /// opened. Every change is saved as it is made: the panel answers the request a press sends, and
 /// takes the server's answer back. Turning a link off asks first, since whoever has it loses it at
@@ -490,6 +491,15 @@ public struct SharePanel: Equatable, Sendable {
                     detail: { _ in l10n.t(OrbitL10n.Settings.shareFootnotesDetail) + " " + risk },
                     count: { l10n.t(OrbitL10n.Settings.shareCountFootnotes, ["count": .number($0.footnotes ?? 0)]) },
                     warns: true
+                ),
+            ]
+        case .ask:
+            return [
+                LayerSpec(
+                    layer: nil,
+                    name: l10n.t(OrbitL10n.Settings.shareLayerAsk),
+                    detail: { _ in l10n.t(OrbitL10n.Settings.shareLayerAskDetail) },
+                    count: { l10n.t(OrbitL10n.Settings.shareCountMessages, ["count": .number($0.messages ?? 0)]) }
                 ),
             ]
         }

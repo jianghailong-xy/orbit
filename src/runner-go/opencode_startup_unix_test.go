@@ -32,6 +32,9 @@ type openCodeStartupRun struct {
 	events   []openCodeStartupEvent
 	stateDir string
 	limit    time.Duration
+	// limitFrom is when the first-output limit's time began, and limitSaid that limit as the failure words it.
+	limitFrom time.Time
+	limitSaid string
 }
 
 const openCodeStartupTestKey = "sk-fake-SECRET-0123456789"
@@ -39,6 +42,19 @@ const openCodeStartupTestKey = "sk-fake-SECRET-0123456789"
 // runOpenCodeStartupTurn runs one turn of a session against OpenCode with the start-up limits shortened to limit,
 // and ends the session. Another session's error is already in the shared log.
 func runOpenCodeStartupTurn(t *testing.T, limit time.Duration, model, title string, writeBin func(binDir string), env map[string]string) openCodeStartupRun {
+	t.Helper()
+	return runOpenCodeStartupTurnFrom(t, false, limit, model, title, writeBin, env)
+}
+
+// runSilentOpenCode2 is a turn of the fake OpenCode 2 whose `run` never gives an output event, in the way mode names.
+// The first-output limit's time begins when the session id is reported: before that two processes start one after the
+// other, which on a busy machine took longer than any limit a test can wait for.
+func runSilentOpenCode2(t *testing.T, limit time.Duration, mode string) openCodeStartupRun {
+	t.Helper()
+	return runOpenCodeStartupTurnFrom(t, true, limit, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": mode})
+}
+
+func runOpenCodeStartupTurnFrom(t *testing.T, fromID bool, limit time.Duration, model, title string, writeBin func(binDir string), env map[string]string) openCodeStartupRun {
 	t.Helper()
 	binDir := t.TempDir()
 	writeBin(binDir)
@@ -49,9 +65,14 @@ func runOpenCodeStartupTurn(t *testing.T, limit time.Duration, model, title stri
 	t.Setenv("OPENCODE_PASSWORD", "")
 	writeFakeOpenCodeLog("otherrun", "ERROR", "stream error", `session.id=ses_other error.error="another session's failure"`)
 
-	savedID, savedOutput := openCodeSessionIDTimeout, openCodeFirstOutputTimeout
+	savedServer, savedID, savedOutput := openCodeServerStartTimeout, openCodeSessionIDTimeout, openCodeFirstOutputTimeout
 	openCodeSessionIDTimeout, openCodeFirstOutputTimeout = limit, limit
-	t.Cleanup(func() { openCodeSessionIDTimeout, openCodeFirstOutputTimeout = savedID, savedOutput })
+	if fromID {
+		openCodeServerStartTimeout, openCodeSessionIDTimeout = time.Minute, time.Minute
+	}
+	t.Cleanup(func() {
+		openCodeServerStartTimeout, openCodeSessionIDTimeout, openCodeFirstOutputTimeout = savedServer, savedID, savedOutput
+	})
 
 	stateDir := t.TempDir()
 	agentEnv := map[string]string{
@@ -68,14 +89,21 @@ func runOpenCodeStartupTurn(t *testing.T, limit time.Duration, model, title stri
 	}
 	api, inbox := startScriptedInboxServer(t, job.SessionID)
 	completed := make(chan TurnCompleteRequest, 4)
-	ctx, cancel := context.WithTimeout(context.Background(), limit+30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), limit+time.Minute)
 	defer cancel()
 	shutdownCtx, stop := context.WithCancel(context.Background())
 	defer stop()
 
 	var mu sync.Mutex
 	var events []openCodeStartupEvent
+	started := time.Now()
+	limitFrom := started
 	emit := func(kind string, payload map[string]interface{}) {
+		if fromID && kind == evSystem && payload["subtype"] == "init" {
+			// The turn reports the id, then starts `run` and reads its limit, one after the other.
+			limitFrom = time.Now()
+			openCodeFirstOutputTimeout = limitFrom.Sub(started) + limit
+		}
 		mu.Lock()
 		events = append(events, openCodeStartupEvent{time.Now(), kind, payload})
 		mu.Unlock()
@@ -89,7 +117,6 @@ func runOpenCodeStartupTurn(t *testing.T, limit time.Duration, model, title stri
 			func(context.Context) bool { return true }, func(error) {})
 	}()
 
-	started := time.Now()
 	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "hello"}
 	var complete TurnCompleteRequest
 	select {
@@ -102,7 +129,8 @@ func runOpenCodeStartupTurn(t *testing.T, limit time.Duration, model, title stri
 	<-done
 	mu.Lock()
 	defer mu.Unlock()
-	return openCodeStartupRun{complete: complete, started: started, elapsed: elapsed, events: append([]openCodeStartupEvent(nil), events...), stateDir: stateDir, limit: limit}
+	return openCodeStartupRun{complete: complete, started: started, elapsed: elapsed, events: append([]openCodeStartupEvent(nil), events...), stateDir: stateDir, limit: limit,
+		limitFrom: limitFrom, limitSaid: openCodeSilentFor(openCodeFirstOutputTimeout)}
 }
 
 // assertStartupFailure checks a turn ended at its limit, failed with want in its reason, kept the provider
@@ -114,8 +142,8 @@ func (r openCodeStartupRun) assertStartupFailure(t *testing.T, want ...string) {
 	if c.Status != stFailed || c.Subtype != openCodeStartupSubtype {
 		t.Fatalf("turn = %s/%s, want %s/%s", c.Status, c.Subtype, stFailed, openCodeStartupSubtype)
 	}
-	if r.elapsed < r.limit || r.elapsed > r.limit+10*time.Second {
-		t.Errorf("turn ended after %s, want at the %s limit", r.elapsed, r.limit)
+	if took := r.elapsed - r.limitFrom.Sub(r.started); took < r.limit || took > r.limit+10*time.Second {
+		t.Errorf("turn ended %s after its limit's time began, want at the %s limit", took, r.limit)
 	}
 	for _, w := range want {
 		if !strings.Contains(c.Result, w) {
@@ -137,6 +165,19 @@ func (r openCodeStartupRun) assertStartupFailure(t *testing.T, want ...string) {
 		t.Errorf("no error event carries the result")
 	}
 	r.assertNoProcessLeft(t)
+}
+
+// assertCode checks the code the turn and its error event were sent with.
+func (r openCodeStartupRun) assertCode(t *testing.T, want string) {
+	t.Helper()
+	if r.complete.FailureCode != want || r.complete.Admission == nil || !*r.complete.Admission {
+		t.Errorf("turn sent with code %q and admission %v, want %q and true", r.complete.FailureCode, r.complete.Admission, want)
+	}
+	for _, ev := range r.events {
+		if code, _ := ev.payload[failureCodeKey].(string); ev.kind == evError && code != want {
+			t.Errorf("error event code = %q, want %q", code, want)
+		}
+	}
 }
 
 // assertNoProcessLeft checks every OpenCode the turn started, and the fake's children, are gone.
@@ -163,14 +204,12 @@ func (r openCodeStartupRun) initEvent() (string, time.Time) {
 	return "", time.Time{}
 }
 
+// assertInitReportedEarly checks the id was reported although OpenCode gave no output event, which it used to come with.
 func (r openCodeStartupRun) assertInitReportedEarly(t *testing.T) string {
 	t.Helper()
-	id, at := r.initEvent()
+	id, _ := r.initEvent()
 	if !strings.HasPrefix(id, "ses_") {
 		t.Fatalf("init sessionId = %q, want the session created through the private server", id)
-	}
-	if at.Sub(r.started) > time.Second {
-		t.Errorf("init reported %s after the turn started, want before OpenCode's first output", at.Sub(r.started))
 	}
 	if r.complete.RuntimeSessionID != id {
 		t.Errorf("turn runtimeSessionId = %q, want %q", r.complete.RuntimeSessionID, id)
@@ -184,8 +223,9 @@ func writeFakeOpenCode2(t *testing.T) func(string) {
 
 // (a) OpenCode 2 stays silent: the id is reported at once, and the turn fails at the first-output limit.
 func TestOpenCode2SilentTurnFailsAtFirstOutputLimit(t *testing.T) {
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "silent"})
-	r.assertStartupFailure(t, "OpenCode started but gave no output for 2 seconds, so Orbit stopped it.", "Its last log lines:")
+	r := runSilentOpenCode2(t, 2*time.Second, "silent")
+	r.assertStartupFailure(t, "OpenCode started but gave no output for "+r.limitSaid+", so Orbit stopped it.", "Its last log lines:")
+	r.assertCode(t, failureCodeEngineStartTimeout)
 	id := r.assertInitReportedEarly(t)
 	if !strings.Contains(r.complete.Result, "--session="+id) {
 		t.Errorf("log lines lack the turn's own run:\n%s", r.complete.Result)
@@ -193,10 +233,11 @@ func TestOpenCode2SilentTurnFailsAtFirstOutputLimit(t *testing.T) {
 }
 
 // (b) OpenCode 2 writes only to its error output: each line is shown as it arrives, and the failure carries it.
+// The limit leaves a busy machine time to start `run` and for the line to be held (openCodeAttachStderrHold).
 func TestOpenCode2StderrOnlyTurnFailsWithItsErrorOutput(t *testing.T) {
 	const said = "Error: fake provider refused the request: model fake/none does not exist"
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "stderr_only"})
-	r.assertStartupFailure(t, "gave no output for 2 seconds", "Its error output:\n  "+said)
+	r := runSilentOpenCode2(t, 10*time.Second, "stderr_only")
+	r.assertStartupFailure(t, "gave no output for "+r.limitSaid, "Its error output:\n  "+said)
 	r.assertInitReportedEarly(t)
 	var shownAt time.Time
 	for _, ev := range r.events {
@@ -205,16 +246,17 @@ func TestOpenCode2StderrOnlyTurnFailsWithItsErrorOutput(t *testing.T) {
 			break
 		}
 	}
-	if shownAt.IsZero() || shownAt.Sub(r.started) >= r.limit {
-		t.Errorf("error output shown at %v after start, want as it arrived, before the limit", shownAt.Sub(r.started))
+	if shownAt.IsZero() || shownAt.Sub(r.limitFrom) >= r.limit {
+		t.Errorf("error output shown %v after the limit's time began, want as it arrived, before the limit", shownAt.Sub(r.limitFrom))
 	}
 }
 
 // (c) OpenCode 2 logs a provider quota error and hangs: the failure leads with that error, without the key, and keeps
 // the free-model code the clients offer the next free model on.
 func TestOpenCode2QuotaErrorThenHangFailsWithTheLoggedError(t *testing.T) {
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "quota_hang"})
-	r.assertStartupFailure(t, "gave no output for 2 seconds", "Last error it logged: AI_APICallError: Free usage limit reached", "[redacted]")
+	r := runSilentOpenCode2(t, 2*time.Second, "quota_hang")
+	r.assertStartupFailure(t, "gave no output for "+r.limitSaid, "Last error it logged: AI_APICallError: Free usage limit reached", "[redacted]")
+	r.assertCode(t, "") // the error it logged is the cause, not the limit
 	r.assertInitReportedEarly(t)
 	for _, ev := range r.events {
 		if ev.kind == evError && ev.payload["code"] != freeModelUnavailableCode {
@@ -227,6 +269,7 @@ func TestOpenCode2QuotaErrorThenHangFailsWithTheLoggedError(t *testing.T) {
 func TestOpenCode2SessionCreateHangFailsAtIDLimit(t *testing.T) {
 	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_SESSION_CREATE_MODE": "hang"})
 	r.assertStartupFailure(t, "OpenCode did not create its session within 2 seconds, so Orbit stopped it.")
+	r.assertCode(t, failureCodeEngineStartTimeout)
 	if runs := readFakeRunRecords(t, r.stateDir); len(runs) != 0 {
 		t.Errorf("run invocations = %d, want none", len(runs))
 	}

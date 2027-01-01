@@ -2253,3 +2253,132 @@ button.sandbox-chart-slot {
     margin-top: 8px;
   }
 }
+
+/* Admin → Billing */
+.admin-billing-page .admin-billing-search {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.admin-billing-page .admin-billing-frame {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.admin-billing-page .admin-billing-frame tbody tr:last-child td {
+  border-bottom: 0;
+}
+.admin-billing-account-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+.admin-billing-account-sub {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.admin-billing-plan-unstarted {
+  color: var(--text-2);
+}
+.admin-billing-col-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.admin-billing-col-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.admin-billing-balance[data-negative] {
+  color: var(--danger);
+}
+.admin-billing-dash {
+  color: var(--text-3);
+}
+.admin-billing-none {
+  text-align: center;
+  color: var(--text-2);
+  padding: 24px 16px;
+}
+.admin-billing-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.admin-billing-dialog-balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  font-variant-numeric: tabular-nums;
+}
+.admin-billing-amount-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.admin-billing-currency-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-billing-field-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+.admin-billing-fixed-currency {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.admin-billing-summary {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-1);
+  background: var(--fill-muted);
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+.admin-billing-entries-title {
+  margin: 4px 0 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.admin-billing-entry {
+  padding: 10px 14px;
+}
+.admin-billing-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 600px) {
+  .admin-billing-page .admin-billing-frame {
+    overflow-x: auto;
+  }
+  .admin-billing-table th,
+  .admin-billing-table td {
+    padding: 10px 6px;
+    font-size: 13px;
+  }
+  .admin-billing-col-num {
+    white-space: normal;
+  }
+  .admin-billing-account-sub {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .admin-billing-table th:nth-child(2),
+  .admin-billing-table td:nth-child(2) {
+    display: none;
+  }
+}

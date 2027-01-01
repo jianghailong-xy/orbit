@@ -11,7 +11,7 @@ import { renderSegments, useLocale } from '../../lib/locale';
 import { meQuery } from '../../lib/queries';
 import { coreHoursNumber } from '../../lib/sandboxRows';
 import { teamMembersQuery } from '../../lib/teamAccount';
-import { billingDay, BillingNotice, holdReasonText, moneyText, useAccountBilling } from './billing';
+import { billingDay, BillingNotice, holdReasonText, moneyText, noBalanceYet, useAccountBilling } from './billing';
 import {
   OrbitModelsBalanceLegend,
   OrbitModelsLimitDialog,
@@ -34,6 +34,8 @@ export function BillingSettingsPage() {
   const me = useQuery(meQuery()).data;
   const billing = useAccountBilling();
   const view = billing.data;
+  // Absent for whoever sees no amounts. Null before the account has a currency, which on Free is a balance of nothing.
+  const money = view?.money ?? (view?.money === null && view.plan === 'FREE' ? noBalanceYet() : null);
   const orbitEnabled = me?.orbitModelsAvailable === true && view?.money !== undefined;
   const orbitQuery = useOrbitModelsBilling(orbitEnabled);
   const orbit = orbitEnabled ? orbitQuery.data : undefined;
@@ -50,10 +52,10 @@ export function BillingSettingsPage() {
           {orbit && <OrbitModelsLimitNotice orbit={orbit} onChangeLimit={() => setOrbitDialog('change-limit')} />}
           <BillingNotice billing={view} />
           <Plan view={view} />
-          {view.money && <Balance view={view} money={view.money} orbit={orbit} />}
+          {money && <Balance view={view} money={money} orbit={orbit} orbitEnabled={orbitEnabled} />}
           {orbit && <OrbitModelsSection orbit={orbit} onOpenDialog={setOrbitDialog} hasModelHistory={hasModelHistory} />}
           <CoreHours view={view} />
-          {view.money && <History id={orbitEnabled ? 'billing-history' : undefined} onModelEntries={orbitEnabled ? setHasModelHistory : undefined} />}
+          {money && <History id={orbitEnabled ? 'billing-history' : undefined} onModelEntries={orbitEnabled ? setHasModelHistory : undefined} />}
           {orbit && orbitDialog && (
             <OrbitModelsLimitDialog
               key={`${orbitDialog}-${orbit.monthlyLimit ?? 'none'}`}
@@ -107,31 +109,49 @@ function Plan({ view }: { view: AccountBillingView }) {
 }
 
 /** The balance less the usage not charged yet, what it pays for, and the cap on that. */
-function Balance({ view, money, orbit }: { view: AccountBillingView; money: BillingMoneyView; orbit?: OrbitModelsBillingView }) {
+function Balance({
+  view,
+  money,
+  orbit,
+  orbitEnabled,
+}: {
+  view: AccountBillingView;
+  money: BillingMoneyView;
+  orbit?: OrbitModelsBillingView;
+  orbitEnabled: boolean;
+}) {
   const { t, resolved: locale } = useLocale();
   const { currency, available, coreHourPrice, spendCap } = money;
   const amount = (value: number) => moneyText(value, currency, locale);
-  // Without a paid plan there is no extra usage: a balance is only kept, and one never used is not worth a word.
+  // A team without a plan has no extra usage: a balance is only kept, and one never used is not worth a word.
   if (coreHourPrice === null && available === 0) return null;
   const hours = coreHourPrice === null ? 0 : Math.floor(Math.max(0, available) / coreHourPrice + 1e-6);
-  const use = coreHourPrice === null
-    ? t('settings.billingBalanceUnused')
-    : hours > 0
-      ? t('settings.billingBalanceHours', { hours: coreHoursNumber(hours, locale) })
-      : t('settings.billingBalanceNone');
   const hasRenewalKept = Boolean(orbit && (orbit.keptForRenewal ?? 0) > 0 && orbit.renewalPlan && orbit.renewalEndsAt);
+  const use = coreHourPrice === null
+    ? t(orbitEnabled ? 'settings.billingBalanceUnusedOrbitModels' : 'settings.billingBalanceUnused')
+    : hours > 0
+      ? orbitEnabled
+        ? t(hasRenewalKept ? 'settings.billingBalanceHoursKept' : 'settings.billingBalanceHoursOrbitModels', { hours: coreHoursNumber(hours, locale) })
+        : t('settings.billingBalanceHours', { hours: coreHoursNumber(hours, locale) })
+      : t(orbitEnabled ? 'settings.billingBalanceNoneOrbitModels' : 'settings.billingBalanceNone');
   return (
     <SettingsSection title={t('settings.billingBalance')}>
       <SettingsCard>
         <div className="billing-block">
           <div className="billing-figure">{amount(available)}</div>
-          <div className="billing-legend">{use}</div>
+          {/* An account that never had a balance has nothing "left". */}
+          {view.money && <div className="billing-legend">{use}</div>}
+          {view.plan === 'FREE' && coreHourPrice !== null && (
+            <div className="billing-legend">
+              {t(orbitEnabled ? 'settings.billingBalanceFreeOrbitModels' : 'settings.billingBalanceFree', { price: amount(coreHourPrice) })}
+            </div>
+          )}
           {hasRenewalKept && orbit && <OrbitModelsBalanceLegend orbit={orbit} currency={currency} />}
           {/* The notice above says it when it is what the account waits for. */}
           {coreHourPrice !== null && view.limit?.state !== 'EMPTY' && <p className="billing-note">{t('settings.billingRemedyBalance')}</p>}
         </div>
         {orbit && <OrbitModelsRenewalRow orbit={orbit} />}
-        {coreHourPrice !== null && (
+        {view.money && coreHourPrice !== null && (
           <SettingsRow
             title={t('settings.billingCap')}
             description={[
@@ -149,7 +169,7 @@ function CoreHours({ view }: { view: AccountBillingView }) {
   const { t, segments, resolved: locale } = useLocale();
   const team = useTeam();
   const sandboxes = useQuery(meQuery()).data?.sandboxesAvailable === true;
-  const { period, usedCoreHours: used, extraCoreHours: extra, money, plan } = view;
+  const { period, usedCoreHours: used, extraCoreHours: extra, unchargedCoreHours: uncharged, money, plan } = view;
   const hours = (value: number) => coreHoursNumber(value, locale);
   if (!period) return team && view.money === undefined ? <OwnersSee /> : null;
   const span = Math.max(used, period.includedCoreHours);
@@ -162,12 +182,13 @@ function CoreHours({ view }: { view: AccountBillingView }) {
       <SettingsCard>
         <div className="billing-block">
           <div className="billing-used">
-            {renderSegments(extra > 0
+            {renderSegments(extra > 0 || uncharged > 0
               ? segments('settings.billingUsed', { used: hours(used) })
               : segments('settings.billingUsedOf', { used: hours(used), included: hours(period.includedCoreHours) }), strong)}
           </div>
           <div className="billing-bar" aria-hidden>
-            <span className="billing-included" style={{ width: `${span > 0 ? ((used - extra) / span) * 100 : 0}%` }} />
+            <span className="billing-included" style={{ width: `${span > 0 ? ((used - extra - uncharged) / span) * 100 : 0}%` }} />
+            {uncharged > 0 && <span className="billing-uncharged" style={{ width: `${(uncharged / span) * 100}%` }} />}
             {extra > 0 && <span className="billing-extra" />}
           </div>
           <div className="billing-legend">
@@ -176,6 +197,7 @@ function CoreHours({ view }: { view: AccountBillingView }) {
                 ? t('settings.billingIncludedTeam', { hours: hours(period.includedCoreHours) })
                 : t('settings.billingIncluded', { hours: hours(period.includedCoreHours), plan: t(PLAN_KEY[plan ?? 'FREE']) })}
             </span>
+            {uncharged > 0 && <span className="k-uncharged">{t('settings.billingUncharged', { hours: hours(uncharged) })}</span>}
             {extra > 0 && (
               <span className="k-extra">
                 {money && money.coreHourPrice !== null

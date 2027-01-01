@@ -74,7 +74,7 @@ import {
 } from '../lib/sessionState';
 import { NEAR_BOTTOM, sampleTail } from '../lib/tailPinning';
 import { titleFirstLine } from '../lib/title';
-import { followDelay, SharedSessionStatus, WORKING_POLL_MS } from './SharedSessionPage';
+import { followDelay, SharedLoading, SharedSessionStatus, WORKING_POLL_MS } from './SharedSessionPage';
 
 const TAIL_PAGE = 200;
 const OLDER_PAGE = 200;
@@ -877,11 +877,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   };
 
   if (isLoading) {
-    return (
-      <div className="share-page guest-view">
-        <div className="share-state">Loading…</div>
-      </div>
-    );
+    return <SharedLoading className="guest-view" />;
   }
   if (gone || error || !head || !data) {
     return (

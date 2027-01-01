@@ -1767,7 +1767,7 @@ func TestWikiInstructionsLinkEntriesAndPreApproveTheCommands(t *testing.T) {
 	if !strings.Contains(instructions, "orbit-task:<id>") || !strings.Contains(instructions, "by its receipt's link") {
 		t.Errorf("the link paragraph lost the task link or the receipt's: %q", instructions)
 	}
-	for kind, scheme := range map[operationObject]string{objectTask: "orbit-task:", objectSession: "orbit-session:", objectProject: "orbit-project:", objectTaskList: "orbit-list:"} {
+	for kind, scheme := range map[operationObject]string{objectTask: "orbit-task:", objectSession: "orbit-session:", objectProject: "orbit-project:"} {
 		if receiptLinkSchemes[string(kind)] != scheme {
 			t.Errorf("a %s's receipt links it as %q, want %q", kind, receiptLinkSchemes[string(kind)], scheme)
 		}

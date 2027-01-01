@@ -53,9 +53,26 @@ final class ProjectPlanCodableTests: XCTestCase {
                   {"taskId":"c","title":"C","status":"OPEN","runState":"SOMETHING_NEW"}]}
         """)
         XCTAssertEqual(queue.readyCount, 7)
-        XCTAssertEqual(queue.items.map(\.runState), [.ready, .paused, .ready])
-        XCTAssertEqual(queue.items[1].pausedList?.title, "Backlog")
+        XCTAssertEqual(queue.items.map(\.taskId), ["a", "b", "c"], "a state this build has no word for loses no row")
+        XCTAssertEqual(queue.items.map(\.runState), [.ready, .ready, .ready])
         XCTAssertNil(queue.items[1].downstreamBlocked)
+    }
+
+    /// The paused-list fields are gone from the server; the queue reads the same with them and without.
+    func testTheRunQueueReadsTheSameWithAndWithoutThePausedFields() throws {
+        let without = try decode(ProjectReadyToRun.self, """
+        {"readyCount":1,"queuedCount":0,"runningCount":1,"impactTruncated":null,
+         "items":[{"taskId":"a","title":"A","status":"OPEN","runState":"RUNNING","sessionId":"s","downstreamBlocked":2}]}
+        """)
+        for (count, list) in [("0", "null"), ("3", #"{"id":"l","title":"Backlog","readyCount":2,"autoRunReadyCount":0}"#)] {
+            let with = try decode(ProjectReadyToRun.self, """
+            {"readyCount":1,"queuedCount":0,"runningCount":1,"pausedCount":\(count),"impactTruncated":null,
+             "items":[{"taskId":"a","title":"A","status":"OPEN","runState":"RUNNING","sessionId":"s",
+                       "pausedList":\(list),"downstreamBlocked":2}]}
+            """)
+            XCTAssertEqual(with, without)
+        }
+        XCTAssertEqual(without.items.map(\.runState), [.running])
     }
 
     func testTheDependencyGraphDecodesItsMarksEdgesAndLimit() throws {
@@ -87,12 +104,5 @@ final class ProjectPlanCodableTests: XCTestCase {
         """)
         let session = try XCTUnwrap(status.coordination.session)
         XCTAssertEqual(session.lastTurnAt, "2026-08-24T04:06:15.883Z")
-    }
-
-    func testTheResumeWriteLiftsThePauseAndSaysWhere() throws {
-        let body = try JSONEncoder().encode(ResumeTaskListRequest(note: ProjectPage.resumeListNote))
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        XCTAssertEqual(object["paused"] as? Bool, false)
-        XCTAssertEqual(object["note"] as? String, "Resumed from the project Run queue")
     }
 }

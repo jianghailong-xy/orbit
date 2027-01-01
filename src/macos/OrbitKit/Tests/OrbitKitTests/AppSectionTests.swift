@@ -58,6 +58,7 @@ final class AppSectionTests: XCTestCase {
         XCTAssertEqual(AppSection.forRoute(.active), .agents)
         XCTAssertEqual(AppSection.forRoute(.session("s1")), .agents)
         XCTAssertEqual(AppSection.forRoute(.task("t1")), .tasks)
+        XCTAssertEqual(AppSection.forRoute(.tasks), .tasks)
         XCTAssertEqual(AppSection.forRoute(.runner("r1")), .runners)
     }
 }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ApiOutlined, CloudServerOutlined, GithubOutlined, LeftOutlined, LoginOutlined, MailOutlined, MessageOutlined, OrderedListOutlined, QuestionCircleOutlined, RobotOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApiOutlined, CloudServerOutlined, CreditCardOutlined, GithubOutlined, LeftOutlined, LoginOutlined, MailOutlined, MessageOutlined, OrderedListOutlined, QuestionCircleOutlined, RobotOutlined, TeamOutlined } from '@ant-design/icons';
 import { api } from '../../api';
 import { settingsReturnPath } from '../../lib/settingsReturn';
 import { meQuery } from '../../lib/queries';
@@ -108,6 +108,7 @@ function AdminNav() {
   const sandboxes = me?.sandboxesAvailable === true;
   const services = me?.servicesAvailable === true;
   const orbitModels = me?.orbitModelsAvailable === true;
+  const billing = me?.billingAvailable === true;
   const googleOn = google.data
     ? google.data.enabled && google.data.clientId !== '' && google.data.hasSecret && !google.data.secretUnreadable
     : undefined;
@@ -150,6 +151,7 @@ function AdminNav() {
           {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label={t('admin.navSandboxes')} />}
           {services && <NavRow to="/admin/apps" icon={<CloudAppIcon />} label={t('admin.navServices')} />}
           {orbitModels && <NavRow to="/admin/orbit-models" icon={<RobotOutlined />} label={t('admin.navOrbitModels')} />}
+          {billing && <NavRow to="/admin/billing" icon={<CreditCardOutlined />} label={t('admin.navBilling')} />}
         </NavGroup>
         <NavGroup title={t('admin.navGroupIntegrations')}>
           <NavRow

@@ -101,7 +101,7 @@ test('(3) the writes on the allowlist are the ones §7.2 allows', () => {
   assert.deepEqual(
     FEISHU_ALLOWED_ACTIONS.filter((a) => a.access !== 'READ').map((a) => `${a.service}.${a.method}`).sort(),
     // F2-3: reply to a session, open a session from the owner's direct messages. F2-1: answer a tool approval on its card.
-    ['SessionsService.create', 'SessionsService.createTurn', 'SessionsService.decideApproval', 'SessionsService.resume'],
+    ['SessionsService.create', 'SessionsService.createTurn', 'SessionsService.decideApproval', 'SessionsService.resume', 'SessionsService.stopWork'],
   );
 });
 

@@ -2,7 +2,7 @@ import XCTest
 @testable import OrbitKit
 
 /// The Tasks list's page rules that the phone and the browser share: which tab it opens on, which
-/// tasks a scope lists, when Happening now is pinned, and what a row's second line says.
+/// tasks it lists, when Happening now is pinned, and what a row's second line says.
 final class TaskListRulesTests: XCTestCase {
 
     private func task(_ json: String) -> TaskItem {
@@ -25,17 +25,15 @@ final class TaskListRulesTests: XCTestCase {
         XCTAssertEqual(TaskListLogic.availableFilters(overview: overview, current: .cancelled).last, .cancelled)
     }
 
-    // MARK: which tasks a scope lists
+    // MARK: which tasks the page lists
 
-    func testTheBrowsingScopesListOnlyTheTasksOutsideProjects() {
-        XCTAssertEqual(TaskListLogic.projectScope(.all, creatorSessionID: nil), "none")
-        XCTAssertEqual(TaskListLogic.projectScope(.unlisted, creatorSessionID: nil), "none")
+    func testThePageListsOnlyTheTasksOutsideProjects() {
+        XCTAssertEqual(TaskListLogic.projectScope(creatorSessionID: nil), "none")
     }
 
-    // NEGATIVE CONTROL: a scope somebody picked lists its members whoever filed them.
-    func testAnOpenedListAndOneConversationsTasksAreNotNarrowed() {
-        XCTAssertNil(TaskListLogic.projectScope(.list("L"), creatorSessionID: nil))
-        XCTAssertNil(TaskListLogic.projectScope(.all, creatorSessionID: "S"))
+    // NEGATIVE CONTROL: one conversation's tasks are listed wherever they were filed.
+    func testOneConversationsTasksAreNotNarrowed() {
+        XCTAssertNil(TaskListLogic.projectScope(creatorSessionID: "S"))
     }
 
     func testHappeningNowIsPinnedOnlyOverTheUnfilteredPage() {
@@ -53,13 +51,13 @@ final class TaskListRulesTests: XCTestCase {
 
         let outside = TaskPageIncrementalReducer.reduce(
             items: [mine], changed: shard, taskID: "b",
-            scope: .all, filter: .all, search: "", hasMore: false, outsideProjectsOnly: true)
+            filter: .all, search: "", hasMore: false, outsideProjectsOnly: true)
         XCTAssertEqual(outside.items.map(\.id), ["a"])
 
-        // NEGATIVE CONTROL: the same event on an opened list's page does enter it.
+        // NEGATIVE CONTROL: the same event on one conversation's page does enter it.
         let listed = TaskPageIncrementalReducer.reduce(
             items: [mine], changed: shard, taskID: "b",
-            scope: .all, filter: .all, search: "", hasMore: false, outsideProjectsOnly: false)
+            filter: .all, search: "", hasMore: false, outsideProjectsOnly: false)
         XCTAssertEqual(listed.items.map(\.id), ["b", "a"])
     }
 
@@ -69,7 +67,7 @@ final class TaskListRulesTests: XCTestCase {
 
         let result = TaskPageIncrementalReducer.reduce(
             items: [before], changed: after, taskID: "a",
-            scope: .all, filter: .all, search: "", hasMore: false, outsideProjectsOnly: true)
+            filter: .all, search: "", hasMore: false, outsideProjectsOnly: true)
         XCTAssertEqual(result.items, [])
         XCTAssertEqual(result.filteredTotalDelta, -1)
     }
@@ -137,23 +135,5 @@ final class TaskListRulesTests: XCTestCase {
         XCTAssertEqual(shard.project?.title, "FineWeb corpus")
         XCTAssertEqual(shard.project?.status, ProjectStatus.cancelled.rawValue)
         XCTAssertNil(task(#"{"id":"a","title":"t","status":"OPEN","project":null}"#).project)
-    }
-
-    // MARK: which lists the title switcher offers
-
-    private func list(_ json: String) -> TaskListSummary {
-        try! JSONDecoder().decode(TaskListSummary.self, from: Data(json.utf8))
-    }
-
-    func testAListWhoseEveryTaskIsAProjectsIsLeftToThatProject() {
-        XCTAssertTrue(TaskListLogic.isProjectOnlyList(list(#"{"id":"l","title":"FineWeb shards","tasksOutsideProjects":0,"_count":{"tasks":27468}}"#)))
-        XCTAssertFalse(TaskListLogic.isProjectOnlyList(list(#"{"id":"l","title":"Mixed","tasksOutsideProjects":1,"_count":{"tasks":2}}"#)))
-    }
-
-    // NEGATIVE CONTROL: an empty list is the owner's to fill, and a server that does not say is not
-    // taken to have said "all of them".
-    func testAnEmptyListOrAnOlderServersListStaysOffered() {
-        XCTAssertFalse(TaskListLogic.isProjectOnlyList(list(#"{"id":"l","title":"Planned","tasksOutsideProjects":0,"_count":{"tasks":0}}"#)))
-        XCTAssertFalse(TaskListLogic.isProjectOnlyList(list(#"{"id":"l","title":"NCE3","_count":{"tasks":32}}"#)))
     }
 }

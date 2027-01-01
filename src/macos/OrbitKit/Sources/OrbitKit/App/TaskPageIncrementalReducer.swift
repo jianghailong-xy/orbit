@@ -2,7 +2,7 @@ import Foundation
 
 /// Applies one authoritative task-row read to a loaded filtered page without refetching the page.
 ///
-/// The reducer mirrors `GET /tasks/page` membership (scope, creator session, status filter and title
+/// The reducer mirrors `GET /tasks/page` membership (creator session, status filter and title
 /// search) and its `(createdAt DESC, id DESC)` order. It deliberately reports an optional total
 /// delta: when a page has a next cursor and the changed task was not loaded, the previous membership
 /// of that task is unknowable from the current window, so claiming either zero or one would corrupt
@@ -40,7 +40,6 @@ public enum TaskPageIncrementalReducer {
     public static func reduce(items: [TaskItem],
                               changed: TaskItem?,
                               taskID: String,
-                              scope: TaskScope,
                               filter: TaskFilter,
                               search: String,
                               hasMore: Bool,
@@ -59,7 +58,7 @@ public enum TaskPageIncrementalReducer {
             return Result(items: next, filteredTotalDelta: -1)
         }
 
-        let belongs = matches(changed, scope: scope, filter: filter, search: search)
+        let belongs = matches(changed, filter: filter, search: search)
             && matchesCreator(changed, creatorSessionID)
             && (!outsideProjectsOnly || changed.projectId == nil)
             && Set(labels).isSubset(of: Set(changed.labels ?? []))
@@ -97,26 +96,13 @@ public enum TaskPageIncrementalReducer {
     }
 
     private static func matches(_ task: TaskItem,
-                                scope: TaskScope,
                                 filter: TaskFilter,
                                 search: String) -> Bool {
-        guard matchesScope(task, scope), filter.matches(task) else { return false }
+        guard filter.matches(task) else { return false }
         // The server trims and bounds q to 200 characters before applying case-insensitive
         // containment. Native search uses the same localized case-insensitive comparison.
         let query = String(search.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
         return query.isEmpty || task.title.localizedCaseInsensitiveContains(query)
-    }
-
-    private static func matchesScope(_ task: TaskItem, _ scope: TaskScope) -> Bool {
-        switch scope {
-        case .all:
-            return true
-        case .unlisted:
-            return task.listId == nil
-        case .list(let id):
-            guard let listID = task.listId else { return false }
-            return PublicID.storageKey(listID) == PublicID.storageKey(id)
-        }
     }
 
     private static func matchesCreator(_ task: TaskItem, _ creatorSessionID: String?) -> Bool {

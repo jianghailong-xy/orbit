@@ -236,6 +236,6 @@ class SettingsCopyParityTest {
         assertEquals(listOf("2 documents", "2 footnotes"), layers.map { it.count })
         assertTrue(list.contains("OrbitL10n.Settings.sharedLinksKindWiki"))
         assertEquals(en.t(Settings.sharedLinksKindWiki), ShareCopy.kindWord("WIKI"))
-        assertTrue("a wiki's line is its kind alone", list.contains("return link.kind == .wiki ? kind : "))
+        assertTrue("a wiki's line is its kind alone", list.contains("return link.kind == .wiki || link.kind == .ask ? kind : "))
     }
 }

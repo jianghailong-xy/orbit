@@ -24,8 +24,8 @@
  *       sentence, and nothing is created; one on a DeepSeek key is created.
  *   (8) Claude's sign-in on the blocked runner is refused with board 04's sentence and nothing is recorded; one already
  *       pending is failed with that sentence by the heartbeat instead of handed out.
- *   (9) The push: over real checks, only the blocked check that takes blockedChecks to 2 is the confirmed flip — once per
- *       run of blocked checks, and never for a single one.
+ *   (9) The push: over real checks, only the blocked check that takes blockedChecks to 2 is the confirmed flip, never a
+ *       single one, and a machine's flips are announced once in 24 hours however often its connection goes back and forth.
  *  (10) A task's run under model routing: Claude's own sign-in on the blocked runner is ruled out of the pool the run is
  *       picked from, and the run goes to the next provider there (Codex); on an allowed runner it stays on Claude.
  *
@@ -61,7 +61,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { encryptSecret } from '../providers/provider-crypto';
 import { ProviderPlanUsageService } from '../providers/plan-usage.service';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
-import { recordRegionCheck, regionFlipConfirmed } from '../runners/runner-region';
+import { recordRegionCheck, regionFlipToAnnounce } from '../runners/runner-region';
 import { RunnersService } from '../runners/runners.service';
 import { SESSION_MOVE_V1 } from '../sessions/session-move';
 import { SessionsService } from '../sessions/sessions.service';
@@ -513,14 +513,28 @@ test('the region check holds Anthropic-bound Claude sessions, refuses them at cr
   });
 
   // ── (9) the push ─────────────────────────────────────────────────────────────────────────────────────────────────
-  await t.test('(9) the confirmed flip is the blocked check that takes blockedChecks to 2, once per run of them', async () => {
+  await t.test('(9) a confirmed flip is announced once, and a connection that goes back and forth once in 24 hours', async () => {
     const m = await machine('flip');
+    const start = Date.now();
+    const announced = async (answer: Answer, minutes: number) =>
+      regionFlipToAnnounce(answer.verdict, await recordRegionCheck(db, m.runnerId, answer, new Date(start + minutes * 60_000)));
     const flips: boolean[] = [];
-    // An unknown check right after the flip leaves the count at 2: it is not the flip again.
-    for (const answer of [BLOCKED, UNKNOWN, BLOCKED, UNKNOWN, BLOCKED, ALLOWED, BLOCKED, BLOCKED, BLOCKED]) {
-      flips.push(regionFlipConfirmed(answer.verdict, await check(m, answer)));
+    // An unknown check right after the flip leaves the count at 2: it is not the flip again. Nor is the second run of
+    // blocked checks news: the owner was told minutes ago.
+    for (const [i, answer] of [BLOCKED, UNKNOWN, BLOCKED, UNKNOWN, BLOCKED, ALLOWED, BLOCKED, BLOCKED, BLOCKED].entries()) {
+      flips.push(await announced(answer, i));
     }
-    assert.deepEqual(flips, [false, false, true, false, false, false, false, true, false]);
+    assert.deepEqual(flips, [false, false, true, false, false, false, false, false, false]);
+    // The owner was told at minute 2. A flip confirmed a minute short of a day later is quiet, one a day later is not,
+    // and the day then counts from that one.
+    const day = 24 * 60;
+    const later: boolean[] = [];
+    for (const [answer, minutes] of [
+      [ALLOWED, day - 2], [BLOCKED, day - 1], [BLOCKED, day + 1],
+      [ALLOWED, day + 1], [BLOCKED, day + 1], [BLOCKED, day + 2],
+      [ALLOWED, day + 3], [BLOCKED, day + 4], [BLOCKED, day + 5],
+    ] as const) later.push(await announced(answer, minutes));
+    assert.deepEqual(later, [false, false, false, false, false, true, false, false, false]);
   });
 
   // ── (10) a task's run under model routing ────────────────────────────────────────────────────────────────────────

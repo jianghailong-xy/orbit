@@ -752,6 +752,13 @@ func kimiAuthMessage(err error) string {
 	return asAuthError(msg)
 }
 
+// kimiSignedOut reports an answer that means Kimi Code has no sign-in it accepts. A plan without Kimi Code answers with
+// the same code and is signed in.
+func kimiSignedOut(err error) bool {
+	failure, ok := err.(*kimiRPCFailure)
+	return ok && failure.err.Code == -32000 && !strings.HasPrefix(failure.err.Message, kimiNoPlanAccess)
+}
+
 func (a *kimiACPClient) startOrResumeSession(ctx context.Context, job *ClaimedSession, execDir string) (string, error) {
 	params := map[string]interface{}{
 		"cwd":        execDir,
@@ -1687,6 +1694,9 @@ func kimiTurnFailure(errorText string, done kimiPromptResult) engineFailure {
 	if done.err != nil {
 		return kimiPromptFailureOf(done.err)
 	}
+	if errorText == kimiRefused {
+		return engineFailure{Kind: failureRequestRefused, Scope: failureScopeRequest}
+	}
 	return kimiFinishedFailure(errorText, done.outcome)
 }
 
@@ -1794,7 +1804,7 @@ func kimiTurnEnded(wire string, from int64) (kimiTurnRecord, bool) {
 func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Transport, job *ClaimedSession, leaseGeneration, execDir, scratchDir string, emit emitFn, emitFor emitTurnFn, setTurn func(string), _ bool, bg *bgTailer, completeTurn turnCompleter, waitTurnPermit turnPermitWaiter, onLeaseLost leaseLossHandler) (string, bool, bool) {
 	setTurn("")
 	if err := guardKimiProjectMCP(execDir); err != nil {
-		emit(evError, map[string]interface{}{"message": err.Error()})
+		emit(evError, errorEvent(err.Error(), failureCodeWorkDirUnusable))
 		return stFailed, true, false
 	}
 	if msg := kimiToolPolicyError(job.Agent); msg != "" {
@@ -1804,11 +1814,11 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	// The account's home: the KIMI_CODE_HOME the session's environment names, else Default's.
 	realHome, err := effectiveKimiHome(envWithAgent(job.Agent.Env), execDir)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to resolve the Kimi home directory: " + err.Error()})
+		emit(evError, errorEvent("failed to resolve the Kimi home directory: "+err.Error(), failureCodeEngineStateUnusable))
 		return stFailed, true, false
 	}
 	if err := ensureKimiHomeStores(realHome); err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to prepare the Kimi home: " + err.Error()})
+		emit(evError, errorEvent("failed to prepare the Kimi home: "+err.Error(), errorCode(err)))
 		return stFailed, true, false
 	}
 	// A session that has run resumes what it said on whichever of this machine's Kimi accounts said it
@@ -1822,26 +1832,26 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 			recorded = meta.KimiCodeHome
 		}
 		if _, err := carryKimiConversation(realHome, job.RuntimeSessionID, recorded); err != nil {
-			emit(evError, map[string]interface{}{"message": "failed to bring this session's Kimi conversation to the account it now runs on: " + err.Error()})
+			emit(evError, errorEvent("failed to bring this session's Kimi conversation to the account it now runs on: "+err.Error(), failureCodeConversationNotResumable))
 			return stFailed, true, false
 		}
 	}
 	kimiHome, err := prepareKimiHomeOverlay(scratchDir, realHome, kimiHomeWithout(job)...)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to prepare the private Kimi home: " + err.Error()})
+		emit(evError, errorEvent("failed to prepare the private Kimi home: "+err.Error(), failureCodeEngineStateUnusable))
 		return stFailed, true, false
 	}
 	// Registered before the spawn so a failed start is cleaned up too. Defers run
 	// LIFO, so the overlay outlives the process it belongs to.
 	defer func() { _ = removeKimiHomeOverlay(kimiHome) }()
 	if err := writeKimiHomeMCPConfig(kimiHome, kimiMCPConfigRecord(job.Agent, orbitCLIExecutable())); err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to write the Kimi MCP configuration: " + err.Error()})
+		emit(evError, errorEvent("failed to write the Kimi MCP configuration: "+err.Error(), failureCodeEngineStateUnusable))
 		return stFailed, true, false
 	}
 
 	app, err := startKimiACP(ctx, t, job, execDir, kimiHome, emit)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to spawn kimi acp: " + err.Error()})
+		emit(evError, errorEvent("failed to spawn kimi acp: "+err.Error(), failureCodeEngineStartFailed))
 		return stFailed, true, false
 	}
 	defer app.close()
@@ -1905,7 +1915,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	}()
 
 	if err := app.initialize(ctx); err != nil {
-		emit(evError, map[string]interface{}{"message": kimiAuthMessage(err)})
+		emit(evError, startFailureEvent(kimiAuthMessage(err), kimiSignedOut(err)))
 		return stFailed, true, false
 	}
 	// Read from before the resume: Kimi opens its turns for the background tasks its previous
@@ -1913,7 +1923,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	turns := newKimiTurnLedger(realHome, job.RuntimeSessionID)
 	sessionID, err := app.startOrResumeSession(ctx, job, execDir)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": kimiAuthMessage(err)})
+		emit(evError, startFailureEvent(kimiAuthMessage(err), kimiSignedOut(err)))
 		return stFailed, true, false
 	}
 	turns.setSession(sessionID)

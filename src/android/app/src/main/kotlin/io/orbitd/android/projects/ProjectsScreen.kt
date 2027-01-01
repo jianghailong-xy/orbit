@@ -86,6 +86,7 @@ import io.orbitd.android.tasks.OfflineNote
 import io.orbitd.android.teams.AnsweredBy
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.LocalWorkScope
+import io.orbitd.android.teams.OpensShared
 import io.orbitd.android.teams.TeamRowLine
 import io.orbitd.android.teams.TeamRowMark
 import io.orbitd.android.teams.WorkScopeBar
@@ -176,6 +177,7 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
     var team by remember(handle) { mutableStateOf<List<JsonObject>?>(null) }
     // Which of the two is listed. It opens on Mine.
     var workScope by rememberSaveable { mutableStateOf(WorkScope.MINE) }
+    OpensShared { workScope = WorkScope.TEAM }
     val projects = if (workScope == WorkScope.MINE) mine else team
     val accounts = LocalAccounts.current
     var failed by remember(handle) { mutableStateOf(false) }
@@ -392,7 +394,6 @@ private sealed interface ProjectDialog {
     data object Change : ProjectDialog
     data class ChangeConfirm(val workspaceId: String, val name: String) : ProjectDialog
     data class Resolve(val blocker: JsonObject) : ProjectDialog
-    data class ResumeList(val item: JsonObject) : ProjectDialog
     data object Start : ProjectDialog
     data object Share : ProjectDialog
     data object Done : ProjectDialog
@@ -819,7 +820,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 write(failed(Projects.projectNativeTaskStartFailed)) {
                     try { api.run(taskId, trigger, "${taskId}:${item.text("status")}:${item.text("runState")}") } finally { state.starting = state.starting - taskId }
                 }
-            }, resume = { dialog = ProjectDialog.ResumeList(it) })
+            })
             ProjectPageRow.DETAILS -> tracked.add("details") { DetailsNav(started) { target ->
                 scrollToKey(when (target) {
                     ProjectPage.DetailsLink.TASKS -> "tasks-head"
@@ -911,15 +912,6 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 }, enabled = enabled && reason.isNotBlank(), modifier = Modifier.testTag("blocker-resolve-confirm")) { Text(ProjectPage.resolveBlockerConfirm(current.blocker, l10n)) } },
                 dismissButton = { TextButton(onClick = { dialog = null }) { Text(ProjectPage.resolveBlockerKeep(current.blocker, l10n)) } })
         }
-        is ProjectDialog.ResumeList -> AlertDialog(onDismissRequest = { dialog = null },
-            title = { Text(current.item.obj("pausedList")?.let { ProjectPage.resumeListQuestion(it, l10n) }.orEmpty()) },
-            text = { Text(ProjectPage.resumeListDetail(current.item, l10n)) },
-            confirmButton = { TextButton(onClick = {
-                dialog = null
-                val listId = current.item.obj("pausedList")?.text("id") ?: return@TextButton
-                write(failed(Projects.projectNativeListResumeFailed)) { api.resumeList(listId) }
-            }, enabled = enabled) { Text(l10n.t(Projects.projectResumeList)) } },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text(l10n.t(Common.cancel)) } })
         ProjectDialog.Start -> OwnerStartSheet(api, id, state, enabled, viewTasks = {
             dialog = null
             scope.launch { delay(300); scrollToKey("tasks-head") }
@@ -1595,7 +1587,7 @@ private fun TrackedListScope.blockersSection(doc: JsonObject, now: Instant, enab
 }
 
 private fun TrackedListScope.queueSection(state: ProjectPageState, enabled: Boolean, open: (OrbitRoute) -> Unit, l10n: OrbitL10n,
-    run: (JsonObject) -> Unit, resume: (JsonObject) -> Unit) {
+    run: (JsonObject) -> Unit) {
     val queue = state.queue ?: return
     add("queue-head") { SectionHead(l10n.t(Projects.projectRunQueue), ProjectPage.queueSummary(queue, l10n)) }
     queue.obj("impactTruncated")?.number("maxTasks")?.let { max -> add("queue-truncated") {
@@ -1608,14 +1600,13 @@ private fun TrackedListScope.queueSection(state: ProjectPageState, enabled: Bool
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(item.text("title").orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { item.text("taskId")?.let { open(OrbitRoute(Destination.TASK, it)) } })
-                val mark = when (item.text("runState")) { "READY" -> "✓"; "RUNNING" -> "◌"; "QUEUED" -> "◷"; else -> "⏸" }
+                val mark = when (item.text("runState")) { "READY" -> "✓"; "RUNNING" -> "◌"; else -> "◷" }
                 Text("$mark ${ProjectPage.queueRowState(item, l10n)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(ProjectPage.queueImpact(item, l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             when {
                 item.text("runState") == "READY" -> RunPress(l10n.t(if (item.text("taskId") in state.starting) Projects.projectRunStarting else Projects.projectRun),
                     enabled, "queue:${item.text("taskId")}:run", l10n.t(Projects.projectRunTask, mapOf("title" to item.text("title").orEmpty()))) { run(item) }
-                item.text("runState") == "PAUSED" && item.obj("pausedList") != null -> OutlinedButton(onClick = { resume(item) }, enabled = enabled) { Text(l10n.t(Projects.projectResumeList)) }
                 item.text("runState") in setOf("RUNNING", "QUEUED") && item.text("sessionId") != null -> TextButton(onClick = {
                     item.text("sessionId")?.let { open(OrbitRoute(Destination.SESSION, it)) } }) { Text(l10n.t(Projects.projectOpenSession)) }
                 else -> Chip(ProjectPage.queueRowTag(item.text("runState"), l10n), TagTone.NEUTRAL)

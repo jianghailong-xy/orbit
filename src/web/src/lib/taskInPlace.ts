@@ -58,7 +58,7 @@ export function isSessionPage(pathname: string): boolean {
   return matchPath('/sessions/:id', pathname) != null;
 }
 
-const HOMES = ['/tasks', '/tasks/:id', '/lists/:key', '/projects/:id', '/projects/:id/tasks/:taskId'];
+const HOMES = ['/tasks', '/tasks/:id', '/projects/:id', '/projects/:id/tasks/:taskId'];
 
 /** Whether `pathname` is a page that already opens tasks over itself by its own route. */
 export function isTaskHome(pathname: string): boolean {
@@ -66,7 +66,7 @@ export function isTaskHome(pathname: string): boolean {
 }
 
 /** The task a same-origin `/tasks/<id>` link names, or null for any other link. A link carrying a
- *  query (`?list=` names a list to open it over) or a fragment means more than "this task". */
+ *  query (`?createdIn=` names the conversation whose tasks it opens over) or a fragment means more than "this task". */
 export function linkedTaskId(href: string, origin: string): string | null {
   let url: URL;
   try {

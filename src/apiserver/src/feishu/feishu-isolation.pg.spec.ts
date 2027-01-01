@@ -514,6 +514,18 @@ test('Feishu: an app acts only on its own account — naming another account\'s 
     await sameAsNothing(await message(APP_A, A_OWNER, { id: B_ONLY, type: 'group' }, words), nowhere, bBefore);
   });
 
+  await t.test('[isolation:group-power] `/off` in a group only B connected is a group nobody connected, and in a shared one stops nothing of B\'s', async () => {
+    const bBefore = await bState();
+    const nothing = await message(APP_A, A_OWNER, { id: NOWHERE, type: 'group' }, '/off');
+    await sameAsNothing(await message(APP_A, A_OWNER, { id: B_ONLY, type: 'group' }, '/off'), nothing, bBefore);
+    for (const words of ['/off', '/on']) {
+      const shared = await message(APP_A, A_OWNER, { id: SHARED, type: 'group' }, words);
+      assert.deepEqual(shared.written.map(({ op, tbl }) => `${op} ${tbl}`).sort(), ['INSERT activity', 'UPDATE feishu_chat_route'], words);
+      assert.equal(shared.written.find(({ tbl }) => tbl === 'feishu_chat_route')!.owner, A.id);
+      assert.deepEqual(await bState(), bBefore);
+    }
+  });
+
   await t.test('[isolation:bot-removed] A\'s bot removed from a group only B connected switches off nothing', async () => {
     const bBefore = await bState();
     const removed = (chatId: string) => push(APP_A, 'im.chat.member.bot.deleted_v1', () => ({ chat_id: chatId, operator_id: { open_id: A_OWNER } }));

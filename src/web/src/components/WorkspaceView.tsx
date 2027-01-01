@@ -14115,17 +14115,20 @@ export function WorkspaceView({
   // The workspace's list and a folder's page share this layout. Bulk actions replace the search row.
   const compactHeader = !isMobile && pickedIds.length === 0;
   const newSessionButton = (
-    <button
-      type="button"
-      className="session-new"
-      onClick={goNew}
-      aria-label={t('sessions.newSession')}
-      title={isStandalone ? `${t('sessions.newSession')} (${NEW_SESSION_HINT})` : t('sessions.newSession')}
-    >
-      <PlusOutlined />
-      <span className="session-new-label">{t('sessions.newSession')}</span>
-      {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
-    </button>
+    <Tooltip content={isStandalone
+      ? <span className="card-key-tip">{t('sessions.newSession')}<kbd>{NEW_SESSION_HINT}</kbd></span>
+      : t('sessions.newSession')}>
+      <button
+        type="button"
+        className="session-new"
+        onClick={goNew}
+        aria-label={t('sessions.newSession')}
+      >
+        <PlusOutlined />
+        <span className="session-new-label">{t('sessions.newSession')}</span>
+        {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
+      </button>
+    </Tooltip>
   );
   // Keep the current view visible even when a tag narrows the list.
   const scopeMenu = (
@@ -14232,8 +14235,8 @@ export function WorkspaceView({
   // A wide window's draft has no header (docs/mocks/new-session-top ②c): with no session there is no title,
   // Share or ⋯ to put in one, and where the session runs is said under the engine. A machine's own draft
   // keeps it (no hero there), as does a runner draining for its update, whose pill lives in the header.
-  // A person in several accounts keeps it too, for the chip that says which one the session starts in.
-  const draftHeaderless = composing && !isMobile && !machineDraft && !severalAccounts && !runnerUpdateIndicator(runner, runnerShownName, t);
+  // A team keeps it too, for the chip that says the session starts there.
+  const draftHeaderless = composing && !isMobile && !machineDraft && account?.kind !== 'TEAM' && !runnerUpdateIndicator(runner, runnerShownName, t);
   // The open session's settings, for the column beside the conversation or the sheet on a phone.
   const settingsProps = selected && !selectedTrashed && !composing
     ? {

@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCHEDULE_COPY, t } from '@orbit/shared';
+import { enterAccount, setAccounts } from '../lib/accounts';
+import { acme, OWN } from '../test/teamAccount';
 import {
   DRAFT_CARD,
   LIST_ROWS,
@@ -178,6 +180,8 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   host?.remove();
+  setAccounts(null);
+  enterAccount(null);
   vi.useRealTimers();
 });
 
@@ -355,6 +359,18 @@ describe('an upcoming row opens its not-started column (docs/mocks/schedule-run-
     expect(column()!.querySelector('[data-session-chat]')).toBeNull();
     expect(column()!.querySelector('textarea')!.placeholder).toBe('Say what to change…');
     expect(changeWrites()).toEqual([]);
+  });
+
+  it.each([['MEMBER', true], ['ADMIN', true], ['OWNER', true], ['VIEWER', false]] as const)('offers a %s of the team Pause and Resume: %s', async (role, offered) => {
+    setAccounts([OWN, acme(role)]);
+    enterAccount(acme(role));
+    serve();
+    await open();
+    await click(codex());
+    expect(button(card(), 'Pause') !== undefined).toBe(offered);
+    await click(row(group('PAUSED'), 'Gateway CSP report digest'));
+    expect(card().querySelector('.sched-run-title')!.textContent, 'it still says it is paused').toMatch(/paused/i);
+    expect(button(card(), 'Resume') !== undefined).toBe(offered);
   });
 
   it('② the first message opens the change conversation, which the column then draws, the card still first', async () => {

@@ -22,8 +22,9 @@ private struct AssistantSheetHost: ViewModifier {
     }
 }
 
-/// The assistant as a full-height sheet (docs/mocks/assistant-native, section 2): its head, in the round buttons the app's
-/// chat sheet uses, over the body it shares with the Mac's panel.
+/// The assistant as a full-height sheet (docs/mocks/assistant-native, section 2; its head docs/mocks/assistant-history 02 ③):
+/// back, Share and past conversations, in the round buttons the app's chat sheet uses, over the body it shares with the
+/// Mac's panel.
 private struct AssistantSheet: View {
     @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
@@ -32,7 +33,11 @@ private struct AssistantSheet: View {
     var body: some View {
         let panel = store.panel
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 14) {
+                headButton("chevron.left", l10n.t(OrbitL10n.Common.guideClose)) {
+                    if panel.showsHistory { Task { await panel.showHistory(false) } } else { model.closeAssistant() }
+                }
+                .keyboardShortcut(.cancelAction)
                 HStack(spacing: 8) {
                     AssistantMark()
                     Text(l10n.t(OrbitL10n.Common.guideTitle))
@@ -43,12 +48,14 @@ private struct AssistantSheet: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 Spacer(minLength: 0)
+                if panel.askID != nil {
+                    headButton("square.and.arrow.up", l10n.t(OrbitL10n.Sessions.listShareEllipsis)) { store.sharing = true }
+                }
                 headButton("clock.arrow.circlepath", panel.historyLabel(l10n), on: panel.showsHistory, unread: !panel.unread.isEmpty) {
+                    // The card needs the room the keyboard has.
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     Task { await panel.showHistory(!panel.showsHistory) }
                 }
-                headButton("plus", l10n.t(OrbitL10n.Common.guideNewConversation)) { store.newConversation() }
-                headButton("xmark", l10n.t(OrbitL10n.Common.guideClose)) { model.closeAssistant() }
-                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 16)
             .padding(.top, 20)
@@ -72,9 +79,9 @@ private struct AssistantSheet: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ChatSheetHeadDisc(systemImage: symbol)
-                .overlay { if on { Circle().strokeBorder(AssistantTint.border) } }
+                .background { if on { Circle().fill(Color.secondary.opacity(0.2)) } }
                 .overlay(alignment: .topTrailing) { if unread { AssistantUnreadDot() } }
-                .contentShape(Circle().inset(by: -5))
+                .contentShape(Circle().inset(by: -7))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

@@ -10,9 +10,12 @@ import io.orbitd.android.cards.failureReason
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.auth.AuthSession
+import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.DataKind
 import io.orbitd.android.core.auth.SessionChanged
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.net.ServerAddress
+import io.orbitd.android.core.protocol.SignInMethods
 import io.orbitd.android.core.protocol.User
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.teams.AccountInvite
@@ -26,7 +29,14 @@ import io.orbitd.android.core.teams.MoveRequest
 import io.orbitd.android.core.teams.PushAsMe
 import io.orbitd.android.core.teams.PushAsMeAnswer
 import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.core.teams.TeamInvitation
+import io.orbitd.android.core.teams.TeamJoinRequest
+import io.orbitd.android.core.teams.TeamLink
+import io.orbitd.android.core.teams.TeamLinksApi
+import io.orbitd.android.core.teams.TeamPage
+import io.orbitd.android.core.teams.TeamSetup
 import io.orbitd.android.core.teams.WaitingApproval
+import io.orbitd.android.core.teams.WorkKind
 import io.orbitd.android.core.teams.WorkRef
 import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.core.teams.WorkVisibility
@@ -36,6 +46,9 @@ import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +74,17 @@ data class AccountsState(
     val waiting: List<WaitingApproval> = emptyList(),
     /** The tasks members ask to take out of the team; read for an Admin or Owner alone. */
     val moveRequests: List<MoveRequest> = emptyList(),
+    /** The people who ask to join by the team's link, for an Admin or Owner to answer. */
+    val joinRequests: List<TeamJoinRequest> = emptyList(),
+    /** The team's own link, as an Admin or Owner last read or made it; [joinLinkRead] tells none from not read yet. */
+    val joinLink: String? = null,
+    val joinLinkRead: Boolean = false,
+    /** Whether anything at all is shared with the team. Asked for an Admin or Owner, until it is. */
+    val anyShared: Boolean? = null,
+    /** Whether the team has a workspace, as the shell last read them. */
+    val hasWorkspace: Boolean? = null,
+    /** The invitations sent to the reader's own address. */
+    val myInvites: List<TeamInvitation> = emptyList(),
     /** Whose sessions the workspaces' lists show, in a team. Every list opens on Mine. */
     val sessionScope: WorkScope = WorkScope.MINE,
 ) {
@@ -76,11 +100,15 @@ data class AccountsState(
     val manages: Boolean get() = role >= AccountRole.ADMIN
     /** Whether the reader may start and change work here: everybody but a team's viewer. */
     val mayWork: Boolean get() = role >= AccountRole.MEMBER
-    val waitingElsewhere: Int get() = TeamAccounts.others(all, current).sumOf { it.waitingCount }
+    val waitingElsewhere: Int get() = TeamAccounts.others(all, current).sumOf { it.waiting }
+    /** Whether the way to the accounts says something is waiting there: in another, or somebody to let in, or an invitation. */
+    val calls: Boolean get() = waitingElsewhere > 0 || (current?.joinRequests ?: 0) > 0 || myInvites.isNotEmpty()
+    /** How far the team is set up, for the Owners and Admins who can finish it: null for anybody else. */
+    val progress: TeamSetup.Progress? get() = team?.takeIf { manages }?.let { TeamSetup.Progress(it.memberCount > 1, hasWorkspace, anyShared) }
     /** The cards that have nowhere else to be answered: the reader does not see their conversation. */
     val waitingOutOfSight: List<WaitingApproval> get() = waiting.filter { it.sessionTitle == null }
     /** What Waiting on you holds in a team. A viewer decides nothing, so nothing waits on them. */
-    val waitingCount: Int get() = (if (pushAsMe?.ask == true) 1 else 0) + waitingOutOfSight.size + moveRequests.size
+    val waitingCount: Int get() = (if (pushAsMe?.ask == true) 1 else 0) + waitingOutOfSight.size + moveRequests.size + joinRequests.size
     val reader: TeamAccounts.Reader? get() = team?.let { TeamAccounts.Reader(user?.id, it.name, members) }
 
     /** What an empty Team list says; null on Mine, and in the reader's own account. */
@@ -94,6 +122,17 @@ val LocalAccountsStore = staticCompositionLocalOf<AccountsStore?> { null }
 
 /** Where the shell goes once it shows [handle]'s account: a page of its own, or a [link] as it arrived. */
 data class AccountArrival(val handle: SessionHandle, val route: OrbitRoute? = null, val link: String? = null)
+
+/** What one of the team's pages asks of the shell under it. */
+enum class TeamErrand { SET_UP_WORKSPACE, NEW_SESSION, SHARED_SESSIONS, SHARED_PROJECTS, SHARED_TASKS }
+
+/** What came of inviting several people at once. */
+data class Invited(val sent: Int = 0,
+    /** Invited, but Orbit could not email them: whoever invites sends the link, which is shown this once. */
+    val links: List<AccountInviteSent> = emptyList(),
+    val refused: List<String> = emptyList(), val stopped: String? = null,
+    /** The addresses that were not invited, for another try. */
+    val left: List<String> = emptyList())
 
 /** What a write answers: null once done, else why it was not. */
 sealed interface TeamResult<out T> {
@@ -112,8 +151,24 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
     val arrival = arriving.asStateFlow()
     /** The accounts' sheet is up. */
     var switching by mutableStateOf(false)
-    /** The token of the invitation a link opened, over the whole app; signed out it waits for the sign-in. */
-    var invite by mutableStateOf<String?>(null)
+    /** The pages that make a team or welcome somebody to one, over the whole app (`TeamPages.kt`): the last is on screen. */
+    var pages by mutableStateOf<List<TeamPage>>(emptyList())
+        private set
+    /** The link somebody opened to get into a team, over the whole app until it is answered. It is kept through a sign-in. */
+    var link by mutableStateOf<TeamLink?>(null)
+        private set
+    /** Signed out, that link's page gave way to the sign-in, and comes back after it. */
+    var linkSigningIn by mutableStateOf(false)
+        private set
+    /** The next session's draft starts shared with the team: Get started's third line. */
+    var sharesNextDraft = false
+    /** The next list of tasks or projects opens on what the team shares. */
+    var opensShared by mutableStateOf(false)
+    var errand by mutableStateOf<TeamErrand?>(null)
+    /** What the next account opens on, as [say]. */
+    private var then: TeamPage? = null
+    /** The account whose landing was looked at already. */
+    private var landed: SessionHandle? = null
     private var notBefore = 0L
     /** What the next account opens with: a change of account clears the toasts of the one left. */
     private var say: (() -> Unit)? = null
@@ -121,8 +176,11 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
     /** The app shows [handle]'s account. What was read of the last one goes; the accounts themselves stay, for the same person. */
     fun enter(handle: SessionHandle, user: User) {
         if (state.value.handle === handle) { mutable.update { it.copy(user = user) }; return }
-        mutable.update { AccountsState(if (it.user != null && ObjectId.same(it.user.id, user.id)) it.all else emptyList(), handle, user) }
+        mutable.update { if (it.user != null && ObjectId.same(it.user.id, user.id)) AccountsState(it.all, handle, user, myInvites = it.myInvites)
+            else AccountsState(handle = handle, user = user) }
         say?.invoke(); say = null
+        pages = listOfNotNull(then); then = null
+        opensShared = false; errand = null
         scope.launch {
             // What the last launch knew, until this one's read answers.
             if (state.value.all.isEmpty()) try {
@@ -139,6 +197,7 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
         arriving.value = null
         say = null
         switching = false
+        pages = emptyList(); then = null
     }
 
     /** Keeps the accounts current while [live], the app being in front: a minute apart. */
@@ -159,8 +218,10 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
         val was = state.value.team
         at(handle) { it.copy(all = read) }
         quietly { session.writeData(handle, DataKind.CACHE, CACHE_KEY, Wire.json.encodeToString(accounts, read).encodeToByteArray()) }
+        // A server from before these answers 404, and the last answer stays.
+        quietly { AccountsApi(session, handle).myInvites() }?.let { mine -> at(handle) { it.copy(myInvites = mine) } }
         if (handle.account.accountId != null && read.none { it.isAccount(handle.account.accountId) }) lost(handle, was?.name)
-        else if (state.value.team != null) loadTeam()
+        else if (state.value.team != null) { loadTeam(); loadAnyShared() }
         return true
     }
 
@@ -174,7 +235,33 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
         val push = quietly { api.pushAsMe() }
         val cards = quietly { api.approvalsWaitingOnYou() }
         val moves = if (state.value.manages) quietly { api.moveRequests() } else emptyList()
-        at(handle) { it.copy(pushAsMe = push ?: it.pushAsMe, waiting = cards ?: it.waiting, moveRequests = moves ?: it.moveRequests) }
+        val asking = if (state.value.manages) quietly { api.joinRequests() } else emptyList()
+        at(handle) { it.copy(pushAsMe = push ?: it.pushAsMe, waiting = cards ?: it.waiting, moveRequests = moves ?: it.moveRequests,
+            joinRequests = asking ?: it.joinRequests) }
+    }
+
+    suspend fun loadJoinLink() {
+        val handle = managed() ?: return
+        // None is an answer too, so the read is told from its failure here.
+        try { AccountsApi(session, handle).joinLink().let { link -> at(handle) { it.copy(joinLink = link, joinLinkRead = true) } } }
+        catch (_: SessionChanged) {} catch (e: CancellationException) { throw e } catch (_: Exception) { /* Read again with the page. */ }
+    }
+
+    /** A kind at a time, so a team at work answers with its first; once something is shared, it is not asked again. */
+    private suspend fun loadAnyShared() {
+        val handle = managed()?.takeIf { state.value.anyShared != true } ?: return
+        val api = AccountsApi(session, handle)
+        quietly { listOf(WorkKind.SESSION, WorkKind.TASK, WorkKind.PROJECT).any { api.shared(it, 1).isNotEmpty() } }
+            ?.let { shared -> at(handle) { it.copy(anyShared = shared) } }
+    }
+
+    private fun managed(): SessionHandle? = state.value.let { now -> now.handle.takeIf { now.team != null && now.manages } }
+
+    /** The newest of what the members shared, [limit] of each kind: projects, sessions, tasks. Null where it could not be read. */
+    suspend fun sharedWork(limit: Int): List<WorkRef>? {
+        val handle = state.value.handle ?: return null
+        val api = AccountsApi(session, handle)
+        return quietly { coroutineScope { listOf(WorkKind.PROJECT, WorkKind.SESSION, WorkKind.TASK).map { async { api.shared(it, limit) } }.awaitAll().flatten() } }
     }
 
     suspend fun loadVisibilityDefault() {
@@ -185,17 +272,59 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
 
     fun show(scope: WorkScope) = mutable.update { it.copy(sessionScope = scope) }
 
+    // The pages over the app
+
+    fun showsPages(auth: AuthState): Boolean = when (auth) {
+        is AuthState.SignedIn -> link != null || pages.isNotEmpty()
+        is AuthState.SignedOut -> link != null && !linkSigningIn
+        else -> false
+    }
+    fun open(page: TeamPage) { switching = false; pages = pages + page }
+    fun open(to: TeamLink) { switching = false; linkSigningIn = false; link = to }
+    /** Back from the page on screen. */
+    fun back() { if (link != null) link = null else pages = pages.dropLast(1) }
+    /** The app goes elsewhere: a notification, a link to a page, something shared to it. */
+    fun leavePages() { pages = emptyList(); if (state.value.handle != null) link = null }
+
+    /** Out to the sign-in with the link kept: its page is back once somebody is in. */
+    fun signInForLink(logout: () -> Unit) { linkSigningIn = true; if (state.value.handle != null) logout() }
+
+    /** From one of the pages to a page of the shell under it. */
+    fun leaveFor(what: TeamErrand) { leavePages(); errand = what }
+    fun leaveFor(route: OrbitRoute) { leavePages(); state.value.handle?.let { arrive(it, route, null) } }
+
+    /** What the shell found in the account it opened. A team with no workspace opens on what it needs next, or, for who cannot give it
+     * that, on what it shares; once, and not over a page somebody opened. */
+    fun landed(handle: SessionHandle, hasWorkspace: Boolean, atHome: Boolean) {
+        val now = state.value
+        if (now.handle !== handle) return
+        at(handle) { it.copy(hasWorkspace = hasWorkspace) }
+        if (now.team == null || landed === handle) return
+        landed = handle
+        if (!hasWorkspace && atHome && pages.isEmpty()) pages = listOf(if (now.manages) TeamPage.GET_STARTED else TeamPage.WELCOME)
+    }
+
+    /** Into a team just made or joined, on [page]. The answer itself is enough to open it, whatever the list says. */
+    suspend fun enter(team: AccountSummary, page: TeamPage?) {
+        load()
+        switchTo(state.value.all.firstOrNull { it.isAccount(team.id) } ?: team, page = page)
+    }
+
     // Which account
 
-    /** Puts [account] on screen, at [route] or [link] where it is opened for one. */
-    fun switchTo(account: AccountSummary, message: String? = null, route: OrbitRoute? = null, link: String? = null) {
+    /** Puts [account] on screen, at [route] or [link] where it is opened for one, or under [page]. */
+    fun switchTo(account: AccountSummary, route: OrbitRoute? = null, link: String? = null, page: TeamPage? = null) {
         val from = state.value.handle ?: return
         scope.launch {
             if (account.id != state.value.current?.id) {
-                say = { OrbitToasts.show(message ?: TeamAccounts.switched(account)) }
+                say = { OrbitToasts.show(TeamAccounts.switched(account)) }
+                then = page
                 val opened = quietly { session.switchAccount(from, account.id.takeIf { account.isTeam }) }
-                if (opened == null) say = null else arrive(opened, route, link)
-            } else arrive(from, route, link)
+                if (opened == null) { say = null; then = null; leavePages() } else { this@AccountsStore.link = null; arrive(opened, route, link) }
+            } else {
+                leavePages(); pages = listOfNotNull(page)
+                arrive(from, route, link)
+            }
         }
     }
 
@@ -240,18 +369,13 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
 
     // Writes: each answers null once done, else why it was not.
 
-    suspend fun createTeam(name: String): TeamResult<AccountSummary> = attempt { api -> api.create(name).also { load() } }
+    suspend fun createTeam(name: String, key: String): TeamResult<AccountSummary> = attempt { it.create(name, key) }
 
-    /** Joins the team and shows it. The error is the caller's to read: a refused invitation says why in its own words. */
-    suspend fun acceptInvite(token: String, l10n: OrbitL10n): Throwable? {
-        val handle = state.value.handle ?: return IllegalStateException(SIGNED_OUT)
-        return try {
-            val team = AccountsApi(session, handle).acceptInvite(token)
-            load()
-            switchTo(state.value.all.firstOrNull { it.id == team.id } ?: team, TeamAccounts.InviteCopy.joined(team.name, l10n))
-            null
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { e }
-    }
+    /** The person's side of a link into a team; null signed out. Its errors are the caller's to read: a refusal has words of its own. */
+    fun joining(): AccountsApi? = state.value.handle?.let { AccountsApi(session, it) }
+    /** What a link says it is for, asked with no sign-in of [server]. */
+    fun links(server: ServerAddress) = TeamLinksApi { session.requestPublic(server, it) }
+    suspend fun signInMethods(server: ServerAddress): SignInMethods? = quietly { session.signInMethods(server) }
 
     suspend fun setVisibilityDefault(visibility: WorkVisibility): String? {
         val userId = state.value.user?.id ?: return SIGNED_OUT
@@ -271,6 +395,29 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
     suspend fun rename(name: String): String? = write(thenRead = true) { it.rename(name) }
     suspend fun invite(email: String, role: AccountRole): TeamResult<AccountInviteSent> =
         attempt { api -> api.invite(email, role).also { loadTeam() } }
+    /** Invites one address after another. One refused does not stop the rest; what would refuse them all does. */
+    suspend fun invite(emails: List<String>, role: AccountRole): Invited {
+        val handle = state.value.handle ?: return Invited(stopped = SIGNED_OUT, left = emails)
+        val api = AccountsApi(session, handle)
+        var outcome = Invited()
+        for ((index, email) in emails.withIndex()) {
+            try {
+                val sent = api.invite(email, role)
+                outcome = if (sent.emailQueued) outcome.copy(sent = outcome.sent + 1) else outcome.copy(links = outcome.links + sent)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (TeamSetup.stopsAll(e)) { outcome = outcome.copy(stopped = teamSentence(e), left = outcome.left + emails.drop(index)); break }
+                outcome = outcome.copy(refused = outcome.refused + "$email: ${teamSentence(e)}", left = outcome.left + email)
+            }
+        }
+        loadTeam()
+        return outcome
+    }
+    /** The team's link, made the first time it is asked for. */
+    suspend fun makeJoinLink(replace: Boolean = false): TeamResult<String?> =
+        attempt { api -> api.makeJoinLink(replace).also { link -> mutable.update { it.copy(joinLink = link, joinLinkRead = true) } } }
+    suspend fun endJoinLink(): String? = write { api -> api.endJoinLink(); mutable.update { it.copy(joinLink = null) } }
+    /** Lets somebody in with [role]; with none, declines. The first answer counts, so the list is read again either way. */
+    suspend fun answerJoin(request: TeamJoinRequest, role: AccountRole?): String? = write { it.answerJoin(request.id, role) }.also { load() }
     suspend fun revoke(invite: AccountInvite): String? = write(thenRead = true) { it.revokeInvite(invite.id) }
     suspend fun setRole(role: AccountRole, member: AccountMember): String? = write(thenRead = true) { it.setRole(member.userId, role) }
     suspend fun remove(member: AccountMember): String? = write(thenRead = true) { it.removeMember(member.userId) }

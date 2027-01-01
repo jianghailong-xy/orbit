@@ -633,8 +633,8 @@ func (c *linkConn) watch() {
 		select {
 		case <-c.done:
 			return
-		case now := <-tick.C:
-			stalled := c.sock.stalledFor(now)
+		case <-tick.C:
+			stalled := c.sock.stalledFor(c.sock.now())
 			if stalled < c.sock.limits.stall {
 				continue
 			}

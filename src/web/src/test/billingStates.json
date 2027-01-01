@@ -12,6 +12,7 @@
       },
       "usedCoreHours": 130,
       "extraCoreHours": 30,
+      "unchargedCoreHours": 0,
       "limit": null,
       "held": [],
       "runningKinds": [],
@@ -67,6 +68,7 @@
       },
       "usedCoreHours": 130,
       "extraCoreHours": 30,
+      "unchargedCoreHours": 0,
       "limit": null,
       "held": [],
       "runningKinds": [],
@@ -113,12 +115,232 @@
       },
       "usedCoreHours": 7.4,
       "extraCoreHours": 0,
+      "unchargedCoreHours": 0,
       "limit": null,
       "held": [],
       "runningKinds": [],
       "money": null
     },
     "entries": []
+  },
+  "freeOver": {
+    "view": {
+      "plan": "FREE",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-01T00:00:00.000Z",
+        "endsAt": "2027-02-01T00:00:00.000Z",
+        "includedCoreHours": 10
+      },
+      "usedCoreHours": 41.3,
+      "extraCoreHours": 0,
+      "unchargedCoreHours": 31.3,
+      "limit": null,
+      "held": [],
+      "runningKinds": [],
+      "money": null
+    },
+    "entries": []
+  },
+  "freeBalance": {
+    "view": {
+      "plan": "FREE",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-01T00:00:00.000Z",
+        "endsAt": "2027-02-01T00:00:00.000Z",
+        "includedCoreHours": 10
+      },
+      "usedCoreHours": 7.4,
+      "extraCoreHours": 0,
+      "unchargedCoreHours": 0,
+      "limit": null,
+      "held": [],
+      "runningKinds": [],
+      "money": {
+        "currency": "USD",
+        "planPrice": null,
+        "coreHourPrice": 0.04,
+        "extraCost": 0,
+        "available": 5,
+        "spendCap": null
+      }
+    },
+    "entries": [
+      {
+        "id": "f1",
+        "kind": "GRANT",
+        "at": "2027-01-12T09:00:00.000Z",
+        "currency": "USD",
+        "amount": 5,
+        "coreHours": null,
+        "reason": "Welcome amount"
+      }
+    ]
+  },
+  "freeExtra": {
+    "view": {
+      "plan": "FREE",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-01T00:00:00.000Z",
+        "endsAt": "2027-02-01T00:00:00.000Z",
+        "includedCoreHours": 10
+      },
+      "usedCoreHours": 34,
+      "extraCoreHours": 24,
+      "unchargedCoreHours": 0,
+      "limit": null,
+      "held": [],
+      "runningKinds": [],
+      "money": {
+        "currency": "USD",
+        "planPrice": null,
+        "coreHourPrice": 0.04,
+        "extraCost": 0.96,
+        "available": 4.04,
+        "spendCap": null
+      }
+    },
+    "entries": [
+      {
+        "id": "f3",
+        "kind": "CHARGE",
+        "at": "2027-01-20T23:59:59.999Z",
+        "currency": "USD",
+        "amount": -0.64,
+        "coreHours": 16,
+        "reason": null
+      },
+      {
+        "id": "f2",
+        "kind": "CHARGE",
+        "at": "2027-01-19T23:59:59.999Z",
+        "currency": "USD",
+        "amount": -0.32,
+        "coreHours": 8,
+        "reason": null
+      },
+      {
+        "id": "f1",
+        "kind": "GRANT",
+        "at": "2027-01-12T09:00:00.000Z",
+        "currency": "USD",
+        "amount": 5,
+        "coreHours": null,
+        "reason": "Welcome amount"
+      }
+    ]
+  },
+  "freeEarlier": {
+    "view": {
+      "plan": "FREE",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-01T00:00:00.000Z",
+        "endsAt": "2027-02-01T00:00:00.000Z",
+        "includedCoreHours": 10
+      },
+      "usedCoreHours": 61.3,
+      "extraCoreHours": 20,
+      "unchargedCoreHours": 31.3,
+      "limit": null,
+      "held": [],
+      "runningKinds": [],
+      "money": {
+        "currency": "CNY",
+        "planPrice": null,
+        "coreHourPrice": 0.2,
+        "extraCost": 4,
+        "available": 16,
+        "spendCap": null
+      }
+    },
+    "entries": [
+      {
+        "id": "f2",
+        "kind": "CHARGE",
+        "at": "2027-01-20T23:59:59.999Z",
+        "currency": "CNY",
+        "amount": -4,
+        "coreHours": 20,
+        "reason": null
+      },
+      {
+        "id": "f1",
+        "kind": "GRANT",
+        "at": "2027-01-12T09:00:00.000Z",
+        "currency": "CNY",
+        "amount": 20,
+        "coreHours": null,
+        "reason": "Welcome amount"
+      }
+    ]
+  },
+  "freeEmpty": {
+    "view": {
+      "plan": "FREE",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-01T00:00:00.000Z",
+        "endsAt": "2027-02-01T00:00:00.000Z",
+        "includedCoreHours": 10
+      },
+      "usedCoreHours": 135,
+      "extraCoreHours": 125,
+      "unchargedCoreHours": 0,
+      "limit": {
+        "state": "EMPTY",
+        "minutes": null,
+        "reason": "BALANCE_EMPTY",
+        "remedy": "BALANCE"
+      },
+      "held": [
+        {
+          "reason": "BALANCE_EMPTY",
+          "sandboxes": 1
+        }
+      ],
+      "runningKinds": [],
+      "money": {
+        "currency": "USD",
+        "planPrice": null,
+        "coreHourPrice": 0.04,
+        "extraCost": 5,
+        "available": 0,
+        "spendCap": null
+      }
+    },
+    "entries": [
+      {
+        "id": "f2",
+        "kind": "CHARGE",
+        "at": "2027-01-20T23:59:59.999Z",
+        "currency": "USD",
+        "amount": -5,
+        "coreHours": 125,
+        "reason": null
+      },
+      {
+        "id": "f1",
+        "kind": "GRANT",
+        "at": "2027-01-12T09:00:00.000Z",
+        "currency": "USD",
+        "amount": 5,
+        "coreHours": null,
+        "reason": "Welcome amount"
+      }
+    ]
   },
   "teamOwner": {
     "view": {
@@ -133,6 +355,7 @@
       },
       "usedCoreHours": 810,
       "extraCoreHours": 210,
+      "unchargedCoreHours": 0,
       "limit": null,
       "held": [],
       "runningKinds": [],
@@ -179,6 +402,7 @@
       },
       "usedCoreHours": 810,
       "extraCoreHours": 210,
+      "unchargedCoreHours": 0,
       "limit": null,
       "held": [],
       "runningKinds": []
@@ -194,6 +418,7 @@
       "period": null,
       "usedCoreHours": 0,
       "extraCoreHours": 0,
+      "unchargedCoreHours": 0,
       "limit": {
         "state": "PLAN_NOT_STARTED",
         "minutes": null,
@@ -220,6 +445,7 @@
       "period": null,
       "usedCoreHours": 0,
       "extraCoreHours": 0,
+      "unchargedCoreHours": 0,
       "limit": {
         "state": "PLAN_NOT_STARTED",
         "minutes": null,
@@ -258,6 +484,7 @@
       },
       "usedCoreHours": 505,
       "extraCoreHours": 405,
+      "unchargedCoreHours": 0,
       "limit": {
         "state": "EMPTY",
         "minutes": null,
@@ -323,6 +550,7 @@
       },
       "usedCoreHours": 503,
       "extraCoreHours": 403,
+      "unchargedCoreHours": 0,
       "limit": {
         "state": "LOW",
         "minutes": 30,

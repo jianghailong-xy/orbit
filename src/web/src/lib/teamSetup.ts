@@ -4,7 +4,7 @@ import { roleAtLeast, useTeam, type Account } from './accounts';
 import { workspacesQuery } from './queries';
 import { taskPagePath, type TaskPage } from './taskPages';
 import type { WorkAccess } from './teamAccount';
-import { firstOpenableWorkspace } from './workspaceOrder';
+import { firstOpenableWorkspace, type OrderableWorkspace } from './workspaceOrder';
 
 /** What a new team still needs, and what its members shared (docs/team-onboarding-design.md §3, §5). */
 
@@ -45,7 +45,7 @@ export interface TeamSetup {
   team: Account;
   people: boolean;
   /** Its first workspace, where a session can start. */
-  workspace: { id: string } | undefined;
+  workspace: (OrderableWorkspace & { name?: string }) | undefined;
   shared: boolean;
   /** Whether a line of Get started is known to be open. False while that is still being read. */
   unfinished: boolean;

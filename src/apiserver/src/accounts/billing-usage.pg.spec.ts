@@ -197,7 +197,7 @@ test('what an account used in a billing period', { skip: !process.env.COORDINATO
     assert.deepEqual([free.startsAt, free.endsAt, free.includedMillicoreMs], [ended, at('2027-02-01T00:00:00'), hours(10)]);
     assert.deepEqual(await billedUsage(db, mine, free, now), { total: hours(3), included: hours(3), extra: 0n, extraCostMicros: 0n });
     const over = await billedUsage(db, mine, free, at('2027-01-31T20:00:00'));
-    assert.deepEqual([over.included, over.extra > 0n, over.extraCostMicros], [hours(10), true, 0n], 'Free is sold no extra usage');
+    assert.deepEqual([over.included, over.extra > 0n, over.extraCostMicros], [hours(10), true, 0n], 'Free without a balance is charged nothing');
     assert.equal(usagePeriod('TEAM', null, now), null, 'a team without a plan has no period');
   });
 

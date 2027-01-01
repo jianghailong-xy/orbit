@@ -10,6 +10,7 @@
  *   (1) ten sandboxes asked for at one moment with a few core-minutes left: only those that fit start;
  *   (2) what is refused and never held: a size the plan never runs, more time beyond what is left, a hosted service;
  *   (3) each reason a sandbox is held for, in the words its agent reads;
+ *   (3b) a person on Free with a balance goes on beyond the 10 core-hours, at 2 cores and no more;
  *   (4) a held one starts once an administrator grants an amount or a service stops, and is dropped once its session ended;
  *   (5) an old sandbox is recycled for one that was held only when it is let go;
  *   (6) a held request changes no other account's place in the queue;
@@ -227,13 +228,38 @@ test('the limits of a plan', { skip: !URL_, concurrency: 1, timeout: 600_000 }, 
         await hosted.lifecycle().delete({ accountId: pro }, waiting.id);
       });
 
+      await m.test('(3b) on Free a balance pays beyond the 10 core-hours, and for no larger size', async () => {
+        const free = await account();
+        await uses(free, 60n * BigInt(MILLICORE_MS_PER_CORE_HOUR));
+        const none = await ask(free);
+        assert.equal(await holdOf(none.id), enforced ? 'CORE_HOURS' : 'RESOLVING');
+        assert.deepEqual(await said(free), enforced ? [] : ['SANDBOX HELD CORE_HOURS']);
+        await clear(free);
+        // $0.02 is half a core-hour, whatever was used before it. The job opens the period at this world's time.
+        await db.billingAccount.create({ data: { accountId: free, currency: 'USD', entries: { create: { kind: 'GRANT', amountMicros: 20_000n, currency: 'USD' } } } });
+        await billing.renewDue(w.clock.now);
+        const { id } = await w.made(free);
+        assert.equal((await w.row(id)).state, 'RUNNING');
+        const hosts = service(free, 1000);
+        if (enforced) await assert.rejects(hosts, refusal('BALANCE_EMPTY', /its balance is empty or too low to pay for more\. Its owner can ask .* to add to the balance/));
+        else await hosted.lifecycle().delete({ accountId: free }, (await hosts).id);
+        // A third core at once, and one sandbox of 4, whatever the balance.
+        await billing.grant(free, adminId, 100, 'USD', 'Much more');
+        assert.equal(await holdOf((await ask(free, 2)).id), enforced ? 'RUNNING' : 'RESOLVING');
+        const large = ask(free, 4);
+        if (enforced) await assert.rejects(large, refusal('OVER_PLAN', /the Free plan never runs more than 2 cores at once/));
+        else assert.equal((await large).state, 'RESOLVING');
+        assert.deepEqual((await said(free)).slice(1), enforced ? [] : ['SERVICE REFUSED BALANCE_EMPTY', 'SANDBOX HELD RUNNING', 'SANDBOX REFUSED OVER_PLAN']);
+        await clear(free);
+      });
+
       await m.test('(3) each reason has the words its agent reads', async () => {
         const included = "too little is left of the core-hours this account's plan includes";
         const ADMIN = 'an administrator of this Orbit server';
         const owner = await person();
         const scenes: Record<string, { why: string; can: string; account: () => Promise<string>; actorId?: string }> = {
           CORE_HOURS: {
-            why: included, can: `More come with its next period. Before then its owner can ask ${ADMIN} for a larger plan, or for extra usage on a paid one.`,
+            why: included, can: `More come with its next period. Before then its owner can ask ${ADMIN} for a larger plan, or for extra usage, which its balance pays for.`,
             account: async () => { const id = await account(); await leaves(id, 10, 9); return id; },
           },
           BALANCE_EMPTY: {

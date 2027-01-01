@@ -39,6 +39,8 @@ type linkSocketLimits struct {
 	stall, slowWrite, checkEvery time.Duration
 	// wrap, when set, is put between the dialled connection and the count: what tests throttle and stall it with.
 	wrap func(net.Conn) net.Conn
+	// now, when set, is the clock the socket's writes are judged by instead of time.Now: tests only.
+	now func() time.Time
 }
 
 // linkSocketTuning is the limits sockets dialled from now on take: the constants above, which tests shorten.
@@ -74,11 +76,18 @@ type linkSocket struct {
 // linkRoomCheckEvery is how often a write waiting for room looks again.
 const linkRoomCheckEvery = 10 * time.Millisecond
 
+func (s *linkSocket) now() time.Time {
+	if s.limits.now != nil {
+		return s.limits.now()
+	}
+	return time.Now()
+}
+
 func (s *linkSocket) Read(p []byte) (int, error) {
 	n, err := s.Conn.Read(p)
 	if n > 0 {
 		s.read.Add(int64(n))
-		s.lastRead.Store(time.Now().UnixNano())
+		s.lastRead.Store(s.now().UnixNano())
 	}
 	return n, err
 }
@@ -92,7 +101,7 @@ func (s *linkSocket) Write(p []byte) (int, error) {
 		if n > 0 {
 			total += n
 			s.written.Add(int64(n))
-			s.lastWritten.Store(time.Now().UnixNano())
+			s.lastWritten.Store(s.now().UnixNano())
 		}
 		if err != nil {
 			return total, err
@@ -104,12 +113,12 @@ func (s *linkSocket) Write(p []byte) (int, error) {
 
 // writeBegins counts a write in flight, and returns what counts it over.
 func (s *linkSocket) writeBegins() func() {
-	start := time.Now()
+	start := s.now()
 	if s.writing.Add(1) == 1 {
 		s.writeSince.Store(start.UnixNano())
 	}
 	return func() {
-		if time.Since(start) > s.limits.slowWrite {
+		if s.now().Sub(start) > s.limits.slowWrite {
 			s.slow.Store(true)
 		}
 		if s.writing.Add(-1) == 0 {
@@ -148,14 +157,14 @@ func (s *linkSocket) waitRoom(ctx context.Context, n int) error {
 			return nil
 		}
 		if queued < last {
-			s.lastWritten.Store(time.Now().UnixNano())
+			s.lastWritten.Store(s.now().UnixNano())
 		}
 		last = queued
 	}
 }
 
 func (s *linkSocket) Close() error {
-	if d := s.stalledFor(time.Now()); d > 0 {
+	if d := s.stalledFor(s.now()); d > 0 {
 		s.closedWriting.CompareAndSwap(0, int64(d))
 	}
 	return s.Conn.Close()

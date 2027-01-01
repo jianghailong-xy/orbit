@@ -9,7 +9,7 @@ import { ReviewCard } from './ReviewCard';
 import { useLocale } from '../lib/locale';
 import { useDecidedBy } from '../lib/teamAccount';
 import { useIsMobile } from '../lib/useMediaQuery';
-import { ENTER_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
+import { useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { api } from '../api';
 import { pendingCriteriaDecisionsQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
@@ -887,10 +887,10 @@ export function CriteriaDecisionCard({
         <CardActionButton
           tone="primary"
           disabled={busy || !answerable}
+          hotkey={keys ? 'enter' : null}
           onClick={() => onDecide('APPROVE')}
         >
           {t('projects.criteriaDecisionApprove')}
-          {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         <CardActionButton
           tone="secondary"

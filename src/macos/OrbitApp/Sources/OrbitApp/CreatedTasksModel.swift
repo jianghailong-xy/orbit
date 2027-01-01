@@ -97,11 +97,10 @@ extension AppModel {
     }
 
     /// The card's `View all in Tasks ›`: the Tasks page, narrowed to what that session created, on
-    /// every status. The same moves a link to a list makes (`route(to: .list)`), with the session in
-    /// place of the list.
+    /// every status. The same moves a link to the Tasks page makes (`route(to: .tasks)`), narrowed to
+    /// the session.
     func showTasksCreated(inSession sessionID: String, title: String) {
         selectedSection = .tasks
-        taskListsDirectoryPresented = false
         tasks?.showCreated(in: TaskCreatorFilter(sessionID: sessionID, sessionTitle: title))
         selectedTaskID = nil
     }

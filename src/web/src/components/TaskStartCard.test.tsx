@@ -46,6 +46,7 @@ const CARD: Card = {
   completionCriterion: 'EXECUTABLE',
   acceptanceCommand: COMMAND,
   acceptanceExpectedExitCode: 0,
+  projectInstructions: null,
   listInstructions: null,
   project: { id: '01a0cca0-aeaa-7618-bd5a-caccc089108c', title: 'Codex 多账户：一台机器上登录多个 Codex' },
   auto: true,
@@ -142,6 +143,15 @@ describe('the turn that starts a task run', () => {
 
     expect(card()!.hasAttribute('data-orbit-round'), 'Orbit opened this round: the sticky bar hides over it').toBe(true);
     expect(card()!.getAttribute('data-seq')).toBe('1');
+  });
+
+  it('shows the project’s instructions, and a stored card’s list instructions after them', async () => {
+    await mount([started({ ...CARD, projectInstructions: 'Run the whole suite first.', listInstructions: 'An old list.' })]);
+
+    await press(buttonNamed('Show details')!);
+    const sections = [...card()!.querySelectorAll('.tsc-section')].map((s) => s.textContent);
+    expect(sections).toEqual(['Acceptance criteria', 'Project instructions', 'List instructions']);
+    expect(card()!.textContent).toContain('Run the whole suite first.');
   });
 
   it('opens to the criteria and the whole command, and folds again', async () => {
@@ -322,6 +332,7 @@ describe('parseTaskStartCard', () => {
       completionCriterion: null,
       acceptanceCommand: null,
       acceptanceExpectedExitCode: null,
+      projectInstructions: null,
       listInstructions: null,
       project: null,
       auto: false,

@@ -97,14 +97,13 @@ func asYouBesideARunner(t *testing.T) (user, runner *recordingAPI) {
 
 // orbitFamilies is each command family's entry point, as `orbit <family> ...` reaches it.
 var orbitFamilies = map[string]func(args []string, in io.Reader, out io.Writer) error{
-	"task":      cmdTaskCLI,
-	"project":   cmdProjectCLI,
-	"session":   cmdSessionCLI,
-	"task-list": cmdTaskListCLI,
-	"provider":  cmdProviderCLI,
-	"notify":    func(args []string, _ io.Reader, out io.Writer) error { return cmdNotifyCLI(args, out) },
-	"token":     func(args []string, _ io.Reader, out io.Writer) error { return cmdTokenCLI(args, out) },
-	"agent":     func(args []string, _ io.Reader, out io.Writer) error { return cmdAgentCLI(args, out) },
+	"task":     cmdTaskCLI,
+	"project":  cmdProjectCLI,
+	"session":  cmdSessionCLI,
+	"provider": cmdProviderCLI,
+	"notify":   func(args []string, _ io.Reader, out io.Writer) error { return cmdNotifyCLI(args, out) },
+	"token":    func(args []string, _ io.Reader, out io.Writer) error { return cmdTokenCLI(args, out) },
+	"agent":    func(args []string, _ io.Reader, out io.Writer) error { return cmdAgentCLI(args, out) },
 }
 
 // runOrbit runs `orbit <command> <args...>`, command being the words userModeActions keys it by.
@@ -172,7 +171,7 @@ var userModeRoutes = []struct {
 		method: "GET", path: "/api/tasks/page",
 		query:  map[string]string{"status": "OPEN", "projectId": "P1", "labels": "ship", "minPriority": "1", "limit": "5", "counts": "none"},
 		output: `[{"id":"t1","title":"first"}]`},
-	{command: "task labels", args: []string{"--list-id", "L1", "--json"}, method: "GET", path: "/api/tasks/labels", query: map[string]string{"listId": "L1"}},
+	{command: "task labels", args: []string{"--json"}, method: "GET", path: "/api/tasks/labels"},
 	{command: "task get", args: []string{"t1", "--json"}, method: "GET", path: "/api/tasks/t1"},
 	{command: "task attribution", args: []string{"t1", "--json"}, method: "GET", path: "/api/tasks/t1/attribution"},
 	{command: "task evidence-list", args: []string{"t1", "--json"}, method: "GET", path: "/api/tasks/t1/evidence"},
@@ -365,7 +364,6 @@ func TestUserModeRefusesWhatDoesNotRunAsYouAndNeverUsesTheRunnerCredential(t *te
 	// The machine's other commands: none has a form that runs as the person, so the runner's
 	// credential is refused where they would take it.
 	cases = append(cases,
-		refusal{command: "task-list list", args: []string{"--json"}, says: userModeUnported},
 		refusal{command: "provider list", args: []string{"--json"}, says: userModeUnported},
 		refusal{command: "notify", args: []string{"--message", "build finished"}, says: userModeUnported},
 		refusal{command: "token list", args: []string{"--json"}, says: userModeUnported},
@@ -526,7 +524,7 @@ func TestUserModeWithAnUnusableLoginSendsNothing(t *testing.T) {
 		{"task get", []string{"t1"}},
 		{"project get", []string{"P1"}},
 		{"session list", nil},
-		{"task-list list", nil},
+		{"provider list", nil},
 	} {
 		if _, err := runOrbit(t, c.command, c.args, strings.NewReader("")); err == nil {
 			t.Errorf("orbit %s ran", c.command)
@@ -635,7 +633,7 @@ func TestCapabilitiesMarkWhatRunsAsTheCurrentIdentity(t *testing.T) {
 			t.Errorf("%s is not offered as running as you: %+v", id, c)
 		}
 	}
-	for _, id := range []string{"task_batch_pin", "task_evidence_decide", "session_create", "session_import", "tasklist_list", "notify", "provider_list"} {
+	for _, id := range []string{"task_batch_pin", "task_evidence_decide", "session_create", "session_import", "notify", "provider_list"} {
 		if c, ok := byID[id]; !ok || c.Available || c.UnavailableReason == "" {
 			t.Errorf("%s is not marked as not running as you: %+v", id, c)
 		}

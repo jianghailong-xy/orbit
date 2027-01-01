@@ -36,17 +36,6 @@ class TaskApi(private val api: AuthSession, private val handle: SessionHandle, w
         readObject(listOf("tasks", "page"), listOf("limit" to "1", "counts" to "total") + query.scope() + WorkScope.TEAM.query).number("total")
     suspend fun active(query: TaskQuery) = readObject(listOf("tasks", "active"), query.listScope())
     suspend fun labels(query: TaskQuery) = readObject(listOf("tasks", "labels"), query.listScope())
-    suspend fun lists(): List<JsonObject> = (read(listOf("task-lists")) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-    suspend fun listHeader(id: String) = readObject(listOf("task-lists", id), listOf("tasks" to "none"))
-    /** The No list count: one row of the outside-projects scope, its total only. */
-    suspend fun unlistedCount(): Int = readObject(listOf("tasks", "page"),
-        listOf("limit" to "1", "listId" to "none", "projectId" to "none", "counts" to "total")).number("total") ?: 0
-    /** A list's steering session, resolved or created by the server: the same conversation every time. */
-    suspend fun console(listId: String): String {
-        val response = Wire.decode(api.request(handle, ApiRequest(listOf("task-lists", listId, "console"), HttpMethod.POST,
-            body = "{}".encodeToByteArray())).body, JsonObject.serializer())
-        return response.text("sessionId") ?: error("Orbit didn't return the list's steering session.")
-    }
 
     // One task
     suspend fun detail(id: String) = readObject(listOf("tasks", id))
@@ -125,25 +114,23 @@ class TaskApi(private val api: AuthSession, private val handle: SessionHandle, w
     }
 }
 
-/** One Tasks scope and its query, as `TasksModel.queryKey` names it. */
-data class TaskQuery(val listId: String? = null, val filter: TaskFilter = TaskFilter.ALL, val search: String = "",
+/** The Tasks page's query, as `TasksModel.queryKey` names it. */
+data class TaskQuery(val filter: TaskFilter = TaskFilter.ALL, val search: String = "",
     val labels: List<String> = emptyList(), val creatorSessionId: String? = null, val workScope: WorkScope = WorkScope.MINE) {
-    val projectId get() = TaskListLogic.projectScope(listId, creatorSessionId)
+    val projectId get() = TaskListLogic.projectScope(creatorSessionId)
     /** `/tasks/counts`: the scope, creator and labels — never the tab or the search. The tallies are the reader's own tasks. */
     fun scope(): List<Pair<String, String>> = buildList {
-        listId?.let { add("listId" to it) }
         creatorSessionId?.let { add("creatorSessionId" to it) }
         projectId?.let { add("projectId" to it) }
         labels.forEach { add("labels" to it) }
     }
-    /** `/tasks/active` and `/tasks/labels`: the list and project scope only. */
-    fun listScope(): List<Pair<String, String>> = listOfNotNull(listId?.let { "listId" to it }, projectId?.let { "projectId" to it }) + workScope.query
+    /** `/tasks/active` and `/tasks/labels`: the project scope only. */
+    fun listScope(): List<Pair<String, String>> = listOfNotNull(projectId?.let { "projectId" to it }) + workScope.query
     /** A bounded page; its counts come from `/tasks/counts`, so the page asks for none. */
     fun page(cursor: String? = null): List<Pair<String, String>> = buildList {
         add("limit" to "200")
         cursor?.let { add("cursor" to it) }
         filter.wire?.let { add("status" to it) }
-        listId?.let { add("listId" to it) }
         creatorSessionId?.let { add("creatorSessionId" to it) }
         projectId?.let { add("projectId" to it) }
         labels.forEach { add("labels" to it) }

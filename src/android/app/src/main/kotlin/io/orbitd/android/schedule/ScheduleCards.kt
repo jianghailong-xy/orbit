@@ -524,6 +524,8 @@ fun ScheduleWaitingCard(item: ScheduleWaitingItem, store: ScheduledStore, openSe
     val zone = store.timezone
     val now = Instant.now()
     val l10n = LocalOrbitL10n.current
+    // The server refuses a team's viewer a schedule's pause and resume.
+    val mayWork = LocalAccounts.current.mayWork
     SideEffect { store.l10n = l10n }
     val warn = scheduleWarn()
     val card = item.scheduleChangeRequestId?.let(state::card)
@@ -554,14 +556,14 @@ fun ScheduleWaitingCard(item: ScheduleWaitingItem, store: ScheduledStore, openSe
                             val session = schedule?.lastRun?.sessionId
                             if (session != null) openSession(session) else openSchedule(item.scheduleId)
                         }
-                        WaitingButton(l10n.t(SC.Actions.pauseSchedule), primary = false, busy) { run { store.pauseAndDismiss(item.scheduleId, item.id) } }
+                        if (mayWork) WaitingButton(l10n.t(SC.Actions.pauseSchedule), primary = false, busy) { run { store.pauseAndDismiss(item.scheduleId, item.id) } }
                     }
                     "SCHEDULE_HELD" -> {
                         val agent = schedule?.heldReason == "AGENT_DISABLED" || schedule?.heldReason == "AGENT_MISSING"
                         WaitingButton(l10n.t(if (agent) SC.Actions.openAgentSettings else SC.Actions.openSchedule), primary = true, busy) {
                             if (agent) openAgentSettings() else openSchedule(item.scheduleId)
                         }
-                        WaitingButton(l10n.t(SC.Actions.resume), primary = false, busy) { run { store.resume(item.scheduleId) } }
+                        if (mayWork) WaitingButton(l10n.t(SC.Actions.resume), primary = false, busy) { run { store.resume(item.scheduleId) } }
                     }
                     "SCHEDULE_APPROVAL" -> {
                         val session = item.askedBySessionId

@@ -18,7 +18,7 @@ import {
 import { AppLink } from './AppLink';
 import { AnsweredBy, useAnswersToAnother } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { useDecisionCardKeys } from './CardHotkey';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { Alert } from './ui/Alert';
@@ -111,9 +111,8 @@ function ProjectReopenBody({ request, viewedFromSessionId }: {
         </div>
       ) : (
         <CardActions className="approval-actions">
-          <CardActionButton tone="primary" disabled={!answerable} onClick={() => reopen.mutate()}>
+          <CardActionButton tone="primary" disabled={!answerable} hotkey={keys ? 'enter' : null} onClick={() => reopen.mutate()}>
             {copy.reopen}
-            {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
           <CardActionButton disabled={!answerable} onClick={() => setDeclining(true)}>
             {copy.chat}

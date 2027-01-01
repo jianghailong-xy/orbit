@@ -28,6 +28,10 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   reads = {
     '/accounts': [OWN, acme('OWNER')],
+    '/auth/capabilities': { helpAsk: { enabled: false } },
+    '/runners': [],
+    '/providers': [],
+    '/provider-pools': [],
     '/workspaces': [],
     '/account/join-link': { link: null },
     '/account/members': { members: [member(ME, 'Hailong', 'MEMBER'), member(MEI, 'Mei', 'OWNER')], invites: [] },
@@ -44,8 +48,9 @@ beforeEach(() => {
     throw new Error(`unexpected ${path}`);
   }) as never);
 });
-afterEach(async () => {
+  afterEach(async () => {
   await clear();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 const submit = () => press([...document.querySelectorAll('button')].find((each) => each.type === 'submit'));
@@ -77,13 +82,26 @@ describe('creating a team', () => {
 });
 
 describe('Get started', () => {
-  const lines = () => [...document.querySelectorAll('.team-line')].map((line) => [line.querySelector('h2')!.textContent, line.querySelector('[role="img"]')!.getAttribute('aria-label')]);
+  const steps = () =>
+    [...document.querySelectorAll('.team-guide-step-btn')].map((btn) => btn.getAttribute('aria-label'));
 
-  it('lists what a new team needs, and starts no session before there is a workspace', async () => {
+  it('shows Cloud Machine 1, team model setup, inline workspace skip, and immediate inviting before a workspace exists', async () => {
+    reads['/runners'] = [{ id: 'r-cloud', name: 'managed-1', displayName: 'Cloud Machine 1', online: true, managed: true, assignedTo: { id: ME, name: 'Hailong' } }];
+    reads['/free-model-trial?runnerId=r-cloud'] = { eligible: false, reason: 'MANAGED_RUNNER', consented: false, models: [], defaultModel: '' };
     await draw(<GetStartedPage />, team('OWNER'));
-    expect(lines()).toEqual([['Invite people', 'To do'], ['Set up a workspace', 'To do'], ['Share the first work', 'To do']]);
-    expect(button('New session')!.disabled).toBe(true);
-    // The link is made by the first press of Copy link, and the same from then on.
+    expect(steps()).toEqual([
+      'Connect model — To do',
+      'Create workspace — To do',
+      'Invite people — To do',
+      'Share first work — To do',
+    ]);
+    expect(document.querySelector('[data-testid="team-machine-bar"]')?.textContent).toContain('Cloud Machine 1');
+    expect(document.querySelector('[data-testid="team-machine-bar"]')?.textContent).toContain('Needs a model');
+    expect(document.querySelector('[data-step="model"]')).not.toBeNull();
+    // No dead disabled New session button while there is no workspace.
+    expect(button('New session')).toBeUndefined();
+
+    // Inviting works right away without waiting for a workspace: Copy link creates once and reuses.
     const copied: string[] = [];
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => { copied.push(value); } } });
     write = () => ({ link: 'https://orbit.test/join#s3cret' });
@@ -93,26 +111,64 @@ describe('Get started', () => {
     expect(written()).toEqual([['/account/join-link', {}]]);
     expect(copied).toEqual(['https://orbit.test/join#s3cret', 'https://orbit.test/join#s3cret']);
     expect(text()).toContain('https://orbit.test/join#s3cret');
+
+    // Skipping the model step folds Step 1 and opens Step 2 inline on the same page.
+    await press(button('Skip for now →'));
+    expect(address()).toBe('/');
+    expect(document.querySelector('[data-step="workspace"]')).not.toBeNull();
+
     await press(button('Invite by email'));
     expect(address()).toBe('/invite');
   });
 
   it('ticks what is done, and starts the first session shared with the team', async () => {
-    reads['/workspaces'] = [{ id: W1, name: 'web', runnerId: 'r1', createdAt: '2026-12-01' }];
+    reads['/providers'] = [{ id: 'p1', label: 'Team Anthropic' }];
+    reads['/workspaces'] = [{ id: W1, name: 'core-api', runnerId: 'r1', createdAt: '2026-12-01' }];
     await draw(<GetStartedPage />, team('ADMIN', 2));
-    expect(lines().map(([, state]) => state)).toEqual(['Done', 'Done', 'To do']);
-    expect(button('Set up')).toBeUndefined();
-    await press(button('New session'));
+    expect(steps()).toEqual([
+      'Connect model — Done',
+      'Create workspace — Done',
+      'Invite people — Done',
+      'Share first work — To do',
+    ]);
+    await press(button('New shared session in #core-api'));
     expect(address()).toMatch(/^\/workspaces\/\w+\/new\?visibility=team$/);
   });
 
-  it('counts a shared task, and says the invitations that wait', async () => {
+  it('is not done while the shared work is still being read, and celebrates once all steps finish', async () => {
+    reads['/providers'] = [{ id: 'p1', label: 'Team Anthropic' }];
+    reads['/workspaces'] = [{ id: W1, name: 'web', runnerId: 'r1', createdAt: '2026-12-01' }];
+    reads['/sessions?view=all&limit=1&scope=team'] = new Promise(() => {});
+    await draw(<GetStartedPage />, team('ADMIN', 2));
+    expect(steps().map((s) => s?.split(' — ')[1])).toEqual(['Done', 'Done', 'Done', 'To do']);
+    expect(document.querySelector('[data-step="done"]')).toBeNull();
+
+    await clear();
+    reads['/sessions?view=all&limit=1&scope=team'] = [{ id: 's1' }];
+    await draw(<GetStartedPage />, team('ADMIN', 2));
+    expect(document.querySelector('[data-step="done"]')?.textContent).toContain('Acme is all set up');
+  });
+
+  it('counts a shared task, and surfaces waiting invitations and join requests', async () => {
+    reads['/workspaces'] = [{ id: W1, name: 'web', runnerId: 'r1', createdAt: '2026-12-01' }];
     reads['/tasks/page?limit=1&scope=team'] = { items: [{ id: 't1' }] };
     const invite = (id: string, days: number) => ({ id, email: `${id}@acme.test`, role: 'MEMBER', createdAt: '', expiresAt: new Date(Date.now() + days * 86_400_000).toISOString() });
     reads['/account/members'] = { members: [], invites: [invite('a', 3), invite('b', 3), invite('c', -3)] };
-    await draw(<GetStartedPage />, team('OWNER'));
-    expect(lines()[2]).toEqual(['Share the first work', 'Done']);
+    await draw(<GetStartedPage />, { ...team('OWNER'), joinRequests: 2 });
+    expect(steps()[3]).toBe('Share first work — Done');
+    expect(text()).toContain('2 people ask to join');
     expect(text()).toContain('2 invitations are waiting to be accepted.');
+    await press(button('Review →'));
+    expect(address()).toBe('/settings/team/members');
+  });
+
+  it('offers adding a team machine inline when self-hosted with no machines', async () => {
+    await draw(<GetStartedPage />, team('OWNER'));
+    expect(document.querySelector('[data-testid="team-machine-bar"]')?.textContent).toContain('No team machine yet');
+    await press(button('Skip for now →'));
+    expect(document.querySelector('[data-step="workspace"]')?.textContent).toContain('Register a dedicated machine for Acme');
+    await press(button('Add a team machine'));
+    expect(address()).toBe('/settings/machines/new');
   });
 
   it('is home for a member', async () => {

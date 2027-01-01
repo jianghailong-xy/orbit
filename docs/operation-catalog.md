@@ -1,19 +1,19 @@
 # Orbit operation catalogue v1.15.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `6d5712d18800ac4d3e92137e906c1c266b02e2b026a820c6de3edd2b09fbcce0`.
+> Content hash: `d36c08107b3f826629130a6ef3fce81889b9491d0651ae9894af3b09efaf694d`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
 ## Reading it a piece at a time
 
-`orbit capabilities --json` is the whole catalogue as one process is offered it, which is larger than any engine shows a model at once. An agent that wants one operation asks for less: `--summary` (one row per command, and the commands not offered here grouped under why), `--family NAME` (one family, each command with its absolute argv, approval, success evidence and a minimal example) or `--id ID` (one operation in full, both surfaces' examples included). The `guide` MCP tool and `orbit guide [TOPIC] --json` arrange the same rows by what a person asks for: without a topic they answer the objects and the intent routes, and with one its recipe. Guide 1.5.0 has these topics (a `?` marks an optional step):
+`orbit capabilities --json` is the whole catalogue as one process is offered it, which is larger than any engine shows a model at once. An agent that wants one operation asks for less: `--summary` (one row per command, and the commands not offered here grouped under why), `--family NAME` (one family, each command with its absolute argv, approval, success evidence and a minimal example) or `--id ID` (one operation in full, both surfaces' examples included). The `guide` MCP tool and `orbit guide [TOPIC] --json` arrange the same rows by what a person asks for: without a topic they answer the objects and the intent routes, and with one its recipe. Guide 1.6.0 has these topics (a `?` marks an optional step):
 
 | Topic | Routes | Steps | Intent |
 | --- | --- | --- | --- |
 | `task-create` | R1.1 | `task_list`? → `task_create` → `task_get`? | Record one piece of work the user wants kept, followed up or done later. |
 | `task-batch` | R1.2 | `task_create_batch`? → `task_create_batch` → `task_list`? | Keep a plan that is already worked out: several tasks with their order and parts, in one call. |
-| `project-create` | R1.3 | `project_create` → `task_create_batch`? | Record a whole body of work with its own goal and acceptance, coordinated from this conversation. |
+| `project-create` | R1.3, R1.12 | `project_create` → `task_create_batch`? → `project_update`? → `project_request_start`? | Record a whole body of work with its own goal and acceptance, coordinated from this conversation. |
 | `landing` | — | `project_get` → `project_request_start`? → `landing_policy_propose_change`? → `landing_submit_candidate`? → `landing_hold_request`? → `project_landing_get`? | Verify and land a project's finished work by its landing policy (Agent-First Landing). |
 | `task-start` | R1.4, R1.5 | `task_start` → `task_create`? → `task_await`? | Run work now: recorded work on its assignee, or new work created and started on one card. |
 | `task-schedule` | R1.6 | `task_create` → `task_update`? | Have the server start work once, at a set time. |
@@ -22,7 +22,6 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `wait` | R1.9 | `task_await` → `session_await`? → `watch_create`? | Wait for Orbit work to finish without holding the turn open. |
 | `wiki` | R1.10 | `wiki_search` → `wiki_get`? → `wiki_propose`? → `wiki_note`? | Find what is already known about a file or a pattern, and keep what you learned. |
 | `files` | R1.11 | `file_upload` → `file_list`? → `file_fetch`? → `drive_put`? → `drive_get`? → `drive_list`? → `drive_move`? → `drive_delete`? → `drive_sync`? | Keep a screenshot, report or log in Orbit instead of the repository, or read one back. |
-| `task-list` | R1.12 | `tasklist_list`? → `tasklist_create` → `tasklist_update`? | Give a class of work its own dispatch policy: a concurrency cap, a pause, standing instructions. |
 | `agent` | R1.13 | `agent_list` → `agent_update`? → `agent_create`? | Choose where work runs and under which identity, or change an agent's defaults. |
 | `sandbox` | — | `sandbox_list`? → `sandbox_create` → `sandbox_wake`? → `sandbox_mount`? → `bg_run` → `sandbox_expose`? → `sandbox_unexpose`? → `sandbox_extend`? → `sandbox_unmount`? → `sandbox_stop` → `sandbox_delete`? | Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job. Or show the user a web app at a link they can open. |
 | `service` | R1.16 | `service_list`? → `service_create` → `service_create`? → `service_secret_request`? → `service_get`? → `service_logs`? → `service_deploy`? → `service_rollback`? → `service_restart`? → `service_stop`? → `service_start`? → `service_grow_disk`? → `service_delete`? | Run a persistent Orbit Cloud hosted service, of one program or several components such as a web server and its Postgres, with one HTTPS URL, write-only secrets, and redacted logs. |
@@ -191,12 +190,6 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `task_request_confirmation` | owner | high | yes | owner | no | none | refused | always | always — `orbit task request-confirmation` | Declare the task's work finished so the account owner is asked to confirm it. |
 | `task_start` | task | high | yes | none | no | none | refused | always | always — `orbit task start` | Start a task now on its assignee. |
 | `task_update` | task | medium | yes | none | no | none | refused | always | always — `orbit task update` | Change a task's fields, dependencies or pins. |
-| `tasklist_create` | task_list | medium | yes | none | no | none | refused | always | always — `orbit task-list create` | Create a dispatch policy for a class of work. |
-| `tasklist_delete` | task_list | high | yes | none | yes | none | refused | always | always — `orbit task-list delete` | Delete a task list; its tasks are detached, not deleted. |
-| `tasklist_get` | task_list | low | no | none | no | read | runs | always | always — `orbit task-list get` | Read one task list's dispatch policy and progress. |
-| `tasklist_list` | task_list | low | no | none | no | read | runs | always | always — `orbit task-list list` | See the task lists and what each holds. |
-| `tasklist_propose_dag` | task_list | high | yes | card (`orbit_dag_change`) | no | none | refused | always | always — `orbit task-list propose-dag` | Preview or apply a batch of dependency changes to a list. |
-| `tasklist_update` | task_list | medium | yes | none | no | none | refused | always | always — `orbit task-list update` | Change a task list's concurrency, pause, instructions or foreman settings. |
 | `verifier_report_step_result` | project | medium | yes | none | no | none | refused | always | absent | Report a runtime AGENT_CHECK verification result from a LANDING_VERIFIER session. |
 | `watch_cancel` | watch | medium | yes | none | no | none | runs | watch_switch | session+watch_switch — `orbit watch cancel` | Cancel a watch so it wakes nobody. |
 | `watch_create` | watch | medium | yes | none | no | caller_key | runs | watch_switch | session+watch_switch — `orbit watch create` | Ask Orbit to wake this session when a condition holds. |
@@ -216,7 +209,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 
 ## Writes Plan mode runs
 
-Plan reads, waits and asks the owner, and refuses every other write. These are the writes it runs, and the operations whose own gate decides there; a preview (`task_create_batch` with `dryRun`, `orbit task create-batch --dry-run`, `orbit task-list propose-dag` without `--apply`) writes nothing and runs like a read.
+Plan reads, waits and asks the owner, and refuses every other write. These are the writes it runs, and the operations whose own gate decides there; a preview (`task_create_batch` with `dryRun`, `orbit task create-batch --dry-run`) writes nothing and runs like a read.
 
 | Operation | Plan | Why |
 | --- | --- | --- |

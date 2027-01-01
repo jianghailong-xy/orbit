@@ -25,6 +25,8 @@
  *   (14) `/switch` with a link, from the owner alone, has a connected group follow that session, instructed by nobody else until allowed;
  *   (15) nothing reaches another account's group, and no log line has a ticket or a message's words;
  *   (16) a picture starts and continues a session as words do; one that cannot be fetched is refused without a word of Orbit;
+ *   (19) `/off` from the owner alone switches one group off and stops what it has running, and not what it followed before; `/on` brings it
+ *       back as it was, unless another group follows its session or its owner removed it;
  *   (17) `/help` and `help` from someone allowed are answered with what can be sent in that kind of group, and start nothing; under a
  *       quote or with a picture the bare word goes to the session.
  *
@@ -908,6 +910,91 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     assert.equal((await here('at last', BOB)).decision, 'START');
     assert.equal(notices().length, 1);
     await allIdle();
+  });
+
+  await t.test('(19) /off from the owner switches one group off and stops its work; /on brings it back as it was', async () => {
+    const dana = await chat.account('dana');
+    const N = `${GROUP}-power`;
+    const here = (text: string, o: MessageOptions = {}) => mention(dana, text, { chat: N, ...o, over: { conversationTitle: 'Power', ...o.over } });
+    const mine = (conversationId = N) => db.dingTalkChatRoute.findFirst({ where: { appId: dana.appId, conversationId } });
+    const says = async (text: string, words: string, o: MessageOptions = {}) => {
+      const row = await here(text, o);
+      assert.deepEqual([row.decision, row.sessionId, row.answerState, inGroup(o.chat ?? N)], ['ANSWER', null, 'SENT', words]);
+      return row;
+    };
+    const state = async (id: string) => (await db.session.findUniqueOrThrow({ where: { id } })).turnState;
+    const stops = (id: string) => db.conversationTurn.count({ where: { sessionId: id, kind: 'interrupt' } });
+    const link = (id: string) => `/switch https://orbit.example/sessions/${uuidToBase62(id)}`;
+
+    // Nobody but the owner; and before anything was started there, it is off from the first.
+    for (const o of [BOB, { staffId: null }, { over: { senderCorpId: 'corp-2' } }]) for (const text of ['/off', '/on']) await says(text, SAYS.powerOwner, o);
+    assert.equal(await mine(), null);
+    await says('/OFF', SAYS.off);
+    const off = (await mine())!;
+    assert.deepEqual([off.enabled, off.disabledReason, off.permissionMode, off.confirmedAt !== null], [false, 'OWNER', 'plan', true]);
+    await refused(SAYS.switchedOff, () => here('Look into it', BOB));
+    await says('/on', SAYS.on);
+    const { updatedAt: _a, ...on } = (await mine())! as Json;
+    const { updatedAt: _b, ...was } = off as Json;
+    assert.deepEqual(on, { ...was, enabled: true, disabledReason: null }, 'nothing else of it changed');
+
+    // One of each: a retry armed, a turn running, a turn queued.
+    const armed = (await here('Retry it later', BOB)).sessionId!;
+    assert.equal((await chat.runTurn(armed, await chat.firstTurn(armed), 'Not yet.', dana)).status, 200);
+    await sql.query(`UPDATE session SET turn_state = NULL, retry_at = now() + interval '1 hour' WHERE id = $1`, [armed]);
+    const running = (await here('Run it', BOB)).sessionId!;
+    await chat.claim(running, await chat.firstTurn(running), dana);
+    const queued = (await here('Then this', CAROL)).sessionId!;
+    assert.deepEqual([await state(running), await state(queued)], ['IN_FLIGHT', 'QUEUED']);
+    const direct = (await dm(dana, 'My own work')).sessionId!;
+    const stopped = await says('/off', SAYS.off);
+    assert.equal(await stops(running), 1);
+    assert.equal(await state(queued), null);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: armed } })).retryAt, null);
+    assert.equal(await state(direct), 'QUEUED', 'what the owner asked for elsewhere goes on');
+    await refused(SAYS.switchedOff, () => here('and now?', BOB));
+
+    // Handled again once the group is on, the old `/off` switches and stops nothing.
+    await says('/on', SAYS.on);
+    const later = (await here('After it', CAROL)).sessionId!;
+    const answered = fake.answersIn(N).length;
+    await chat.again(dana, stopped.msgId!);
+    assert.deepEqual([(await mine())!.enabled, await stops(running), await state(later), fake.answersIn(N).length], [true, 1, 'QUEUED', answered]);
+    await sql.query('UPDATE session SET turn_state = NULL WHERE owner_id = $1', [dana.ownerId]);
+
+    // A group that follows a session: that one is stopped, and not the one it followed before.
+    const [before, now] = [await chat.session(dana, 'Followed before'), await chat.session(dana, 'Followed now')];
+    for (const id of [before, now]) {
+      await here(link(id));
+      assert.equal((await mine())!.sessionId, id);
+      assert.equal((await here('Go on')).sessionId, id);
+    }
+    await chat.claim(now, (await chat.turns(now))[0].id, dana);
+    await says('/off', SAYS.off);
+    assert.deepEqual([await stops(now), await stops(before), await state(before)], [1, 0, 'QUEUED']);
+
+    // Followed by another group since, it is not switched on beside it.
+    const N2 = `${N}-2`;
+    await here('/on', { chat: N2 });
+    await here(link(now), { chat: N2 });
+    assert.equal((await mine(N2))!.sessionId, now);
+    await says('/on', SAYS.onFollowed);
+    assert.equal((await mine())!.enabled, false);
+    await says('/off', SAYS.off, { chat: N2 });
+    await says('/on', SAYS.on);
+
+    // [isolation:power-group] the same group, by another account's bot: its own row, and none of this one's work.
+    const [row, count] = [await mine(), await stops(now)];
+    await sql.query(`UPDATE session SET turn_state = 'IN_FLIGHT' WHERE id = $1`, [now]);
+    assert.equal((await mention(other, '/off', { chat: N })).answer, SAYS.off);
+    assert.deepEqual([await mine(), await stops(now), await state(now)], [row, count, 'IN_FLIGHT']);
+    await db.dingTalkChatRoute.deleteMany({ where: { appId: other.appId, conversationId: N } });
+
+    // Removed, it is the owner's to connect again; and the owner's own chat has no switch.
+    assert.equal((await chats(dana, 'DELETE', undefined, `/${row!.id}`)).status, 200);
+    for (const text of ['/on', '/off']) await says(text, SAYS.notConnected);
+    for (const text of ['/off', '/on']) assert.equal((await dm(dana, text)).answer, DIRECT.power);
+    await sql.query('UPDATE session SET turn_state = NULL WHERE owner_id = $1', [dana.ownerId]);
   });
 
   await t.test('(17) nothing reaches another account’s group, and nothing secret is logged', async () => {

@@ -266,7 +266,7 @@ final class ColumnStubServer: @unchecked Sendable {
             }
             let line = String(decoding: request, as: UTF8.self).components(separatedBy: "\r\n")[0].split(separator: " ")
             let target = line[1].split(separator: "?", maxSplits: 1).map(String.init)
-            var body = line[0] == "GET" ? routes[target[0]] : nil
+            var body = line[0] == "GET" ? routes[target[0]] : routes["\(line[0]) \(target[0])"]
             if target[0] == "/api/sessions", target.count > 1, target[1].contains("view=completed") { body = Data("[]".utf8) }
             let refusal = refused["\(line[0]) \(target[0])"]
             let payload = body ?? refusal ?? Data("{}".utf8)

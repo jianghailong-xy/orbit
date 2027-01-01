@@ -14,9 +14,9 @@ import { SessionNotSendable, SessionsService } from '../sessions/sessions.servic
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
-import { DingTalkGroupService, NEW_GROUP, NEW_SESSION, newSessionWorkspace } from './dingtalk-group.service';
+import { DINGTALK_GROUP_REPLIES, DingTalkGroupService, NEW_GROUP, NEW_SESSION, newSessionWorkspace } from './dingtalk-group.service';
 import { DingTalkImages } from './dingtalk-images';
-import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
+import { POWER_COMMAND, SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import { DingTalkProgress } from './dingtalk-progress';
 import type { InboundMessage } from './dingtalk-protocol';
@@ -36,6 +36,8 @@ export const DINGTALK_DIRECT_REPLIES = {
     '- /group [name] makes a DingTalk group for the current session, or for the one you quote.',
     '- /help shows this message.',
   ].join('\n'),
+  /** `/off` and `/on`, which are a group's. */
+  power: 'Nothing was changed. /off and /on work in a group: send them there, with an @mention of the bot.',
   switchUsage: 'Write the link of an Orbit session after /switch, for example: /switch https://orbit.example/sessions/… Copy it from the session in Orbit.',
   switchUnknown: "I can't find that session among yours, or it is in Trash or private to someone in your team, so nothing was switched.",
   switchFollowed: 'A DingTalk group follows that session, so nothing was switched. Mention the bot in that group to continue it.',
@@ -153,6 +155,7 @@ export class DingTalkDirectService {
   async handle(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: Chat): Promise<void> {
     const plan = await this.decide(app, message, chat);
     if (!plan) return;
+    if (chat === 'GROUP' && plan.answer === DINGTALK_GROUP_REPLIES.off) return this.stopGroup(app, message);
     // An answer beside a session is that session's refusal, already found out: only saying it is left.
     const words = plan.answer ?? (await this.carryOut(app, message, plan, chat));
     if (words === null) return;
@@ -160,6 +163,15 @@ export class DingTalkDirectService {
       await this.prisma.$executeRaw`UPDATE "dingtalk_inbound_event" SET "answer" = ${words} WHERE "id" = ${message.id}::uuid AND "answer" IS NULL`;
     }
     await this.say(app, message, words);
+  }
+
+  /** The rest of `/off`: what the group has running is stopped, and then the group is told. Handled again once the group is on again, it does neither. */
+  private async stopGroup(app: DingTalkDirectApp, message: DingTalkDirectMessage): Promise<void> {
+    const ids = await this.groups.sessionsToStop(app, message.conversationId!);
+    if (ids === null) return;
+    const stopped = await this.sessions.stopWork(app.ownerId, ids);
+    this.logger.log(`dingtalk app ${app.clientId}: the owner switched a group off${stopped ? '' : '; some of its work is still running'}`);
+    await this.say(app, message, stopped ? DINGTALK_GROUP_REPLIES.off : DINGTALK_GROUP_REPLIES.offUnfinished);
   }
 
   /** The decision on the message's row, made now if there is none; null when the row is gone. */
@@ -198,6 +210,7 @@ export class DingTalkDirectService {
     // The whole message only. Under a quote or with a picture the bare word may be meant for the session; with its slash it is not.
     const word = text.toLowerCase();
     if (word === '/help' || (word === 'help' && !message.quote && message.images.length === 0)) return answerWith(DINGTALK_DIRECT_REPLIES.help);
+    if (POWER_COMMAND.test(text)) return answerWith(DINGTALK_DIRECT_REPLIES.power);
 
     // Rule 3, before the quote's: /new says what it wants whatever it is written under.
     const fresh = NEW_SESSION.exec(text);

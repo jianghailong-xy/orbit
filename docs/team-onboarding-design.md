@@ -1,7 +1,7 @@
 # Creating a team and getting people into it: design
 
 Status: revision 2 (2026-12-31), reviewed by Claude Fable 5.2 and Gemini 4 Carbon (§9). Both phases of §7
-are built on the web and the server; the apps are not. Boards: `docs/mocks/team-create/`.
+are built on the web, the server, and the Mac, iPhone and Android apps. Boards: `docs/mocks/team-create/`.
 It builds on [team-design.md](team-design.md), whose decisions on roles, visibility and machines it does not change.
 
 ## 1. The problem
@@ -98,8 +98,8 @@ Built in phase 2 (`accounts/team-join.service.ts`, migration 2540): the link (`G
 /account/join-link`), its public read (`POST /accounts/join/view`), asking, reading and withdrawing one's own request
 (`POST /accounts/join`, `POST /accounts/join/mine`, `DELETE /accounts/join/:id`), answering it (`/account/join-requests`),
 and the invitations sent to one's own address (`GET /accounts/invites`, `POST /accounts/invites/:id/accept`). `GET
-/accounts` says how many ask to join each team one manages (`joinRequests`), apart from `waitingCount`: the apps add
-that one up for their badge and have nowhere to answer a request yet. The answer is a notification and, where the server
+/accounts` says how many ask to join each team one manages (`joinRequests`), apart from `waitingCount`: an app
+adds that one up for its badge, and one from before the join requests has nowhere to answer them. The answer is a notification and, where the server
 sends email, an email (`JOIN_ANSWER`).
 
 In all: an idempotency key on `POST /accounts`; a public read of what a link or an invitation is for; the team link; join
@@ -115,10 +115,12 @@ the 50 a day.
 2. The team link, join requests and invitations in the account menu.
 
 The link is `/join#<token>`: what follows a `#` reaches no server log and no chat preview, as with `/team-invite`. It is
-a new address because the apps open `/team-invite` themselves and would offer Join for a request.
-They take over `/join` when they can draw it; until then it opens in the browser.
+a new address because the apps of before phase 1 open `/team-invite` themselves and would offer Join for a request. They
+hand a `/join` link to the browser; the apps that draw its page open it themselves.
 
-Web first, then iPhone, Android and Mac with the same pages: full screen on phones, the main window on the Mac.
+Web first, then iPhone, Android and Mac with the same pages: full screen on phones, the main window on the Mac. In
+the apps they are one layer over everything, signed in or not (`TeamPages.swift`, `TeamPages.kt`), and going anywhere
+else closes them.
 
 ## 8. The owner's decisions (2026-12-31)
 

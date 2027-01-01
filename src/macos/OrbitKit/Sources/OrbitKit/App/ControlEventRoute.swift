@@ -30,10 +30,9 @@ public enum ControlEventRoute: Equatable, Sendable {
     case ownerRequests(version: String?)
     /// `tag.changed`: the tag library, and the Open list, whose rows draw a tag's name and color.
     case tags
-    /// `task.changed`: the rows it names, or the whole task page for a coarse change.
+    /// `task.changed`: the rows it names, or the whole task page for a coarse change —
+    /// `task.list.changed`, which names no task, among them.
     case tasks
-    /// `task.list.changed`.
-    case taskLists
     /// `agent.changed`: the workspace list.
     case agents
     /// `provider.changed`.
@@ -68,8 +67,7 @@ public enum ControlEventRoute: Equatable, Sendable {
         case .ownerRequestsChanged:
             return .ownerRequests(version: event.payload(ControlListChanged.self)?.version)
         case .tagChanged: return .tags
-        case .taskChanged: return .tasks
-        case .taskListChanged: return .taskLists
+        case .taskChanged, .taskListChanged: return .tasks
         case .agentChanged: return .agents
         case .providerChanged: return .providers
         case .projectChanged: return .projects

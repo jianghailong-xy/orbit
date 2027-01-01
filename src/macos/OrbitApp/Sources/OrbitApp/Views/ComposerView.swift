@@ -1101,6 +1101,8 @@ struct ComposerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .focused($inputFocused)
             .onSubmit { onReturn() }
+            .background(MacCardKeyComposerGuard(
+                holds: console.canSend || console.replyContext != nil || !console.pendingAttachments.isEmpty))
             .onKeyPress(.upArrow) { showMention ? moveMention(-1) : moveSlash(-1) }
             .onKeyPress(.downArrow) { showMention ? moveMention(1) : moveSlash(1) }
             .onMacComposerHistoryArrow(

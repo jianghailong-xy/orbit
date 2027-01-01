@@ -208,6 +208,24 @@ test('a stop of Orbit models: a code on the conversation\'s turn, and a task hel
     assert.notEqual((await stoppedRun(id)).failureCode, USED_UP);
   });
 
+  await t.test("(1) neither a stop nor an unconfirmed delivery gets the one re-send of a failure of Orbit's own", async () => {
+    // As a runner that names the code and measured that nothing ran: what earns any other failure its re-send.
+    const failed = async (label: string, over: Record<string, unknown>) => {
+      const f = await fixture(label);
+      const { id } = await sessions.create(f.ownerId, { prompt: 'hello', title: label, workspaceId: f.workspaceId });
+      const turnId = await claimed(f, id);
+      await api.turnComplete({ id: f.runnerId }, id, {
+        turnId, status: RunStatus.FAILED, subtype: 'error', numTurns: 1, costUsd: 0, failureCode: 'ENGINE_EXITED', admission: true, nothingRan: true, ...over,
+      } as never);
+      const { failureCode, retryAt } = await stoppedRun(id);
+      return { failureCode, sentAgain: retryAt !== null };
+    };
+    assert.deepEqual(await failed('exit', { error: 'the engine exited' }), { failureCode: 'ENGINE_EXITED', sentAgain: true });
+    assert.deepEqual(await failed('stop', { error: errorOf(USED_UP) }), { failureCode: USED_UP, sentAgain: false });
+    assert.deepEqual(await failed('unconfirmed', { subtype: 'delivery_unconfirmed', result: 'message not delivered to the engine: delivery unconfirmed: the engine exited' }),
+      { failureCode: 'ENGINE_EXITED', sentAgain: false });
+  });
+
   await t.test('(2) a task whose credit runs out is held with the reason, and goes on once its person has a model of their own', async () => {
     const f = await fixture('task');
     const taskId = await task(f);

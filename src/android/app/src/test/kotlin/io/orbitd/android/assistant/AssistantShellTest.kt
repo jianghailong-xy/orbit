@@ -69,12 +69,13 @@ class AssistantShellTest {
         await { exists("assistant-sheet") }
         compose.onNodeWithText("Hi Owner. What can I help with?").assertExists()
         assertEquals(3, compose.onAllNodesWithTag("assistant-suggestion").fetchSemanticsNodes().size)
-        listOf("Past conversations", "New conversation", "Close assistant").forEach { compose.onNodeWithContentDescription(it).assertExists() }
+        listOf("Past conversations", "Close assistant").forEach { compose.onNodeWithContentDescription(it).assertExists() }
+        assertFalse("a new conversation has nothing to share", exists("assistant-share"))
         compose.onNodeWithText("Reads only · asks before changing").assertExists()
         // Modal: what is behind it is neither read out nor pressed.
         assertFalse(exists("drawer:settings"))
         assertTrue("opening it asks nothing", AssistantFake.writes.isEmpty())
-        compose.onNodeWithTag("assistant-close").performClick()
+        compose.onNodeWithTag("assistant-back").performClick()
         await { !exists("assistant-sheet") }
         compose.onNodeWithTag("drawer:settings").assertExists()
     }
@@ -170,7 +171,7 @@ class AssistantShellTest {
         compose.onNodeWithText("Off → On").assertExists()
         compose.onNodeWithText("Proposed by the assistant").assertExists()
         // Closed, opened and read again: still only proposed.
-        compose.onNodeWithTag("assistant-close").performClick()
+        compose.onNodeWithTag("assistant-back").performClick()
         await { !exists("assistant-sheet") }
         compose.onNodeWithTag("drawer:assistant").performClick()
         await { exists("assistant-action:pending") }
@@ -277,7 +278,7 @@ class AssistantShellTest {
         compose.onNodeWithTag("assistant-feedback-page").performScrollTo().performClick()
         compose.onNodeWithTag("assistant-image-remove").performScrollTo().performClick()
         // The edit outlives the sheet.
-        compose.onNodeWithTag("assistant-close").performClick()
+        compose.onNodeWithTag("assistant-back").performClick()
         await { !exists("assistant-sheet") }
         compose.onNodeWithTag("drawer:assistant").performClick()
         await { exists("assistant-feedback-send") }
@@ -350,7 +351,7 @@ class AssistantShellTest {
         compose.onNodeWithTag("assistant-feedback-earlier-show").performScrollTo().performClick()
         await { exists("assistant-feedback:offered") }
         // Opened, it stays open.
-        compose.onNodeWithTag("assistant-close").performClick()
+        compose.onNodeWithTag("assistant-back").performClick()
         await { !exists("assistant-sheet") }
         compose.onNodeWithTag("drawer:assistant").performClick()
         await { exists("assistant-feedback:sent") }
@@ -398,8 +399,8 @@ class AssistantShellTest {
         openAssistant()
         compose.onNodeWithTag("assistant-history-button").performClick()
         await { compose.onAllNodesWithTag("assistant-history-row").fetchSemanticsNodes().size == 2 }
-        compose.onNodeWithText("Dec 28, 2026 · from Machines · did not finish").assertExists()
-        assertFalse("no box under the list", exists("assistant-input"))
+        compose.onNodeWithText("Did not finish").assertExists()
+        assertTrue("the conversation stays under the card", exists("assistant-input"))
         back()
         await { !exists("assistant-history") }
         assertTrue("Back leaves the history, not the sheet", exists("assistant-new-conversation"))
@@ -407,7 +408,8 @@ class AssistantShellTest {
         await { compose.onAllNodesWithTag("assistant-history-row").fetchSemanticsNodes().size == 2 }
         compose.onAllNodesWithTag("assistant-history-row")[0].performClick()
         await { exists("assistant-answer") }
-        compose.onNodeWithTag("assistant-new").performClick()
+        assertFalse(exists("assistant-history"))
+        startNew()
         await { exists("assistant-new-conversation") }
         back()
         await { !exists("assistant-sheet") }
@@ -415,10 +417,20 @@ class AssistantShellTest {
         assertFalse(compose.activity.isFinishing)
     }
 
+    @Test fun aConversationIsSharedFromTheHead() {
+        AssistantFake.said("Why?", "Because.")
+        openConversation()
+        await { exists("assistant-share") }
+        compose.onNodeWithTag("assistant-share").performClick()
+        await { exists("share-sheet") && "GET help/ask/q1/share" in NavShell.calls }
+        compose.onNodeWithText("Share conversation").assertExists()
+        assertTrue("nothing is public until the person says so", AssistantFake.writes.isEmpty())
+    }
+
     @Test fun theDraftSurvivesClosingAndTurningTheScreen() {
         openAssistant()
         type("Half a question")
-        compose.onNodeWithTag("assistant-close").performClick()
+        compose.onNodeWithTag("assistant-back").performClick()
         await { !exists("assistant-sheet") }
         compose.onNodeWithTag("drawer:assistant").performClick()
         await { exists("assistant-input") }
@@ -435,7 +447,7 @@ class AssistantShellTest {
         openAssistant()
         type("Why?")
         compose.onNodeWithTag("assistant-send").performClick()
-        compose.onNodeWithTag("assistant-new").performClick()
+        startNew()
         await { compose.onAllNodes(hasTestTag("assistant-input") and hasText("Why?")).fetchSemanticsNodes().isEmpty() }
         type("Another one")
         val reads = NavShell.calls.count { it == "GET help/ask/conversations" }
@@ -453,7 +465,7 @@ class AssistantShellTest {
         type("Why?")
         AssistantFake.refuse = 429 to "Too many questions. Try again in a minute."
         compose.onNodeWithTag("assistant-send").performClick()
-        compose.onNodeWithTag("assistant-new").performClick()
+        startNew()
         held.complete(Unit)
         await { exists("assistant-composer-error") }
         compose.onNodeWithTag("assistant-input").assertTextEquals("Why?")
@@ -473,6 +485,13 @@ class AssistantShellTest {
     private fun await(condition: () -> Boolean) = compose.waitUntil(30_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); compose.waitForIdle(); condition() }
     private fun type(text: String) { compose.onNodeWithTag("assistant-input").performTextInput(text); compose.waitForIdle() }
     private fun back() { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
+
+    /** ◷, then ＋ in its card. */
+    private fun startNew() {
+        compose.onNodeWithTag("assistant-history-button").performClick()
+        await { exists("assistant-new") }
+        compose.onNodeWithTag("assistant-new").performClick()
+    }
 
     private fun openDrawer() {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedOut }

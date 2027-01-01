@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { teamColor, useCurrentAccount, useSeveralAccounts, type Account } from '../../lib/accounts';
+import { teamColor, useCurrentAccount, type Account } from '../../lib/accounts';
 import { avatarQuery, meQuery } from '../../lib/queries';
 import { Avatar } from '../ui/Avatar';
 import './accounts.css';
@@ -49,8 +49,8 @@ export function AccountChip({ account }: { account: Pick<Account, 'kind' | 'name
   );
 }
 
-/** The account a page is in, beside its title. Nothing for a person in one account, who has only one it could be. */
+/** The team a page is in, beside its title. Nothing in the person's own account, where there is nobody else. */
 export function PageAccountChip() {
   const account = useCurrentAccount();
-  return useSeveralAccounts() && account ? <AccountChip account={account} /> : null;
+  return account?.kind === 'TEAM' ? <AccountChip account={account} /> : null;
 }

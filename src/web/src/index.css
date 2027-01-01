@@ -177,7 +177,6 @@
   border-color: var(--border);
 }
 :root[data-theme='dark'] .session-new-kbd {
-  border-color: var(--border);
   color: var(--text-3);
   opacity: 1;
 }
@@ -1929,54 +1928,6 @@ button.toast--pill:focus-visible {
   margin: 0;
   color: var(--text-1);
 }
-/* The Tasks page's title is also its scope picker: every task, the tasks in no list, or one list.
-   A button in the heading's own type, so it reads as the title and presses as the menu. */
-.tasks-scope-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: -6px;
-  padding: 2px 6px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.tasks-scope-trigger:hover {
-  background: var(--bg-hover);
-}
-.tasks-scope-caret {
-  font-size: 12px;
-  color: var(--text-3);
-}
-/* Qualified by the menu's own class: its styles load after this file and outrank a single-class rule. */
-.orbit-menu.tasks-scope-menu {
-  min-width: 260px;
-  max-width: min(460px, calc(100vw - 24px));
-  max-height: 70vh;
-  overflow-y: auto;
-}
-.tasks-scope-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.tasks-scope-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tasks-scope-count {
-  flex: none;
-  margin-left: 16px;
-  color: var(--text-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
 .tasks-toolbar {
   display: flex;
   align-items: center;
@@ -2135,10 +2086,6 @@ button.toast--pill:focus-visible {
   white-space: nowrap;
 }
 
-/* The Batches view: one row per label, each carrying the same meter as the header above. */
-.tasks-viewswitch.orbit-segmented {
-  margin: 10px 0 0;
-}
 .tasks-labelfilter {
   min-width: 168px;
   max-width: 320px;
@@ -2158,76 +2105,6 @@ button.toast--pill:focus-visible {
   font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
-.orbit-batchlist .col-head-row,
-.batch-row {
-  display: grid;
-  /* The trailing 1fr absorbs the spare width instead of the meter doing it: stretched across a
-     wide window the bar becomes a rule the eye has to travel before reaching its own numbers. */
-  grid-template-columns: minmax(150px, 220px) minmax(120px, 460px) 76px 76px 76px 1fr;
-  align-items: center;
-  gap: 12px;
-  padding: 0 16px;
-}
-.orbit-batchlist .col-head-row {
-  height: 34px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.orbit-batchlist .col-head {
-  font-size: 12px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.orbit-batchlist .col-head.batch-num {
-  text-align: right;
-}
-.orbit-batchlist .col-head.sorted {
-  color: var(--text-2);
-}
-.batch-sort-caret {
-  margin-left: 4px;
-  font-size: 10px;
-}
-.batch-row {
-  height: 34px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.batch-row.clickable {
-  cursor: pointer;
-}
-.batch-row.clickable:hover {
-  background: var(--bg-hover);
-}
-.batch-name {
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12.5px;
-  color: var(--text-1);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.batch-meter .task-progress-track {
-  height: 6px;
-}
-/* tabular-nums only where digits stack — these columns are read down, not across. */
-.batch-num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.batch-num.strong {
-  color: var(--text-1);
-  font-weight: 550;
-}
-.batch-num.muted {
-  color: var(--text-3);
-}
-.batch-truncated {
-  padding: 10px 16px;
-  font-size: 12px;
-  color: var(--text-3);
-}
-
 /* Filter tab labels carry a count badge (counts come from the unfiltered view). */
 .seg-opt {
   display: inline-flex;
@@ -3456,9 +3333,6 @@ button.toast--pill:focus-visible {
 }
 .session-new-kbd {
   margin-left: auto;
-  padding: 1px 6px;
-  border: 1px solid var(--brand-border);
-  border-radius: 5px;
   font: inherit;
   font-size: 12px;
   line-height: 16px;
@@ -3483,9 +3357,9 @@ button.toast--pill:focus-visible {
   background: var(--brand);
 }
 .session-col-head .session-new-kbd {
-  margin-left: 3px;
+  margin-left: 1px;
   color: inherit;
-  opacity: 1;
+  opacity: 0.7;
 }
 @container session-head (width < 360px) {
   .session-new-kbd { display: none; }
@@ -18411,19 +18285,47 @@ a.evidence-decision-receipt-title:hover {
   color: var(--text-3);
   border-color: var(--border);
 }
+/* The key that presses a card's button, as a quiet return mark after its words (CardKey.tsx). */
 .approval-kbd {
+  position: relative;
   display: inline-flex;
   align-items: center;
   margin-left: 2px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.3;
+  vertical-align: middle;
   white-space: nowrap;
-  opacity: 0.85;
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  opacity: 0.7;
+}
+/* The schedule cards' buttons put no gap between their words and the mark. */
+.orbit-button .approval-kbd {
+  margin-left: 6px;
+}
+.approval-kbd-glyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+.approval-kbd-glyph::before {
+  content: attr(data-mod);
+}
+.approval-kbd-glyph svg {
+  width: 14px;
+  height: 14px;
+}
+/* The key in full, in the button's tip: under the button's own note when it has one. */
+.card-key-tip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-key-tip kbd {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 /* ── The criteria-decision card ────────────────────────────────────────────────────────────────
    The approval card's shape, in the warning tone, because what it asks about is a ruler getting
@@ -22179,6 +22081,12 @@ a.evidence-decision-receipt-title:hover {
   color: var(--text-3);
   padding: 40px;
 }
+.share-state--loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
 
 /* ── Public project page (SharedProjectPage) ────────────────────────────────────
    docs/mocks/share-links/04: the app project page's own blocks and CSS at its own reading width,
@@ -25819,6 +25727,61 @@ a.evidence-decision-receipt-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The project page's way back, pinned while the page scrolls; the project's name joins it once the large title is
+   behind it. A sticky offset counts from inside the scroller's padding, so reaching the scroller's edge takes
+   minus that padding. The margins give back the bar's own padding: at the top nothing sits lower than without it. */
+.project-detail-topbar {
+  position: sticky;
+  top: -24px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 46px;
+  margin: -12px 0;
+  background: var(--bg-base);
+}
+.project-detail-topbar::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 10px;
+  background: linear-gradient(var(--bg-base), transparent);
+  pointer-events: none;
+}
+.project-detail-topbar > a {
+  flex: none;
+}
+.project-detail-topbar-title {
+  min-width: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border);
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s, visibility 0.15s;
+}
+.project-detail-topbar-title.is-shown {
+  opacity: 1;
+  visibility: visible;
+}
+/* Every jump on the page (its details links, a linked row, Tab) stops clear of the bar. */
+.app-view--doc:has(.project-detail-topbar) {
+  scroll-padding-top: 46px;
+}
+@media (max-width: 960px) {
+  .project-detail-topbar {
+    top: -16px;
+  }
 }
 
 /* Project identity stays visually quiet; the command centre and then the goal beneath it own the
@@ -31840,7 +31803,7 @@ button.project-open-item-action:disabled {
                 background: var(--fill-muted); font-size: 12.5px; color: var(--text-2); white-space: nowrap;
                 max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 /* The space's name is the Wiki's title, on every head that has a space (board docs/mocks/wiki-rail-name B): the heading's
-   type, no box, and with more than one space a picker drawn as the Tasks title's scope picker (.tasks-scope-trigger). */
+   type, no box, and with more than one space a picker in the title's own type. */
 .wk-name-title { display: flex; align-items: center; min-width: 0; }
 .wk-name-title .wk-select, .wk-name-title .wk-space-tag { height: auto; max-width: 100%; margin-left: -6px; padding: 0 6px; gap: 6px;
                                                          border: 0; border-radius: 6px; background: transparent; font: inherit; color: inherit; }

@@ -2,11 +2,10 @@
 import SwiftUI
 import OrbitKit
 
-/// The Mac's Tasks page, drawn as the web's: the title with its scope menu, the Tasks | Batches switch where the scope
-/// has labels, the progress line, the note about tasks in projects, the tabs with their counts beside the search field
+/// The Mac's Tasks page, drawn as the web's: the title, the progress line, the note about tasks in projects, the tabs with their counts beside the search field
 /// and the assignee chip, then the table — checkbox, Status, Task. A ticked row turns the tabs into the web's batch
 /// actions. With a task open the table stays, beside the task's panel (`MacPagePanel`), its open row tinted and its
-/// Assignee column hidden, as the web's. Batches is the web's per-label progress table in place of the rows.
+/// Assignee column hidden, as the web's.
 struct MacTasksTable<Banners: View>: View {
     @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
@@ -36,14 +35,9 @@ struct MacTasksTable<Banners: View>: View {
             // The table keeps its columns and is cut at the list's right edge beside an open task, as the web's is;
             // its width no longer widens the header above it past the list.
             Group {
-                if batches {
-                    MacBatchesTable(tasks: tasks)
-                        .padding(.horizontal, OrbitTokens.Space.pageSide)
-                } else {
-                    columnHead
-                        .padding(.horizontal, OrbitTokens.Space.pageSide)
-                    rows
-                }
+                columnHead
+                    .padding(.horizontal, OrbitTokens.Space.pageSide)
+                rows
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
@@ -58,9 +52,6 @@ struct MacTasksTable<Banners: View>: View {
         }
     }
 
-    /// Batches is showing: the switch is drawn only where the scope has labels, so with none it is the task rows.
-    private var batches: Bool { tasks.viewMode == .batches && hasLabels }
-    private var hasLabels: Bool { !(tasks.labelSummary?.items ?? []).isEmpty }
     /// A task is open beside the table (web: the Assignee column hides while the panel is open).
     private var taskOpen: Bool { model.selectedTaskID != nil }
 
@@ -69,33 +60,21 @@ struct MacTasksTable<Banners: View>: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                scopeMenu
-                if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
-                    Button(l10n.taskList.steeringSession) {
-                        Task {
-                            if let sessionID = await tasks.openListConsole(listID) {
-                                model.route(to: .session(sessionID))
-                            }
-                        }
-                    }
-                    .buttonStyle(MacWebButtonStyle(small: true))
-                    .disabled(tasks.openingConsole)
-                }
+                Text(l10n.t(OrbitL10n.Common.navTasks))
+                    .font(.orbitPageTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 PageAccountChip()
             }
-            // The pre-bar 44pt band centred on the 24pt head row; the view switch and rows keep their original spacing.
+            // The pre-bar 44pt band centred on the 24pt head row; the rows keep their original spacing.
             .frame(height: MacChromeLayout.panelHeaderHeight)
             .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 24) / 2)
             .padding(.top, 25 + 5)
-            // The gaps below are measured by ink against the web's header (`.tasks-viewswitch`, `.task-progress`,
+            // The gaps below are measured by ink against the web's header (`.task-progress`,
             // `.tasks-scope-note`, `.tasks-toolbar`), whose controls are taller than the Mac's: each line lands on the web's.
             WorkScopeBar(scope: tasks.workScope, mine: tasks.pageCounts?.total, team: tasks.teamTotal) { tasks.selectWorkScope($0) }
                 .padding(.top, 12)
-            if hasLabels {
-                viewSwitch
-                    .padding(.top, 16)
-            }
             if tasks.showsTallies, tasks.overview.total > 0 {
                 progress
                     .padding(.top, 17)
@@ -105,92 +84,12 @@ struct MacTasksTable<Banners: View>: View {
                 scopeNote(inProjects)
                     .padding(.top, 4)
             }
-            if !batches {
-                Group {
-                    if picked.isEmpty { filterBar } else { bulkBar }
-                }
-                .padding(.top, 17)
-                .padding(.bottom, 8)
-            } else {
-                Color.clear.frame(height: 12)
+            Group {
+                if picked.isEmpty { filterBar } else { bulkBar }
             }
+            .padding(.top, 17)
+            .padding(.bottom, 8)
         }
-    }
-
-    /// The web's small `Segmented` under the title: Tasks | Batches.
-    private var viewSwitch: some View {
-        HStack(spacing: 0) {
-            ForEach([TaskListViewMode.tasks, .batches], id: \.self) { mode in
-                let on = tasks.viewMode == mode
-                Button {
-                    tasks.viewMode = mode
-                    if mode == .batches { Task { await tasks.loadLabelSummary() } }
-                } label: {
-                    Text(mode == .tasks ? l10n.taskList.tasksView : l10n.taskList.batchesView)
-                        .font(.orbitSubtext)
-                        .foregroundStyle(on ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
-                        .padding(.horizontal, 8)
-                        .frame(height: 20)
-                        .background {
-                            if on {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(OrbitTokens.Palette.bgBase)
-                                    .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(2)
-        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
-        .fixedSize()
-    }
-
-    private var scopeMenu: some View {
-        OrbitMenu(align: .leading, minWidth: 260, maxWidth: 420) {
-            OrbitMenuSection {
-                scopeAction(l10n.taskList.allTasks, .all)
-                if tasks.unlistedCount > 0 || tasks.scope == .unlisted {
-                    scopeAction(l10n.taskList.noList, .unlisted, count: tasks.unlistedCount)
-                }
-            }
-            // A project's lists are reached from that project's page: their tasks are not here.
-            let lists = tasks.lists.filter { !TaskListLogic.isProjectOnlyList($0) }
-            if !lists.isEmpty {
-                OrbitMenuSection {
-                    for list in lists {
-                        scopeAction(list.title, .list(list.id), count: list.taskCount)
-                    }
-                }
-            }
-        } label: { _ in
-            HStack(spacing: 6) {
-                Text(tasks.scopeTitle(l10n))
-                    .font(.orbitPageTitle)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .lineLimit(1)
-                Image(systemName: "arrowtriangle.down.fill")
-                    .font(.orbitSectionLabel)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-            }
-            .contentShape(Rectangle())
-        }
-        .fixedSize()
-        .help(l10n.t(OrbitL10n.Projects.listChooseScope))
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private func scopeAction(_ title: String, _ scope: TaskScope, count: Int? = nil) -> OrbitMenuNode {
-        .action(OrbitMenuAction(
-            title,
-            selected: tasks.scope == scope,
-            trailing: count.map { .text("\($0)") }
-        ) {
-            tasks.selectScope(scope)
-        })
     }
 
     private var progress: some View {
@@ -542,7 +441,7 @@ struct MacTasksTable<Banners: View>: View {
 
     private var emptyTitle: String {
         if tasks.filter == .all, let nothing = model.accounts.nothingShared("task", in: tasks.workScope) { return nothing }
-        return TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter)
+        return TaskListLogic.emptyTitle(filter: tasks.filter)
     }
 
     private func row(_ task: TaskItem) -> some View {
@@ -707,152 +606,6 @@ private struct MacTaskRow: View {
         default:
             EmptyView()
         }
-    }
-}
-
-/// Batches (web `BatchesTable`): one row per label — its name, a progress meter (done, then in progress), Done, Total
-/// and Left — in label order, or by most done or most left from a press on that head. A row's press shows that label's
-/// tasks under Tasks.
-private struct MacBatchesTable: View {
-    @Environment(\.l10n) private var l10n
-    let tasks: TasksModel
-
-    private enum Sort { case label, done, remaining }
-    @State private var sort: Sort = .label
-
-    private static var number: CGFloat { 76 }
-
-    var body: some View {
-        let rows = tasks.labelSummary?.items ?? []
-        VStack(alignment: .leading, spacing: 0) {
-            if tasks.labelSummary == nil {
-                ProgressView().frame(maxWidth: .infinity).padding(48)
-            } else if rows.isEmpty {
-                Text(l10n.taskList.noLabels)
-                    .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
-                    .padding(.horizontal, 16).padding(.vertical, 24)
-            } else {
-                head
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(sorted(rows), id: \.label) { row in rowView(row) }
-                        if let summary = tasks.labelSummary, summary.truncated {
-                            Text(l10n.taskList.showingLargest(rows.count, of: summary.labelTotal))
-                                .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 16).padding(.vertical, 10)
-                        }
-                    }
-                    .padding(.bottom, 16)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task { if tasks.labelSummary == nil { await tasks.loadLabelSummary() } }
-    }
-
-    private func sorted(_ rows: [TaskLabelRow]) -> [TaskLabelRow] {
-        func share(_ r: TaskLabelRow) -> Double { r.total == 0 ? 0 : Double(r.done) / Double(r.total) }
-        switch sort {
-        case .label: return rows.sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
-        case .done: return rows.sorted { share($0) != share($1) ? share($0) > share($1) : $0.label < $1.label }
-        case .remaining:
-            return rows.sorted { ($0.total - $0.done) != ($1.total - $1.done) ? ($0.total - $0.done) > ($1.total - $1.done) : $0.label < $1.label }
-        }
-    }
-
-    private var head: some View {
-        HStack(spacing: 12) {
-            sortHead(l10n.t(OrbitL10n.Projects.listLabelColumn), .label).frame(minWidth: 150, idealWidth: 220, maxWidth: 220, alignment: .leading)
-            Text(l10n.t(OrbitL10n.Projects.listProgress)).frame(minWidth: 120, idealWidth: 460, maxWidth: 460, alignment: .leading)
-            sortHead(l10n.t(OrbitL10n.Common.statusDone), .done).frame(width: Self.number, alignment: .trailing)
-            Text(l10n.t(OrbitL10n.Settings.deepseekTotal)).frame(width: Self.number, alignment: .trailing)
-            sortHead(l10n.t(OrbitL10n.Projects.taskCommitsLeft), .remaining).frame(width: Self.number, alignment: .trailing)
-            Spacer(minLength: 0)
-        }
-        .font(.orbitLabel)
-        .foregroundStyle(OrbitTokens.Palette.text3)
-        .padding(.horizontal, 16)
-        .frame(height: 34)
-        .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
-    }
-
-    private func sortHead(_ title: String, _ key: Sort) -> some View {
-        Button { sort = key } label: {
-            HStack(spacing: 4) {
-                Text(title)
-                if sort == key { Text("↓").font(.orbitFine) }
-            }
-            .foregroundStyle(sort == key ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func rowView(_ row: TaskLabelRow) -> some View {
-        Button {
-            tasks.applyLabels([row.label])
-            tasks.viewMode = .tasks
-        } label: {
-            HStack(spacing: 12) {
-                Text(row.label)
-                    .font(.orbitBatchLabel)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(minWidth: 150, idealWidth: 220, maxWidth: 220, alignment: .leading)
-                meter(row).frame(minWidth: 120, idealWidth: 460, maxWidth: 460)
-                Text(row.done.formatted()).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text1)
-                    .frame(width: Self.number, alignment: .trailing)
-                Text(row.total.formatted()).foregroundStyle(OrbitTokens.Palette.text2)
-                    .frame(width: Self.number, alignment: .trailing)
-                Text((row.total - row.done).formatted()).foregroundStyle(OrbitTokens.Palette.text3)
-                    .frame(width: Self.number, alignment: .trailing)
-                Spacer(minLength: 0)
-            }
-            .font(.orbitNote)
-            .monospacedDigit()
-            .padding(.horizontal, 16)
-            .frame(height: 34)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MacBatchRowStyle())
-        .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
-        .help(l10n.t(OrbitL10n.Projects.listLabelHint, ["count": .text(row.total.formatted()), "label": .text(row.label)]))
-    }
-
-    /// The page header's meter at 6pt: done in green, then in progress in the brand's blue.
-    private func meter(_ row: TaskLabelRow) -> some View {
-        GeometryReader { geo in
-            let total = CGFloat(max(row.total, 1))
-            let done = geo.size.width * CGFloat(row.done) / total
-            let running = geo.size.width * CGFloat(row.inProgress) / total
-            HStack(spacing: done > 0 && running > 0 ? 2 : 0) {
-                if done > 0 { OrbitTokens.Palette.successSolid.frame(width: done) }
-                if running > 0 { OrbitTokens.Palette.brand.frame(width: running) }
-                Spacer(minLength: 0)
-            }
-        }
-        .frame(height: 6)
-        .background(OrbitTokens.Palette.borderSubtle)
-        .clipShape(Capsule())
-    }
-}
-
-/// A batch row's hover: the web's `--bg-hover`.
-private struct MacBatchRowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        MacBatchRowBody(configuration: configuration)
-    }
-}
-
-private struct MacBatchRowBody: View {
-    let configuration: ButtonStyle.Configuration
-    @State private var hovering = false
-
-    var body: some View {
-        configuration.label
-            .background(hovering || configuration.isPressed ? OrbitTokens.Palette.bgHover : Color.clear)
-            .onHover { hovering = $0 }
     }
 }
 #endif

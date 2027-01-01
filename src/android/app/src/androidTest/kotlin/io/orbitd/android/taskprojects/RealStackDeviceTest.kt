@@ -294,27 +294,6 @@ class RealStackDeviceTest {
         capture("stack-bulk-deleted")
     }
 
-    // MARK: UI-F05 · Task lists
-
-    @Test fun s05_taskListsDirectoryAndListLinks() = journey("stack-task-lists") {
-        val sprint = list("sprint"); val paused = list("paused")
-        signIn(); drawer("Tasks"); awaitTag("tasks-list")
-        tap("tasks-scope"); awaitTag("task-lists-directory")
-        record("GET /task-lists", (get("/task-lists") as JsonArray).map { it.jsonObject.text("title") })
-        awaitTag("task-list:${sprint.text("id")}"); awaitTag("task-list:${paused.text("id")}"); capture("stack-task-lists-directory")
-        tap("task-list:${sprint.text("id")}"); awaitGone("task-lists-directory")
-        compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag("tasks-scope") and hasText(sprint.text("title")!!, substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        val rows = record("GET /tasks/page?listId=${sprint.text("id")}", page("listId=${sprint.text("id")}").map { it.text("id")!! })
-        rows.forEach { awaitScrollTo("tasks-list", hasTestTag("task:$it")) }
-        compose.onNodeWithTag("tasks-list").performScrollToIndex(0); capture("stack-task-list-scope")
-        // The list's link, as a conversation would carry it.
-        open("orbit-list:${paused.text("id")}")
-        compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag("tasks-scope") and hasText(paused.text("title")!!, substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        val pausedRows = record("GET /tasks/page?listId=${paused.text("id")}", page("listId=${paused.text("id")}").map { it.text("id")!! }.toSet())
-        compose.waitUntil(30_000) { shownTasks() == pausedRows }
-        capture("stack-task-list-link")
-    }
-
     // MARK: UI-F06 · Projects
 
     @Test fun s06_projectIndexAndPageAreTheServersRecord() = journey("stack-project-page") {
@@ -446,16 +425,12 @@ class RealStackDeviceTest {
         open("$server/tasks/${dependent.text("id")}"); awaitIn("task-detail", dependent.text("title")!!); capture("stack-link-https-task")
         val scheduled = taskRecord(task("scheduled").text("id")!!)
         open("orbit://task/${scheduled.text("id")}"); awaitIn("task-detail", scheduled.text("title")!!); capture("stack-link-orbit-scheme-task")
-        val sprint = list("sprint"); val paused = list("paused")
-        fun scope(title: String) = compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag("tasks-scope") and hasText(title, substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        open("$server/lists/${sprint.text("id")}"); scope(sprint.text("title")!!); capture("stack-link-https-list")
-        open("orbit://list/${paused.text("id")}"); scope(paused.text("title")!!); capture("stack-link-orbit-scheme-list")
-        // `lists/none` is not a named list: the link changes nothing.
-        open("$server/lists/none"); SystemClock.sleep(1_500); scope(paused.text("title")!!)
+        // Task lists are gone: an old link to one opens the tasks.
+        open("$server/lists/${triage.text("id")}"); awaitTag("tasks-list"); capture("stack-link-https-list")
         val main = projectRecord(project("main").text("id")!!); val unstarted = projectRecord(project("notStarted").text("id")!!)
         open("orbit-project:${main.text("id")}"); awaitTag("project-detail"); awaitIn("project-detail", main.text("title")!!); capture("stack-link-orbit-project")
         open("$server/projects/${unstarted.text("id")}"); awaitIn("project-detail", unstarted.text("title")!!); capture("stack-link-https-project")
-        record("pages opened", listOf(triage.text("title"), dependent.text("title"), scheduled.text("title"), sprint.text("title"), paused.text("title"),
+        record("pages opened", listOf(triage.text("title"), dependent.text("title"), scheduled.text("title"),
             main.text("title"), unstarted.text("title")))
     }
 

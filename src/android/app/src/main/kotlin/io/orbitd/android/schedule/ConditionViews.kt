@@ -177,7 +177,7 @@ fun ConditionWaitingCard(item: ConditionWaitingItem, store: ScheduledStore, open
     SideEffect { store.l10n = l10n }
     LaunchedEffect(item.id) { item.conditionId?.let(store::loadCondition) }
     val condition = state.condition(item.conditionId)
-    val actions = ConditionDisplay.waitingActions(item, condition?.scheduleId, l10n)
+    val actions = ConditionDisplay.waitingActions(item, condition?.scheduleId, LocalAccounts.current.mayWork, l10n)
     val warn = scheduleWarn()
     val zone = store.timezone
     val now = Instant.now()

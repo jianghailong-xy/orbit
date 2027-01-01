@@ -1,6 +1,6 @@
 # How agents use Orbit
 
-> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.17.0, operation catalogue 1.15.0 and primer 1.8.4.
+> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.18.0, operation catalogue 1.15.0 and primer 1.8.5.
 
 This is the person's side of the [Orbit Agent Contract](orbit-agent-contract.md): what an agent in an Orbit session does with Orbit, and why. The agent learns the same rules from its primer, its tools' descriptions and the `guide` tool. The web console and the macOS app show this guide in **Agent tools**: a session's More actions → Agent tools, and Workspace settings → Agent environment → Agent tools, beside what that session or workspace is actually given. The same rows make the playbooks skill Orbit gives Claude Code and Codex, and a test holds this file, the apps' copy and the skill to them.
 
@@ -47,7 +47,6 @@ Each request goes to the object that answers its question; when two fit, the sma
 
 - Project: What is the whole thing for, and what settles it?
 - Task: What is the one piece of work?
-- Task list: How is this class of work dispatched?
 - Session: What is running right now?
 - Agent: Where does it run, and under which identity?
 - Not every request is an Orbit write: answering a question, explaining or editing code records nothing.
@@ -65,7 +64,7 @@ Each request goes to the object that answers its question; when two fit, the sma
 | R1.9 | Wait for it to finish | watch | `task_await`, `session_await`, `watch_create` |
 | R1.10 | Remember this lesson or pitfall about a file or a pattern | wiki | `wiki_search`, `wiki_propose`, `wiki_note` |
 | R1.11 | Keep this file, or read one back | file | `file_upload`, `file_fetch`, `file_list`, `drive_put`, `drive_get`, `drive_list`, `drive_move`, `drive_delete`, `drive_sync` |
-| R1.12 | This class of work needs its own dispatch policy | task_list | `tasklist_create`, `tasklist_update` |
+| R1.12 | This work needs its own standing instructions, or a cap on how many of its tasks run at once | project | `project_update`, `project_request_start` |
 | R1.13 | Which agent should run this, or change an agent's defaults | agent | `agent_list`, `agent_create`, `agent_update` |
 | R1.14 | Answer, explain, or edit code | none | nothing to record |
 | R1.15 | Change a runner's capacity (its Max Concurrent) | owner_request | `runner_list`, `request_owner_action` |
@@ -234,7 +233,7 @@ orbit task create-batch --tasks-file - --idempotency-key issues-txt-part-1 --rec
 
 ## Workflows: the guide's recipes
 
-The recipes the `guide` tool hands an agent (guide 1.5.0), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
+The recipes the `guide` tool hands an agent (guide 1.6.0), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
 
 ### `task-create` — Record one piece of work the user wants kept, followed up or done later
 
@@ -262,12 +261,14 @@ Try asking: *"Keep that plan in Orbit, in order."* · *"File these four steps so
 
 ### `project-create` — Record a whole body of work with its own goal and acceptance, coordinated from this conversation
 
-Try asking: *"Set up the billing migration as a project, with what settles it."*
+Try asking: *"Set up the billing migration as a project, with what settles it."* · *"Run at most two of these at a time."*
 
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
 | 1 | `project_create` | `orbit project create` | card | Propose it in a sentence or two first; the card is the user's answer, and a yes makes this conversation the project's coordinator. |
 | 2? | `task_create_batch` | `orbit task create-batch` | card | File its worked-out plan under it: give every item the projectId the project's receipt returned. |
+| 3? | `project_update` | `orbit project update` | card | Its instructions: standing guidance every run of its tasks is given. |
+| 4? | `project_request_start` | `orbit project request-start` | owner | Ask the owner to start it, with maxConcurrentTasks: how many of its tasks may run at once. |
 
 **Done when:** The project_create receipt reads ok: true and outcome: written, with the project's id. Name it as [title](orbit-project:<id>).
 
@@ -375,18 +376,6 @@ Try asking: *"Keep this screenshot with the task."*
 | 9? | `drive_sync` | `orbit drive sync` | none | Copy a whole directory to the owner's Drive in the background. |
 
 **Done when:** file_upload answers the file's id, sha256, sizeBytes and an orbit-attachment: link to put in a reply.
-
-### `task-list` — Give a class of work its own dispatch policy: a concurrency cap, a pause, standing instructions
-
-Try asking: *"Run at most two of these at a time."*
-
-| Step | MCP | CLI | Approval | Why |
-| --- | --- | --- | --- | --- |
-| 1? | `tasklist_list` | `orbit task-list list` | none | The lists that exist. |
-| 2 | `tasklist_create` | `orbit task-list create` | none | A new list. |
-| 3? | `tasklist_update` | `orbit task-list update` | none | Its maxConcurrent, its pause, or the instructions spliced into each run's prompt. |
-
-**Done when:** The receipt reads ok: true and outcome: written, with the list's id.
 
 ### `agent` — Choose where work runs and under which identity, or change an agent's defaults
 
@@ -506,7 +495,7 @@ In the order each engine puts them in front of its model, with the role it reads
 | 1 | Claude Code's system prompt *(unless the workspace replaces it)* | System | The engine | The engine's own. |
 | 2 | This workspace's base instructions *(when the workspace sets base instructions)* | System | The workspace | In place of Claude Code's own system prompt (--system-prompt). |
 | 3 | This workspace's runtime instructions *(when the workspace has instructions)* | System · appended | The workspace | Appended to the system prompt (--append-system-prompt), before Orbit's. |
-| 4 | Orbit's runtime instructions | System · appended | Orbit | The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them. |
+| 4 | Orbit's runtime instructions | System · appended | Orbit | The primer 1.8.5, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them. |
 | 5 | CLAUDE.md files | Project context | The repository | Put by Claude Code at the top of your first message, as a reminder that they override its defaults. Orbit neither reads nor changes them. |
 | 6 | Your messages | User | You | With the task or project context Orbit attaches to them. |
 | 7 | Orbit MCP server instructions | System message | Orbit | The primer again, in the system message Claude Code adds after your first message, beside the environment and the list of skills. |
@@ -521,11 +510,11 @@ In the order each engine puts them in front of its model, with the role it reads
 | 3 | Orbit playbooks · orbit-playbooks | On demand | Orbit | Listed among Codex's skills by name and description; its recipes are read only when the agent opens it, and nothing depends on it. |
 | 4 | AGENTS.md files | Project context | The repository | Read by Codex from the checkout. Orbit neither reads nor changes them. |
 | 5 | This workspace's runtime instructions *(when the workspace has instructions; Codex 0.135 and later)* | Developer | The workspace | Application context, just before Orbit's. |
-| 6 | Orbit's runtime instructions *(Codex 0.135 and later)* | Developer | Orbit | The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them. |
+| 6 | Orbit's runtime instructions *(Codex 0.135 and later)* | Developer | Orbit | The primer 1.8.5, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them. |
 | 7 | This workspace's runtime instructions *(when the workspace has instructions; Codex 0.125 to 0.134)* | Developer | The workspace | In the same developer message as Orbit's, before them. |
-| 8 | Orbit's runtime instructions *(Codex 0.125 to 0.134)* | Developer | Orbit | The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction. |
+| 8 | Orbit's runtime instructions *(Codex 0.125 to 0.134)* | Developer | Orbit | The primer 1.8.5, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction. |
 | 9 | This workspace's runtime instructions *(when the workspace has instructions; Codex before 0.125)* | User · turn input | The workspace | In the same block as Orbit's, before them. |
-| 10 | Orbit's runtime instructions *(Codex before 0.125)* | User · turn input | Orbit | The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input. |
+| 10 | Orbit's runtime instructions *(Codex before 0.125)* | User · turn input | Orbit | The primer 1.8.5, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input. |
 | 11 | Your messages | User | You | Codex's own base instructions put your message ahead of a skill or a repository file. |
 | 12 | Orbit MCP server instructions | With the tools | Orbit | Shown with Orbit's tools, cut to their first 250 characters; the runtime instructions above carry the whole primer either way. |
 
@@ -554,7 +543,6 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | --- | --- |
 | Tasks (21) | `task_attribution`, `task_batch_pin`, `task_comment`, `task_confirmation_return`, `task_confirmation_review`, `task_create`, `task_create_batch`, `task_delete`, `task_dependency_add`, `task_dependency_graph`, `task_dependency_remove`, `task_evidence_decide`, `task_evidence_list`, `task_evidence_submit`, `task_get`, `task_labels`, `task_list`, `task_progress_report`, `task_reopen`, `task_start`, `task_update` |
 | Projects (30) | `criterion_check_report`, `criterion_check_start`, `criterion_confirm`, `criterion_confirmation_withdraw`, `integration_abandon`, `integration_observe`, `integration_request_promotion`, `integration_retry`, `integration_skip_merge_check`, `landing_hold_release`, `landing_hold_request`, `landing_policy_propose_change`, `landing_submit_candidate`, `open_item_resolve`, `policy_gate_amend_plan`, `policy_gate_record_verdict`, `policy_gate_submit_plan`, `project_blocker_resolve`, `project_create`, `project_crossings`, `project_delete`, `project_get`, `project_integration_get`, `project_landing_get`, `project_request_done`, `project_request_reopen`, `project_request_start`, `project_ruling_record`, `project_update`, `verifier_report_step_result` |
-| Task lists (6) | `tasklist_create`, `tasklist_delete`, `tasklist_get`, `tasklist_list`, `tasklist_propose_dag`, `tasklist_update` |
 | Schedules (12) | `condition_get`, `schedule_create`, `schedule_delete`, `schedule_end`, `schedule_get`, `schedule_list`, `schedule_pause`, `schedule_resume`, `schedule_run_now`, `schedule_run_report`, `schedule_run_stop`, `schedule_update` |
 | Waits (6) | `task_await`, `watch_cancel`, `watch_create`, `watch_get`, `watch_list`, `watch_update` |
 | Drive (10) | `drive_delete`, `drive_get`, `drive_list`, `drive_move`, `drive_put`, `drive_sync`, `file_fetch`, `file_list`, `file_pin`, `file_upload` |

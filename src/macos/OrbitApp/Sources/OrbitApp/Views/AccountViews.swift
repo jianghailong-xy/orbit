@@ -101,7 +101,7 @@ private struct CappedWidth: Layout {
     }
 }
 
-/// The account a page is in, in its header. Nothing for a person in one account, who has only one it could be.
+/// The team a page is in, in its header. Nothing in the person's own account, where there is nobody else.
 struct PageAccountChip: View {
     @Environment(AppModel.self) private var model
     var maxWidth: CGFloat = 120
@@ -109,7 +109,7 @@ struct PageAccountChip: View {
     var markOnly = false
 
     var body: some View {
-        if model.accounts.several, let account = model.accounts.current {
+        if let account = model.accounts.team {
             if markOnly {
                 AccountMark(account: account, size: 22)
                     .accessibilityHidden(false)
@@ -122,19 +122,19 @@ struct PageAccountChip: View {
 }
 
 #if os(iOS)
-/// Beside the drawer's title: whose account this is, and the way to the others. Nothing for somebody in no team, whose
+/// Beside the drawer's title: whose account this is, and the way to the others. Nothing for somebody in no team and invited to none, whose
 /// drawer is as it was before there were teams; they find Create a team in Settings.
 struct AccountSwitchRow: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let accounts = model.accounts
-        if accounts.several, let account = accounts.current {
+        if accounts.several || !accounts.myInvites.isEmpty, let account = accounts.current {
             @Bindable var state = accounts
-            Button { state.switching = true } label: { label(account, waiting: accounts.waitingElsewhere > 0) }
+            Button { state.switching = true } label: { label(account, waiting: accounts.calls) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Account: \(account.name), \(account.isTeam ? "team" : "personal")")
-                .accessibilityHint(accounts.waitingElsewhere > 0 ? "Something is waiting on you in another account" : "")
+                .accessibilityHint(accounts.calls ? "Something is waiting on you there" : "")
                 .accessibilityIdentifier("account-row")
                 .popover(isPresented: $state.switching, arrowEdge: .top) { AccountSwitcher() }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,13 +155,14 @@ struct AccountSwitchRow: View {
 }
 
 /// Every account with what waits on the person in each: a sheet from the bottom of a phone, a popover on the row
-/// of an iPad. Create a team and Waiting on you open in the same place.
+/// of an iPad. Waiting on you opens in the same place.
 struct AccountSwitcher: View {
-    enum Page { case accounts, create, waiting }
+    enum Page { case accounts, waiting }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
-    @State var page = Page.accounts
+    @State private var page = Page.accounts
 
     var body: some View {
         content
@@ -173,14 +174,12 @@ struct AccountSwitcher: View {
     }
 
     private var height: CGFloat {
-        page == .create ? 330 : CGFloat(150 + 66 * model.accounts.all.count + (showsWaiting ? 50 : 0))
+        CGFloat(150 + 66 * (model.accounts.all.count + model.accounts.myInvites.count) + (showsWaiting ? 50 : 0))
     }
 
     @ViewBuilder private var content: some View {
         switch page {
         case .accounts: ScrollView { list }
-        // Somebody in no team came from Settings for this alone: there is no list to go back to.
-        case .create: CreateTeamForm { if model.accounts.several { page = .accounts } else { dismiss() } }
         case .waiting: WaitingOnYouView(back: { page = .accounts })
         }
     }
@@ -195,11 +194,12 @@ struct AccountSwitcher: View {
             ForEach(accounts.all) { account in
                 row(account, current: account.id == accounts.current?.id)
             }
+            ForEach(accounts.myInvites, id: \.id) { invitation($0) }
             Divider().padding(.vertical, 6)
             if showsWaiting {
                 action("Waiting on you", count: accounts.waitingCount) { page = .waiting }
             }
-            action("Create a team") { page = .create }
+            action(l10n.t(OrbitL10n.Settings.teamCreateTitle)) { model.open(.create) }
         }
         .padding(.horizontal, 10)
         .padding(.top, 26)
@@ -221,8 +221,8 @@ struct AccountSwitcher: View {
                 Spacer(minLength: 4)
                 if current {
                     Image(systemName: "checkmark").font(.orbitGlyph.weight(.semibold)).foregroundStyle(Color.accentColor)
-                } else if account.waitingCount > 0 {
-                    WaitingCount(count: account.waitingCount)
+                } else if account.waiting > 0 {
+                    WaitingCount(count: account.waiting)
                 }
             }
             .padding(.horizontal, 10)
@@ -234,6 +234,28 @@ struct AccountSwitcher: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(current ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("account-\(account.slug ?? account.id)")
+    }
+
+    /// An invitation to the reader's own address: a team they are not in yet.
+    private func invitation(_ invite: TeamInvitation) -> some View {
+        Button { model.open(.mine(invite)) } label: {
+            HStack(spacing: 12) {
+                AccountMark(account: AccountSummary(id: "", kind: .team, name: invite.teamName), size: 32)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(l10n.t(OrbitL10n.Settings.teamJoinAction, ["team": .text(invite.teamName)])).font(.orbitControl).foregroundStyle(.primary)
+                    Text(invitedBy(invite, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                Circle().fill(.orange).frame(width: 7, height: 7)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
     private func action(_ title: String, count: Int = 0, _ press: @escaping () -> Void) -> some View {
@@ -263,8 +285,8 @@ struct TeamColorLine: View {
     }
 }
 
-/// The accounts' part of the menu at the sidebar's foot: the person's accounts, for somebody in more than one,
-/// and what they can do about them. Somebody in no team has only Create a team.
+/// The accounts' part of the menu at the sidebar's foot: the person's accounts, for somebody in more than one, the teams
+/// that invited them, and what they can do about them. Somebody in no team has only Create a team.
 @MainActor @OrbitMenuBuilder
 func accountMenuSections(_ model: AppModel, open: @escaping (AccountForm) -> Void) -> [OrbitMenuNode] {
     let accounts = model.accounts
@@ -279,9 +301,24 @@ func accountMenuSections(_ model: AppModel, open: @escaping (AccountForm) -> Voi
                     subtitleTone: .secondary,
                     icon: account.isTeam ? .team(account) : .avatar(photo: model.avatarImage, name: account.name, diameter: 32),
                     checked: current ? true : nil,
-                    trailing: !current && account.waitingCount > 0 ? .waiting(account.waitingCount) : nil
+                    trailing: !current && account.waiting > 0 ? .waiting(account.waiting) : nil
                 ) {
                     model.switchAccount(to: account)
+                }
+            }
+        }
+    }
+    if !accounts.myInvites.isEmpty {
+        OrbitMenuSection {
+            for invite in accounts.myInvites {
+                OrbitMenuAction(
+                    model.l10n.t(OrbitL10n.Settings.teamJoinAction, ["team": .text(invite.teamName)]),
+                    id: "invite-\(invite.id ?? "")",
+                    subtitle: invitedBy(invite, l10n: model.l10n),
+                    subtitleTone: .secondary,
+                    icon: .team(AccountSummary(id: invite.id ?? "", kind: .team, name: invite.teamName))
+                ) {
+                    model.open(.mine(invite))
                 }
             }
         }
@@ -299,8 +336,8 @@ func accountMenuSections(_ model: AppModel, open: @escaping (AccountForm) -> Voi
                     open(.waiting)
                 }
             }
-            OrbitMenuAction("Create a team", id: "create-team", systemImage: "plus") {
-                open(.createTeam)
+            OrbitMenuAction(model.l10n.t(OrbitL10n.Settings.teamCreateTitle), id: "create-team", systemImage: "plus") {
+                model.open(.create)
             }
             for team in accounts.all.filter({ $0.isTeam && $0.role >= .admin }) {
                 OrbitMenuAction("Manage \(team.name)…", id: "manage-\(team.id)", systemImage: "person.2") {
@@ -314,27 +351,25 @@ func accountMenuSections(_ model: AppModel, open: @escaping (AccountForm) -> Voi
 
 /// What the account menu at the sidebar's foot opens.
 enum AccountForm: String, Identifiable {
-    case createTeam, waiting
+    case waiting
     var id: String { rawValue }
 }
 
 /// That form, in a popover over the footer.
 struct AccountFormPopover: View {
-    @Environment(\.dismiss) private var dismiss
     let form: AccountForm
 
     var body: some View {
-        Group {
-            switch form {
-            case .createTeam: CreateTeamForm { dismiss() }
-            case .waiting: WaitingOnYouView()
-            }
+        switch form {
+        case .waiting: WaitingOnYouView().frame(width: 440).frame(maxHeight: 560)
         }
-        .frame(width: form == .waiting ? 440 : 320)
-        .frame(maxHeight: 560)
     }
 }
 #endif
+
+@MainActor private func invitedBy(_ invite: TeamInvitation, l10n: OrbitL10n) -> String {
+    invite.invitedBy.map { l10n.t(OrbitL10n.Settings.teamInvitedBy, ["name": .text($0)]) } ?? l10n.t(OrbitL10n.Settings.teamInvitedYou)
+}
 
 /// How many answers wait on the person, amber.
 struct WaitingCount: View {
@@ -352,66 +387,8 @@ struct WaitingCount: View {
     }
 }
 
-/// Name a team and be its owner. The app opens it.
-private struct CreateTeamForm: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let back: () -> Void
-    @State private var name = ""
-    @State private var busy = false
-    @State private var failure: String?
-    @FocusState private var focused: Bool
-
-    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Create a team").font(.headline)
-            Text("A team has its own projects, workspaces and machines, beside your own account. Your own work stays yours, and nobody in the team can see it.")
-                .font(.orbitSubtext).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            TextField("Team name", text: $name)
-                .textFieldStyle(.roundedBorder)
-                .focused($focused)
-                .onSubmit(create)
-                .accessibilityIdentifier("team-name")
-            if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
-            HStack(spacing: 10) {
-                Button("Cancel", action: back).buttonStyle(.bordered)
-                Spacer()
-                Button(action: create) {
-                    if busy { ProgressView().controlSize(.small) } else { Text("Create team") }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(trimmed.isEmpty || trimmed.count > 80 || busy)
-            }
-        }
-        .padding(20)
-        .padding(.top, 6)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .onAppear { focused = true }
-    }
-
-    private func create() {
-        guard !trimmed.isEmpty, trimmed.count <= 80, !busy else { return }
-        busy = true
-        failure = nil
-        Task {
-            switch await model.accounts.createTeam(trimmed) {
-            case .success(let team):
-                dismiss()
-                model.switchAccount(to: team)
-                model.openTeamSettings(.members)
-            case .failure(let error):
-                failure = error.message
-                busy = false
-            }
-        }
-    }
-}
-
 /// What waits on the person that has no conversation of theirs to be answered in: may the team push under their name,
-/// the cards of work they answer for and do not see, and the requests to take work out of the team. Under them, the other accounts with something waiting
+/// the cards of work they answer for and do not see, the people who ask to join, and the requests to take work out of the team. Under them, the other accounts with something waiting
 /// (boards ⑩ and ㉗).
 struct WaitingOnYouView: View {
     @Environment(AppModel.self) private var model
@@ -438,6 +415,9 @@ struct WaitingOnYouView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if let team = accounts.team, accounts.pushAsMe?.ask == true { PushAsMeCard(team: team) }
                     ForEach(accounts.waitingOutOfSight) { WaitingApprovalCard(card: $0) }
+                    if let team = accounts.team {
+                        ForEach(accounts.joinRequests) { JoinRequestCard(team: team, request: $0) }
+                    }
                     ForEach(accounts.moveRequests) { MoveRequestCard(request: $0) }
                     if accounts.waitingCount == 0 {
                         Text("Nothing here\(accounts.current.map { " in \($0.name)" } ?? "") outside your conversations")
@@ -456,10 +436,10 @@ struct WaitingOnYouView: View {
         let accounts = model.accounts
         if let line = TeamAccounts.waitingElsewhere(accounts.all, current: accounts.current) {
             Text(line).font(.orbitSubtext).foregroundStyle(.secondary).padding(.top, 4)
-            ForEach(TeamAccounts.others(accounts.all, current: accounts.current).filter { $0.waitingCount > 0 }) { account in
+            ForEach(TeamAccounts.others(accounts.all, current: accounts.current).filter { $0.waiting > 0 }) { account in
                 HStack {
                     AccountChip(account: account)
-                    WaitingCount(count: account.waitingCount)
+                    WaitingCount(count: account.waiting)
                     Spacer()
                     Button("Open") {
                         dismiss()
@@ -556,6 +536,25 @@ private struct WaitingApprovalCard: View {
     }
 }
 
+/// Somebody who asks to join by the team's link. It leads with the address: anybody can choose their name.
+private struct JoinRequestCard: View {
+    @Environment(\.l10n) private var l10n
+    let team: AccountSummary
+    let request: TeamJoinRequest
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(l10n.t(OrbitL10n.Settings.teamAskCard, ["email": .text(request.email), "team": .text(team.name)]))
+                .font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text(l10n.t(OrbitL10n.Settings.teamAskCardText, ["name": .text(request.name)]))
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            JoinRequestAnswer(request: request)
+        }
+        .font(.orbitSubtext)
+        .teamCard()
+    }
+}
+
 /// Taking a task out of the team: an Owner or Admin sees who asks and not what is in it (board ⑥, note 9).
 private struct MoveRequestCard: View {
     @Environment(AppModel.self) private var model
@@ -597,83 +596,5 @@ extension View {
         padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
-    }
-}
-
-/// The invitation a link opened (boards ㉓ and ㉔): signed in it is accepted here, signed out it waits for the sign-in.
-struct TeamInviteSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.l10n) private var l10n
-    let invite: TeamInviteLink
-    @State private var busy = false
-    @State private var failure: String?
-    @State private var refusal: (title: String, body: String)?
-    /// It was sent to an address other than the one signed in.
-    @State private var isAnothers = false
-
-    private typealias Copy = TeamAccounts.InviteCopy
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: refusal == nil ? "person.2.fill" : "envelope.badge.shield.half.filled")
-                .font(.orbitHeroGlyph).foregroundStyle(Color.accentColor).padding(.top, 12)
-            Text(refusal?.title ?? Copy.title(l10n)).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-            Text(refusal?.body ?? Copy.body(email: model.user?.email, l10n))
-                .font(.orbitProse).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red).multilineTextAlignment(.center) }
-            if refusal == nil {
-                Button(action: join) {
-                    Group { if busy { ProgressView().controlSize(.small) } else { Text(Copy.join(l10n)) } }.approvalActionLabel()
-                }
-                .buttonStyle(.borderedProminent).disabled(busy)
-            }
-            if isAnothers {
-                Button(action: useAnotherAccount) { Text(Copy.useAnotherAccount(l10n)).approvalActionLabel() }
-                    .buttonStyle(.borderedProminent)
-            }
-            Button { dismiss() } label: {
-                Text(refusal == nil || isAnothers ? Copy.notNow(l10n) : l10n.t(OrbitL10n.Common.close)).approvalActionLabel()
-            }
-                .buttonStyle(.bordered).disabled(busy)
-        }
-        .controlSize(.large)
-        .padding(24)
-        #if os(macOS)
-        .frame(width: 420)
-        #else
-        .presentationDetents([.medium, .large])
-        .presentationBackground(Color(uiColor: .systemBackground))
-        #endif
-    }
-
-    private func join() {
-        busy = true
-        failure = nil
-        Task {
-            if let error = await model.acceptInvite(invite.token) {
-                refusal = Copy.refusal(error, l10n)
-                isAnothers = APIClient.refusalCode(error) == "TEAM_INVITE_OTHER_EMAIL"
-                if refusal == nil { failure = APIClient.failureReason(error) }
-                busy = false
-            } else {
-                dismiss()
-            }
-        }
-    }
-
-    /// Out to the sign-in with the invitation kept: it opens again once somebody is in.
-    private func useAnotherAccount() {
-        model.logout()
-        model.teamInvite = invite
-    }
-}
-
-extension View {
-    /// What an account puts over the whole app, outside the shell that is rebuilt with each change of account.
-    func accountSheets(_ model: AppModel) -> some View {
-        @Bindable var model = model
-        return sheet(item: $model.teamInvite) { TeamInviteSheet(invite: $0) }
     }
 }

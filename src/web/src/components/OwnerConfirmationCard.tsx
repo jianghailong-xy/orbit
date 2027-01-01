@@ -30,7 +30,7 @@ import { DEFAULT_MAIN_BRANCH, mainBranchName } from '../lib/projectStart';
 import { ownerConfirmationQuery } from '../lib/queries';
 import { useAnswersToAnother, WaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { useDecisionCardKeys } from './CardHotkey';
 import { ReviewCard } from './ReviewCard';
 import { useLocale } from '../lib/locale';
 import { dateLocales } from '../lib/timeWords';
@@ -670,9 +670,8 @@ export function OwnerConfirmationActions({
   return (
     <>
       <CardActions className="decision-ask-actions">
-        <CardActionButton tone="primary" disabled={disabled || confirmDisabled} onClick={onConfirm}>
+        <CardActionButton tone="primary" disabled={disabled || confirmDisabled} hotkey={keys && !disabled && !confirmDisabled ? 'enter' : null} onClick={onConfirm}>
           {t('projects.evidenceDecisionConfirm')}
-          {keys && !disabled && !confirmDisabled && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         <CardActionButton tone="secondary" disabled={disabled} onClick={onSendBack}>
           {t('sessions.ownerRequestChat')}

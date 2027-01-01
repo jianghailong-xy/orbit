@@ -44,7 +44,7 @@ import {
   TaskStatus,
 } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
-import { RunEventType, RunStatus as SharedRunStatus, SessionEndReason } from '@orbit/shared';
+import { RunEventType, RunStatus as SharedRunStatus, SessionEndReason, sessionFailureReason } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -605,18 +605,31 @@ test('every failure writer records FAILED and the error on the turn that carries
 
   await t.test('W8 the reaper\'s API-error backstop, through its sweep: the latest turn, ANSWERED before, FAILED', async () => {
     const w = await world(s.db, 'w8');
-    const taskId = await task(s.db, w);
-    const id = await session(s.db, w, { status: RunStatus.AWAITING_INPUT, taskId, startsTaskWork: true });
-    const first = await turn(s.db, id, 1, 'ANSWERED');
-    const last = await turn(s.db, id, 2, 'ANSWERED');
-    const reply = 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"Output blocked by content filtering policy"}}';
-    await s.db.runEvent.create({
-      data: { sessionId: id, seq: 1, type: RunEventType.ASSISTANT, payload: { text: reply }, turnId: last },
-    });
-    await sweep();
-    await assertCarried(sql, id, last, reply);
-    assert.equal((await sessionRow(sql, id)).error, 'run failed (API error)', 'the session error is written as before');
-    assert.equal((await turnRow(sql, first)).outcome, 'ANSWERED', 'an earlier turn keeps its own outcome');
+    for (const c of [
+      { reply: 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"Output blocked by content filtering policy"}}',
+        error: 'run failed (API error)', kind: null, class: null },
+      { reply: 'Failed to authenticate. API Error: 401 Invalid authentication credentials',
+        error: 'run failed (sign-in expired)', kind: 'CREDENTIAL_REFUSED', class: 'AUTH' },
+      { reply: 'Failed to authenticate. API Error: read ECONNRESET', error: 'run failed (API error)', kind: 'TRANSPORT', class: 'PROVIDER_UNAVAILABLE' },
+    ]) {
+      const taskId = await task(s.db, w);
+      const id = await session(s.db, w, { status: RunStatus.AWAITING_INPUT, taskId, startsTaskWork: true });
+      const first = await turn(s.db, id, 1, 'ANSWERED');
+      const last = await turn(s.db, id, 2, 'ANSWERED');
+      await s.db.runEvent.create({
+        data: { sessionId: id, seq: 1, type: RunEventType.ASSISTANT, payload: { text: c.reply }, turnId: last },
+      });
+      await sweep();
+      await assertCarried(sql, id, last, c.reply);
+      assert.equal((await sessionRow(sql, id)).error, c.error, 'the session error is written as before');
+      assert.equal((await turnRow(sql, first)).outcome, 'ANSWERED', 'an earlier turn keeps its own outcome');
+      const failed = await s.db.session.findUniqueOrThrow({
+        where: { id },
+        select: { failureCode: true, failureKind: true, lastTurnOutcome: true, error: true, retryAt: true },
+      });
+      assert.deepEqual([failed.failureCode, failed.failureKind, failed.retryAt], ['UNCLASSIFIED', c.kind, null], c.reply);
+      assert.equal(sessionFailureReason(failed)?.class, c.class, c.reply);
+    }
   });
 
   await t.test('(tx) a statement after the release and the outcome fails: neither is found', async () => {

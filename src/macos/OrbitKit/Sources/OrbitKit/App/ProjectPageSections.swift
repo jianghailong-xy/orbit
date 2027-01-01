@@ -339,7 +339,6 @@ extension ProjectPage {
         if q.runningCount > 0 { parts.append(l10n.t(P.projectQueueRunning, ["count": .number(q.runningCount)])) }
         if q.queuedCount > 0 { parts.append(l10n.t(P.projectQueueQueued, ["count": .number(q.queuedCount)])) }
         parts.append(l10n.t(P.projectQueueReady, ["count": .number(q.readyCount)]))
-        if q.pausedCount > 0 { parts.append(l10n.t(P.projectQueueReadyPaused, ["count": .number(q.pausedCount)])) }
         let active = q.runningCount + q.queuedCount > 0
         let ranking: String
         if q.impactTruncated != nil {
@@ -355,7 +354,6 @@ extension ProjectPage {
         var parts: [String] = []
         if q.runningCount + q.queuedCount > 0 { parts.append(l10n.t(P.projectQueueHelpActive)) }
         if q.readyCount > 0 { parts.append(l10n.t(P.projectQueueHelpReady)) }
-        if q.pausedCount > 0 { parts.append(l10n.t(P.projectQueueHelpPaused)) }
         return parts.joined(separator: " ")
     }
 
@@ -367,17 +365,13 @@ extension ProjectPage {
          l10n.t(P.projectImpactNotComputedBody, ["count": .number(maxTasks)]))
     }
 
-    /// A row's state line: "Prerequisites complete", "Waiting for runner", "Work in progress",
-    /// "List paused · Backlog".
+    /// A row's state line: "Prerequisites complete", "Waiting for runner", "Work in progress".
     public static func queueRowState(_ item: ProjectReadyToRun.Item, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch item.runState {
         case .running:
             return runningLabel(runReason: item.runReason, runStalled: item.runStalled, l10n: l10n)
                 ?? l10n.t(P.projectWorkInProgress)
         case .queued: return l10n.t(P.projectWaitingForRunner)
-        case .paused:
-            guard let title = item.pausedList?.title, !title.isEmpty else { return l10n.t(P.projectListPaused) }
-            return "\(l10n.t(P.projectListPaused)) · \(title)"
         case .ready: return l10n.t(P.projectPrerequisitesComplete)
         }
     }
@@ -387,7 +381,6 @@ extension ProjectPage {
         guard let n = item.downstreamBlocked else {
             switch item.runState {
             case .ready: return l10n.t(P.projectReadyNow)
-            case .paused: return l10n.t(P.projectReadyAfterResume)
             default: return l10n.t(P.projectImpactNotRanked)
             }
         }
@@ -397,30 +390,13 @@ extension ProjectPage {
     public static var runPress: String { Words.english.runPress }
     public static var runPressStarting: String { Words.english.runPressStarting }
     public static var openRunSession: String { Words.english.openRunSession }
-    public static var resumeListPress: String { Words.english.resumeListPress }
-    /// Recorded with the resume, so the list's history says where it came from: sent to the server,
-    /// so it stays English.
-    public static let resumeListNote = "Resumed from the project Run queue"
 
     /// The row's state when it has no press of its own.
     public static func queueRowTag(_ state: ProjectReadyToRun.RunState, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch state {
         case .running: return l10n.t(OrbitL10n.Common.running)
-        case .paused: return l10n.t(P.projectPaused)
         default: return l10n.t(P.projectQueued)
         }
-    }
-
-    public static func resumeListQuestion(_ list: ProjectReadyToRun.PausedList, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        l10n.t(P.projectResumeTitle, ["title": .text(list.title)])
-    }
-
-    /// What resuming the WHOLE list would set loose, before it is pressed.
-    public static func resumeListDetail(_ item: ProjectReadyToRun.Item, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        guard let list = item.pausedList else { return l10n.t(P.projectResumeNeeded) }
-        let auto = list.autoRunReadyCount
-        let immediate = auto > 0 ? l10n.t(P.projectResumeImmediate, ["count": .number(auto)]) : ""
-        return l10n.t(P.projectResumeBody, ["count": .number(list.readyCount), "immediate": .text(immediate)])
     }
 
     // MARK: - Acceptance criteria, as the card frames them
@@ -598,7 +574,6 @@ extension ProjectPage {
         public var runPress: String { l10n.t(P.projectRun) }
         public var runPressStarting: String { l10n.t(P.projectRunStarting) }
         public var openRunSession: String { l10n.t(P.projectOpenSession) }
-        public var resumeListPress: String { l10n.t(P.projectResumeList) }
         public var noCriteria: String { l10n.t(P.acceptNone) }
         public var criteriaOutcomeNote: String { l10n.t(P.acceptNoteCompact) }
         public var howItsChecked: String { l10n.t(P.acceptHowChecked) }

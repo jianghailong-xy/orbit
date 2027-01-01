@@ -12,10 +12,8 @@ import org.junit.Test
 
 /** The Tasks wire as OrbitKit's APIClient sends it, through A03's real AuthSession over a fake transport. */
 class TaskApiTest {
-    @Test fun browsingScopesStayOutsideProjectsWhilePickedListsAndCreatorsKeepTheirMembers() {
+    @Test fun theTasksPageStaysOutsideProjectsWhileAConversationKeepsItsTasks() {
         assertEquals("none", TaskQuery().scope().toMap()["projectId"])
-        assertEquals("none", TaskQuery(listId = "none").scope().toMap()["projectId"])
-        assertFalse(TaskQuery(listId = "named").scope().toMap().containsKey("projectId"))
         assertFalse(TaskQuery(creatorSessionId = "session").scope().toMap().containsKey("projectId"))
         val page = TaskQuery(filter = TaskFilter.RUNNABLE, search = "  中文 & x  ", labels = listOf("Sprint, one", "Mobile")).page("opaque&cursor")
         assertEquals(listOf("Sprint, one", "Mobile"), page.filter { it.first == "labels" }.map { it.second })

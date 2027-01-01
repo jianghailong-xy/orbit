@@ -45,7 +45,6 @@ let agentToolsGuideJSON = #"""
       "points": [
         "Project: What is the whole thing for, and what settles it?",
         "Task: What is the one piece of work?",
-        "Task list: How is this class of work dispatched?",
         "Session: What is running right now?",
         "Agent: Where does it run, and under which identity?",
         "Not every request is an Orbit write: answering a question, explaining or editing code records nothing."
@@ -223,13 +222,13 @@ let agentToolsGuideJSON = #"""
     },
     {
       "route": "R1.12",
-      "intent": "This class of work needs its own dispatch policy",
-      "object": "task_list",
+      "intent": "This work needs its own standing instructions, or a cap on how many of its tasks run at once",
+      "object": "project",
       "operations": [
-        "tasklist_create",
-        "tasklist_update"
+        "project_update",
+        "project_request_start"
       ],
-      "topic": "task-list"
+      "topic": "project-create"
     },
     {
       "route": "R1.13",
@@ -735,18 +734,6 @@ let agentToolsGuideJSON = #"""
       ]
     },
     {
-      "id": "task-lists",
-      "label": "Task lists",
-      "tools": [
-        "tasklist_create",
-        "tasklist_delete",
-        "tasklist_get",
-        "tasklist_list",
-        "tasklist_propose_dag",
-        "tasklist_update"
-      ]
-    },
-    {
       "id": "schedules",
       "label": "Schedules",
       "tools": [
@@ -987,7 +974,7 @@ let agentToolsGuideJSON = #"""
         "title": "Orbit's runtime instructions",
         "role": "system",
         "roleLabel": "System · appended",
-        "detail": "The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them.",
+        "detail": "The primer 1.8.5, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them.",
         "source": "orbit"
       },
       {
@@ -1079,7 +1066,7 @@ let agentToolsGuideJSON = #"""
         "title": "Orbit's runtime instructions",
         "role": "developer",
         "roleLabel": "Developer",
-        "detail": "The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them.",
+        "detail": "The primer 1.8.5, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them.",
         "source": "orbit",
         "when": [
           "additional_context"
@@ -1102,7 +1089,7 @@ let agentToolsGuideJSON = #"""
         "title": "Orbit's runtime instructions",
         "role": "developer",
         "roleLabel": "Developer",
-        "detail": "The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction.",
+        "detail": "The primer 1.8.5, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction.",
         "source": "orbit",
         "when": [
           "developer_message"
@@ -1125,7 +1112,7 @@ let agentToolsGuideJSON = #"""
         "title": "Orbit's runtime instructions",
         "role": "user",
         "roleLabel": "User · turn input",
-        "detail": "The primer 1.8.4, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input.",
+        "detail": "The primer 1.8.5, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input.",
         "source": "orbit",
         "when": [
           "turn_input"

@@ -779,6 +779,9 @@ func TestAntigravityGoogleSessionSignedOutFromTheRecordings(t *testing.T) {
 					if got.Status != stFailed || got.Error != antigravityGoogleSignedOutMessage || !isAuthError(got.Error) {
 						t.Fatalf("t1 = %+v", got)
 					}
+					if got.Failure == nil || got.Failure.Kind != failureCredentialRefused {
+						t.Fatalf("t1 failure = %+v, want %s", got.Failure, failureCredentialRefused)
+					}
 				}
 				if status := s.wait(t); status != stFailed {
 					t.Fatalf("session ended %s, want failed", status)
@@ -786,6 +789,9 @@ func TestAntigravityGoogleSessionSignedOutFromTheRecordings(t *testing.T) {
 				errs := s.eventsOf(evError)
 				if len(errs) != 1 || errs[0]["message"] != antigravityGoogleSignedOutMessage {
 					t.Fatalf("errors = %v", errs)
+				}
+				if at.from == 1 && errs[0][failureKindKey] != failureCredentialRefused {
+					t.Fatalf("errors = %v, want kind %s", errs, failureCredentialRefused)
 				}
 				for _, e := range s.eventsOf(evSystem) {
 					if strings.Contains(asString(e["stderr"]), "Run 'agy' to log in") {

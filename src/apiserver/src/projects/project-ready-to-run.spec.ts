@@ -29,7 +29,6 @@ test('the ready queue keeps zero-impact leaves and carries the exact manual-run 
       readyCount: 4,
       queuedCount: 0,
       runningCount: 0,
-      pausedCount: 0,
       impactTruncated: false,
       taskId: '00000000-0000-7000-8000-000000000011',
       title: 'Root task',
@@ -37,17 +36,12 @@ test('the ready queue keeps zero-impact leaves and carries the exact manual-run 
       runState: 'READY',
       activeSince: null,
       sessionId: null,
-      pausedListId: null,
-      pausedListTitle: null,
-      pausedListReadyCount: null,
-      pausedListAutoRunReadyCount: null,
       downstreamBlocked: 9,
     },
     {
       readyCount: 4,
       queuedCount: 0,
       runningCount: 0,
-      pausedCount: 0,
       impactTruncated: false,
       taskId: '00000000-0000-7000-8000-000000000012',
       title: 'Runnable leaf',
@@ -55,10 +49,6 @@ test('the ready queue keeps zero-impact leaves and carries the exact manual-run 
       runState: 'READY',
       activeSince: null,
       sessionId: null,
-      pausedListId: null,
-      pausedListTitle: null,
-      pausedListReadyCount: null,
-      pausedListAutoRunReadyCount: null,
       downstreamBlocked: 0,
     },
   ]);
@@ -106,7 +96,6 @@ test('queued and running work stays ahead of the remaining ready queue', async (
       readyCount: 3,
       queuedCount: 1,
       runningCount: 1,
-      pausedCount: 0,
       impactTruncated: false,
       taskId: '00000000-0000-7000-8000-000000000031',
       title: 'Already running',
@@ -114,17 +103,12 @@ test('queued and running work stays ahead of the remaining ready queue', async (
       runState: 'RUNNING',
       activeSince: new Date('2026-08-25T00:00:00Z'),
       sessionId: RUNNING_SESSION_ID,
-      pausedListId: null,
-      pausedListTitle: null,
-      pausedListReadyCount: null,
-      pausedListAutoRunReadyCount: null,
       downstreamBlocked: 12,
     },
     {
       readyCount: 3,
       queuedCount: 1,
       runningCount: 1,
-      pausedCount: 0,
       impactTruncated: false,
       taskId: '00000000-0000-7000-8000-000000000032',
       title: 'Waiting for a runner',
@@ -132,17 +116,12 @@ test('queued and running work stays ahead of the remaining ready queue', async (
       runState: 'QUEUED',
       activeSince: new Date('2026-08-24T23:59:00Z'),
       sessionId: QUEUED_SESSION_ID,
-      pausedListId: null,
-      pausedListTitle: null,
-      pausedListReadyCount: null,
-      pausedListAutoRunReadyCount: null,
       downstreamBlocked: 8,
     },
     {
       readyCount: 3,
       queuedCount: 1,
       runningCount: 1,
-      pausedCount: 0,
       impactTruncated: false,
       taskId: '00000000-0000-7000-8000-000000000033',
       title: 'Still ready',
@@ -150,10 +129,6 @@ test('queued and running work stays ahead of the remaining ready queue', async (
       runState: 'READY',
       activeSince: null,
       sessionId: null,
-      pausedListId: null,
-      pausedListTitle: null,
-      pausedListReadyCount: null,
-      pausedListAutoRunReadyCount: null,
       downstreamBlocked: 20,
     },
   ]);
@@ -194,10 +169,6 @@ test('a running row says why it is running, and when the jobs it waits on went q
     status: 'OPEN',
     runState: 'RUNNING',
     activeSince: new Date('2026-10-02T00:00:00Z'),
-    pausedListId: null,
-    pausedListTitle: null,
-    pausedListReadyCount: null,
-    pausedListAutoRunReadyCount: null,
     downstreamBlocked: 0,
   };
   const now = Date.now();
@@ -248,59 +219,13 @@ test('a running row says why it is running, and when the jobs it waits on went q
   assert.match(text, /LEFT JOIN session run_session ON run_session\.id = ranked\."sessionId"/);
 });
 
-test('otherwise-ready tasks in a paused list remain visible with the list resume scope', async () => {
-  const LIST_ID = '00000000-0000-7000-8000-000000000041';
-  const { prisma, statements } = harness([
-    {
-      readyCount: 0,
-      queuedCount: 0,
-      runningCount: 0,
-      pausedCount: 6112,
-      impactTruncated: true,
-      taskId: '00000000-0000-7000-8000-000000000042',
-      title: 'Download one parquet file',
-      status: 'OPEN',
-      runState: 'PAUSED',
-      activeSince: null,
-      sessionId: null,
-      pausedListId: LIST_ID,
-      pausedListTitle: 'FineWeb downloads',
-      pausedListReadyCount: 6112,
-      pausedListAutoRunReadyCount: 0,
-      downstreamBlocked: null,
-    },
-  ]);
+test('no task list holds a row in the queue, and installed apps still get their paused fields', async () => {
+  const { prisma, statements } = harness([]);
 
   const result = await readProjectReadyToRun(prisma, OWNER_ID, PROJECT_ID, 5);
 
-  assert.equal(result.readyCount, 0);
-  assert.equal(result.pausedCount, 6112);
-  assert.deepEqual(result.items, [
-    {
-      taskId: '00000000-0000-7000-8000-000000000042',
-      title: 'Download one parquet file',
-      status: 'OPEN',
-      runState: 'PAUSED',
-      sessionId: null,
-      runReason: null,
-      runStalled: false,
-      pausedList: {
-        id: LIST_ID,
-        title: 'FineWeb downloads',
-        readyCount: 6112,
-        autoRunReadyCount: 0,
-      },
-      downstreamBlocked: null,
-    },
-  ]);
-
-  const [{ text }] = statements;
-  assert.match(text, /JOIN task_list l/);
-  assert.match(text, /l\.paused = true/);
-  assert.match(text, /t\.dispatch_hold = true/);
-  assert.match(text, /'PAUSED'::text AS "runState"/);
-  assert.match(text, /count\(\*\) OVER \(PARTITION BY l\.id\)/);
-  assert.match(text, /count\(\*\) FILTER \(WHERE t\.auto_run_when_ready\)/);
+  assert.equal(result.pausedCount, 0);
+  assert.doesNotMatch(statements[0]!.text, /task_list|PAUSED/);
 });
 
 test('an empty queue preserves its count row and returns no fake task', async () => {
@@ -309,7 +234,6 @@ test('an empty queue preserves its count row and returns no fake task', async ()
       readyCount: 0,
       queuedCount: 0,
       runningCount: 0,
-      pausedCount: 0,
       impactTruncated: false,
       taskId: null,
       title: null,
@@ -317,10 +241,6 @@ test('an empty queue preserves its count row and returns no fake task', async ()
       runState: null,
       activeSince: null,
       sessionId: null,
-      pausedListId: null,
-      pausedListTitle: null,
-      pausedListReadyCount: null,
-      pausedListAutoRunReadyCount: null,
       downstreamBlocked: null,
     },
   ]);
@@ -357,7 +277,6 @@ test('a truncated impact walk leaves ready rows runnable and reports why ranking
       readyCount: 1,
       queuedCount: 0,
       runningCount: 0,
-      pausedCount: 0,
       impactTruncated: true,
       taskId: '00000000-0000-7000-8000-000000000013',
       title: 'Still runnable',
@@ -365,10 +284,6 @@ test('a truncated impact walk leaves ready rows runnable and reports why ranking
       runState: 'READY',
       activeSince: null,
       sessionId: null,
-      pausedListId: null,
-      pausedListTitle: null,
-      pausedListReadyCount: null,
-      pausedListAutoRunReadyCount: null,
       downstreamBlocked: null,
     },
   ]);
@@ -398,7 +313,6 @@ test('the HTTP service keeps PostgreSQL JIT disabled only for the large ready qu
           readyCount: 0,
           queuedCount: 0,
           runningCount: 0,
-          pausedCount: 0,
           impactTruncated: false,
           taskId: null,
           title: null,
@@ -406,10 +320,6 @@ test('the HTTP service keeps PostgreSQL JIT disabled only for the large ready qu
           runState: null,
           activeSince: null,
           sessionId: null,
-          pausedListId: null,
-          pausedListTitle: null,
-          pausedListReadyCount: null,
-          pausedListAutoRunReadyCount: null,
           downstreamBlocked: null,
         },
       ];

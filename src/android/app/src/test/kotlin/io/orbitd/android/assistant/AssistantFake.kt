@@ -80,6 +80,7 @@ internal object AssistantFake {
             "help/ask/q1/feedback/f1" -> { feedback = report(sent = true); ok(conversation()) }
             "help/ask/q1/stuck" -> ok("""{"admin":${admin?.let { """{"name":"$it"}""" } ?: "null"},"sentToAdmin":${sentTo?.let { """{"adminName":"$it","at":"$AT"}""" } ?: "null"}}""")
             "help/ask/q1/admin" -> { sentTo = admin; ok("""{"taskId":"t1","adminName":"$admin","at":"$AT"}""") }
+            "help/ask/q1/share" -> ok("""{"link":null,"counts":{"messages":2}}""")
             "help/feedback" -> ok("")
             "help/ask/q1/feedback/f2" -> { feedback = report() + "," + report(sent = true, id = "f2"); ok(conversation()) }
             else -> if (path.endsWith("/read")) ok("") else ApiResponse(404, """{"message":"no such route: $path"}""".encodeToByteArray())

@@ -486,13 +486,14 @@ public enum SessionFailureCopy {
     }
 
     /// What the runner writes when Codex's app-server does not start (src/runner-go/
-    /// codex_appserver.go, startReadyCodexAppServer), and the code it records. Only the timeout,
-    /// reached after its one longer retry, is known to be Orbit's; the other two carry the
-    /// process's own words and stay unclassified. `{reason}` is those words (shared
-    /// `CODEX_STARTUP_FAILURES`).
+    /// codex_appserver.go, startReadyCodexAppServer), and the code it records. The timeout, reached
+    /// after its one longer retry, the process's exit and a process that could not be started are
+    /// known to be Orbit's; anything else the handshake failed with is the process's own words and
+    /// stays unclassified. `{reason}` is those words (shared `CODEX_STARTUP_FAILURES`).
     public static let codexStartupFailures: [(error: String, code: String?)] = [
         ("failed to initialize codex app-server: context deadline exceeded", "ENGINE_START_TIMEOUT"),
+        ("failed to initialize codex app-server: codex app-server closed", "ENGINE_EXITED"),
         ("failed to initialize codex app-server: {reason}", nil),
-        ("failed to spawn codex app-server: {reason}", nil),
+        ("failed to spawn codex app-server: {reason}", "ENGINE_START_FAILED"),
     ]
 }

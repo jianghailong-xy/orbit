@@ -92,8 +92,8 @@ struct ConsoleView: View {
         // navigation chrome; 260 keeps it a capsule in wide columns instead of turning the
         // navigation bar into another content row.
         GeometryReader { geometry in
-            // The account's chip, for a person in several, takes its part of the bar.
-            let chip: CGFloat = appModel.accounts.several && !opensTasksOverPage ? (chipIsMark ? 30 : 72) : 0
+            // The team's chip takes its part of the bar.
+            let chip: CGFloat = appModel.accounts.team != nil && !opensTasksOverPage ? (chipIsMark ? 30 : 72) : 0
             consoleBody(navTitleWidth: min(max(geometry.size.width - 160 - chip, 0), 260))
         }
         #else
@@ -806,7 +806,7 @@ struct ConsoleView: View {
             // `Task ›`, `⋯`) strictly inside the conversation column so it stays clear of the
             // docked Task right sidebar; iPhone keeps the system navigation bar items here.
             if !opensTasksOverPage {
-                if appModel.accounts.several {
+                if appModel.accounts.team != nil {
                     ToolbarItem(placement: .topBarTrailing) { PageAccountChip(maxWidth: 92, markOnly: chipIsMark) }
                 }
                 // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
