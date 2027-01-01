@@ -14957,6 +14957,13 @@ export interface MessageParams {
   "server.feishuGroupHelpFollowing": { bot: string };
   "server.feishuGroupHelpSwitch": { bot: string };
   "server.feishuGroupHelpEnd": { bot: string };
+  "server.feishuGroupOff": { bot: string };
+  "server.feishuGroupOffUnfinished": { bot: string };
+  "server.feishuGroupOn": undefined;
+  "server.feishuGroupOnFollowed": undefined;
+  "server.feishuGroupPowerNotOwner": undefined;
+  "server.feishuGroupHelpPower": { bot: string };
+  "server.feishuDirectPower": undefined;
   "server.feishuGroupNotLinked": { bot: string; example: string };
   "server.feishuGroupRequestWord": undefined;
   "server.feishuGroupBusy": { limit: number };
