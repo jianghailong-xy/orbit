@@ -1,12 +1,15 @@
-import { Body, Controller, Delete, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import type { AdminBillingAccountView, AdminBillingEntryPage } from '@orbit/shared';
 import type { BillingView } from '../accounts/billing';
 import { type BalanceView, BillingService } from '../accounts/billing.service';
 import { BillingEnabledGuard } from '../accounts/billing-switch';
+import { adminBillingAccounts, adminBillingEntries } from '../accounts/billing-view';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { Reads } from '../auth/owner-actor-reads.decorator';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
+import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from './admin-role.guard';
 import { AdjustBalanceDto, GrantAmountDto, SetAdminSpendCapDto, StartPlanDto } from './dto';
 
@@ -20,7 +23,27 @@ import { AdjustBalanceDto, GrantAmountDto, SetAdminSpendCapDto, StartPlanDto } f
 @PatForbidden('ADMIN')
 @Controller('admin/accounts')
 export class AdminBillingController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /** Every open account's plan, currency and available balance for Admin → Billing. */
+  @Get('billing')
+  @ReadsNeither()
+  listBilling(): Promise<AdminBillingAccountView[]> {
+    return adminBillingAccounts(this.prisma);
+  }
+
+  /** An account's balance entries, newest first, for an administrator to check what they added. */
+  @Get(':id/billing/entries')
+  @ReadsNeither()
+  entries(
+    @Param('id', PublicIdPipe) id: string,
+    @Query('before', PublicIdPipe) before?: string,
+  ): Promise<AdminBillingEntryPage> {
+    return adminBillingEntries(this.prisma, id, before);
+  }
 
   /** Starts a plan now, renewed each month until it is ended. 409 PLAN_ALREADY_STARTED while one runs. */
   @Post(':id/plan')
