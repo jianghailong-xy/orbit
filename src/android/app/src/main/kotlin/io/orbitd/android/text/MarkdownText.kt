@@ -712,34 +712,61 @@ internal fun markdownInlineOnly(source: String, open: (String) -> Unit = {}, bil
     return remember(parts) { buildAnnotatedString { parts.forEachIndexed { i, part -> if (i > 0) append("\n\n"); append(part) } } }
 }
 
-/** A reply still being written, in the parts it is drawn in; together they are the source exactly. */
-internal data class StreamingParts(val stable: String, val tail: String, val fence: String)
+/**
+ * A reply still being written, in the parts it is drawn in; together they are the source exactly.
+ *
+ * [open] is a code fence or a table still being written, drawn as the block it already is: drawn as prose until it completed, the
+ * whole block changed font and height at once and the transcript jumped. [undecided] is not drawn: what looks like a table's first
+ * line, while the `|---|` line that decides it is on its way, or the bar a table's next row starts with (iOS `StreamingMarkdownParts`).
+ */
+internal data class StreamingParts(val stable: String, val tail: String, val open: String, val undecided: String = "")
 
 /**
  * Completed blocks stay parsed while only the unfinished one changes at stream cadence. A block completes at a blank line, a code
- * fence at its closing line. A fence still open is a part of its own, drawn as the code block it closes as: drawn as prose until
- * then, the whole block changed font and height at once and the transcript jumped (iOS `splitStreamingMarkdown`).
+ * fence at its closing line (iOS `splitStreamingMarkdown`).
  */
 internal fun streamingSplit(source: String): StreamingParts {
     var cut = 0; var offset = 0; var fence: Char? = null; var fenceLength = 0; var fenceStart = 0; var fenceIndent = 0
-    source.splitToSequence('\n').forEach { line ->
+    var header: Int? = null // a line that may be a table's first, or its next row's bar
+    var table: Int? = null // the first line of the table being written
+    while (offset < source.length) {
+        val end = source.indexOf('\n', offset)
+        val ended = end >= 0
+        val line = source.substring(offset, if (ended) end else source.length)
+        val next = if (ended) end + 1 else source.length
         val trimmed = line.trimStart()
         val marker = trimmed.firstOrNull()
         val length = if (marker == '`' || marker == '~') trimmed.takeWhile { it == marker }.length else 0
-        val next = minOf(source.length, offset + line.length + 1)
+        if (fence != null) {
+            if (fence == marker && length >= fenceLength && trimmed.drop(length).isBlank()) { fence = null; cut = next }
         // Backticks followed by another backtick on the line are inline code, not a fence.
-        if (length >= 3 && fence == null && !(marker == '`' && '`' in trimmed.drop(length))) {
+        } else if (length >= 3 && !(marker == '`' && '`' in trimmed.drop(length))) {
+            if (table != null) cut = offset // a fence ends the table above it
+            header = null; table = null
             fence = marker; fenceLength = length; fenceStart = offset
             fenceIndent = line.takeWhile { it.isWhitespace() }.sumOf { c -> if (c == '\t') 4 else 1 }
-        } else if (fence != null && fence == marker && length >= fenceLength && trimmed.drop(length).isBlank()) { fence = null; cut = next }
-        else if (fence == null && line.isBlank() && offset < source.length) cut = next
-        offset += line.length + 1
+        } else if (line.isBlank() && (ended || header == null)) {
+            cut = next
+            header = null; table = null
+        } else if (table == null) {
+            if (header != null && isTableDelimiter(line, ended)) { if (ended) { table = header; header = null } }
+            else header = offset.takeIf { isTableRow(line) }
+        } else if (!ended && line.all { it in "| \t" }) header = offset
+        offset = next
     }
     // Four columns in (a fence in a nested list item), the fence read on its own is an indented code block with its marks showing:
     // it stays plain until it closes.
-    val open = if (fence != null && fenceIndent < 4) fenceStart else source.length
-    return StreamingParts(source.substring(0, cut), source.substring(cut, open), source.substring(open))
+    val undecided = header ?: source.length
+    val open = if (fence != null && fenceIndent < 4) fenceStart else table ?: undecided
+    return StreamingParts(source.substring(0, cut), source.substring(cut, open), source.substring(open, undecided), source.substring(undecided))
 }
+
+/** A line written as a table's row, with its leading bar. A table written without them completes like any other block: its first
+ * line reads as prose. */
+private fun isTableRow(line: String) = line.takeWhile { it == ' ' }.length < 4 && line.trimStart(' ').startsWith('|')
+
+/** The line under a table's first (`|---|:-:|`), or, while it is still being written, the start of one. */
+private fun isTableDelimiter(line: String, ended: Boolean) = line.all { it in "|:- \t\r" } && (!ended || '-' in line)
 
 @Composable
 fun StreamingText(source: String, open: (String) -> Unit, bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
@@ -752,11 +779,11 @@ fun StreamingText(source: String, open: (String) -> Unit, bodyStyle: TextStyle =
     }
     Column {
         if (parts.stable.isNotEmpty()) MarkdownText(parts.stable, open = open, bodyStyle = bodyStyle)
-        // The newline before a fence ends the paragraph; drawn, it would be an empty line.
+        // The newline before a fence or a table ends the paragraph; drawn, it would be an empty line.
         if (parts.tail.isNotEmpty()) SelectionContainer(Modifier.padding(top = gap)) {
-            Text(if (parts.fence.isEmpty()) parts.tail else parts.tail.removeSuffix("\n"), style = bodyStyle)
+            Text(if (parts.open.isEmpty() && parts.undecided.isEmpty()) parts.tail else parts.tail.removeSuffix("\n"), style = bodyStyle)
         }
-        if (parts.fence.isNotEmpty()) MarkdownText(parts.fence, Modifier.padding(top = if (parts.tail.isEmpty()) gap else 10.dp),
+        if (parts.open.isNotEmpty()) MarkdownText(parts.open, Modifier.padding(top = if (parts.tail.isEmpty()) gap else 10.dp),
             open = open, bodyStyle = bodyStyle)
     }
 }
