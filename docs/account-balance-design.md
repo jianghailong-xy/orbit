@@ -460,7 +460,7 @@ before teams open on the hosted server.
    *Checks,* in dollars and in yuan: a period's charges add up to the counting function's cost to the last unit, through
    a missed day, two charges on one day, the job run twice at once, a late correction and an added seat; and many starts
    on the last cent.
-   *Built,* and since 2027-01-01 for Free too (§3.2), without a change to the database's schema. A release from before
+   *Built,* and since 2027-01-01 for Free too (§3.2), without a change to the database's schema, plus **Admin → Billing** (`/admin/billing`) where an administrator views open accounts' plans and available balances and adds free amounts (`GRANT`) with the account's latest entries. A release from before
    that date works on the new rows: it charges a Free period by the row's own terms and never renews it. While it runs,
    it calls the plan of such an account `FREE` with a period, records its limits as if it might run 32 cores, and answers
    `PLAN_ALREADY_STARTED` to a request for Pro until that period is ended.

@@ -80,3 +80,29 @@ export interface BillingEntryPage {
   /** The `before` of the next page, or null at the end. */
   nextBefore: string | null;
 }
+
+/** One open account's billing summary for Admin → Billing (`GET /admin/accounts/billing`). */
+export interface AdminBillingAccountView {
+  id: string;
+  kind: 'PERSONAL' | 'TEAM';
+  name: string;
+  /** Email for a personal account; null for a team. */
+  email: string | null;
+  /** Null for a team whose plan has not started. */
+  plan: 'FREE' | 'PRO' | 'TEAM' | null;
+  /** Null when the account has never had billing records. */
+  currency: 'USD' | 'CNY' | null;
+  /** Available balance (usage not charged yet included, possibly below zero); null when the account has never had billing records. */
+  available: number | null;
+}
+
+/** One balance entry as an administrator reads it (`GET /admin/accounts/:id/billing/entries`). */
+export interface AdminBillingEntryView extends BillingEntryView {
+  /** Name or email of the administrator who added it, if recorded. */
+  actor: string | null;
+}
+
+export interface AdminBillingEntryPage {
+  entries: AdminBillingEntryView[];
+  nextBefore: string | null;
+}

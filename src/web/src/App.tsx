@@ -55,6 +55,7 @@ import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { AdminOrbitModelsPage } from './pages/AdminOrbitModelsPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { AdminServicesPage } from './pages/AdminServicesPage';
+import { AdminBillingPage } from './pages/AdminBillingPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { TeamMachineSetup } from './components/accounts/TeamAdminOnly';
@@ -474,6 +475,7 @@ export function App() {
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
             <Route path="apps" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
             <Route path="orbit-models" element={<OrbitModelsGate notFound={notFound}><AdminOrbitModelsPage /></OrbitModelsGate>} />
+            <Route path="billing" element={<BillingGate notFound={notFound}><AdminBillingPage /></BillingGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="user-feedback/:id?" element={<AdminUserFeedbackPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />

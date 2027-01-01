@@ -234,7 +234,9 @@ describe("a section's diagram", () => {
         </div>,
       ),
     );
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
+    for (let i = 0; i < 100 && container.querySelectorAll('figure svg').length < 2; i += 1) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    }
     expect(mermaid.initialize).toHaveBeenLastCalledWith(expect.objectContaining({ suppressErrorRendering: true }));
     // Mermaid 13 paints an unset edge-label background near-white, in dark mode too.
     expect(mermaid.initialize.mock.lastCall?.[0].themeVariables.edgeLabelBackground).toBe(WIKI_DIAGRAM_COLORS.light.surface);

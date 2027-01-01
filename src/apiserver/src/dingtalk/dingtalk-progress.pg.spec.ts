@@ -44,13 +44,16 @@ test('DingTalk: a reply in the owner’s chat is shown while it is written, and 
     const said = rows.map((r) => r.text).filter((text) => !text.startsWith('Started a new session'));
     return said.length >= count ? said : null;
   });
-  /** A turn that writes `text` in two parts and ends; `during` runs between them. */
-  const write = async (a: ChatAccount, sessionId: string, turnId: string, text: string, during: () => Promise<unknown> = async () => undefined) => {
+  /** A turn that writes `text` in two parts and ends; `during` runs between them, and `after` before the end. */
+  const write = async (
+    a: ChatAccount, sessionId: string, turnId: string, text: string,
+    during: () => Promise<unknown> = async () => undefined, after: () => Promise<unknown> = () => sleep(300),
+  ) => {
     await chat.claim(sessionId, turnId, a);
     await chat.emit(sessionId, turnId, [['text_delta', { text: text.slice(0, 5) }]], a);
     await during();
     await chat.emit(sessionId, turnId, [['text_delta', { text: text.slice(5) }]], a);
-    await sleep(300);
+    await after();
     await chat.emit(sessionId, turnId, [['assistant', { text }], ['turn_end', { subtype: 'success', numTurns: 1 }]], a);
     assert.equal((await chat.complete(sessionId, turnId, a)).status, 200);
   };
@@ -65,7 +68,11 @@ test('DingTalk: a reply in the owner’s chat is shown while it is written, and 
     await live(alice);
     const on = (await dm(alice, '/new Fix the export')).sessionId!;
     const card = async () => until('the card', async () => (await cardsOf(alice, on))[0]);
-    await write(alice, on, await chat.firstTurn(on), REPLY, card);
+    // A turn that ends before the card is drawn again has only its end drawn, so this one waits for that.
+    await write(alice, on, await chat.firstTurn(on), REPLY, card, async () => {
+      const { outTrackId } = await card();
+      await until('the card drawn again', () => chat.redrawn(outTrackId as string).length > 0);
+    });
     assert.deepEqual(await replies(on, 1), await replies(off, 1));
     const params = fake.requestsTo(SEND_TO_USERS_PATH).map((r) => r.body.msgParam as string).filter((p) => p.includes('the **export** works'));
     assert.equal(params.length, 2, 'each reply is sent once');

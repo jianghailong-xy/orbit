@@ -141,6 +141,8 @@ const EXEMPT: Record<string, string> = {
   'src/pages/AdminSandboxesPage.tsx#2': "active public sandbox preview routes for an administrator; no control-plane event announces them",
   'src/pages/AdminServicesPage.tsx#1': "the admin hosted service settings are written from this tab; no control-plane event announces them",
   'src/pages/AdminServicesPage.tsx#2': "active public hosted service routes for an administrator; no control-plane event announces them",
+  'src/pages/AdminBillingPage.tsx#1': "open accounts' billing balances for an administrator; no control-plane event announces them",
+  'src/pages/AdminBillingPage.tsx#2': "one account's balance entries for an administrator; no control-plane event announces them",
   'src/pages/AdminSignInPage.tsx#1': "admin sign-in settings are written from this tab; no control-plane event announces them",
   'src/pages/AdminUsersPage.tsx#1': "a user's avatar, versioned by the user row; no control-plane event announces it",
   'src/pages/AdminUsersPage.tsx#2': "the admin user list; no control-plane event announces account creation",

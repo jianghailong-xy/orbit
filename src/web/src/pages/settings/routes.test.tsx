@@ -41,6 +41,10 @@ describe('the Personal pages, each at /settings/<slug>', () => {
     expect(app).not.toContain('path="services"');
   });
 
+  it('opens Billing in Admin at /admin/billing behind BillingGate', () => {
+    expect(app).toContain('<Route path="billing" element={<BillingGate notFound={notFound}><AdminBillingPage /></BillingGate>} />');
+  });
+
   it('opens General at /settings', () => {
     expect(block).toContain('<Route index element={<Navigate to="/settings/general" replace />} />');
   });
