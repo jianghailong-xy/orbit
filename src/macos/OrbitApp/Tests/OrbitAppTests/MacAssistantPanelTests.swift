@@ -335,6 +335,32 @@ final class MacAssistantPanelTests: XCTestCase {
         }
     }
 
+    /// The empty question box without the cursor and with it, and typed words, which keep their own colour.
+    func testQuestionBoxPictures() async throws {
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            try await shell(dark: dark) { app, window, _ in
+                app.toggleMacAssistant()
+                try await pump(1.5)
+                let store = try XCTUnwrap(app.assistant)
+                window.makeFirstResponder(nil)
+                try await pump(0.5)
+                try picture("\(look)-box-empty", window)
+                store.wantsFocus = true
+                try await pump(1)
+                XCTAssertTrue(window.firstResponder is NSText, "the question box did not take the cursor")
+                try picture("\(look)-box-empty-cursor", window)
+                store.panel.text = "Why is build-box slow?"
+                try await pump(0.5)
+                try picture("\(look)-box-typed-cursor", window)
+                window.makeFirstResponder(nil)
+                try await pump(0.5)
+                try picture("\(look)-box-typed", window)
+                store.panel.text = ""
+            }
+        }
+    }
+
     // MARK: the server
 
     private static let closeSettings = SessionSettingsPanel.close
@@ -380,7 +406,7 @@ final class MacAssistantPanelTests: XCTestCase {
         """#
         func report(_ state: String) -> String { #"""
         ,"feedback":[{"id":"f1","state":"\#(state)","feedback":"bug","title":"Login sends people back to itself","receivable":true,"attachmentIds":[],
-          "status":\#(state == "sent" ? "\"new\"" : "null"),"report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again."}]
+          "status":\#(state == "sent" ? "\"new\"" : "null"),"report":"What I did\nSigned in from a shared link.\n\nWhat happened\nThe login page opened again."}]
         """# }
         func feedback(_ state: String) -> Data {
             conversation("a4", "The login page loops", "That looks like a bug in Orbit. I wrote it up for your admins.",
@@ -395,7 +421,7 @@ final class MacAssistantPanelTests: XCTestCase {
          "feedback":[
           {"id":"f1","state":"offered","feedback":"bug","title":"Login loops","receivable":true,"report":"What happened\nThe login page opened again."},
           {"id":"f2","state":"sent","feedback":"bug","title":"Login sends people back to itself from a shared link","receivable":true,"status":"resolved","sentAt":"\#(Self.at(5))",
-           "report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again.","updates":[
+           "report":"What I did\nSigned in from a shared link.\n\nWhat happened\nThe login page opened again.","updates":[
             {"id":"u1","note":"Thanks, I can see it too.","status":null,"by":"Alex Li","agent":false,"at":"\#(Self.at(4))","read":true},
             {"id":"u2","note":"Found the cause.","status":null,"by":"Alex Li","agent":true,"at":"\#(Self.at(3))","read":false},
             {"id":"u3","note":null,"status":"resolved","by":"Alex Li","agent":true,"at":"\#(Self.at(2))","read":false}]}]}
