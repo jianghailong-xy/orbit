@@ -182,7 +182,7 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   assert.equal(closedEntries.status, 404);
 
   // Authorization: member, PAT, and agent are refused.
-  const adminPat = ok(await api(admin, 'POST', '/api/access-tokens', { name: 'admin-pat', scopes: ['admin:read'] }), 'pat').json.token as string;
+  const adminPat = ok(await api(admin, 'POST', '/api/access-tokens', { name: 'admin-pat', scopes: ['tasks:read'] }), 'pat').json.token as string;
   const agentToken = runnerTokenOf(await runner(teamStartedId, 'agents'), RUN);
   const memberList = await api(freeNoBalance, 'GET', '/api/admin/accounts/billing');
   assert.equal(memberList.status, 403, memberList.text);
