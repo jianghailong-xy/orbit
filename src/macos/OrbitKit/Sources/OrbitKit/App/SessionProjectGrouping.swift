@@ -49,13 +49,12 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
     }
 
     /// The row's one state action (§4.3): Complete for a finished project in Open; otherwise, for a
-    /// started OPEN one, Pause or — when paused either way — Resume. None for one not started, and no
-    /// Resume for a team's viewer (`mayWork` false), whom the server refuses it.
+    /// started OPEN one, Pause or — when paused either way — Resume. None for one not started, and neither
+    /// Pause nor Resume for a team's viewer (`mayWork` false), whom the server refuses both.
     public func stateAction(in view: SessionView, mayWork: Bool = true) -> SessionProjectRowAction? {
         if offersComplete(in: view) { return .complete }
-        guard status == .open, started else { return nil }
-        if pause != nil { return mayWork ? .resume : nil }
-        return .pause
+        guard mayWork, status == .open, started else { return nil }
+        return pause == nil ? .pause : .resume
     }
 
     /// A swipe right, first slot outermost: the state action, then Pin (a coordinator's).

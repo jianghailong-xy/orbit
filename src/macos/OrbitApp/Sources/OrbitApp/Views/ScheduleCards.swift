@@ -846,14 +846,18 @@ struct ScheduleWaitingCardView: View {
                     }
                     return nil
                 }
-                secondary(l10n.t(SC.Actions.pauseSchedule)) { await appModel.scheduled?.pause(item.scheduleId) }
+                if appModel.accounts.mayWork {
+                    secondary(l10n.t(SC.Actions.pauseSchedule)) { await appModel.scheduled?.pause(item.scheduleId) }
+                }
             case "SCHEDULE_HELD":
                 let agent = schedule?.heldReason == "AGENT_DISABLED" || schedule?.heldReason == "AGENT_MISSING"
                 primary(agent ? l10n.t(SC.Actions.openAgentSettings) : l10n.t(SC.Actions.openSchedule)) {
                     appModel.openSchedule(item.scheduleId)
                     return nil
                 }
-                secondary(l10n.t(SC.Actions.resume)) { await appModel.scheduled?.resume(item.scheduleId) }
+                if appModel.accounts.mayWork {
+                    secondary(l10n.t(SC.Actions.resume)) { await appModel.scheduled?.resume(item.scheduleId) }
+                }
             case "SCHEDULE_APPROVAL":
                 secondary(l10n.t(SC.Actions.deny)) { await approval(allow: false, always: false) }
                 secondary(l10n.t(SC.Actions.allowOnce)) { await approval(allow: true, always: false) }
