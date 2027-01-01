@@ -786,7 +786,7 @@ export function ProjectRunSettings({
         >
           {t('common.save')}
         </Button>
-        {(!paused || mayWork) && <Button
+        {mayWork && <Button
           size="small"
           className="project-run-pause"
           loading={move.isPending}

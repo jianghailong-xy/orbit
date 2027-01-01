@@ -144,11 +144,10 @@ fun AccountChip(account: AccountSummary, modifier: Modifier = Modifier, framed: 
     }
 }
 
-/** The account a page is in, in its header. Nothing for a person in one account, who has only one it could be. */
+/** The team a page is in, in its header. Nothing in the person's own account, where there is nobody else. */
 @Composable
 fun PageAccountChip(modifier: Modifier = Modifier, maxWidth: Dp = 120.dp, /** Where the header has no room for the name. */ markOnly: Boolean = false) {
-    val accounts = LocalAccounts.current
-    val account = accounts.current?.takeIf { accounts.several } ?: return
+    val account = LocalAccounts.current.team ?: return
     if (markOnly) Box(modifier.semantics { contentDescription = "Account: ${account.name}" }.testTag("account-chip")) { AccountMark(account, 22.dp) }
     else AccountChip(account, modifier.widthIn(max = maxWidth))
 }

@@ -101,7 +101,7 @@ private struct CappedWidth: Layout {
     }
 }
 
-/// The account a page is in, in its header. Nothing for a person in one account, who has only one it could be.
+/// The team a page is in, in its header. Nothing in the person's own account, where there is nobody else.
 struct PageAccountChip: View {
     @Environment(AppModel.self) private var model
     var maxWidth: CGFloat = 120
@@ -109,7 +109,7 @@ struct PageAccountChip: View {
     var markOnly = false
 
     var body: some View {
-        if model.accounts.several, let account = model.accounts.current {
+        if let account = model.accounts.team {
             if markOnly {
                 AccountMark(account: account, size: 22)
                     .accessibilityHidden(false)

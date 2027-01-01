@@ -26,7 +26,8 @@
  *   (8) back to OWNER_ONLY: a mention in an implicit route's group, and in a group with no route, writes nothing and
  *       gets today's notConnected sentence; a connected group still works;
  *   (9) the bot removed from a group switches its implicit route off (BOT_REMOVED);
- *  (10) `/help` in a group never connected says what can be sent there, which is no `/switch`, and writes nothing.
+ *  (10) `/help` in a group never connected says what can be sent there, which is no `/switch`, and writes nothing;
+ *  (11) the owner's `/off` closes such a group, used before or not, and `/on` opens it as it was (§8.7).
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-group-open.pg.spec.ts
  */
@@ -256,6 +257,7 @@ test('Feishu open access: a group nobody connected is served with the app\'s set
     const m = await mention(DESIGN, BOB, '/help');
     assert.equal(textOf(m.replies[0]!), `What you can send in this group:
 • @${X.botName} and a message starts a session, answered in a topic. Mention the bot in that topic to continue it.
+• @${X.botName} /off stops the bot in this group, and the work it is doing here. @${X.botName} /on switches it back on. Only the bot's owner, or an admin of its team, can do this.
 • @${X.botName} connect lets the bot's owner choose who can give work here.
 • @${X.botName} /help shows this message.`);
     assert.deepEqual(m.stray, []);
@@ -402,5 +404,30 @@ test('Feishu open access: a group nobody connected is served with the app\'s set
     await processed(eventId);
     const route = await routeOf(DESIGN);
     assert.deepEqual([route!.source, route!.enabled, route!.disabledReason], ['OPEN_ACCESS', false, 'BOT_REMOVED']);
+  });
+
+  await t.test('(11) /off in a group nobody connected, never used or already in use, closes it; /on opens it as it was', async () => {
+    const OFF = `The bot is now off in this group, and the work it was doing here was stopped. To switch it back on, send "@${X.botName} /on".`;
+    const ON = 'The bot is on in this group, with the same settings as before.';
+    // Back to OWNER_ONLY by (8), there is nothing to switch.
+    for (const words of ['/off', '/on']) assert.deepEqual((await mention(OPS, ALICE, words)).replies.map(textOf), [NOT_CONNECTED]);
+    assert.equal(await routeOf(OPS), null);
+    await db.feishuApp.update({ where: { appId: X.appId }, data: { accessMode: 'AVAILABILITY_SCOPE' } });
+    await sql.query('UPDATE session SET turn_state = NULL WHERE owner_id = $1', [ownerId]);
+
+    await mention(OPS, BOB, '/off');
+    assert.equal(await routeOf(OPS), null, 'the owner\'s alone');
+    assert.deepEqual((await mention(OPS, ALICE, '/off')).replies.map(textOf), [OFF]);
+    const closed = (await routeOf(OPS))!;
+    assert.deepEqual([closed.source, closed.enabled, closed.disabledReason, closed.confirmedAt, closed.chatName], ['OPEN_ACCESS', false, 'OWNER', null, 'Ops']);
+    const m = await mention(OPS, CAROL, 'Check the disk');
+    assert.deepEqual([m.replies.map(textOf), m.stray], [[SWITCHED_OFF], []]);
+
+    assert.deepEqual((await mention(OPS, ALICE, '/on')).replies.map(textOf), [ON]);
+    const used = await mention(OPS, CAROL, 'Check the disk');
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionOf(used.messageId) } })).turnState, 'QUEUED');
+    assert.deepEqual((await mention(OPS, ALICE, '/off')).replies.map(textOf), [OFF]);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionOf(used.messageId) } })).turnState, null);
+    assert.equal((await routeOf(OPS))!.enabled, false);
   });
 });

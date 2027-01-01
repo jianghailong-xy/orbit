@@ -2133,6 +2133,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 from the global boundary, which fails the inbox attempt; the inbox claims the event again later, finds its reservation (or the session under its derived id), and goes on from there.',
   },
   {
+    at: 'feishu/feishu-group.service.ts#power',
+    shape: 'TX_RETRIED',
+    locks: "`/off` and `/on` in a group (#setPower; docs/feishu-bot-design.md §8.7), from the inbox worker: the group's feishu_chat_route row FOR UPDATE, when there is one; then reads of activity by id and of the app's feishu_inbound_event rows; then one UPDATE of that row, or its INSERT … ON CONFLICT (app_id, chat_id) DO UPDATE in a group that uses the app's settings, whose foreign keys take FOR KEY SHARE on the `account` and `feishu_app` rows; then one INSERT into activity, which has no foreign key and no trigger. feishu_chat_route has no trigger. No session is locked: what the group runs is stopped after the commit.",
+    identity: "The app, the group, the message and when it was sent, and the activity row's id derived from the app and the message (feishuDerivedUuid), all fixed before the closure.",
+    isolation: '',
+    attempts: 4,
+    replay: 'A re-run re-reads the route and the activity rows under the lock, so it writes the switch and its activity row together, or finds that row and writes nothing.',
+    effects: "None inside. After the commit `/off` stops the group's sessions (SessionsService.stopWork), and the group is answered with a Feishu uuid derived from the message.",
+    answer: 'Typed 503 from the global boundary, which fails the inbox attempt; the inbox claims the event again later, and a switch already made is not made again, while what still runs is stopped.',
+  },
+  {
     at: 'feishu/feishu-owner.service.ts#createCode',
     shape: 'TX_RETRIED',
     locks: "feishu_connect_code rows the person holds in the account, and any expired ones, by a DELETE; then the INSERT of the new code, whose foreign key takes FOR KEY SHARE on the `account` row. The table has no trigger, and nothing else is written.",
@@ -5862,6 +5873,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'dingtalk/dingtalk-direct.service.ts#planStart', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
   { at: 'dingtalk/dingtalk-group.service.ts#plan', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
   { at: 'dingtalk/dingtalk-group.service.ts#planSwitch', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
+  { at: 'dingtalk/dingtalk-group.service.ts#planPower', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
   { at: 'dingtalk/dingtalk-group.service.ts#openNew', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
   { at: 'dingtalk/dingtalk-group.service.ts#open', under: 'dingtalk/dingtalk-direct.service.ts#decide, and dingtalk/dingtalk-group.service.ts#make' },
   { at: 'dingtalk/dingtalk-group.service.ts#issueTicket', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
@@ -5881,6 +5893,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // CONFLICT (app_id, chat_id) DO UPDATE of the implicit route (only over a connect never confirmed). Over a limit it
   // writes nothing; a replay finds its slot and the route already OPEN_ACCESS, and writes nothing more.
   { at: 'feishu/feishu-group.service.ts#reserveOpen', under: 'feishu/feishu-group.service.ts#start (its first transaction, for a group using the app\'s settings)' },
+  { at: 'feishu/feishu-group.service.ts#setPower', under: 'feishu/feishu-group.service.ts#power' },
   { at: 'feishu/feishu-group.service.ts#openReserved', under: 'feishu/feishu-group.service.ts#start (its second transaction)' },
   // The open bot's slots (docs/feishu-bot-design.md §14.4, migration 1140): the app row locked FOR UPDATE, and the
   // request's feishu_thread row reserved with open_access_open_id, then stamped once its session exists. Run inside the

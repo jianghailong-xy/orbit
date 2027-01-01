@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { Navigate, useLocation, useMatch } from 'react-router-dom';
 import { useI18n } from '../lib/locale';
 import { getToken } from '../api';
-import { loadsWorkspace } from '../lib/bootScope';
+import { isBootBypass, loadsWorkspace, type BootSplashMode } from '../lib/bootScope';
 import { routeId } from '../lib/idCodec';
 import { servesPublicHome } from '../lib/publicHome';
 import {
@@ -31,29 +31,20 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { Button } from './ui/Button';
 import { Result } from './ui/Result';
 
-// Routes that open at once: they render their own loaders and wait on nothing, not even the setup check. A page left off
-// this list still loads no workspace (lib/bootScope.ts); its splash, the logo alone, holds until its own first reads land. The privacy policy,
-// the account deletion page and the client download page open on any deployment — even one still waiting for its first-run setup.
-// The preview handoff (/preview/open) only trades the sign-in for a grant and leaves for the preview.
-const BYPASS = ['/login', '/enroll', '/setup', '/team-invite', '/join', '/privacy', '/delete-account', '/delete-data', '/download', '/preview/open'];
-// The public share page (/s/<token>) is signed-out and self-loading — never gate it behind
-// the splash or the setup-status check.
-// The help center reads signed out too, and loads its own pages.
-const isBypass = (pathname: string) =>
-  BYPASS.includes(pathname) || pathname.startsWith('/s/') || pathname === '/help' || pathname.startsWith('/help/');
-
 // Drive / dismiss the first-paint splash defined in index.html. The bar only ever moves forward as
 // the app reports real milestones; finishing snaps it to 100% and fades the splash out.
 let bootShown = 8;
-const setBootProgress = (pct: number) => {
+export const setBootProgress = (pct: number) => {
   if (pct > bootShown) bootShown = pct; // monotonic — never step backwards
   const fill = document.getElementById('boot-fill');
   if (fill) fill.style.width = `${bootShown}%`;
 };
 export const finishBoot = () => {
   setBootProgress(100);
+  bootShown = 8;
   const boot = document.getElementById('boot');
-  if (document.documentElement.getAttribute('data-boot') === 'app') boot?.classList.add('bar');
+  const mode = document.documentElement.getAttribute('data-boot');
+  if (mode === 'app' || mode === 'page') boot?.classList.add('bar');
   document.documentElement.removeAttribute('data-boot');
   if (!boot) return;
   boot.classList.add('hide');
@@ -156,8 +147,9 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  * the session folders and projects are known, the console could read its list in the wrong shape and
  * then read it again.
  *
- * All of that is for the pages that open the workspace (lib/bootScope.ts). Any other page — Settings, a handoff —
- * pre-warms nothing: it mounts at once, behind a splash that is only the logo, which lifts once its own reads have landed.
+ * All of that pre-warming is for the pages that open the workspace (lib/bootScope.ts). Any other gated page —
+ * Settings, Admin, CLI login, the runner browser — pre-warms nothing: it mounts at once behind the same `#boot`
+ * progress bar ("Loading…"), which advances and lifts once its own reads have landed.
  *
  * Only the authenticated app pre-warms. A signed-out visitor on a real route instead
  * waits on a single check — setup-status — so a fresh, zero-user deployment can be routed
@@ -169,7 +161,7 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  * so the pages fill in as any page does.
  */
 export function BootGate({ children, opening = true }: { children: React.ReactNode; opening?: boolean }) {
-  const { ready: localeReady } = useI18n();
+  const { t, ready: localeReady } = useI18n();
   const loc = useLocation();
   const sessionMatch = useMatch('/sessions/:id');
   // Two patterns, one meaning: `agents` is the pre-rename URL people still have bookmarked.
@@ -178,7 +170,7 @@ export function BootGate({ children, opening = true }: { children: React.ReactNo
   const workspaceMatch = workspacesMatch ?? agentsMatch;
   const hasToken = !!getToken();
   // The public homepage, where the deployment has it on, is one more page that waits on nothing.
-  const onBypass = isBypass(loc.pathname) || (!hasToken && loc.pathname === '/' && servesPublicHome());
+  const onBypass = isBootBypass(loc.pathname) || (!hasToken && loc.pathname === '/' && servesPublicHome());
   // Signed-out boot on a real route: the deployment may have zero users (fresh install),
   // in which case every path must funnel to /setup. The client can't know that locally,
   // so the splash holds while we ask the server. A token implies users exist, so only the
@@ -187,11 +179,17 @@ export function BootGate({ children, opening = true }: { children: React.ReactNo
   // Hold the splash for any non-bypass route — signed-in to pre-warm the first screen,
   // signed-out to resolve setup-status before routing.
   const [gated] = useState(() => opening && !onBypass);
-  // Whether this page opens the workspace, latched like the rest: only then is there anything to pre-warm, and a bar to show.
+  // Whether this page opens the workspace, latched like the rest: only then is there anything of the workspace to pre-warm.
   const [workspacePage] = useState(() => gated && hasToken && loadsWorkspace(loc.pathname));
+  const splashMode: BootSplashMode = gated ? (workspacePage ? 'app' : 'page') : null;
   useLayoutEffect(() => {
-    if (workspacePage) document.documentElement.setAttribute('data-boot', 'app');
-  }, [workspacePage]);
+    if (splashMode) document.documentElement.setAttribute('data-boot', splashMode);
+  }, [splashMode]);
+  useLayoutEffect(() => {
+    if (!gated || !localeReady) return;
+    const caption = document.querySelector('#boot .boot-cap');
+    if (caption) caption.textContent = t(workspacePage ? 'common.bootLoading' : 'common.loading');
+  }, [gated, localeReady, t, workspacePage]);
   // The deep-link the very first paint must cover, latched on mount so later in-app
   // navigations (and the background refetches) never re-gate the splash.
   const [deep] = useState<DeepLink | null>(() => {

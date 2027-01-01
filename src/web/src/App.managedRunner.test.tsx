@@ -312,12 +312,12 @@ describe('a team with no workspace', () => {
     enterAccount(null);
   });
 
-  it('opens on Get started for who can finish it, and its Set up goes on to the step that is next', async () => {
+  it('opens on Get started for who can finish it, and Skip setup goes on to the step that is next', async () => {
     inTeam('ADMIN');
     server = { capabilities: capability('switched off'), runners: [runner(MAC, 'Mac', true)], workspaces: [] };
     await visit('/');
     expect(addressBar()).toBe('/get-started');
-    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Set up')!.click());
+    await act(async () => [...container.querySelectorAll('a')].find((a) => a.textContent === 'Skip setup')!.click());
     await vi.waitFor(() => expect(addressBar()).toBe(`/runners/${MAC}/new`));
   });
 

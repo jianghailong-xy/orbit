@@ -443,6 +443,17 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.deepEqual([after.sessionId, after.allowedOpenIds], [sessionId, [adam.openId]]);
   });
 
+  await t.test('(6c) /off and /on in a group are an ADMIN\'s', async () => {
+    const enabled = async () => (await db.feishuChatRoute.findFirstOrThrow({ where: { appId: X.appId } })).enabled;
+    await db.session.updateMany({ where: { ownerId: teamId }, data: { turnState: null, engineTurnActive: false } });
+    assert.deepEqual(textOf(await say(mina.openId, '/off', { group: true })), ['没有更改：只有机器人的所有者或其所属团队的管理员才能在此群聊中关闭或开启机器人。']);
+    assert.equal(await enabled(), true);
+    assert.match(textOf(await say(adam.openId, '/off', { group: true }))[0], /^机器人已在此群聊中关闭，正在这里进行的工作也已停止。/);
+    assert.equal(await enabled(), false);
+    assert.deepEqual(textOf(await say(adam.openId, '/on', { group: true })), ['机器人已在此群聊中开启，设置与之前相同。']);
+    assert.equal(await enabled(), true);
+  });
+
   await t.test('(7) someone who left the team or became a VIEWER is nobody from their next message on', async () => {
     const code = await codeOf(max);
     const asked = await asking(max);
