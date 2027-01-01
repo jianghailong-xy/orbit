@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router-dom';
+import { useTeam } from '../../lib/accounts';
 import { encodeId } from '../../lib/idCodec';
 import { useManagedRunner } from '../../lib/managedRunner';
 import { runnersQuery, workspacesQuery } from '../../lib/queries';
@@ -20,6 +21,8 @@ import { useLocale } from '../../lib/locale';
 export function ManagedRunnerSetupPage() {
   const { t } = useLocale();
   const navigate = useNavigate();
+  const team = useTeam();
+  const setupTitle = team ? t('settings.teamMachineSetUp') : managedRunnerCopy(t).entry.title;
   const { managed, settled } = useManagedRunner();
   const runners = useQuery(runnersQuery()).data ?? [];
   const workspaces = useQuery(workspacesQuery()).data ?? [];
@@ -46,15 +49,16 @@ export function ManagedRunnerSetupPage() {
   if (!managed?.display.ensure) return <Navigate to="/settings/machines/new" replace />;
   return (
     <div className="managed-runner-setup">
-      <SettingsHeader title={managedRunnerCopy(t).entry.title} />
+      <SettingsHeader title={setupTitle} />
       <ManagedRunnerNotice
         managed={managed}
+        ensureLabel={team ? setupTitle : undefined}
         confirmEnsure={runners.length > 0 || workspaces.length > 0}
         onEnsured={(status) => {
           if (status.runnerId) navigate(`/settings/machines/${encodeId(status.runnerId)}`, { replace: true });
         }}
       />
-      <p className="managed-runner-setup-note">{managedRunnerCopy(t).entry.page}</p>
+      <p className="managed-runner-setup-note">{team ? t('settings.teamMachineSetUpDetail') : managedRunnerCopy(t).entry.page}</p>
     </div>
   );
 }

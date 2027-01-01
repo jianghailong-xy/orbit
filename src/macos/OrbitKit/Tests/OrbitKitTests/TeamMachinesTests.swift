@@ -99,6 +99,110 @@ final class TeamMachinesTests: XCTestCase {
         XCTAssertTrue(RunnerPageFormat.isOwnManaged(personal, managedRunnerID: nil), "a personal account's is its own")
     }
 
+    // MARK: the Team Cloud Machine (board 14)
+
+    private func shared(_ id: String = "R5", more: String = "") throws -> Runner {
+        try machine(id, assigned: "null", more: ",\"teamShared\":true,\"canEnsureOwnMachine\":true\(more)")
+    }
+
+    private func key(_ label: String, engines: [String], enabled: Bool? = true) -> ConfiguredProvider {
+        ConfiguredProvider(slug: label.lowercased(), label: label, enabled: enabled, engines: engines)
+    }
+
+    func testTheTeamsMachineIsSharedNotAssignedAndFollowsTheReadersOwn() throws {
+        let team = try shared(), own = try machine("R1", assigned: mine), bob = try machine("R2", assigned: bobs)
+        XCTAssertEqual(team.teamShared, true)
+        XCTAssertEqual(team.canEnsureOwnMachine, true)
+        XCTAssertNil(try machine(assigned: nil).teamShared, "a personal account's machine is not one")
+        XCTAssertEqual(TeamMachines.listLine(team), "Shared by the team")
+        XCTAssertFalse(TeamMachines.isReaders(team))
+        XCTAssertFalse(RunnerPageFormat.isOwnManaged(team, managedRunnerID: "R5"))
+        XCTAssertEqual(RunnerPageFormat.managedFirst([bob, team, own], managedRunnerID: nil).map(\.id), ["R1", "R5", "R2"])
+        XCTAssertEqual(RunnerPageFormat.managedFirst([bob, team], managedRunnerID: nil).map(\.id), ["R5", "R2"])
+        let menu = AccountMenuLogic.machines(runners: [bob, team, own], managedRunnerID: nil, managedStatus: nil).rows
+        XCTAssertEqual(menu.map(\.assignedLine), ["Assigned to Alice", "Shared by the team", "Assigned to Bob"])
+    }
+
+    func testTheTeamsMachineListsItsKeysAndOffersOneToAdminsAlone() throws {
+        let team = try shared()
+        let acme = key("Acme", engines: ["claude"])
+        let admin = TeamMachines.engineRows(team, keys: [acme], manages: true)
+        XCTAssertEqual(admin.map(\.name), ["Claude Code", "Codex"])
+        XCTAssertEqual(admin.map(\.detail), ["Team key: Acme", "No team key yet"])
+        XCTAssertEqual(admin.map(\.ready), [true, false])
+        XCTAssertEqual(admin.map(\.addsKey), [false, true])
+        XCTAssertEqual(TeamMachines.engineRows(team, keys: [acme], manages: false).map(\.addsKey), [false, false])
+        XCTAssertEqual(TeamMachines.engineRows(team, keys: nil, manages: true).map(\.detail), [nil, nil], "not read yet")
+        XCTAssertEqual(TeamMachines.engineRows(team, keys: nil, manages: true).map(\.addsKey), [false, false])
+        XCTAssertEqual(TeamMachines.engineRows(team, keys: [key("Off", engines: ["claude"], enabled: false)], manages: true)
+            .map(\.ready), [false, false])
+
+        XCTAssertTrue(TeamMachines.needsKey([team], keys: [], manages: true))
+        XCTAssertTrue(TeamMachines.needsKey([team], keys: [key("Off", engines: ["claude"], enabled: false)], manages: true))
+        XCTAssertFalse(TeamMachines.needsKey([team], keys: [acme], manages: true))
+        XCTAssertFalse(TeamMachines.needsKey([team], keys: [], manages: false))
+        XCTAssertFalse(TeamMachines.needsKey([team], keys: nil, manages: true))
+        XCTAssertFalse(TeamMachines.needsKey([try machine(assigned: mine)], keys: [], manages: true))
+    }
+
+    func testWhoWakesSleepsSignsInAndSetsUpTheirOwn() throws {
+        func status(wake: Bool, sleep: Bool) throws -> ManagedRunnerStatus {
+            try decode(ManagedRunnerStatus.self, """
+            {"contractVersion":1,"enabled":true,"revision":3,"managementState":"READY","usable":true,
+             "actions":{"canEnsure":false,"canWake":\(wake),"canSleep":\(sleep),"canRetry":false,"canDelete":true}}
+            """)
+        }
+        let roles: [AccountRole?] = [nil, .viewer, .member, .admin, .owner]
+        let on = try status(wake: true, sleep: true), off = try status(wake: false, sleep: false)
+        XCTAssertEqual(roles.map { TeamMachines.wakes(on, role: $0) }, [false, false, true, true, true])
+        XCTAssertEqual(roles.map { TeamMachines.sleeps(on, role: $0) }, [false, false, false, true, true])
+        XCTAssertEqual(roles.map { TeamMachines.wakes(off, role: $0) || TeamMachines.sleeps(off, role: $0) },
+                       [false, false, false, false, false])
+        XCTAssertEqual(roles.map { TeamMachines.offersOwn(true, role: $0) }, [false, false, true, true, true])
+        XCTAssertFalse(TeamMachines.offersOwn(false, role: .owner))
+        XCTAssertFalse(TeamMachines.offersOwn(nil, role: .owner))
+        XCTAssertFalse(MachineAccess(teamRole: .owner, teamShared: true).signsIn)
+        XCTAssertTrue(MachineAccess(teamRole: .owner, teamShared: true).manages)
+        XCTAssertTrue(MachineAccess(teamRole: .member).signsIn)
+    }
+
+    func testOnlyAPrivateSessionOnTheTeamsMachineIsWarned() {
+        XCTAssertTrue(TeamMachines.warnsPrivate(teamShared: true, visibility: .onlyMe, role: .member))
+        XCTAssertFalse(TeamMachines.warnsPrivate(teamShared: true, visibility: .team, role: .member))
+        XCTAssertFalse(TeamMachines.warnsPrivate(teamShared: nil, visibility: .onlyMe, role: .member))
+        XCTAssertFalse(TeamMachines.warnsPrivate(teamShared: true, visibility: .onlyMe, role: .viewer))
+        XCTAssertFalse(TeamMachines.warnsPrivate(teamShared: true, visibility: .onlyMe, role: nil))
+    }
+
+    func testThePlacementAndDriveSayWhenItIsTheTeamsMachine() throws {
+        let preview = try decode(WorkspaceMachinePreview.self, #"{"machineId":"m","teamShared":true,"canEnsureOwnMachine":false}"#)
+        XCTAssertEqual(preview.teamShared, true)
+        XCTAssertEqual(preview.canEnsureOwnMachine, false)
+        XCTAssertNil(try decode(WorkspaceMachinePreview.self, #"{"machineId":"m"}"#).teamShared)
+        let drive = #"{"state":"READY","runner":"Team Cloud Machine","online":true,"runnerId":"R5","seed":null"#
+        XCTAssertEqual(try decode(DriveChatCloud.self, drive + #","teamShared":true,"canEnsureOwnMachine":true}"#).canEnsureOwnMachine, true)
+        XCTAssertNil(try decode(DriveChatCloud.self, drive + "}").teamShared)
+    }
+
+    func testASessionWaitingForATeamKeySaysWhichAndWhoCanAddIt() throws {
+        let error = "Team Cloud Machine uses only the team's keys, and Acme and has none for Kids has none for Codex."
+        XCTAssertEqual(NoTeamKey.of(error), .init(team: "Acme and has none for Kids", engine: "Codex"))
+        XCTAssertNil(NoTeamKey.of("Not signed in to Codex on this runner."))
+        XCTAssertNil(NoTeamKey.of("Team Cloud Machine uses only the team's keys, and  has none for ."))
+        XCTAssertNil(NoTeamKey.of(nil))
+        XCTAssertEqual(NoTeamKey.text(error, manages: true), error)
+        XCTAssertEqual(NoTeamKey.text(error, manages: false), error + " An admin can add one.")
+        XCTAssertEqual(NoTeamKey.text(nil, manages: true), "This session needs a team key for its engine before it can start.")
+        func session(_ hold: String) throws -> Session {
+            try decode(Session.self, #"{"id":"s","title":"t","status":"PENDING","phase":"QUEUED","waitingOn":"HOLD","holdReason":"\#(hold)"}"#)
+        }
+        XCTAssertTrue(NoTeamKey.holds(try session("NO_TEAM_KEY")))
+        XCTAssertFalse(NoTeamKey.holds(try session("ACCOUNT_PAUSED")))
+        XCTAssertFalse(NoTeamKey.holds(try session("SOMETHING_NEWER")))
+        XCTAssertNil(SessionRunStart.card(error: error, sourceState: nil, sourceRefusalCode: nil, sourceRefusalDetail: nil,
+                                          status: .pending), "its own card says it")
+    }
+
     func testTheAccountMenuNamesWhoseEachIs() throws {
         let rows = AccountMenuLogic.machines(
             runners: [try machine("R2", assigned: bobs), try machine("R1", assigned: mine)], managedRunnerID: nil,
@@ -204,7 +308,7 @@ final class TeamMachinesTests: XCTestCase {
     // MARK: members' own sign-ins
 
     func testWhoMayDoWhatOnAMachinesPages() {
-        let access = [nil, AccountRole.viewer, .member, .admin, .owner].map(MachineAccess.init(teamRole:))
+        let access = [nil, AccountRole.viewer, .member, .admin, .owner].map { MachineAccess(teamRole: $0) }
         XCTAssertEqual(access.map(\.inTeam), [false, true, true, true, true])
         XCTAssertEqual(access.map(\.manages), [true, false, false, true, true])
         XCTAssertEqual(access.map(\.signsIn), [true, false, true, true, true])

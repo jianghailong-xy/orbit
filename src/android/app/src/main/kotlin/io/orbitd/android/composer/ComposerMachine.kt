@@ -35,6 +35,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
 /**
@@ -99,6 +100,9 @@ internal object ComposerMachine {
         val reasons: Map<String, String>,
         val refusal: String? = null,
         val full: SlotUse? = null,
+        val runnerId: String? = null,
+        val teamShared: Boolean? = null,
+        val canEnsureOwnMachine: Boolean? = null,
     ) {
         companion object {
             fun of(body: JsonObject, refusal: String? = null): Preview {
@@ -117,6 +121,9 @@ internal object ComposerMachine {
                     }.toMap(),
                     refusal = refusal,
                     full = full,
+                    runnerId = body.text("runnerId"),
+                    teamShared = (body["teamShared"] as? JsonPrimitive)?.booleanOrNull,
+                    canEnsureOwnMachine = (body["canEnsureOwnMachine"] as? JsonPrimitive)?.booleanOrNull,
                 )
             }
         }

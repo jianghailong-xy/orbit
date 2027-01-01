@@ -212,9 +212,9 @@ export function managedBusyOf(error: unknown, nowMs: number, t: TranslateFn = en
 }
 
 /** POST /managed-runner/update-now. */
-export function managedUpdateNow(interruptTurns: boolean): Promise<ManagedRunnerStatus> {
+export function managedUpdateNow(interruptTurns: boolean, managedPath = '/managed-runner'): Promise<ManagedRunnerStatus> {
   const body: ManagedRunnerUpdateNowRequest = { interruptTurns };
-  return api<ManagedRunnerStatus>('/managed-runner/update-now', { method: 'POST', body });
+  return api<ManagedRunnerStatus>(`${managedPath}/update-now`, { method: 'POST', body });
 }
 
 export function managedUpdateNowBody(build: string, turns: number, t: TranslateFn = englishT): string {

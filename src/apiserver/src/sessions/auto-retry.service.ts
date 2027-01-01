@@ -557,7 +557,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         assignedRunner: {
           select: {
             planUsage: true, engines: true, status: true, ...RUNNER_BEATS, capabilities: true, accountPauses: true,
-            defaultRemoved: true, managedRunner: { select: { id: true } }, ...RUNNER_LOGINS,
+            defaultRemoved: true, ...RUNNER_LOGINS, managedRunner: { select: { id: true, teamShared: true } },
           },
         },
         // Which of the runner's Codex, Claude, Antigravity, Kimi or Cursor CLI accounts the run spends:

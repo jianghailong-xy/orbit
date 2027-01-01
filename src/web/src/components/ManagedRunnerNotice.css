@@ -74,3 +74,8 @@
   color: var(--text-2);
   font-size: 12.5px;
 }
+
+.team-machine-session-notice .managed-runner-notice-text > :is(a, button) {
+  display: inline-flex;
+  margin-top: 6px;
+}

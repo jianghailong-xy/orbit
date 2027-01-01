@@ -145,6 +145,10 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
     purpose: 'For a session with a recorded engine, drops without an error (`RETURN NULL`) its QUEUED to IN_FLIGHT claim and refuses a new inbox lease owner or generation with SQLSTATE `object_not_in_prerequisite_state` ("this API version does not read session engines"), unless the transaction declared `orbit.claim_reads_session_engine` = 1, so a server that derives the engine from the provider slug cannot run it.',
     removalCondition: 'No apiserver that claims sessions or writes inbox leases without declaring `orbit.claim_reads_session_engine` (that is, one that derives the engine from the provider slug instead of reading `session.engine`) still writes to this database.',
   },
+  managed_runner_team_shared_account_check: {
+    class: 'guard',
+    purpose: 'Refuses with SQLSTATE `check_violation` (constraint `managed_runner_team_shared_account_chk`) an insert or update on `managed_runner` that sets `team_shared = true` for an account whose `kind` is not `TEAM`, so a Team Cloud Machine can exist only on a team account.',
+  },
   managed_volume_pool_forward_only: {
     class: 'guard',
     purpose: 'Refuses with SQLSTATE `check_violation` (no message code) a change to a pooled volume\'s identity or, once set, to the claim, persistent volume, handle, mapping or runner it went to, and any state move other than PREPARING to READY or FAILED, READY to CLAIMED or FAILED, and CLAIMED to BOUND or FAILED.',

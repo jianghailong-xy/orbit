@@ -10,8 +10,8 @@ import Foundation
 public struct ProviderChoice: Equatable, Sendable, Identifiable {
     /// Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
     /// configuration there (`opencode`), PI's own runner-local configuration (`pi`), an account pool, one of the user's keys,
-    /// or Orbit's own models (`orbit`).
-    public enum Kind: Equatable, Sendable { case login, opencode, pi, pool, key, orbit }
+    /// Orbit's own models (`orbit`), or the Team Cloud Machine's built-in engine choice (`team`).
+    public enum Kind: Equatable, Sendable { case login, opencode, pi, pool, key, orbit, team }
 
     /// What a session on it stores as its provider: the engine's name for its own sign-in, `opencode`
     /// for OpenCode's own configuration, the pool's or the key's slug.
@@ -94,7 +94,7 @@ public struct ProviderChoice: Equatable, Sendable, Identifiable {
 
     /// The engine's own credential on the runner — its sign-in, or OpenCode's own configuration —
     /// rather than a pool or a key.
-    public var isOwn: Bool { kind == .login || kind == .opencode || kind == .pi }
+    public var isOwn: Bool { kind == .login || kind == .opencode || kind == .pi || kind == .team }
 }
 
 /// One of the runner's accounts of an engine, as a row under that engine in the picker (web
@@ -191,13 +191,14 @@ public struct ChoiceSources: Sendable {
     /// verdict. Blocked, its Anthropic-bound credentials can't run Claude Code there; nil (a runner that
     /// doesn't check), nothing is gated.
     public var region: RunnerRegionView?
+    public var teamShared: Bool
 
     public init(configured: [ConfiguredProvider], catalog: RunnerModelCatalog? = nil,
                 runtimeDefaults: [String: String]? = nil, engines: [RunnerEngineHealth]? = nil,
                 pools: [ProviderPool] = [], planUsage: PlanUsage? = nil, now: Date = Date(),
                 antigravity: RunnerAntigravityState? = nil, antigravityKeyAvailable: Bool? = nil,
                 dshState: DshRuntime.RunnerState? = nil, cursorState: CursorRuntime.RunnerState? = nil,
-                showsCursor: Bool = false, region: RunnerRegionView? = nil) {
+                showsCursor: Bool = false, region: RunnerRegionView? = nil, teamShared: Bool = false) {
         self.configured = configured
         self.catalog = catalog
         self.runtimeDefaults = runtimeDefaults
@@ -211,6 +212,7 @@ public struct ChoiceSources: Sendable {
         self.cursorState = cursorState
         self.showsCursor = showsCursor
         self.region = region
+        self.teamShared = teamShared
     }
 }
 
@@ -501,7 +503,13 @@ public enum SessionProviderChoices {
             : byokBlocker(health)
 
         var own: [ProviderChoice] = []
-        if ProviderEngines.isLoginProvider(engine)
+        if sources.teamShared {
+            // The server chooses the team's credential or waits for a matching key.
+            own.append(ProviderChoice(
+                slug: engine, label: "Automatic", kind: .team, brandKey: enginePreset[engine],
+                modelLabel: modelLabel(engine: engine, provider: engine, sources: sources),
+                unavailable: carried, fixEngine: carried == nil ? nil : engine))
+        } else if ProviderEngines.isLoginProvider(engine)
             && (engine != "antigravity" || keyAvailable || antigravity?.authSource == "google")
             && (engine != "grok" || health != nil) {
             let googleAccount = antigravity?.authSource == "google"
@@ -527,8 +535,8 @@ public enum SessionProviderChoices {
                 labelDetail: engine == "antigravity" ? (googleAccount ? "Google account" : "env key") : nil,
                 regionBlocked: region))
         }
-        if engine == "opencode" { own.append(openCodeOwnChoice(sources)) }
-        if engine == "pi" { own.append(piOwnChoice(sources)) }
+        if !sources.teamShared && engine == "opencode" { own.append(openCodeOwnChoice(sources)) }
+        if !sources.teamShared && engine == "pi" { own.append(piOwnChoice(sources)) }
 
         // Somebody a pool's owner added runs on the pool's ChatGPT accounts first and on its keys when
         // none can (pool-credential-select.ts, 2026-10-03), so what the pool holds is what they can run
@@ -670,6 +678,8 @@ public enum SessionProviderChoices {
     public static func current(engine: String, provider: String, in providers: [ProviderChoice],
                                sources: ChoiceSources) -> ProviderChoice {
         if let found = providers.first(where: { $0.slug == provider }) { return found }
+        if sources.teamShared && provider == engine,
+           let automatic = Self.providers(for: engine, sources: sources).first { return automatic }
         let label = modelLabel(engine: engine, provider: provider, sources: sources)
         if provider == "opencode" { return openCodeOwnChoice(sources) }
         if provider == "pi" { return piOwnChoice(sources) }
@@ -918,7 +928,7 @@ public enum SessionProviderChoices {
         case .login: return automatic ? "Automatic" : accountLabel ?? row.label
         case .opencode: return "Own sign-in"
         case .pi: return "Own config"
-        case .pool, .key, .orbit: return row.label
+        case .pool, .key, .orbit, .team: return row.label
         }
     }
 

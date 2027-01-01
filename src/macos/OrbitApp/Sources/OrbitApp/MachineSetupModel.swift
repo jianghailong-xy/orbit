@@ -23,6 +23,14 @@ final class MachineSetupModel {
     var existingFolder = false
     /// What the picker would pick, as it last said: the workspace's name follows its folder until edited.
     var repository: PickedFolder?
+    /// An iPhone's welcome (docs/mocks/iphone-welcome-redesign): the model step was skipped, and the first task typed
+    /// before there is a workspace to hold it. The new workspace's draft gets the words, and sends them if it may.
+    var skippedModel = false
+    /// The account has a model of its own; nil until read.
+    var hasModel: Bool?
+    var onFirstTask: Bool { hasModel == true || skippedModel }
+    var firstTask = ""
+    var sendsFirstTask = false
     /// Create workspace is out: the fields and the button wait.
     private(set) var creating = false
     /// Why the last Create workspace was refused, said on the card until the next try.

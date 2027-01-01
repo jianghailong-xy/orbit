@@ -86,6 +86,7 @@ import {
 } from '../providers/plan-usage-accounts';
 import { ACCOUNT_CHOICE, ACCOUNT_PINNED, type AccountRunner } from '../providers/account';
 import { loginsFor, machineLoginClaimFields, noLoginHere, RUNNER_LOGINS } from '../providers/runner-logins';
+import { teamCloudCredentialForEngine } from '../providers/team-cloud-key';
 import { runnerAccountPausedUntil } from '../common/account-pause';
 import {
   choosePoolMember,
@@ -431,7 +432,23 @@ export class QueueService {
         if (builtin === AgentProvider.CLAUDE) credential = { kind: 'login', engine: AgentProvider.CLAUDE };
       }
       // Why it has no sign-in to run on there: its requester is not signed in (runner-logins.ts).
-      const noLogin = await this.loginHold(session, engine, runner, now);
+      // On the Team Cloud Machine, a built-in engine session starts by itself once the team has an enabled key or pool for it.
+      let noLogin = await this.loginHold(session, engine, runner, now);
+      if (noLogin && session.assignedRunner?.managedRunner?.teamShared && engine && isBuiltinProvider(slug, session.providerBuiltin)) {
+        const teamCred = await teamCloudCredentialForEngine(this.prisma, session.ownerId, engine, session.model, spenderOf(session), now);
+        if (teamCred) {
+          noLogin = null;
+          credential = teamCred.kind === 'key'
+            ? { kind: 'key', presetSlug: teamCred.row.presetSlug ?? null, baseUrl: teamCred.row.baseUrl }
+            : { kind: 'pool', engine: teamCred.engine };
+          if (teamCred.kind === 'pool') {
+            const person = spenderOf(session);
+            const key = `${session.ownerId}:${person}:${teamCred.slug}`;
+            if (!poolPauses.has(key)) poolPauses.set(key, await this.accountPoolPausedUntil(session.ownerId, teamCred.slug, now, this.prisma, person));
+            until = poolPauses.get(key) ?? null;
+          }
+        }
+      }
       // Only Claude Code (⑥), only on a credential that talks to Anthropic (①), only on a runner that checks (⑤).
       const regionHeld = runner && engine === AgentProvider.CLAUDE && credential && credentialIsAnthropicBound(credential)
         ? claudeRegionHold(runner, session, now)
@@ -1267,15 +1284,45 @@ export class QueueService {
     // of the owner's account pools, which dispatches as the member chosen for this claim — or, for a Codex
     // pool of their own, through the pool gateway on the ChatGPT login it holds — or a shared pool the
     // owner is in, which dispatches through the pool gateway; each on a token minted for this claim.
-    const declaredIsBuiltin = isBuiltinProvider(declared, session.providerBuiltin);
+    let declaredSlug = declared;
+    let declaredIsBuiltin = isBuiltinProvider(declared, session.providerBuiltin);
+    let effectiveProviderBuiltin = session.providerBuiltin;
     // The key the slug names, or a retired name of one; and for a legacy built-in dsh session whose
     // workspace holds no key of its own, the owner's default DeepSeek key (docs/provider-engine-contract.md
     // §4.1) — a built-in credential is otherwise no key.
-    const configuredRow = await dispatchKeyRow(
+    let configuredRow = await dispatchKeyRow(
       this.prisma,
       { ownerId: session.ownerId, provider: declared, providerBuiltin: session.providerBuiltin },
       workspaceEnv,
     );
+    // On the Team Cloud Machine, a built-in session that has nothing else to run on (noLoginHere refuses it)
+    // resolves onto the team's key or pool for its engine once one is added, and persists that provider on the row.
+    // Sessions that already carry their own credential (workspace/session env key, OpenCode free model, or an
+    // explicit `orbit-<key>/<model>` OpenCode model) stay on what they asked for.
+    const runEnv = engineBaseEnv(workspaceEnv, session.env);
+    let boundTeamSlug: string | null = null;
+    if (
+      session.assignedRunner?.managedRunner?.teamShared &&
+      declaredIsBuiltin &&
+      !configuredRow &&
+      noLoginHere(engine, runner, { env: runEnv, model: session.model })
+    ) {
+      const teamCred = await teamCloudCredentialForEngine(
+        this.prisma, session.ownerId, engine, session.model, spenderOf(session),
+      );
+      if (teamCred?.kind === 'key') {
+        configuredRow = teamCred.row;
+        declaredSlug = teamCred.slug;
+        declaredIsBuiltin = false;
+        effectiveProviderBuiltin = false;
+        boundTeamSlug = teamCred.slug;
+      } else if (teamCred?.kind === 'pool') {
+        declaredSlug = teamCred.slug;
+        declaredIsBuiltin = false;
+        effectiveProviderBuiltin = false;
+        boundTeamSlug = teamCred.slug;
+      }
+    }
     // Claude Code on an OpenAI key runs on a token minted for this claim, never the key (key-gateway.ts).
     const keyRow = await withKeyGatewayToken(this.prisma, session, engine, configuredRow);
     const poolModelContext = {
@@ -1285,22 +1332,25 @@ export class QueueService {
     const customRow = declaredIsBuiltin
       ? keyRow
       : (keyRow ??
-        (await this.resolveLoginPool(this.prisma, session, declared!, true, engine, poolModelContext)) ??
-        (await this.resolvePoolMember(this.prisma, session, declared!, true)) ??
-        (await this.resolveSharedPool(this.prisma, session, declared!, true, poolModelContext)));
+        (await this.resolveLoginPool(this.prisma, session, declaredSlug!, true, engine, poolModelContext)) ??
+        (await this.resolvePoolMember(this.prisma, session, declaredSlug!, true)) ??
+        (await this.resolveSharedPool(this.prisma, session, declaredSlug!, true, poolModelContext)));
+    if (boundTeamSlug && customRow) {
+      await this.bindTeamCloudProvider(session.id, declared, boundTeamSlug);
+    }
     // A Claude pool of the owner's own that none of its members can run still dispatches, on the Claude
     // default: the line resolvePoolMember just owed the transcript says so. Any other slug nothing holds
     // is refused by resolveProviderExec. A Codex pool always resolves to its gateway above, never to the
     // runner's own login.
     const poolFallback = !declaredIsBuiltin && !customRow
-      && (await accountPoolRuntime(this.prisma, session.ownerId, declared!)) === AgentProvider.CLAUDE;
+      && (await accountPoolRuntime(this.prisma, session.ownerId, declaredSlug!)) === AgentProvider.CLAUDE;
     // An OpenCode model may name one of the owner's configured keys, which the exec writes in.
-    const openCodeKeys = declared === AgentProvider.OPENCODE ? await openCodeKeyRows(this.prisma, session.ownerId) : undefined;
+    const openCodeKeys = declaredSlug === AgentProvider.OPENCODE ? await openCodeKeyRows(this.prisma, session.ownerId) : undefined;
     const resolveExec = (sessionModel: string | null) =>
       resolveProviderExec({
         engine,
-        declaredProvider: poolFallback ? AgentProvider.CLAUDE : declared,
-        declaredProviderBuiltin: poolFallback || session.providerBuiltin,
+        declaredProvider: poolFallback ? AgentProvider.CLAUDE : declaredSlug,
+        declaredProviderBuiltin: poolFallback || effectiveProviderBuiltin,
         customRow,
         openCodeKeys,
         sessionModel,
@@ -1624,6 +1674,17 @@ export class QueueService {
       // No `naming`: a session is titled only on the server's DeepSeek key (SessionsService.beautifySessionLater),
       // never by the engine running it on the session's own provider.
     };
+  }
+
+  /**
+   * Persist the team key or pool slug that a built-in Team Cloud Machine session resolved onto at claim, so later
+   * turns, reloads and reads see the team credential it runs on. One-row CAS predicated on still being built-in.
+   */
+  private async bindTeamCloudProvider(sessionId: string, previousProvider: string | null, slug: string): Promise<void> {
+    await this.prisma.session.updateMany({
+      where: { id: sessionId, ...(previousProvider !== null ? { provider: previousProvider } : {}), providerBuiltin: true },
+      data: { provider: slug, providerBuiltin: false },
+    });
   }
 
   /** Manual pauses wait at dispatch, before a credential or runner default can be consumed. `personId` is the one

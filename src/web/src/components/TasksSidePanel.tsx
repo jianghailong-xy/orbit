@@ -358,6 +358,8 @@ export interface Runner {
   sharedNotice?: string | null;
   /** The member a team's Cloud Machine is assigned to, null while it is nobody's. Absent on every other runner. */
   assignedTo?: TeamPerson | null;
+  teamShared?: boolean;
+  canEnsureOwnMachine?: boolean;
   /** The sign-ins members have on a team's runner, for its owners and admins alone. */
   memberLogins?: RunnerMemberLogin[];
 }
@@ -669,8 +671,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     return m;
   }, [runners.data, managedRunnerId, t]);
 
-  // The account menu's Machines row: every machine, Orbit Cloud first, and how many of them are online.
-  const machineList = managedFirst(runners.data ?? [], managedRunnerId);
+  const allMachines = runners.data ?? [];
+  const sharedMachineId = allMachines.find((runner) => runner.teamShared)?.id ?? null;
+  const machineList = managedFirst(managedFirst(allMachines, sharedMachineId), managedRunnerId);
   const onlineMachines = machineList.filter((runner) => runner.online).length;
 
   // The "Workspaces" list is the user's workspace definitions (model + tools).
@@ -1356,13 +1359,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     </span>
                   ),
                   children: [
-                    ...machineList.map((runner, index) => {
+                    ...machineList.map((runner) => {
                       // The managed runner's own state stands for Online/Offline; Ready says no more than its green dot.
                       const managedRow = managedRowOf(accountManaged, runner.id, t);
                       const ready = managedRow ? managedRow.tone === 'ready' : runner.online;
-                      // Orbit Cloud, pinned first with its blue cloud icon, no divider before your own machines.
-                      const cloud = index === 0 && !!managedRunnerId && routeId(runner.id) === routeId(managedRunnerId);
-                      const holder = machineHolder(runner);
+                      const cloud = runner.teamShared || (!!managedRunnerId && routeId(runner.id) === routeId(managedRunnerId));
+                      const holder = machineHolder(runner, t);
                       return {
                         key: `machine-${runner.id}`,
                         textValue: machineName(runner, managedRunnerId, t),
@@ -1373,17 +1375,17 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                           />
                         ),
                         label: (
-                          <span className="tp-account-appearance-label">
+                          <span className="tp-account-appearance-label tp-account-machine-label">
                             {cloud ? (
                               <span className="tp-account-machine-cloud">
                                 <CloudOutlined aria-hidden />
-                                {machineName(runner, managedRunnerId, t)}
+                                <span>{machineName(runner, managedRunnerId, t)}</span>
                               </span>
                             ) : (
                               // Every other machine by the OS it reported (docs/mocks/machine-menu-icons, A).
                               <span className="tp-account-machine-os">
                                 <MachineOsIcon runner={runner} />
-                                {machineName(runner, managedRunnerId, t)}
+                                <span>{machineName(runner, managedRunnerId, t)}</span>
                               </span>
                             )}
                             {(!ready || holder) && (

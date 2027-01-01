@@ -72,8 +72,21 @@ import {
 import type { ManagedRunnerVolumeSwitchDto } from './dto';
 import { RUNNER_BEATS, runnerLastBeatAt } from '../runners/runner-presence';
 import { recordForTeam } from '../accounts/team-audit';
+import { roleIn } from '../auth/work-decisions';
 import { hiddenWork, viewerOf } from '../auth/work-visibility';
-import { noMachineReason, takeSeat, type TeamFirstMachine, teamMachineName, teamsWithoutMachine, theirMachine } from './team-machines';
+import {
+  TEAM_CLOUD_MACHINE_NAME,
+  assertCanOperateTeamMachine,
+  noMachineReason,
+  seatMachineName,
+  takeSeat,
+  takeTeamMachine,
+  type TeamFirstMachine,
+  teamMachineActionPermissions,
+  teamPlanStarted,
+  teamsWithoutMachine,
+  theirMachine,
+} from './team-machines';
 
 export const MANAGED_RUNNER_NOT_FOUND = 'MANAGED_RUNNER_NOT_FOUND';
 
@@ -138,9 +151,14 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     if (this.runtime?.available) await this.runtime.worker.stop();
   }
 
-  /** The caller's mapping as stored, with its derived usability and allowed actions. Writes nothing. */
-  async status(ownerId: string, actorId = ownerId): Promise<ManagedRunnerStatus> {
-    const mapping = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, actorId) });
+  /** The caller's own mapping (or the team's shared Team Cloud Machine when `runnerId` is given), with derived usability and allowed actions. Writes nothing. */
+  async status(ownerId: string, actorId = ownerId, runnerId?: string): Promise<ManagedRunnerStatus> {
+    const mapping = runnerId
+      ? await this.prisma.managedRunner.findFirst({ where: { ownerId, runnerId, teamShared: true } })
+      : await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, actorId) });
+    if (runnerId && !mapping) {
+      throw new NotFoundException({ code: MANAGED_RUNNER_NOT_FOUND, message: 'No Team Cloud Machine has this runner id.' });
+    }
     const runner = mapping
       ? await this.prisma.runner.findUnique({
           where: { id: mapping.runnerId },
@@ -199,6 +217,14 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     const ahead = !latest && !status.update && !ownerDisabled && !ownerUnstarted && mapping?.managementState === 'READY' ? this.betaBesideStable(runner?.version) : undefined;
     const held = ahead ? await heldBetaVersion(this.prisma, ownerId, ahead) : undefined;
     if (held) status.betaHeld = { latest: held };
+    if (runnerId && mapping && ownerId !== actorId) {
+      const role = await roleIn(this.prisma, ownerId, actorId);
+      const perms = teamMachineActionPermissions(role);
+      status.actions.canWake &&= perms.canWake;
+      status.actions.canSleep &&= perms.canManage;
+      status.actions.canRetry &&= perms.canManage;
+      status.actions.canDelete &&= perms.canManage;
+    }
     return status;
   }
 
@@ -278,16 +304,16 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     const runtime = this.runtime;
     if (!this.gate.enabled || !runtime?.available) return;
     try {
-      if (await this.giveFirstMachine(accountId, ownerId, `team-made:${randomUUID()}`, runtime)) runtime.worker.kick();
+      if (await this.giveTeamMachine(accountId, ownerId, `team-made:${randomUUID()}`, runtime)) runtime.worker.kick();
     } catch (error) {
       this.log.warn(`managed runner intent not recorded for new team ${accountId}; the next pass tries again: ${(error as Error).message}`);
     }
   }
 
   /**
-   * The pass over the teams, after the signed-in one: every team that never had a Cloud Machine gets its first, assigned to
-   * an owner (team-machines.ts `teamsWithoutMachine`), those made before this was so included. A team with no seat for one,
-   * as while its plan has not started, is asked about again on the next pass. Answers how many it made.
+   * The pass over the teams, after the signed-in one: every team that never had a Team Cloud Machine gets one
+   * (team-machines.ts `teamsWithoutMachine`), those made before this was so and those that already have seat machines
+   * included. A team whose plan has not started is asked about again on the next pass. Answers how many it made.
    */
   async provisionTeams(): Promise<number> {
     const runtime = this.runtime;
@@ -298,7 +324,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
         const teams = await teamsWithoutMachine(this.prisma, after, SIGNED_IN_PAGE);
         for (const { accountId, ownerId } of teams) {
           try {
-            if (await this.giveFirstMachine(accountId, ownerId, `team:${randomUUID()}`, runtime)) created += 1;
+            if (await this.giveTeamMachine(accountId, ownerId, `team:${randomUUID()}`, runtime)) created += 1;
           } catch (error) {
             if (error instanceof ServiceUnavailableException) return created;
             this.log.warn(`managed runner intent not recorded for team ${accountId}; the next pass tries again: ${(error as Error).message}`);
@@ -312,11 +338,11 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     }
   }
 
-  /** Whether a team's first machine was recorded, or false when it is not to have one now. */
-  private async giveFirstMachine(accountId: string, ownerId: string, key: string, runtime: AvailableRuntime): Promise<boolean> {
-    if (!(await this.eligibility.eligible(accountId)) || await noMachineReason(this.prisma, accountId, ownerId)) return false;
-    await this.createMapping(accountId, key, runtime, ownerId);
-    return true;
+  /** Whether a team's shared Team Cloud Machine was recorded, or false when it already has one or is not to have one now. */
+  private async giveTeamMachine(accountId: string, ownerId: string, key: string, runtime: AvailableRuntime): Promise<boolean> {
+    if (!(await this.eligibility.eligible(accountId)) || !(await teamPlanStarted(this.prisma, accountId))) return false;
+    const { created } = await this.createTeamMachine(accountId, key, runtime, ownerId);
+    return created;
   }
 
   /**
@@ -346,28 +372,31 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * again from REQUESTED with the same mapping, runner, workspace and PVC. Conflicts that need an
    * operator are not retryable, and nothing here can authorize a new instance past the stop gate.
    */
-  async retry(ownerId: string, idempotencyKey: string, revision: number | undefined, actorId = ownerId): Promise<ManagedRunnerStatus> {
+  async retry(ownerId: string, idempotencyKey: string, revision: number | undefined, actorId = ownerId, runnerId?: string): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
     await this.refuseUnstartedTeamPlan(ownerId);
+    const mapping = runnerId
+      ? await this.owned(ownerId, actorId, runnerId, 'manage')
+      : undefined;
     if (revision === undefined) {
       throw new BadRequestException({ code: 'MANAGED_RUNNER_REVISION_REQUIRED', message: 'A retry names the revision it was read at.' });
     }
-    const mapping = await this.owned(ownerId, actorId);
+    const target = mapping ?? await this.owned(ownerId, actorId);
     // The same request again, already applied: answered as it was.
-    if (mapping.lastRequestKey === idempotencyKey) return this.status(ownerId, actorId);
-    if (mapping.revision !== revision) throw this.revisionConflict(mapping);
-    const retryable = (mapping.lastError as { retryable?: unknown } | null)?.retryable === true;
-    if (mapping.managementState !== 'FAILED' || !retryable) {
+    if (target.lastRequestKey === idempotencyKey) return this.status(ownerId, actorId, runnerId);
+    if (target.revision !== revision) throw this.revisionConflict(target);
+    const retryable = (target.lastError as { retryable?: unknown } | null)?.retryable === true;
+    if (target.managementState !== 'FAILED' || !retryable) {
       throw new ConflictException({
         code: MANAGED_RUNNER_TRANSITION_REFUSED,
-        message: mapping.managementState === 'FAILED'
+        message: target.managementState === 'FAILED'
           ? 'This failure needs an operator; retrying cannot resolve it.'
-          : `A ${mapping.managementState} managed runner is not retried.`,
+          : `A ${target.managementState} managed runner is not retried.`,
       });
     }
     const { count } = await this.prisma.managedRunner.updateMany({
-      where: { id: mapping.id, ownerId, revision, managementState: 'FAILED' },
+      where: { id: target.id, ownerId, revision, managementState: 'FAILED' },
       data: {
         managementState: 'REQUESTED',
         stateEnteredAt: new Date(),
@@ -380,9 +409,9 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
         revision: { increment: 1 },
       },
     });
-    if (count === 0) throw this.revisionConflict(await this.owned(ownerId, actorId));
+    if (count === 0) throw this.revisionConflict(await this.owned(ownerId, actorId, runnerId, 'manage'));
     runtime.worker.kick();
-    return this.status(ownerId, actorId);
+    return this.status(ownerId, actorId, runnerId);
   }
 
   /**
@@ -391,12 +420,12 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * finishes, and the runner starts again after it); anything else on its way up is left as it is. A
    * FAILED runner is retried, not woken, and a fenced one waits for its proof.
    */
-  async wake(ownerId: string, idempotencyKey: string, actorId = ownerId): Promise<ManagedRunnerStatus> {
+  async wake(ownerId: string, idempotencyKey: string, actorId = ownerId, runnerId?: string): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
     await this.refuseUnstartedTeamPlan(ownerId);
-    const mapping = await this.owned(ownerId, actorId);
-    if (mapping.lastRequestKey === idempotencyKey) return this.status(ownerId, actorId);
+    const mapping = await this.owned(ownerId, actorId, runnerId, 'wake');
+    if (mapping.lastRequestKey === idempotencyKey) return this.status(ownerId, actorId, runnerId);
     if (!['REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'READY', 'DRAINING', 'SLEEPING'].includes(mapping.managementState)) {
       throw new ConflictException({
         code: MANAGED_RUNNER_TRANSITION_REFUSED,
@@ -408,7 +437,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     await recordManagedDemand(this.prisma, mapping.runnerId, new Date());
     await this.prisma.managedRunner.updateMany({ where: { id: mapping.id, ownerId }, data: { lastRequestKey: idempotencyKey } });
     runtime.worker.kick();
-    return this.status(ownerId, actorId);
+    return this.status(ownerId, actorId, runnerId);
   }
 
   /**
@@ -418,24 +447,27 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * manager drains the runner once its instance reports nothing in flight in a report sent after the
    * request, and demand that comes first keeps it running.
    */
-  async sleep(ownerId: string, idempotencyKey: string, revision: number | undefined, actorId = ownerId): Promise<ManagedRunnerStatus> {
+  async sleep(ownerId: string, idempotencyKey: string, revision: number | undefined, actorId = ownerId, runnerId?: string): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
     await this.refuseUnstartedTeamPlan(ownerId);
+    const mapping = runnerId
+      ? await this.owned(ownerId, actorId, runnerId, 'manage')
+      : undefined;
     if (revision === undefined) {
       throw new BadRequestException({ code: 'MANAGED_RUNNER_REVISION_REQUIRED', message: 'A sleep names the revision it was read at.' });
     }
-    const mapping = await this.owned(ownerId, actorId);
-    if (mapping.lastRequestKey === idempotencyKey) return this.status(ownerId, actorId);
-    if (mapping.revision !== revision) throw this.revisionConflict(mapping);
-    if (mapping.managementState !== 'READY' || mapping.desiredState !== 'RUNNING') {
-      throw new ConflictException({ code: MANAGED_RUNNER_TRANSITION_REFUSED, message: `A ${mapping.managementState} managed runner is not put to sleep.` });
+    const target = mapping ?? await this.owned(ownerId, actorId);
+    if (target.lastRequestKey === idempotencyKey) return this.status(ownerId, actorId, runnerId);
+    if (target.revision !== revision) throw this.revisionConflict(target);
+    if (target.managementState !== 'READY' || target.desiredState !== 'RUNNING') {
+      throw new ConflictException({ code: MANAGED_RUNNER_TRANSITION_REFUSED, message: `A ${target.managementState} managed runner is not put to sleep.` });
     }
-    const runner = await this.prisma.runner.findUnique({ where: { id: mapping.runnerId }, select: { capabilities: true } });
+    const runner = await this.prisma.runner.findUnique({ where: { id: target.runnerId }, select: { capabilities: true } });
     if (!runner?.capabilities.includes(MANAGED_RUNNER_SLEEP_CAPABILITY)) {
       throw new ConflictException({ code: MANAGED_RUNNER_TRANSITION_REFUSED, message: 'This managed runner cannot be put to sleep: its runner does not report what it is doing.' });
     }
-    const work = await managedRunnerWork(this.prisma, mapping.runnerId);
+    const work = await managedRunnerWork(this.prisma, target.runnerId);
     if (work.length > 0) {
       throw new ConflictException({
         code: MANAGED_RUNNER_BUSY,
@@ -444,13 +476,13 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       });
     }
     const { count } = await this.prisma.managedRunner.updateMany({
-      where: { id: mapping.id, ownerId, revision, managementState: 'READY', desiredState: 'RUNNING' },
+      where: { id: target.id, ownerId, revision, managementState: 'READY', desiredState: 'RUNNING' },
       // When it was asked, on the clock the manager judges reports by: only a report sent after it lets it drain.
       data: { desiredState: 'SLEEPING', sleepRequestedAt: runtime.manager.now(), lastRequestKey: idempotencyKey, revision: { increment: 1 } },
     });
-    if (count === 0) throw this.revisionConflict(await this.owned(ownerId, actorId));
+    if (count === 0) throw this.revisionConflict(await this.owned(ownerId, actorId, runnerId, 'manage'));
     runtime.worker.kick();
-    return this.status(ownerId, actorId);
+    return this.status(ownerId, actorId, runnerId);
   }
 
   /**
@@ -479,20 +511,20 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * request was recorded since the read (`updateRequestedAt` unchanged). A press that loses to a concurrent one is
    * answered with the status as it stands, as any press while one is in progress is.
    */
-  async updateNow(ownerId: string, interruptTurns = false, actorId = ownerId): Promise<ManagedRunnerStatus> {
+  async updateNow(ownerId: string, interruptTurns = false, actorId = ownerId, runnerId?: string): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
     await this.refuseUnstartedTeamPlan(ownerId);
-    const mapping = await this.owned(ownerId, actorId);
+    const mapping = await this.owned(ownerId, actorId, runnerId, 'manage');
     if (ownerUpdatePending(mapping)) {
-      const status = await this.status(ownerId, actorId);
+      const status = await this.status(ownerId, actorId, runnerId);
       if (!status.betaHeld) return status;
       throw new ConflictException({ code: MANAGED_RUNNER_CURRENT, message: 'This managed runner already runs the current version.' });
     }
     if (mapping.managementState !== 'READY' || mapping.desiredState !== 'RUNNING') {
       throw new ConflictException({ code: MANAGED_RUNNER_TRANSITION_REFUSED, message: `A ${mapping.managementState} managed runner is not updated.` });
     }
-    const { update } = await this.status(ownerId, actorId);
+    const { update } = await this.status(ownerId, actorId, runnerId);
     if (!update) {
       throw new ConflictException({ code: MANAGED_RUNNER_CURRENT, message: 'This managed runner already runs the current version.' });
     }
@@ -556,8 +588,8 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       loggedRetry(this.log, 'managedRunners.updateNow'),
     );
     if (!accepted) {
-      const now = await this.owned(ownerId, actorId);
-      if (ownerUpdatePending(now)) return this.status(ownerId, actorId);
+      const now = await this.owned(ownerId, actorId, runnerId, 'manage');
+      if (ownerUpdatePending(now)) return this.status(ownerId, actorId, runnerId);
       throw this.revisionConflict(now);
     }
     this.log.log(
@@ -567,7 +599,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
             : `interrupting ${payload.sessionIds.length} turn(s) and ${payload.backgroundJobs} background job(s), it is stopped and made again from the current image`),
     );
     runtime.worker.kick();
-    return this.status(ownerId, actorId);
+    return this.status(ownerId, actorId, runnerId);
   }
 
   /**
@@ -647,11 +679,11 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   }
 
   /** Delete: authenticated and enabled, but performed by a later version of the manager. */
-  async refuseUnsupported(ownerId: string, action: 'delete', actorId = ownerId): Promise<never> {
+  async refuseUnsupported(ownerId: string, action: 'delete', actorId = ownerId, runnerId?: string): Promise<never> {
     this.operable();
     await this.refuseDisabledOwner(ownerId);
     await this.refuseUnstartedTeamPlan(ownerId);
-    await this.owned(ownerId, actorId);
+    await this.owned(ownerId, actorId, runnerId, 'manage');
     throw new ConflictException({
       code: MANAGED_RUNNER_TRANSITION_REFUSED,
       message: `This Orbit server cannot ${action} a managed runner yet; nothing was changed.`,
@@ -685,8 +717,14 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     }
   }
 
-  /** The caller's own mapping; another account's, or another member's, is as absent as none. */
-  private async owned(ownerId: string, actorId: string): Promise<ManagedRunner> {
+  /** The caller's own mapping (or the Team Cloud Machine when `runnerId` is given, checked against team roles); seat machines and other accounts answer 404. */
+  private async owned(ownerId: string, actorId: string, runnerId?: string, action: 'wake' | 'manage' = 'manage'): Promise<ManagedRunner> {
+    if (runnerId) {
+      const mapping = await this.prisma.managedRunner.findFirst({ where: { ownerId, runnerId, teamShared: true } });
+      if (!mapping) throw new NotFoundException({ code: MANAGED_RUNNER_NOT_FOUND, message: 'No Team Cloud Machine has this runner id.' });
+      await assertCanOperateTeamMachine(this.prisma, ownerId, actorId, action);
+      return mapping;
+    }
     const mapping = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, actorId) });
     if (!mapping) throw new NotFoundException({ code: MANAGED_RUNNER_NOT_FOUND, message: 'You have no managed runner.' });
     return mapping;
@@ -734,7 +772,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
             data: {
               ownerId,
               name: MANAGED_RUNNER_NAME,
-              ...(seat ? { displayName: teamMachineName(seat.seat) } : {}),
+              ...(seat ? { displayName: seatMachineName(seat.seat, seat.memberName) } : {}),
               tokenHash: sha256(generateToken(32)),
               status: 'OFFLINE',
               // The profile's seed, at most what the runner's memory allows (managed-runner-concurrency.ts): a new
@@ -766,6 +804,69 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const winner = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, actorId) });
         if (winner) return winner;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Creates a team's one shared Team Cloud Machine (`teamShared = true`, `seat = 0`, `assignedToId = null`) under the
+   * team lock. Concurrent callers (such as `teamMade` racing `provisionTeams`) wait on the lock or lose P2002 and read
+   * the winner with `created: false`.
+   */
+  private async createTeamMachine(
+    accountId: string, idempotencyKey: string, runtime: AvailableRuntime, actorId: string,
+  ): Promise<{ mapping: ManagedRunner | null; created: boolean }> {
+    const { profile } = runtime;
+    const placed = await placeNewMapping(this.prisma, runtime);
+    if (!placed) {
+      this.log.error('managed runners: every Docker channel host is draining; no new runner can be placed');
+      throw new ServiceUnavailableException(managedRunnerUnavailableReason());
+    }
+    const { backend } = placed;
+    try {
+      return await withTransactionRetry(
+        this.prisma,
+        async (tx) => {
+          const claim = await takeTeamMachine(tx, accountId, actorId);
+          if (claim.existing) return { mapping: claim.existing, created: false };
+          if (!claim.allowed) return { mapping: null, created: false };
+          const runner = await tx.runner.create({
+            data: {
+              ownerId: accountId,
+              name: MANAGED_RUNNER_NAME,
+              displayName: TEAM_CLOUD_MACHINE_NAME,
+              tokenHash: sha256(generateToken(32)),
+              status: 'OFFLINE',
+              maxConcurrent: clampManagedConcurrency(profile.runner.maxConcurrent, managedConcurrencyCeiling(runtime, null)),
+              minFreeDiskMb: null,
+            },
+          });
+          await recordForTeam(tx, accountId, actorId, 'team.runner_registered', { runnerId: runner.id, name: TEAM_CLOUD_MACHINE_NAME });
+          const mapping = await tx.managedRunner.create({
+            data: {
+              ownerId: accountId,
+              seat: 0,
+              teamShared: true,
+              customName: false,
+              assignedToId: null,
+              runnerId: runner.id,
+              backend: backend.name,
+              clusterKey: backend.location.clusterKey,
+              namespace: backend.location.namespace,
+              pvcName: backend.names(runner.id).volume,
+              resourceProfileId: profile.resourceProfileId,
+              lastRequestKey: idempotencyKey,
+            },
+          });
+          return { mapping, created: true };
+        },
+        loggedRetry(this.log, 'managedRunners.createTeamMachine'),
+      );
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const winner = await this.prisma.managedRunner.findFirst({ where: { ownerId: accountId, teamShared: true } });
+        if (winner) return { mapping: winner, created: false };
       }
       throw error;
     }

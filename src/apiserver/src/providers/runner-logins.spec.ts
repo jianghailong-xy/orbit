@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AgentProvider, t as englishT } from '@orbit/shared';
-import { isHoldNotice } from '../queue/hold-notice';
-import { NO_LOGIN_HERE_ERROR_LIKE, noLoginRefusal, onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials } from './runner-logins';
+import { AgentProvider, NO_TEAM_KEY, noTeamKeyText, t as englishT } from '@orbit/shared';
+import { isHoldNotice, isNoTeamKeyNotice } from '../queue/hold-notice';
+import {
+  isTheirLogin, loginsFor, machineLoginClaimFields, NO_LOGIN_HERE_ERROR_LIKE, NO_TEAM_KEY_ERROR_LIKE, noLoginHere,
+  noLoginRefusal, onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials,
+} from './runner-logins';
 
 /** A runner whose logins are not all the requester's, as `loginsFor` reads it for a member of its team. */
 const TEAMS = { noLoginFor: { claude: 'Not signed in' } };
@@ -91,4 +94,44 @@ test('the sentence a session waits with for a sign-in is still matched where it 
     });
   }
   assert.equal(isHoldNotice('Not signed in to Claude Code'), false);
+});
+
+test('Team Cloud Machine ignores every member login even when present and produces the coded NO_TEAM_KEY wait sentence', () => {
+  const runner = {
+    ownerId: 'team-1',
+    owner: { name: 'Acme' },
+    managedRunner: { teamShared: true },
+    engines: [
+      {
+        engine: 'codex',
+        installed: true,
+        auth: 'yes',
+        accounts: [
+          { id: 'default', home: '/root/.codex', auth: 'yes' },
+          { id: 'slot-alice', home: '/srv/.orbit/codex/slot-alice', auth: 'yes' },
+        ],
+      },
+      { engine: 'opencode', installed: true, auth: 'yes' },
+    ],
+    defaultRemoved: [],
+    logins: [{ engine: 'codex', slot: 'slot-alice', userId: 'alice' }],
+  };
+  assert.equal(isTheirLogin(runner, 'alice', 'codex', 'slot-alice'), false);
+  const view = loginsFor(runner, { ownerId: 'team-1', requestedById: 'alice' });
+  const codex = view.engines?.find((e) => e.engine === 'codex');
+  assert.equal(codex?.auth, 'no');
+  assert.equal(codex?.accounts, undefined);
+  assert.deepEqual(machineLoginClaimFields(view), { noMachineLogin: true, noMachineSetup: true });
+  const expected = "Team Cloud Machine uses only the team's keys, and Acme has none for Codex.";
+  assert.equal(noTeamKeyText('Acme', 'Codex'), expected);
+  assert.equal(noLoginHere('codex', view, { env: null }), expected);
+  assert.equal(NO_TEAM_KEY_ERROR_LIKE, "Team Cloud Machine uses only the team's keys, and % has none for %.");
+  assert.equal(isHoldNotice(expected), true);
+  assert.equal(isNoTeamKeyNotice(expected), true);
+  assert.deepEqual(noLoginRefusal(expected).getResponse(), {
+    code: NO_TEAM_KEY,
+    message: expected,
+    errorKey: 'sessions.noTeamKey',
+    errorParams: { team: 'Acme', engine: 'Codex' },
+  });
 });

@@ -1262,8 +1262,32 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'PUT /runners/:id/assignee':
     "only a team's Cloud Machine is assigned, and the census's teams have none: the machine is read by (its runner, the "
     + "caller's account), after the caller is found an admin of that account and before anything is written, so another "
-    + "team's is the 404 of one that is not there (managed-runners/team-machines.ts:133); team-machines.pg.spec.ts sends "
+    + "team's is the 404 of one that is not there (managed-runners/team-machines.ts:259); team-machines.pg.spec.ts sends "
     + "it as another team's admin and in a person's own account",
+  'GET /runners/:id/managed':
+    "the census server runs with managed runners off and no Cloud Machines; the mapping is read strictly by (ownerId, runnerId, teamShared: true) "
+    + "so seat machines and another account's runner id answer 404 MANAGED_RUNNER_NOT_FOUND (managed-runners/managed-runner.service.ts:155); "
+    + 'team-machines.pg.spec.ts sends it across teams, roles, and seat machines',
+  'POST /runners/:id/managed/wake':
+    "behind ManagedRunnerEnabledGuard (404 MANAGED_RUNNER_DISABLED when off); on, read by (ownerId, runnerId, teamShared: true) before role check or write "
+    + "so seat machines and another account's runner id answer 404 MANAGED_RUNNER_NOT_FOUND (managed-runners/managed-runner.service.ts:720); "
+    + 'team-machines.pg.spec.ts sends it across teams, roles, and seat machines',
+  'POST /runners/:id/managed/sleep':
+    "behind ManagedRunnerEnabledGuard (404 MANAGED_RUNNER_DISABLED when off) and @TeamRole('ADMIN'); on, read by (ownerId, runnerId, teamShared: true) before write "
+    + "so seat machines and another account's runner id answer 404 MANAGED_RUNNER_NOT_FOUND (managed-runners/managed-runner.service.ts:720); "
+    + 'team-machines.pg.spec.ts sends it across teams, roles, and seat machines',
+  'POST /runners/:id/managed/retry':
+    "behind ManagedRunnerEnabledGuard (404 MANAGED_RUNNER_DISABLED when off) and @TeamRole('ADMIN'); on, read by (ownerId, runnerId, teamShared: true) before write "
+    + "so seat machines and another account's runner id answer 404 MANAGED_RUNNER_NOT_FOUND (managed-runners/managed-runner.service.ts:720); "
+    + 'team-machines.pg.spec.ts sends it across teams, roles, and seat machines',
+  'POST /runners/:id/managed/update-now':
+    "behind ManagedRunnerEnabledGuard (404 MANAGED_RUNNER_DISABLED when off) and @TeamRole('ADMIN'); on, read by (ownerId, runnerId, teamShared: true) before write "
+    + "so seat machines and another account's runner id answer 404 MANAGED_RUNNER_NOT_FOUND (managed-runners/managed-runner.service.ts:720); "
+    + 'team-machines.pg.spec.ts sends it across teams, roles, and seat machines',
+  'POST /runners/:id/managed/delete':
+    "behind ManagedRunnerEnabledGuard (404 MANAGED_RUNNER_DISABLED when off) and @TeamRole('ADMIN'); on, read by (ownerId, runnerId, teamShared: true) "
+    + "so seat machines and another account's runner id answer 404 MANAGED_RUNNER_NOT_FOUND (managed-runners/managed-runner.service.ts:720); "
+    + 'team-machines.pg.spec.ts sends it across teams, roles, and seat machines',
   // ── the managed runner browser (docs/runner-browser-design.md §5, §6) ──────────────────────────────────
   'GET /runners/:id/browser':
     'behind the browser switch, which the census server leaves off (every caller 404 there); on, the runner is read by '

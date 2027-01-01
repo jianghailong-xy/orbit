@@ -24,7 +24,7 @@ import { MANAGED_RUNNER_SIGN_IN } from './managed-runner-sign-in';
 import { ManagedRunnerAdminController } from './managed-runner-admin.controller';
 import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
 import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard } from './managed-runner-admission.controller';
-import { ManagedRunnerController } from './managed-runner.controller';
+import { ManagedRunnerController, RunnerManagedController } from './managed-runner.controller';
 import { ManagedRunnerService } from './managed-runner.service';
 import { TEAM_FIRST_MACHINE } from './team-machines';
 import type { SandboxKubeClient } from './kube-client';
@@ -69,7 +69,7 @@ import type { SandboxRuntime } from './sandbox-worker';
  */
 @Global()
 @Module({
-  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController, RunnerServiceController, OwnerServiceController, ServiceAdminController],
+  controllers: [ManagedRunnerController, RunnerManagedController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController, RunnerServiceController, OwnerServiceController, ServiceAdminController],
   providers: [
     ManagedRunnerEnabledGuard,
     ManagedRunnerAdmissionGuard,

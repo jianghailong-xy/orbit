@@ -635,7 +635,7 @@ final class SettingsStackWiringTests: XCTestCase {
             "RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)",
             "RunnerPageFormat.isOwnManaged($0, managedRunnerID: managedID)",
             "!(control?.matchesLocalRunner(runner.id) ?? false)",
-            "if let cloud {",
+            "ForEach([cloud, shared].compactMap { $0 }) { cloud in",
             "row(icon: \"cloud\", iconColor: OrbitTokens.Palette.brand,",
             "if showLocalMac {",
             "ForEach(own, id: \\.id) {",

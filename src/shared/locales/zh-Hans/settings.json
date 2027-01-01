@@ -2880,5 +2880,17 @@
   "teamGuideAskSeatsMachine": "成员加入后也会有自己的 Cloud Machine 吗？",
   "teamGuideAskOwnServer": "可以用我们自己的服务器跑 Agent 吗？",
   "teamGuideAskRoles": "成员（Member）和查看者（Viewer）有什么权限区别？",
-  "teamGuideAskDefaultVisibility": "可以把团队新会话的默认可见性改成全员可见吗？"
+  "teamGuideAskDefaultVisibility": "可以把团队新会话的默认可见性改成全员可见吗？",
+  "sharedByTeam": "由团队共用",
+  "teamMachineSharedBy": "共用者",
+  "teamMachineStartsHere": "没有自己云机器的成员会在这里启动会话。",
+  "teamMachineEnginesNote": "这台机器仅使用团队密钥。请在自己的云机器上登录个人账号。",
+  "teamMachineNoKey": "暂无团队密钥",
+  "teamMachineAddKey": "添加团队密钥",
+  "teamMachineAddKeyDetail": "团队添加密钥后，这台机器上的会话即可启动。",
+  "teamMachineSetUp": "设置我的云机器",
+  "teamMachineSetUpDetail": "用于私密工作和个人登录，占用你的席位。",
+  "teamMachineWake": "唤醒",
+  "teamMachineSleep": "休眠",
+  "teamMachineKey": "团队密钥：{name}"
 }

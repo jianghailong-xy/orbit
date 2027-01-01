@@ -2120,7 +2120,7 @@ private struct SettingsMacWorkspaceMachines: View {
         let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
         let name = runner.map { RunnerPageFormat.displayName($0, l10n: l10n) } ?? machine.name
         let online = runner.map(AgentListLogic.isOnline) == true
-        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status(for: machine.runnerId), l10n: l10n)?.label
             ?? (online ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
         let capabilities = runner?.capabilities ?? []
         let providers = WorkspaceMachineRow.providers(capabilities)
@@ -2151,7 +2151,7 @@ private struct SettingsMacWorkspaceMachines: View {
                         Text(os).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
                     }
                 }
-                if let assigned = runner.flatMap({ TeamMachines.listLine($0) }) {
+                if let assigned = runner.flatMap({ TeamMachines.listLine($0, l10n: l10n) }) {
                     Text(assigned).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(1)
                 }
                 if failed {

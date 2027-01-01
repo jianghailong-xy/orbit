@@ -26,6 +26,7 @@ public enum TeamMachines {
     /// Whether a Cloud Machine is the reader's own: always in a personal account, and in a team only the one assigned to
     /// them.
     public static func isReaders(_ runner: Runner, reader: String? = AccountReader.userID) -> Bool {
+        if runner.teamShared == true { return false }
         switch whose(runner, reader: reader) {
         case nil, .yours?: return true
         case .theirs?, .nobodys?: return false
@@ -33,7 +34,9 @@ public enum TeamMachines {
     }
 
     /// Under a machine's name in every list.
-    public static func listLine(_ runner: Runner, reader: String? = AccountReader.userID) -> String? {
+    public static func listLine(_ runner: Runner, reader: String? = AccountReader.userID,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if runner.teamShared == true { return l10n.t(OrbitL10n.Settings.sharedByTeam) }
         switch whose(runner, reader: reader) {
         case nil: return nil
         case .yours(let name)?, .theirs(let name)?: return "Assigned to \(name)"
@@ -50,6 +53,61 @@ public enum TeamMachines {
         case .theirs(let name): return (name, "Their sessions start here.")
         case .nobodys: return ("Nobody yet", "An admin can assign it to a member.")
         }
+    }
+
+    // MARK: the Team Cloud Machine (docs/mocks/team-accounts, board 14)
+
+    public static func shared(_ runners: [Runner]) -> Runner? { runners.first { $0.teamShared == true } }
+
+    /// One engine of the Team Cloud Machine: the team key that runs it, or that there is none yet.
+    public struct EngineRow: Equatable, Sendable, Identifiable {
+        public let engine: String
+        public let name: String
+        /// Nil while the keys are not read.
+        public let detail: String?
+        public let ready: Bool
+        public let addsKey: Bool
+        public var id: String { engine }
+    }
+
+    /// Claude Code and Codex always, and each engine that is installed there or that a team key runs. `keys` is nil until
+    /// they are read: no row says there is no key before that.
+    public static func engineRows(_ runner: Runner, keys: [ConfiguredProvider]?, manages: Bool,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> [EngineRow] {
+        ProviderEngines.all.compactMap { engine in
+            let key = keys?.first { $0.enabled != false && ProviderEngines.of($0).contains(engine) }
+            let installed = runner.engines?.first { $0.engine == engine }?.installed == true
+            guard key != nil || installed || engine == "claude" || engine == "codex" else { return nil }
+            return EngineRow(engine: engine, name: ProviderEngines.cliName(engine),
+                             detail: key.map { l10n.t(OrbitL10n.Settings.teamMachineKey, ["name": .text($0.label)]) }
+                                 ?? (keys == nil ? nil : l10n.t(OrbitL10n.Settings.teamMachineNoKey)),
+                             ready: key != nil, addsKey: key == nil && keys != nil && manages)
+        }
+    }
+
+    /// Under the Team Cloud Machine in a list: an admin of a team with no key that is on is asked for one.
+    public static func needsKey(_ runners: [Runner], keys: [ConfiguredProvider]?, manages: Bool) -> Bool {
+        guard manages, shared(runners) != nil, let keys else { return false }
+        return !keys.contains { $0.enabled != false }
+    }
+
+    /// A member with no Cloud Machine of their own, where the server would make one.
+    public static func offersOwn(_ canEnsureOwnMachine: Bool?, role: AccountRole?) -> Bool {
+        canEnsureOwnMachine == true && (role.map { $0 >= .member } ?? false)
+    }
+
+    /// Over a new session's composer: only on the Team Cloud Machine, and only while the session is private.
+    public static func warnsPrivate(teamShared: Bool?, visibility: WorkVisibility?, role: AccountRole?) -> Bool {
+        teamShared == true && visibility == .onlyMe && (role.map { $0 >= .member } ?? false)
+    }
+
+    /// Any member who can send work there wakes it; its owners and admins put it to sleep.
+    public static func wakes(_ status: ManagedRunnerStatus?, role: AccountRole?) -> Bool {
+        status?.actions.canWake == true && (role.map { $0 >= .member } ?? false)
+    }
+
+    public static func sleeps(_ status: ManagedRunnerStatus?, role: AccountRole?) -> Bool {
+        status?.actions.canSleep == true && (role.map { $0 >= .admin } ?? false)
     }
 
     // MARK: assigning it
@@ -172,10 +230,10 @@ public struct MachineAccess: Equatable, Sendable {
 
     public static let personal = MachineAccess(teamRole: nil)
 
-    /// `teamRole` is nil in a personal account.
-    public init(teamRole: AccountRole?) {
+    /// `teamRole` is nil in a personal account. Nobody signs in on the Team Cloud Machine: it uses the team's keys.
+    public init(teamRole: AccountRole?, teamShared: Bool = false) {
         inTeam = teamRole != nil
         manages = teamRole.map { $0 >= .admin } ?? true
-        signsIn = teamRole.map { $0 >= .member } ?? true
+        signsIn = !teamShared && (teamRole.map { $0 >= .member } ?? true)
     }
 }

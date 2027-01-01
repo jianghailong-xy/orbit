@@ -26,7 +26,7 @@ import {
 } from '../common/session-working';
 import { readOwnerDecisionsBySession } from '../projects/owner-decision-signal';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
-import { isAccountPausedNotice, isHoldNotice } from '../queue/hold-notice';
+import { isAccountPausedNotice, isHoldNotice, isNoTeamKeyNotice } from '../queue/hold-notice';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { countLiveApprovalsBySession } from './abandoned-approvals';
 import { legacySessionStatusSql } from './session-legacy-words';
@@ -179,7 +179,10 @@ export function deriveSessionHoldReason(
   row: Pick<SessionPhaseRow, 'error'>,
   waitingOn: SessionWaitingOn | null,
 ): SessionHoldReason | null {
-  return waitingOn === 'HOLD' && isAccountPausedNotice(row.error) ? 'ACCOUNT_PAUSED' : null;
+  if (waitingOn !== 'HOLD') return null;
+  if (isAccountPausedNotice(row.error)) return 'ACCOUNT_PAUSED';
+  if (isNoTeamKeyNotice(row.error)) return 'NO_TEAM_KEY';
+  return null;
 }
 
 function turnOutcomeOf(value: string | null | undefined): SessionTurnOutcome | null {

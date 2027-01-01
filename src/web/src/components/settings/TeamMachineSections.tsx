@@ -1,6 +1,12 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ENGINE_CLI_NAMES, type AgentProvider, type RunnerMemberLogin } from '@orbit/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ALL_ENGINES, ENGINE_CLI_NAMES, type AgentProvider, type ManagedRunnerStatus, type RunnerMemberLogin } from '@orbit/shared';
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useLocale } from '../../lib/locale';
+import { managedRunnerPath, teamManagedRunnerQuery } from '../../lib/managedRunner';
+import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
+import { compatibleUuid } from '../../lib/uuid';
+import type { Runner } from '../TasksSidePanel';
 import { api } from '../../api';
 import { ROLE_LABEL, roleAtLeast, useTeam } from '../../lib/accounts';
 import { routeId } from '../../lib/idCodec';
@@ -12,6 +18,81 @@ import { Radio, RadioGroup } from '../ui/Radio';
 import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
 
 const NOBODY = 'nobody';
+
+export function TeamMachineSharedBy() {
+  const { t } = useLocale();
+  const team = useTeam();
+  return (
+    <SettingsSection title={t('settings.teamMachineSharedBy')} className="machine-section-assignee">
+      <SettingsCard>
+        <SettingsRow title={team?.name} description={t('settings.teamMachineStartsHere')} />
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
+export function TeamMachineEngines({ runner }: { runner: Runner }) {
+  const { t } = useLocale();
+  const team = useTeam();
+  const navigate = useNavigate();
+  const keys = useQuery({
+    queryKey: PROVIDERS_LIST_KEY,
+    meta: { entities: ['provider'] },
+    queryFn: () => api<ProviderRow[]>(PROVIDERS_BASE),
+  }).data;
+  const engines = ALL_ENGINES.filter((engine) =>
+    runner.engines?.some((health) => health.engine === engine && health.installed)
+    || (keys ?? []).some((key) => key.enabled && key.engines?.includes(engine))
+    || engine === 'claude' || engine === 'codex');
+  return (
+    <SettingsSection title={t('settings.runnerEngines')} className="machine-section-engines">
+      <SettingsCard>
+        {engines.map((engine) => {
+          const key = keys?.find((key) => key.enabled && key.engines?.includes(engine));
+          return (
+            <SettingsRow
+              key={engine}
+              title={ENGINE_CLI_NAMES[engine]}
+              description={key ? t('settings.teamMachineKey', { name: key.label }) : keys && t('settings.teamMachineNoKey')}
+              control={key ? t('projects.landingPageReady') : keys && roleAtLeast(team?.role, 'ADMIN') ? (
+                <Button size="small" onClick={() => navigate('/settings/providers/new')}>
+                  {t('settings.teamMachineAddKey')}
+                </Button>
+              ) : undefined}
+            />
+          );
+        })}
+      </SettingsCard>
+      <p className="rd-hint">{t('settings.teamMachineEnginesNote')}</p>
+    </SettingsSection>
+  );
+}
+
+export function TeamMachinePower({ runnerId, status }: { runnerId: string; status: ManagedRunnerStatus }) {
+  const { t } = useLocale();
+  const team = useTeam();
+  const qc = useQueryClient();
+  const action = useMutation({
+    mutationFn: (verb: 'wake' | 'sleep') => api<ManagedRunnerStatus>(`${managedRunnerPath(runnerId)}/${verb}`, {
+      method: 'POST',
+      body: { idempotencyKey: compatibleUuid(), revision: status.revision },
+    }),
+    onSuccess: (answer) => qc.setQueryData(teamManagedRunnerQuery(runnerId).queryKey, answer),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: teamManagedRunnerQuery(runnerId).queryKey });
+      void qc.invalidateQueries({ queryKey: ['runners'] });
+    },
+  });
+  const wake = status.actions.canWake && roleAtLeast(team?.role, 'MEMBER');
+  const sleep = status.actions.canSleep && roleAtLeast(team?.role, 'ADMIN');
+  return (
+    <>
+      {wake && <Button size="small" loading={action.isPending} onClick={() => action.mutate('wake')}>{t('settings.teamMachineWake')}</Button>}
+      {sleep && <Button size="small" loading={action.isPending} onClick={() => action.mutate('sleep')}>{t('settings.teamMachineSleep')}</Button>}
+      {action.error && <span role="alert">{action.error.message}</span>}
+    </>
+  );
+}
 
 /** Whose a team's Cloud Machine is (docs/mocks/team-accounts, board 11), and for its owners and admins the way to assign it. */
 export function MachineAssigneeSection({ runnerId, machine, assignedTo }: { runnerId: string; machine: string; assignedTo: TeamPerson | null }) {

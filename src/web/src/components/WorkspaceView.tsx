@@ -379,7 +379,7 @@ import { useNewAccount } from './WelcomeCard';
 import type { LoginEngine } from '@orbit/shared';
 import { isChatAppOrigin, sessionAnswersToLine, sessionChatBadge, sessionOriginTag, type SessionChatPlace } from '@orbit/shared';
 import { useDriveEnabled } from '../lib/driveSwitch';
-import { managedRowOf, managedRunnerStatusQuery, useManagedRunnerId, type ManagedRunner } from '../lib/managedRunner';
+import { managedRowOf, managedRunnerStatusQuery, teamManagedRunnerQuery, useManagedRunnerId, useTeamManagedRunner, type ManagedRunner } from '../lib/managedRunner';
 import {
   currentEngineChoice,
   draftFallback,
@@ -506,6 +506,7 @@ import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/pro
 import { ApprovalPanel, decliningPrefix } from './ApprovalPanel';
 import { approvalAction, delegateCallOfApproval, delegateDescription, subagentRunsKnown, useSubagentRuns } from '../lib/subagentRuns';
 import { useComposerMachine, workspaceUsesRunner } from '../lib/composerMachine';
+import { TeamMachineKeyHold, TeamMachinePrivateNotice } from './TeamMachineSessionNotices';
 import { ComposerMachinePicker } from './ComposerMachinePicker';
 import {
   SessionDecisionStrip,
@@ -3765,7 +3766,10 @@ export function WorkspaceView({
     ? workspacesQ.data?.find(w => w.id === draftScope) : undefined;
   const placement = useComposerMachine(draftWorkspace, draftHere ?? {});
   const runner = fleet?.find(r => r.id === placement.runnerId) ?? routeRunner;
-  const managed = managedRowOf(accountManaged, runner.id, t) ? accountManaged : null;
+  const teamShared = placement.teamMachine.teamShared ?? runner.teamShared;
+  const sharedRunnerId = teamShared ? runner.id : undefined;
+  const sharedManaged = useTeamManagedRunner(sharedRunnerId);
+  const managed = sharedRunnerId ? sharedManaged : managedRowOf(accountManaged, runner.id, t) ? accountManaged : null;
   const runnerShownName = machineName(runner, managedRunnerId, t);
   // The free-model trial (board free-model-trial/01): whether a new session's first message here is offered an
   // OpenCode free model, because the owner has no model connected. Asked on the new-session page only; with a
@@ -3774,13 +3778,13 @@ export function WorkspaceView({
   const trialEligibility = useQuery({
     ...freeModelTrialQuery(runner.id, workspaceId),
     // Once the draft's workspace is known: asked without one only where the machine has none yet.
-    enabled: !selectedId && !machineDraft && (!!workspaceId || (workspacesQ.isSuccess && !workspacesQ.data.some((w) => workspaceUsesRunner(w, runner.id)))),
+    enabled: !teamShared && !selectedId && !machineDraft && (!!workspaceId || (workspacesQ.isSuccess && !workspacesQ.data.some((w) => workspaceUsesRunner(w, runner.id)))),
     // While the card shows the connect options, a key added in another tab or a sign-in is seen without a reload.
     refetchInterval: heldForTrial?.connecting ? 5_000 : false,
   });
   // Orbit's own models (docs/orbit-models-design.md §3) come before that trial. While the person has no model of their
   // own, a new session starts on them: after the card's Start free, or without it once they accepted the free credit.
-  const orbitAvailable = selectedId ? null : orbitModelsStart(trialEligibility.data?.orbitModels);
+  const orbitAvailable = teamShared || selectedId ? null : orbitModelsStart(trialEligibility.data?.orbitModels);
   // Another provider picked for this draft goes the way it does without them. A held message keeps the offer it waits on.
   const orbitWanted = heldForTrial ? heldForTrial.orbit : !draftHere || draftHere.provider === ORBIT_MODELS_PROVIDER;
   const orbitStart = orbitWanted ? orbitAvailable : null;
@@ -6064,6 +6068,7 @@ export function WorkspaceView({
   const choiceSources = useMemo<ChoiceSources>(
     () => ({
       configured: configuredProviders,
+      teamShared,
       modelCatalog: runner.modelCatalog,
       runtimeDefaultModels: runner.runtimeDefaultModels,
       engineHealth: runner.engines,
@@ -6076,7 +6081,7 @@ export function WorkspaceView({
       region: runner.region,
       t,
     }),
-    [configuredProviders, runner, accountPools, antigravityKeyAvailable, fleet, t],
+    [configuredProviders, teamShared, runner, accountPools, antigravityKeyAvailable, fleet, t],
   );
   // The New Session hero's engines, each landing on the draft's pick when it is that engine's, else on
   // what this workspace last ran there. The current one is the pick's own engine on the pick's own
@@ -9034,7 +9039,7 @@ export function WorkspaceView({
       // Up is the managed status's own READY: a runner that has just gone to sleep still reads online
       // until its last heartbeat goes stale, while its status already says it sleeps.
       if (managed && managed.display.kind !== 'available') {
-        qc.invalidateQueries({ queryKey: managedRunnerStatusQuery().queryKey });
+        qc.invalidateQueries({ queryKey: sharedRunnerId ? teamManagedRunnerQuery(sharedRunnerId).queryKey : managedRunnerStatusQuery().queryKey });
       }
       // Accepting the free-model trial records account consent on the server; refresh eligibility so a
       // subsequent draft while the runner is still preparing goes straight onto the trial without re-prompting.
@@ -10630,13 +10635,13 @@ export function WorkspaceView({
       void qc.invalidateQueries({ queryKey: ['free-model-trial', runner.id] });
     }
   }, [trialRefreshKey, qc, runner.id]);
-  const trialOffer = !selectedId && !orbitStart && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
+  const trialOffer = !teamShared && !selectedId && !orbitStart && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
   // No model of the owner's, and this machine cannot run OpenCode's free ones either (Orbit Cloud while the trial is
   // off, or no working OpenCode): the menu offers none of them, and the chip says No model (board free-model-trial/04 ②).
   // While a brand-new managed runner has not reported its engines yet, OPENCODE_NOT_INSTALLED only means it is still
   // preparing; once its first heartbeat arrives, trialEligibility refreshes above.
   const freeModelsCantRun =
-    !selectedId &&
+    !teamShared && !selectedId &&
     FREE_MODELS_CANT_RUN.has(trialEligibility.data?.reason ?? '') &&
     !(trialEligibility.data?.reason === 'OPENCODE_NOT_INSTALLED' && !!managed && !runner.engines);
   // The card's own sign-ins: the login CLIs this machine has installed.
@@ -13865,7 +13870,7 @@ export function WorkspaceView({
   // The machine the session's engine runs on, as its sign-in group names it.
   const runnerLabel = runnerShownName;
   const listedChoices = shownProviderListed ? providerSwitchChoices : providerSwitchChoices.slice(1);
-  const ownCredential = listedChoices.filter((c) => c.kind === 'login' || c.kind === 'opencode' || c.kind === 'pi');
+  const ownCredential = listedChoices.filter((c) => c.kind === 'login' || c.kind === 'opencode' || c.kind === 'pi' || c.kind === 'team');
   // A Claude subscription token is the one key on Anthropic's protocol OpenCode and PI do not run, so its
   // absence under OpenCode or PI is said rather than left to be wondered about (board 4 ⑤).
   const subscriptionOnly =
@@ -15578,6 +15583,7 @@ export function WorkspaceView({
               {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && shownTranscriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
+              {selected && !selectedTrashed && shownTranscriptEvents.length === 0 && <TeamMachineKeyHold session={selectedSession} />}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state" data-help-error={waitError}>
                   <div className="chat-queued-dots" aria-hidden="true">
@@ -15833,6 +15839,7 @@ export function WorkspaceView({
               {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && !transcriptCoversNeverStarted && shownTranscriptEvents.length > 0 && (
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
+              {selected && !selectedTrashed && shownTranscriptEvents.length > 0 && <TeamMachineKeyHold session={selectedSession} />}
               {selected &&
                 !selectedTrashed &&
                 !scheduleRunCard &&
@@ -16201,15 +16208,18 @@ export function WorkspaceView({
         {/* The managed runner's state while it is anything but ready: preparing, waiting, asleep,
             waking, failed (with Retry), removed. */}
         {managed && managed.display.kind !== 'available' && !(bareMachine && managedSetup)
-          // Orbit's model is there to start on: the card asks, or nothing has to.
-          && !(orbitStart && managed.display.kind === 'modelUnavailable') && (
+          && !((sharedRunnerId || orbitStart) && managed.display.kind === 'modelUnavailable') && (
           // Asleep is not a fault: one calm line that sending wakes it, rather than the notice.
           managedHeadRow?.asleep && managedHeadRow.kind === 'sleeping' ? (
             <div className="managed-runner-composer-line" role="status" data-kind="sleeping">
               {t('sessions.consoleManagedAsleepComposer')}
             </div>
           ) : (
-            <ManagedRunnerNotice managed={managed} onConnectModel={() => setConnectModelOpen(true)} />
+            <ManagedRunnerNotice
+              managed={managed}
+              sharedRunnerId={sharedRunnerId}
+              onConnectModel={sharedRunnerId ? undefined : () => setConnectModelOpen(true)}
+            />
           )
         )}
         <ConnectModelDialog
@@ -16217,7 +16227,7 @@ export function WorkspaceView({
           onClose={() => setConnectModelOpen(false)}
           runnerId={runner.id}
           machine={runnerShownName}
-          signInEngines={installedLogins(runner.engines)}
+          signInEngines={sharedRunnerId ? [] : installedLogins(runner.engines)}
         />
         {/* What this session is waiting on: live watches it observes. A watch waits on the server,
             not in a process, so it gets its own strip rather than a row in the tray below
@@ -16480,6 +16490,14 @@ export function WorkspaceView({
             }
           />
         ) : (
+        <>
+        {composing && !viewsOnly && (
+          <TeamMachinePrivateNotice
+            visibility={machineDraft ? newWorkVisibility : draftVisibility}
+            teamShared={teamShared}
+            canEnsureOwnMachine={placement.teamMachine.canEnsureOwnMachine ?? runner.canEnsureOwnMachine}
+          />
+        )}
         <SessionComposer
           text={text}
           setText={setText}
@@ -16593,6 +16611,7 @@ export function WorkspaceView({
           contextActions={composerContextActions}
           promptOptimizer={promptOptimizerTarget}
         />
+        </>
         )}
         {handoffConfirm && (
           <CoordinatorHandoffConfirm

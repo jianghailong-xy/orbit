@@ -507,6 +507,7 @@ struct ConsoleView: View {
                 AccountPausedCardView(console: console)
                     .padding(.bottom, .composerBandGap)
             }
+            TeamKeyHoldCardView(console: console)
             // The reader's messages nothing has read yet: the conversation's next lines, so the
             // band's first card, right under the conversation and above the parking strip
             // (docs/mocks/pending-tray-above-parking, decided 2026-10-28). Not folded while

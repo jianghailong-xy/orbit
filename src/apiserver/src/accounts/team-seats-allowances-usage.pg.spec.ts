@@ -230,7 +230,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
       sandboxCoreHours: 4 * TEAM_SANDBOX_CORE_HOURS_PER_SEAT, // 800
       maxSandboxCoreHours: 4 * TEAM_SANDBOX_CORE_HOURS_PER_SEAT,
       driveBytes: 4 * TEAM_DRIVE_BYTES_PER_SEAT, // 4 TiB
-      cloudMachines: 4 * TEAM_CLOUD_MACHINES_PER_SEAT, // 4
+      cloudMachines: 4 * TEAM_CLOUD_MACHINES_PER_SEAT + 1, // 4 seats + Team Cloud Machine
       runningSandboxes: 4 * TEAM_RUNNING_SANDBOXES_PER_SEAT, // 8
     });
     const driveUsageAt4 = ok(await api(member1, 'GET', '/api/drive/usage'), 'drive usage at 4 seats').json;
@@ -242,7 +242,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
       sandboxCoreHours: 1000,
       maxSandboxCoreHours: 1000,
       driveBytes: 5 * TEAM_DRIVE_BYTES_PER_SEAT,
-      cloudMachines: 5,
+      cloudMachines: 6,
       runningSandboxes: 10,
     });
     // Back to 4 seats for subsequent tests ( wait: let's test 2 seats on a second 2-seat team so 200*2=400, 1 TiB*2, 2 machines, 4 running sandboxes are tested directly too!).
@@ -268,7 +268,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
       sandboxCoreHours: 400,
       maxSandboxCoreHours: 400,
       driveBytes: 2 * TEAM_DRIVE_BYTES_PER_SEAT,
-      cloudMachines: 2,
+      cloudMachines: 3,
       runningSandboxes: 4,
     });
 
@@ -763,7 +763,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
       sandboxCoreHours: 1200,
       maxSandboxCoreHours: 1200,
       driveBytes: 6 * TEAM_DRIVE_BYTES_PER_SEAT,
-      cloudMachines: 6,
+      cloudMachines: 7,
       runningSandboxes: 12,
     });
 

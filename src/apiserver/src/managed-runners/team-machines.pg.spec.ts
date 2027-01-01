@@ -36,7 +36,7 @@ import {
   MANAGED_RUNNER_GENERATION_HEADER, MANAGED_RUNNER_INSTANCE_CAPABILITY, MANAGED_RUNNER_POD_UID_HEADER, MANAGED_RUNNER_SLEEP_CAPABILITY,
   type ManagedRunnerStatus, toUuid,
 } from '@orbit/shared';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
 import { call, type Reply } from '../auth/pat-test-apiserver';
@@ -127,10 +127,19 @@ test('a team has a Cloud Machine for each of its seats, and each is one member�
     return runnerId && toUuid(runnerId);
   };
   const assign = (who: CensusAccount, runnerId: string, to: CensusAccount | null) => api(who, 'PUT', `/api/runners/${runnerId}/assignee`, { userId: to && to.userId });
-  interface Listed { id: string; name: string; displayName: string | null; managed: boolean; assignedTo?: { id: string; name: string } | null }
+  interface Listed {
+    id: string;
+    name: string;
+    displayName: string | null;
+    managed: boolean;
+    assignedTo?: { id: string; name: string } | null;
+    teamShared?: boolean;
+  }
   /** The team's Cloud Machines as somebody's list has them, first to last: whose each is. */
   const listed = async (who: CensusAccount) => (ok(await api(who, 'GET', '/api/runners'), 'the runners').json as Listed[])
     .filter(({ managed }) => managed).map(({ assignedTo }) => assignedTo && toUuid(assignedTo.id));
+  const listedRows = async (who: CensusAccount) => (ok(await api(who, 'GET', '/api/runners'), 'the runners').json as Listed[])
+    .filter(({ managed }) => managed);
 
   // ── The machines ─────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -227,10 +236,11 @@ test('a team has a Cloud Machine for each of its seats, and each is one member�
     assert.deepEqual([without.runnerId, without.actions.canEnsure, without.reason?.code, without.reason?.message], [null, false, 'MANAGED_RUNNER_SEATS_TAKEN', SEATS_TAKEN]);
     await refused(ensure(olga), 409, 'MANAGED_RUNNER_SEATS_TAKEN');
 
-    // Each is the team's, its member's, and called by its own number.
+    // Each is the team's, its member's, and named after its member.
     const made = await db.managedRunner.findMany({ where: { ownerId: harbor }, orderBy: { seat: 'asc' }, include: { runner: true } });
     assert.deepEqual(made.map((each) => [each.seat, each.assignedToId, each.runner.ownerId, each.runner.displayName]), [
-      [1, alice.userId, harbor, 'Cloud Machine 1'], [2, first.userId, harbor, 'Cloud Machine 2'],
+      [1, alice.userId, harbor, "Tenant alice's Cloud Machine"],
+      [2, first.userId, harbor, `${first === blair ? 'Tenant blair' : 'Tenant casey'}'s Cloud Machine`],
     ]);
 
     // One seat more is one machine more.
@@ -313,7 +323,7 @@ test('a team has a Cloud Machine for each of its seats, and each is one member�
     await refused(assign(adam, alices, vera), 409, 'MANAGED_RUNNER_NOT_ELIGIBLE');
     const hasOne = await assign(adam, alices, blair);
     assert.deepEqual([hasOne.status, hasOne.json.code], [409, 'MEMBER_HAS_MACHINE'], hasOne.text);
-    assert.match(hasOne.json.message, /^Tenant blair has Cloud Machine \d already, and a member has one Cloud Machine\.$/);
+    assert.match(hasOne.json.message, /^Tenant blair has Tenant blair's Cloud Machine already, and a member has one Cloud Machine\.$/);
     assert.deepEqual(await mapping(alices), before, 'nothing of it changed');
     assert.equal((await db.runner.findUniqueOrThrow({ where: { id: alices } })).browserClearRequestedAt, null);
   });
@@ -346,12 +356,16 @@ test('a team has a Cloud Machine for each of its seats, and each is one member�
     assert.deepEqual([await theirs(casey), (await mapping(caseys)).assignedToId, (await listed(adam)).includes(null)], [null, null, true]);
     ok(await assign(olga, caseys, alice), "Alice's");
     assert.equal(await theirs(alice), caseys);
+    const caseySeat = (await mapping(caseys)).seat;
     const { entries } = ok(await api(adam, 'GET', '/api/account/audit-log'), "the team's log").json as { entries: Array<{ actor: { name: string }; text: string }> };
-    const three = (await db.runner.findUniqueOrThrow({ where: { id: caseys } })).displayName;
     assert.deepEqual(entries.slice(0, 3).map(({ actor, text }) => `${actor.name} ${text}`), [
-      `Tenant olga assigned the runner “${three}” to Tenant alice`, `Tenant olga took the runner “${three}” from Tenant casey`,
-      'Tenant adam assigned the runner “Cloud Machine 1” to Tenant dana, in place of Tenant alice',
+      `Tenant olga assigned the runner “Cloud Machine ${caseySeat}” to Tenant alice`,
+      "Tenant olga took the runner “Tenant casey's Cloud Machine” from Tenant casey",
+      "Tenant adam assigned the runner “Tenant alice's Cloud Machine” to Tenant dana, in place of Tenant alice",
     ]);
+    // Reassignment updated names automatically when no custom name was given.
+    assert.equal((await db.runner.findUniqueOrThrow({ where: { id: alices } })).displayName, "Tenant dana's Cloud Machine");
+    assert.equal((await db.runner.findUniqueOrThrow({ where: { id: caseys } })).displayName, "Tenant alice's Cloud Machine");
     [alices, caseys] = [caseys, ''];
     await signsIn(alice, alices);
     assert.equal(await stateOf(alices), 'READY');
@@ -478,7 +492,7 @@ test('a team has a Cloud Machine for each of its seats, and each is one member�
     assert.equal(await theirs(own), runnerId);
     await up(runnerId);
     const [mine] = ok(await api(own, 'GET', '/api/runners'), 'their runners').json as Listed[];
-    assert.deepEqual([toUuid(mine.id), 'assignedTo' in mine], [runnerId, false]);
+    assert.deepEqual([toUuid(mine.id), 'assignedTo' in mine, 'teamShared' in mine], [runnerId, false, false]);
     ok(await api(own, 'GET', `/api/runners/${runnerId}/browser`), 'its browser');
     const notATeams = await assign(own, runnerId, null);
     assert.equal(notATeams.status, 404, notATeams.text);
@@ -487,31 +501,229 @@ test('a team has a Cloud Machine for each of its seats, and each is one member�
     assert.deepEqual([await theirs(own), (await db.runner.findUniqueOrThrow({ where: { id: runnerId } })).browserClearRequestedAt], [runnerId, null]);
   });
 
-  await t.test('(11) a team has its first machine without anybody asking, once', async () => {
+  await t.test('(11) every team gets its shared Team Cloud Machine outside the seats, once, with concurrent creation safe', async () => {
     const service = app.get(ManagedRunnerService, { strict: false });
     const machinesOf = async (accountId: string) => (await db.managedRunner.findMany({
       where: { ownerId: accountId }, orderBy: { seat: 'asc' }, include: { runner: true },
-    })).map((each) => [each.seat, each.assignedToId, each.runner.displayName]);
+    })).map((each) => [each.seat, each.teamShared, each.assignedToId, each.runner.displayName]);
 
-    // Made just now: it is there when the answer is.
-    const pier = idOf(await api(people.quinn, 'POST', '/api/accounts', { name: `Pier ${RUN}` }), 'a team');
-    assert.deepEqual(await machinesOf(pier), [[1, people.quinn.userId, 'Cloud Machine 1']]);
+    // A new team of one person: Team Cloud Machine is made at once, and the owner can still set up their own seat machine.
+    const pier = idOf(await api(people.quinn, 'POST', '/api/accounts', { name: `Pier ${RUN}` }), 'a one-person team');
+    assert.deepEqual(await machinesOf(pier), [[0, true, null, 'Team Cloud Machine']]);
+    const quinnInPier = inTeam(people.quinn, pier);
+    // GET /managed-runner keeps meaning the caller's own machine (not yet provisioned), NOT the Team Cloud Machine.
+    const beforeOwn = await status(quinnInPier);
+    assert.deepEqual([beforeOwn.managementState, beforeOwn.runnerId, beforeOwn.actions.canEnsure], ['NOT_PROVISIONED', null, true]);
+    ok(await ensure(quinnInPier), 'owner of 1-seat team still gets their own seat machine');
+    assert.deepEqual(await machinesOf(pier), [
+      [0, true, null, 'Team Cloud Machine'],
+      [1, false, people.quinn.userId, "Tenant quinn's Cloud Machine"],
+    ]);
+    assert.equal(await theirs(quinnInPier), (await db.managedRunner.findFirstOrThrow({ where: { ownerId: pier, seat: 1 } })).runnerId);
 
-    // There before: the pass gives it to the owner longest in it, never to somebody who is no owner.
+    // Existing teams (both without machines and with full seat machines like harbor): the pass gives each one Team Cloud Machine,
+    // without touching existing seat machines or closed teams.
     const wharf = await team('wharf', [[people.alice, 'ADMIN'], [people.olga, 'OWNER'], [people.quinn, 'OWNER']]);
     await db.accountMember.update({ where: { accountId_userId: { accountId: wharf, userId: people.quinn.userId } }, data: { addedAt: new Date('2026-01-01T00:00:00Z') } });
     const closed = await team('closed', [[people.quinn, 'OWNER']]);
     await db.account.update({ where: { id: closed }, data: { closedAt: new Date() } });
-    const harbors = await machinesOf(harbor);
+    const harborSeatsBefore = await db.managedRunner.findMany({
+      where: { ownerId: harbor, teamShared: false }, orderBy: { seat: 'asc' },
+      select: { id: true, seat: true, assignedToId: true },
+    });
     assert.deepEqual(await machinesOf(quay), []);
-    assert.ok(await service.provisionTeams() >= 2);
-    for (const id of [quay, wharf]) assert.deepEqual(await machinesOf(id), [[1, people.quinn.userId, 'Cloud Machine 1']]);
-    assert.deepEqual([await machinesOf(closed), await machinesOf(harbor)], [[], harbors], 'none for a closed team, and none more for one that has some');
 
-    // Another member still asks for their own, and a machine that was deleted is not made again.
+    // Concurrent teamMade + provisionTeams produce exactly one Team Cloud Machine per team.
+    const [passCount] = await Promise.all([
+      service.provisionTeams(),
+      service.teamMade(quay, people.quinn.userId),
+      service.teamMade(wharf, people.olga.userId),
+      service.teamMade(harbor, people.olga.userId),
+    ]);
+    assert.ok(passCount >= 0);
+    for (const id of [quay, wharf]) assert.deepEqual(await machinesOf(id), [[0, true, null, 'Team Cloud Machine']]);
+    assert.deepEqual(await machinesOf(closed), [], 'none for a closed team');
+    // Harbor had 3 seat machines on 3 seats: still gets its Team Cloud Machine without disturbing any seat machine.
+    const harborTeamMachine = await db.managedRunner.findFirstOrThrow({ where: { ownerId: harbor, teamShared: true }, include: { runner: true } });
+    assert.deepEqual([harborTeamMachine.seat, harborTeamMachine.assignedToId, harborTeamMachine.runner.displayName], [0, null, 'Team Cloud Machine']);
+    const harborSeatsAfter = await db.managedRunner.findMany({
+      where: { ownerId: harbor, teamShared: false }, orderBy: { seat: 'asc' },
+      select: { id: true, seat: true, assignedToId: true },
+    });
+    assert.deepEqual(harborSeatsAfter, harborSeatsBefore, 'existing seat machines are untouched');
+
+    // Seat counting: a team with N=2 seats and a Team Cloud Machine can still give 2 members their own machines, and refuses the 3rd.
+    await db.account.update({ where: { id: wharf }, data: { seats: 2 } });
     ok(await ensure(inTeam(people.olga, wharf)), "Olga's own");
-    await db.managedRunner.updateMany({ where: { ownerId: quay }, data: { desiredState: 'DELETED', managementState: 'DELETED' } });
+    ok(await ensure(inTeam(people.quinn, wharf)), "Quinn's own");
+    await refused(ensure(inTeam(people.alice, wharf)), 409, 'MANAGED_RUNNER_SEATS_TAKEN', SEATS_TAKEN);
+
+    // Deleted Team Cloud Machine is never made again.
+    await db.managedRunner.updateMany({ where: { ownerId: quay, teamShared: true }, data: { desiredState: 'DELETED', managementState: 'DELETED' } });
     assert.equal(await service.provisionTeams(), 0);
-    assert.deepEqual([(await machinesOf(quay)).length, (await machinesOf(wharf)).length], [1, 2]);
+    assert.equal((await machinesOf(quay)).length, 1);
+  });
+
+  await t.test('(12) Team Cloud Machine roles, names, custom-name preservation, and list/page ordering', async () => {
+    const teamRow = await db.managedRunner.findFirstOrThrow({ where: { ownerId: harbor, teamShared: true } });
+    const teamRunnerId = teamRow.runnerId;
+    await up(teamRunnerId);
+    // Give harbor a team API key or mark READY directly so we can exercise READY -> sleep -> wake -> update-now -> retry.
+    await db.managedRunner.update({ where: { id: teamRow.id }, data: { managementState: 'READY', desiredState: 'RUNNING', lastError: Prisma.DbNull } });
+
+    // Re-add Alice as MEMBER in harbor (Alice left in (9)) and give Olga her own seat machine (assign unassigned seat).
+    const berth = await team('berth', [
+      [people.olga, 'OWNER'], [people.adam, 'ADMIN'], [people.alice, 'MEMBER'], [people.blair, 'MEMBER'], [people.vera, 'VIEWER'],
+    ]);
+    await db.account.update({ where: { id: berth }, data: { seats: 2 } });
+    const [bOlga, bAdam, bAlice, bBlair, bVera] = [people.olga, people.adam, people.alice, people.blair, people.vera].map((who) => inTeam(who, berth));
+    const service = app.get(ManagedRunnerService, { strict: false });
+    await service.teamMade(berth, people.olga.userId);
+    const berthTeam = await db.managedRunner.findFirstOrThrow({ where: { ownerId: berth, teamShared: true } });
+    const berthTeamId = berthTeam.runnerId;
+
+    // Create two seat machines (Alice's and Blair's) + a self-managed runner so we can check list order and names.
+    ok(await ensure(bAlice), "Alice's seat machine");
+    ok(await ensure(bBlair), "Blair's seat machine");
+    const bAliceId = (await theirs(bAlice))!;
+    const bBlairId = (await theirs(bBlair))!;
+    await db.runner.create({ data: { ownerId: berth, name: 'berth-build', tokenHash: randomUUID(), status: 'ONLINE' } });
+
+    // Runner list & page: `teamShared` field, names, and order (own first -> Team Cloud Machine -> others).
+    const asAlice = await listedRows(bAlice);
+    assert.deepEqual(
+      asAlice.map((r) => [toUuid(r.id), r.displayName, r.teamShared, r.assignedTo && toUuid(r.assignedTo.id)]),
+      [
+        [bAliceId, "Tenant alice's Cloud Machine", false, bAlice.userId],
+        [berthTeamId, 'Team Cloud Machine', true, null],
+        [bBlairId, "Tenant blair's Cloud Machine", false, bBlair.userId],
+      ],
+    );
+    // For a reader without their own machine (Adam), Team Cloud Machine comes first.
+    const asAdam = await listedRows(bAdam);
+    assert.deepEqual([toUuid(asAdam[0].id), asAdam[0].teamShared, asAdam[0].displayName], [berthTeamId, true, 'Team Cloud Machine']);
+    const teamPage = ok(await api(bAlice, 'GET', `/api/runners/${berthTeamId}`), 'Team Cloud Machine page').json as Listed;
+    assert.deepEqual([teamPage.teamShared, teamPage.assignedTo, teamPage.displayName], [true, null, 'Team Cloud Machine']);
+
+    // Custom name stays across reassignment & unassignment; clearing returns to dynamic name.
+    ok(await api(bAdam, 'PATCH', `/api/runners/${bBlairId}`, { displayName: 'Blair Rig' }), 'admin gives custom name');
+    ok(await assign(bAdam, bBlairId, null), 'unassign custom-named machine');
+    assert.equal(ok(await api(bAdam, 'GET', `/api/runners/${bBlairId}`), 'after unassign').json.displayName, 'Blair Rig');
+    ok(await assign(bAdam, bBlairId, bOlga), 'reassign custom-named machine');
+    assert.equal(ok(await api(bAdam, 'GET', `/api/runners/${bBlairId}`), 'after reassign').json.displayName, 'Blair Rig');
+    ok(await api(bAdam, 'PATCH', `/api/runners/${bBlairId}`, { displayName: '' }), 'clear custom name');
+    assert.equal(ok(await api(bAdam, 'GET', `/api/runners/${bBlairId}`), 'back to member name').json.displayName, "Tenant olga's Cloud Machine");
+    ok(await assign(bAdam, bBlairId, null), 'unassign default-named machine');
+    assert.equal(ok(await api(bAdam, 'GET', `/api/runners/${bBlairId}`), 'back to Cloud Machine N').json.displayName, 'Cloud Machine 2');
+
+    // Assigning the Team Cloud Machine is refused with 409 for ADMIN/OWNER (and 403 for MEMBER/VIEWER).
+    await refused(assign(bAdam, berthTeamId, bOlga), 409, 'TEAM_CLOUD_MACHINE_NOT_ASSIGNABLE');
+    await refused(assign(bOlga, berthTeamId, null), 409, 'TEAM_CLOUD_MACHINE_NOT_ASSIGNABLE');
+    await refused(assign(bAlice, berthTeamId, bAlice), 403, 'TEAM_ROLE_REQUIRED');
+
+    // Bring Team Cloud Machine up and READY for role checks.
+    await up(berthTeamId);
+    await db.managedRunner.update({ where: { id: berthTeam.id }, data: { managementState: 'READY', desiredState: 'RUNNING', lastError: Prisma.DbNull } });
+    await beat(berthTeamId);
+
+    // GET /runners/:id/managed reflects role-gated actions and isolates across accounts.
+    const adminRead = ok(await api(bAdam, 'GET', `/api/runners/${berthTeamId}/managed`), 'admin status').json as ManagedRunnerStatus;
+    const memberRead = ok(await api(bAlice, 'GET', `/api/runners/${berthTeamId}/managed`), 'member status').json as ManagedRunnerStatus;
+    const viewerRead = ok(await api(bVera, 'GET', `/api/runners/${berthTeamId}/managed`), 'viewer status').json as ManagedRunnerStatus;
+    assert.deepEqual([adminRead.actions.canSleep, memberRead.actions.canSleep, viewerRead.actions.canSleep], [true, false, false]);
+    assert.equal((await api(inTeam(people.quinn, quay), 'GET', `/api/runners/${berthTeamId}/managed`)).status, 404);
+    assert.equal((await api(people.adam, 'GET', `/api/runners/${berthTeamId}/managed`)).status, 404);
+    // Cross-account write is 404.
+    assert.equal((await api(inTeam(people.quinn, quay), 'POST', `/api/runners/${berthTeamId}/managed/wake`, { idempotencyKey: randomUUID() })).status, 404);
+
+    // MEMBER cannot rename, sleep, update, retry, or delete the Team Cloud Machine; VIEWER cannot wake either.
+    await refused(api(bAlice, 'PATCH', `/api/runners/${berthTeamId}`, { displayName: 'Nope' }), 403, 'TEAM_ROLE_REQUIRED');
+    await refused(api(bAlice, 'POST', `/api/runners/${berthTeamId}/managed/sleep`, { idempotencyKey: randomUUID(), revision: adminRead.revision }), 403, 'TEAM_ROLE_REQUIRED');
+    await refused(api(bAlice, 'POST', `/api/runners/${berthTeamId}/managed/update-now`, {}), 403, 'TEAM_ROLE_REQUIRED');
+    await refused(api(bAlice, 'POST', `/api/runners/${berthTeamId}/managed/retry`, { idempotencyKey: randomUUID(), revision: adminRead.revision }), 403, 'TEAM_ROLE_REQUIRED');
+    await refused(api(bAlice, 'POST', `/api/runners/${berthTeamId}/managed/delete`, { idempotencyKey: randomUUID(), revision: adminRead.revision }), 403, 'TEAM_ROLE_REQUIRED');
+    await refused(api(bAlice, 'DELETE', `/api/runners/${berthTeamId}`), 403, 'TEAM_ROLE_REQUIRED');
+    await refused(api(bVera, 'POST', `/api/runners/${berthTeamId}/managed/wake`, { idempotencyKey: randomUUID() }), 403, 'TEAM_ROLE_REQUIRED');
+
+    // ADMIN CAN rename, update-now, sleep, retry, and passes role gate on delete.
+    ok(await api(bAdam, 'PATCH', `/api/runners/${berthTeamId}`, { displayName: 'Berth Shared' }), 'admin renames');
+    assert.equal(ok(await api(bAlice, 'GET', `/api/runners/${berthTeamId}`), 'renamed').json.displayName, 'Berth Shared');
+    ok(await api(bAdam, 'PATCH', `/api/runners/${berthTeamId}`, { displayName: '' }), 'admin resets name');
+    assert.equal(ok(await api(bAlice, 'GET', `/api/runners/${berthTeamId}`), 'default name back').json.displayName, 'Team Cloud Machine');
+
+    // ADMIN can Update Now on an outdated Team Cloud Machine.
+    await db.managedRunner.update({ where: { id: berthTeam.id }, data: { imageOutdatedSince: new Date(), currentImageSha: 'c'.repeat(40) } });
+    await beat(berthTeamId, { version: `managed-${'a'.repeat(40)}`, managedWorkload: IDLE });
+    const updated = ok(await api(bAdam, 'POST', `/api/runners/${berthTeamId}/managed/update-now`, {}), 'admin update-now').json as ManagedRunnerStatus;
+    assert.equal(updated.update?.phase, 'updating');
+    await db.managedRunner.update({ where: { id: berthTeam.id }, data: { updateRequestedAt: null, imageOutdatedSince: null, currentImageSha: null } });
+
+    // ADMIN passes role check on delete (reaches managed runner delete refusal rather than 403).
+    await refused(api(bAdam, 'POST', `/api/runners/${berthTeamId}/managed/delete`, { idempotencyKey: randomUUID(), revision: updated.revision }), 409, 'MANAGED_RUNNER_TRANSITION_REFUSED');
+    await refused(api(bAdam, 'DELETE', `/api/runners/${berthTeamId}`), 409, 'MANAGED_RUNNER_DELETE_REFUSED');
+
+    // ADMIN can sleep it.
+    const latest = await mapping(berthTeamId);
+    const slept = ok(await api(bAdam, 'POST', `/api/runners/${berthTeamId}/managed/sleep`, { idempotencyKey: randomUUID(), revision: latest.revision }), 'admin sleeps').json as ManagedRunnerStatus;
+    assert.equal(slept.desiredState, 'SLEEPING');
+
+    // Simulate SLEEPING: MEMBER can wake it by hand!
+    await db.managedRunner.update({ where: { id: berthTeam.id }, data: { managementState: 'SLEEPING', desiredState: 'SLEEPING' } });
+    const memberSleeping = ok(await api(bAlice, 'GET', `/api/runners/${berthTeamId}/managed`), 'member sleeping status').json as ManagedRunnerStatus;
+    assert.deepEqual([memberSleeping.actions.canWake, memberSleeping.actions.canSleep], [true, false]);
+    const woken = ok(await api(bAlice, 'POST', `/api/runners/${berthTeamId}/managed/wake`, { idempotencyKey: randomUUID() }), 'member wakes by hand').json as ManagedRunnerStatus;
+    assert.equal(woken.desiredState, 'RUNNING');
+
+    // Work wakes a sleeping Team Cloud Machine whoever asked (a MEMBER queueing a session on it).
+    await db.managedRunner.update({ where: { id: berthTeam.id }, data: { managementState: 'SLEEPING', desiredState: 'SLEEPING' } });
+    const berthWs = await db.workspace.create({ data: { ownerId: berth, runnerId: berthTeamId, name: 'berth-repo', enabled: true, workDir: '/srv/berth' } });
+    await db.workspaceMachine.create({ data: { ownerId: berth, workspaceId: berthWs.id, runnerId: berthTeamId, position: 0, workDir: '/srv/berth' } });
+    ok(await api(bAlice, 'POST', '/api/sessions', { prompt: 'wake team machine', workspaceId: berthWs.id, provider: 'claude' }), 'member session wakes team machine');
+    assert.equal((await mapping(berthTeamId)).desiredState, 'RUNNING', 'work from member woke sleeping Team Cloud Machine');
+
+    // FAILED retryable: MEMBER is refused 403, ADMIN retries successfully!
+    const beforeFail = await mapping(berthTeamId);
+    await db.managedRunner.update({
+      where: { id: berthTeam.id },
+      data: { managementState: 'FAILED', desiredState: 'RUNNING', lastError: { code: 'PROVISION_FAILED', message: 'boom', retryable: true } },
+    });
+    const failedMember = ok(await api(bAlice, 'GET', `/api/runners/${berthTeamId}/managed`), 'member failed status').json as ManagedRunnerStatus;
+    const failedAdmin = ok(await api(bAdam, 'GET', `/api/runners/${berthTeamId}/managed`), 'admin failed status').json as ManagedRunnerStatus;
+    assert.deepEqual([failedMember.actions.canRetry, failedAdmin.actions.canRetry], [false, true]);
+    await refused(api(bAlice, 'POST', `/api/runners/${berthTeamId}/managed/retry`, { idempotencyKey: randomUUID(), revision: beforeFail.revision }), 403, 'TEAM_ROLE_REQUIRED');
+    const retried = ok(await api(bAdam, 'POST', `/api/runners/${berthTeamId}/managed/retry`, { idempotencyKey: randomUUID(), revision: beforeFail.revision }), 'admin retries').json as ManagedRunnerStatus;
+    assert.equal(retried.managementState, 'REQUESTED');
+
+    // /runners/:id/managed* answers for the Team Cloud Machine ONLY:
+    // an ADMIN and an OWNER are refused GET and every write on another member's seat machine (bAliceId)
+    // and on an unassigned seat machine (bBlairId, nobody's), leaving each row unchanged.
+    await up(bAliceId);
+    await db.managedRunner.update({
+      where: { runnerId: bAliceId },
+      data: { managementState: 'READY', desiredState: 'RUNNING', lastError: Prisma.DbNull, imageOutdatedSince: new Date(), currentImageSha: 'd'.repeat(40) },
+    });
+    await beat(bAliceId, { version: `managed-${'a'.repeat(40)}`, managedWorkload: IDLE });
+    for (const [label, seatRunnerId] of [['another member\'s seat machine', bAliceId], ['nobody\'s seat machine', bBlairId]] as const) {
+      const beforeSeat = await mapping(seatRunnerId);
+      for (const actor of [bAdam, bOlga]) {
+        await refused(api(actor, 'GET', `/api/runners/${seatRunnerId}/managed`), 404, 'MANAGED_RUNNER_NOT_FOUND');
+        await refused(api(actor, 'POST', `/api/runners/${seatRunnerId}/managed/wake`, { idempotencyKey: randomUUID() }), 404, 'MANAGED_RUNNER_NOT_FOUND');
+        await refused(api(actor, 'POST', `/api/runners/${seatRunnerId}/managed/sleep`, { idempotencyKey: randomUUID(), revision: beforeSeat.revision }), 404, 'MANAGED_RUNNER_NOT_FOUND');
+        await refused(api(actor, 'POST', `/api/runners/${seatRunnerId}/managed/retry`, { idempotencyKey: randomUUID(), revision: beforeSeat.revision }), 404, 'MANAGED_RUNNER_NOT_FOUND');
+        await refused(api(actor, 'POST', `/api/runners/${seatRunnerId}/managed/update-now`, { interruptTurns: true }), 404, 'MANAGED_RUNNER_NOT_FOUND');
+        await refused(api(actor, 'POST', `/api/runners/${seatRunnerId}/managed/delete`, { idempotencyKey: randomUUID(), revision: beforeSeat.revision }), 404, 'MANAGED_RUNNER_NOT_FOUND');
+      }
+      assert.deepEqual(await mapping(seatRunnerId), beforeSeat, `${label} row is unchanged`);
+    }
+    // Even its own member gets 404 on /runners/:id/managed*, and keeps operating their own via /managed-runner.
+    await refused(api(bAlice, 'GET', `/api/runners/${bAliceId}/managed`), 404, 'MANAGED_RUNNER_NOT_FOUND');
+    await refused(api(bAlice, 'POST', `/api/runners/${bAliceId}/managed/wake`, { idempotencyKey: randomUUID() }), 404, 'MANAGED_RUNNER_NOT_FOUND');
+    const aliceOwn = await status(bAlice);
+    assert.equal(toUuid(aliceOwn.runnerId!), bAliceId);
+    const aliceSlept = ok(await api(bAlice, 'POST', '/api/managed-runner/sleep', { idempotencyKey: randomUUID(), revision: aliceOwn.revision }), 'member sleeps own via /managed-runner').json as ManagedRunnerStatus;
+    assert.equal(aliceSlept.desiredState, 'SLEEPING');
+    // Renaming a seat machine through PATCH /runners/:id stays an ADMIN's.
+    await refused(api(bAlice, 'PATCH', `/api/runners/${bAliceId}`, { displayName: 'Self Rename' }), 403, 'TEAM_ROLE_REQUIRED');
+    ok(await api(bAdam, 'PATCH', `/api/runners/${bAliceId}`, { displayName: 'Admin Renamed Seat' }), 'admin still renames seat machine');
   });
 });

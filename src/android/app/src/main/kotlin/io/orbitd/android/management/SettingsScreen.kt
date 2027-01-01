@@ -386,6 +386,9 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     val managedStatus = managed.shown?.status
     val managedRunnerId = managedStatus?.runnerId?.let { id -> machines.runners.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("id") }
     val managedRow = ManagedRunner.row(managedRunnerId, managedStatus, l10n)
+    val sharedRunner = machines.runners.firstOrNull(TeamMachines::isShared)
+    val canSetUpTeamMachine = TeamMachines.canSetUp(accounts, sharedRunner)
+    val addTeamKey = manages && machinesAndModels.keysLoaded && machinesAndModels.keys.none { it.bool("enabled") != false }
     fun setUp() = scope.launch {
         managed.ensure()
         managed.refusal?.let { notice.show(it); return@launch }
@@ -411,6 +414,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         alerts = deviceAlerts()
         // Each row's value is its own read; only an answer the server gave is shown.
         launch { machines.load() }
+        if (team != null && manages) launch { machinesAndModels.loadKeys() }
         launch { machinesAndModels.loadPools() }
         launch { machinesAndModels.loadShared() }
         launch {
@@ -507,7 +511,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 if (machines.loaded && machines.runners.isNotEmpty()) HorizontalDivider()
             }
             // A team's members each set up their own.
-            managed.shown?.takeIf { accounts.role >= AccountRole.MEMBER && it.display.ensure && it.display.kind == "setup" }?.let { shown ->
+            managed.shown?.takeIf { sharedRunner == null && accounts.role >= AccountRole.MEMBER && it.display.ensure && it.display.kind == "setup" }?.let { shown ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     ManagedRunnerEntryRow(shown.display, busy = managed.busy) {
                         // An account with a machine or a workspace is asked first (D3); a new one sets it up at once.
@@ -520,8 +524,12 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 // Open-only rows (owner, 2026-11-30): removing and reordering stay on the machine's page and Machines & models.
                 // Names in the label colour, as iOS draws them: the group's surface would otherwise grey them.
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    MachineRows(machines, now, { id -> open(OrbitRoute(Destination.RUNNER, id)) }, managedStatus, remove = null)
+                    MachineRows(machines, now, { id -> open(OrbitRoute(Destination.RUNNER, id)) }, managedStatus, remove = null, addTeamKey = addTeamKey)
                 }
+            }
+            if (canSetUpTeamMachine) {
+                HorizontalDivider()
+                Box(Modifier.padding(horizontal = 16.dp)) { TeamMachineSetupRow(managed.busy) { setUp() } }
             }
             if (machines.loaded && manages) HorizontalDivider()
             if (manages) ListItem(headlineContent = { Text(MachinesAndModels.ADD_MACHINE, color = MaterialTheme.colorScheme.primary) }, colors = settingsRowColors(),
@@ -535,7 +543,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         // Workspaces, last as on iOS (docs/mocks/mobile-workspace-settings): every workspace
         // ordered by recent use with no fold, then New workspace when at least one machine exists.
         val orderedWorkspaces = settingsWorkspacesByRecentUse(workspaces)
-        val newWorkspaceMachines = if (machines.loaded && manages) MachineSetup.newWorkspaceMachines(machines.runners, workspaces, now, managedStatus) else emptyList()
+        val newWorkspaceMachines = if (machines.loaded && manages) MachineSetup.newWorkspaceMachines(machines.runners, workspaces, now, managedStatus, l10n) else emptyList()
         if (orderedWorkspaces.isNotEmpty() || newWorkspaceMachines.isNotEmpty()) {
             var newWorkspaceMenu by remember { mutableStateOf(false) }
             SettingsGroup(l10n.t(Settings.groupWorkspaces)) {

@@ -68,9 +68,9 @@ export const ENGINE_SLUGS = [
 ] as const;
 
 /** Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
- *  configuration there (`opencode`), an account pool, one of the user's keys, or Orbit's
- *  own models (`orbit`). */
-export type ProviderChoiceKind = 'login' | 'opencode' | 'pi' | 'pool' | 'key' | 'orbit';
+ *  configuration there (`opencode`), an account pool, one of the user's keys, Orbit's
+ *  own models (`orbit`), or the Team Cloud Machine's built-in engine choice (`team`). */
+export type ProviderChoiceKind = 'login' | 'opencode' | 'pi' | 'pool' | 'key' | 'orbit' | 'team';
 
 /** An account pool as the picker needs it: its slug, its name, and which providers it holds — and,
  *  when none of them can run, why (ProviderPool.unavailable) and the pool's id, whose page fixes it.
@@ -287,6 +287,7 @@ function antigravityBlocker(state: RunnerAntigravityState | undefined, health: R
 /** What the pickers judge an engine and its credentials by: the account's keys and pools, and the
  *  runner a session would run on. */
 export interface ChoiceSources {
+  teamShared?: boolean;
   /** GET /providers, with the pools read as providers too (poolsAsProviders) — where a pool's models
    *  are resolved from; `pools` says which of its entries are pools. */
   configured: ConfiguredProvider[];
@@ -453,7 +454,18 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
               : byokBlocker(health, t);
 
   const own: ProviderChoice[] = [];
-  if (isLoginProvider(engine) && (engine !== AgentProvider.ANTIGRAVITY || antigravityKeyAvailable || antigravity?.authSource === 'google')) {
+  if (sources.teamShared) {
+    // An engine request lets the server choose a team credential or queue the session until one is added.
+    own.push({
+      slug: engine,
+      label: t('sessions.pickerAutomatic'),
+      kind: 'team',
+      ...brandForProvider(engine, ENGINE_CLI_NAMES[engine]),
+      modelLabel: modelLabel(engine),
+      ...(carried ? { unavailable: carried, fixEngine: engine } : {}),
+    });
+  }
+  if (!sources.teamShared && isLoginProvider(engine) && (engine !== AgentProvider.ANTIGRAVITY || antigravityKeyAvailable || antigravity?.authSource === 'google')) {
     const usesGoogleAccount =
       antigravity?.authSource === 'google' && !(antigravityKeyAvailable && !antigravity.envKeyAvailable);
     const blocker =
@@ -475,8 +487,8 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
       ...(accounts ? { accounts } : {}),
     });
   }
-  if (engine === AgentProvider.OPENCODE) own.push(openCodeOwnChoice(sources));
-  if (engine === AgentProvider.PI) own.push(piOwnChoice(sources));
+  if (!sources.teamShared && engine === AgentProvider.OPENCODE) own.push(openCodeOwnChoice(sources));
+  if (!sources.teamShared && engine === AgentProvider.PI) own.push(piOwnChoice(sources));
 
   // Somebody a pool's owner added runs on the pool's ChatGPT accounts first and on its keys when none
   // can (pool-credential-select.ts, 2026-10-03), so what the pool holds is what they can run on, and
@@ -645,6 +657,7 @@ export function currentProviderChoice(
 ): ProviderChoice {
   const found = providers.find((choice) => choice.slug === provider);
   if (found) return found;
+  if (sources.teamShared && provider === engine) return engineProviders(engine, sources)[0];
   const { configured, modelCatalog, runtimeDefaultModels, antigravity } = sources;
   const t = sources.t ?? englishT;
   const modelLabel = defaultModelLabel(engine, provider, modelCatalog, configured, runtimeDefaultModels, t);
@@ -742,7 +755,7 @@ function landingOf(engine: AgentProvider, providers: ProviderChoice[], preferred
   const ready = providers.filter((choice) => !choice.unavailable);
   // A key with no model stays where somebody picked it, and is never landed on for them.
   const offered = ready.filter((choice) => !choice.noModels);
-  const own = (choice: ProviderChoice) => choice.kind === 'login' || choice.kind === 'opencode' || choice.kind === 'pi';
+  const own = (choice: ProviderChoice) => choice.kind === 'login' || choice.kind === 'opencode' || choice.kind === 'pi' || choice.kind === 'team';
   return (
     preferred
       .filter((pick) => pick.engine === engine)

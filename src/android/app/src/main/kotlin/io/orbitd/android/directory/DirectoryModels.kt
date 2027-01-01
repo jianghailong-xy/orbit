@@ -79,7 +79,7 @@ data class WorkspaceMachine(val id: String, val runnerId: String, val position: 
 }
 @Serializable
 data class WorkspaceMachineRunner(val id: String? = null, val name: String? = null, val displayName: String? = null,
-    val status: String? = null, val online: Boolean? = null, val lastHeartbeatAt: String? = null, val capabilities: JsonElement? = null)
+    val status: String? = null, val online: Boolean? = null, val lastHeartbeatAt: String? = null, val capabilities: JsonElement? = null, val teamShared: Boolean? = null)
 @Serializable
 data class DirectoryRunner(val id: String, val name: String, val status: String? = null, val online: Boolean? = null,
     val displayName: String? = null, val lastHeartbeatAt: String? = null,

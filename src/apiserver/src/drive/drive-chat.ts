@@ -40,7 +40,7 @@ import {
 import { MANAGED_RUNNER_GATE, MANAGED_RUNNERS_OFF, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { assertManagedFirstSessionRuntime } from '../managed-runners/managed-runner-supply';
-import { noMachineReason, theirMachine } from '../managed-runners/team-machines';
+import { canEnsureOwnCloudMachine, defaultCloudMachine, noMachineReason } from '../managed-runners/team-machines';
 import { PrismaService } from '../prisma/prisma.service';
 import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
@@ -308,7 +308,7 @@ export class DriveChat {
    */
   private async readCloud(ownerId: string, personId: string): Promise<CloudReading> {
     if (!this.gate.enabled) return { state: 'OFF', reason: { code: DRIVE_CHAT_CLOUD_OFF, message: DRIVE_CHAT_CLOUD_COPY.off }, mapping: null, runner: null };
-    const mapping = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, personId) });
+    const mapping = await defaultCloudMachine(this.prisma, ownerId, personId);
     const runner = mapping
       ? await this.prisma.runner.findFirst({ where: { id: mapping.runnerId, ownerId }, select: CLOUD_RUNNER_SELECT })
       : null;
@@ -373,6 +373,10 @@ export class DriveChat {
         reason = { code: MODEL_UNAVAILABLE, message: String(refusal.message) };
       }
     }
+    const teamShared = cloud.mapping?.teamShared === true;
+    const canEnsureOwnMachine = teamShared
+      ? await canEnsureOwnCloudMachine(this.prisma, ownerId, personId, this.gate.enabled && !!this.runtime?.available)
+      : undefined;
     return {
       state,
       runner: cloud.runner ? (cloud.runner.displayName || cloud.runner.name || null) : null,
@@ -380,6 +384,7 @@ export class DriveChat {
       runnerId: cloud.mapping?.runnerId ?? null,
       ...(reason ? { reason } : {}),
       seed,
+      ...(teamShared ? { teamShared: true, canEnsureOwnMachine } : {}),
     };
   }
 

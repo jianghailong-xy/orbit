@@ -17,6 +17,18 @@ class ProviderChoicesTest {
     private fun catalog(engines: String, providers: List<JsonObject> = keys + pool) =
         ComposerCatalog(obj("""{"id":"r","engines":$engines}"""), providers)
 
+    @Test fun teamCloudLetsTheServerSelectAKeyOrHoldTheSession() {
+        val catalog = ComposerCatalog(obj("""{"id":"r","teamShared":true,"engines":[
+            {"engine":"claude","installed":true,"auth":"no"},{"engine":"codex","installed":true,"auth":"no"}]}"""), emptyList())
+        for (engine in listOf("claude", "codex")) {
+            val option = catalog.credentials(engine).single()
+            assertEquals(engine, option.id)
+            assertEquals(CredentialKind.TEAM, option.kind)
+            assertNull(option.unavailable)
+            assertEquals(option, catalog.engines().first { it.engine == engine }.landing)
+        }
+    }
+
     /** The engines in the boards' order (ALL_ENGINES) whatever the runner's; under each, its own sign-in, then the pools, then the
      * keys it runs — a key under the engine that runs it, not in one list of everything. */
     @Test fun theEnginesComeInTheBoardsOrderAndEachListsItsSignInThenPoolsThenKeys() {

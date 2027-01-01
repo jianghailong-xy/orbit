@@ -24,6 +24,7 @@ import { withActiveSessions } from '../providers/active-sessions';
 import { resolveEngineProvider, type EngineProviderDeps } from '../providers/engine-provider';
 import { automaticAccount, runAccount, type AccountWorkspace } from '../providers/plan-usage-accounts';
 import { loginsFor, noLoginHere, RUNNER_LOGINS } from '../providers/runner-logins';
+import { teamCloudCredentialForEngine } from '../providers/team-cloud-key';
 import {
   cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR,
 } from '../runner-api/runner-provider-support';
@@ -47,7 +48,7 @@ const RUNNER = {
   id: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, runsAsRoot: true, engines: true,
   accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
   capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true, ...RUNNER_LOGINS,
-  managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true, assignedToId: true } },
+  managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true, assignedToId: true, teamShared: true } },
 } as const satisfies Prisma.RunnerSelect;
 
 const MACHINE = {
@@ -178,16 +179,32 @@ export async function resolveSessionMachineStart(
       return read;
     }),
   });
-  const { engine, provider, providerBuiltin, credential } = resolved;
+  let { engine, provider, providerBuiltin, credential } = resolved;
   const model = resolved.model ?? trialSeed?.model ?? undefined;
   const onFreeTrial = !!freeTrial || (!!trialSeed && provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
   const recordTrialConsent = freeTrial && (await assertFreeTrialOffered(db, ownerId, runnerId, workspace && { env }, freeTrial)).recordConsent;
   const row = machine?.runner
     ?? await db.runner.findFirst({ where: { id: runnerId, ...runnersTaking(ownerId, input.requestedById) }, select: RUNNER });
   const runner = row && loginsFor(row, input);
+  const teamShared = row?.managedRunner?.teamShared === true;
   const permissionMode = startMode(runner, engine, dto, input.accountPermissionMode);
   assertRuntime(runner, engine, model, dto, input.accountPermissionMode);
 
+  let bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool' || credential.kind === 'orbit-models';
+  // On the Team Cloud Machine, a built-in engine request runs on the team's key or pool for that engine when one exists.
+  let noLogin = bringsOwnCredentials ? null : noLoginHere(engine, runner, { env, model });
+  if (teamShared && !bringsOwnCredentials && noLogin) {
+    const teamCred = await teamCloudCredentialForEngine(db, ownerId, engine, model, input.requestedById, now);
+    if (teamCred) {
+      provider = teamCred.slug;
+      providerBuiltin = false;
+      credential = teamCred.kind === 'key'
+        ? { kind: 'key', row: teamCred.row, slug: teamCred.slug, alias: null }
+        : { kind: 'pool', slug: teamCred.slug, engine: teamCred.engine };
+      bringsOwnCredentials = true;
+      noLogin = null;
+    }
+  }
   // A session spends at most one runner-local account. Persist only its engine's pick, just as dispatch reads it.
   const login = credential.kind === 'login' && isAccountEngine(credential.engine) ? credential.engine : null;
   const column = login && ACCOUNT_CHOICE[login];
@@ -204,9 +221,7 @@ export async function resolveSessionMachineStart(
     accountDeferred = !!runnerAccountPausedUntil(healthy.accountPauses, login, spent, now)
       || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, runModel);
   }
-  const bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool' || credential.kind === 'orbit-models';
-  // With no login of its requester's there it is made all the same, and waits (queue.service.ts pausedPendingSessions).
-  const noLogin = bringsOwnCredentials ? null : noLoginHere(engine, runner, { env, model });
+  // With no login of its requester's there (or no team key on the Team Cloud Machine) it is made all the same, and waits (queue.service.ts pausedPendingSessions).
   if (runner && engine === AgentProvider.CLAUDE && credentialIsAnthropicBound(regionCredentialOf(credential))) {
     const region = claudeRegionCreateRefusal(runner, runnerId, now);
     if (region) throw new ClaudeRegionConflict(region);
@@ -235,6 +250,8 @@ export async function resolveSessionMachineStart(
   });
   return {
     runnerId, machineId: machine?.id, ...readiness, recordTrialConsent, seedMachine, route,
+    teamShared,
+    noTeamKey: teamShared ? noLogin : null,
     diskShort: diskBelowFloor(machine?.workDirFreeBytes, runner?.minFreeDiskMb),
     columns: {
       engine, provider, providerBuiltin, model, permissionMode,

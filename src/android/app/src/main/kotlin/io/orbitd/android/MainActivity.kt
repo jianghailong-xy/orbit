@@ -419,7 +419,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
         // The drawer's Workspaces + (docs/mocks/new-workspace-form/02-apple-entry, owner A): every machine, with what it holds. None until
         // the workspace list has answered, when every machine would read as bare.
         val newWorkspaceMachines = if (data.ready && accounts.manages) MachineSetup.newWorkspaceMachines(data.effectiveRunnerRows, data.effectiveWorkspaceRows,
-            managedStatus = managedStatus) else emptyList()
+            managedStatus = managedStatus, l10n = LocalOrbitL10n.current) else emptyList()
         fun openNewSession(origin: Origin = Origin.LIST) {
             val workspace = route.workspaceId ?: workspaces.firstOrNull()?.id
             when {

@@ -124,7 +124,7 @@ data class ComposerState(val draft: ComposerDraft = ComposerDraft(), val loaded:
 
 /** Where a credential comes from, as the Provider menu groups it (docs/provider-engine-contract.md §1.3): the engine's own
  * sign-in on the runner, OpenCode's own configuration there, an account pool, or one of the user's keys. */
-enum class CredentialKind { LOGIN, OPENCODE, PI, POOL, KEY }
+enum class CredentialKind { LOGIN, OPENCODE, PI, POOL, KEY, TEAM }
 
 /** One credential an engine can run on, as the Provider menu lists it under that engine (web `ProviderChoice`). A key is a
  * choice under every engine that runs it; picking one never changes the engine. [detail] is what a sign-in is, in small type
@@ -519,6 +519,11 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         }
         val fix = engine.takeIf { carried != null && it != ProviderEngines.DSH }
         val own = buildList {
+            if (runner.flag("teamShared") == true) {
+                // An engine request leaves team key selection and missing-key holds to the server.
+                add(ProviderOption(engine, EngineCopy.AUTOMATIC, CredentialKind.TEAM, models(engine, engine), carried, fixEngine = fix))
+                return@buildList
+            }
             if (engine in ProviderEngines.LOGIN_ENGINES) signIn(engine, antigravityKey)?.let(::add)
             if (engine == ProviderEngines.OPENCODE) add(ProviderOption(ProviderEngines.OPENCODE,
                 EngineCopy.OPENCODE_OWN, CredentialKind.OPENCODE, models(engine, ProviderEngines.OPENCODE), carried, EngineCopy.OPENCODE_OWN_DETAIL, fix))
@@ -634,7 +639,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             }
             val ready = options.filter { it.unavailable == null }
             val own = { option: ProviderOption ->
-                option.kind == CredentialKind.LOGIN || option.kind == CredentialKind.OPENCODE || option.kind == CredentialKind.PI
+                option.kind in setOf(CredentialKind.LOGIN, CredentialKind.OPENCODE, CredentialKind.PI, CredentialKind.TEAM)
             }
             val offered = ready.filterNot { it.noModels }
             val landing = preferred.filter { it.first == engine }.firstNotNullOfOrNull { pick -> ready.firstOrNull { it.id == pick.second } }

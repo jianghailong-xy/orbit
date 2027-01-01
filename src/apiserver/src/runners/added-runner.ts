@@ -250,7 +250,7 @@ export async function runnerRefusal(
 
 /** What the notice below reads of a runner. */
 export const SHARED_RUNNER = {
-  owner: { select: { kind: true } },
+  owner: { select: { kind: true, name: true } },
   addedTo: {
     where: { opened: true }, orderBy: { accountId: 'asc' }, select: { member: { select: { account: { select: { name: true } } } } },
   },

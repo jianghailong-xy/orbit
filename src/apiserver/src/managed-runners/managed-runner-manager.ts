@@ -2753,7 +2753,7 @@ export class ManagedRunnerManager {
   private async reportSince(mapping: ManagedRunner, since: Date): Promise<ManagedSupplyRunner | null> {
     const runner = await this.prisma.runner.findUnique({
       where: { id: mapping.runnerId },
-      select: { status: true, ...RUNNER_BEATS, engines: true, defaultRemoved: true, capabilities: true, ...RUNNER_LOGINS, owner: { select: { kind: true } } },
+      select: { status: true, ...RUNNER_BEATS, engines: true, defaultRemoved: true, capabilities: true, ...RUNNER_LOGINS, owner: { select: { kind: true, name: true } } },
     });
     const beat = runnerLastBeatAt(runner);
     if (!runner || !beat || runner.status === 'OFFLINE' || beat < since) return null;

@@ -211,7 +211,7 @@ struct WorkspaceNavigationRow: View {
     /// This workspace's managed runner, when it runs on it: the shared short state (Asleep, Waking
     /// up…, Ready…) in place of the heartbeat's Offline (D4).
     private var managed: ManagedRunnerRow? {
-        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status, l10n: l10n)
+        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status(for: agent.recommendedRunnerID), l10n: l10n)
     }
 
     var body: some View {
@@ -3165,6 +3165,7 @@ struct NewSessionView: View {
             // Same band as the live console, so the draft composer and the real one are inset and
             // spaced identically.
             ComposerBand {
+                TeamMachinePrivateNotice(draft: draft)
                 // The managed runner's state, as the live console shows it, unless it already stands
                 // in the hero's place above, or in the welcome card's first step.
                     if let managed = draft.managed, managed.showsBanner {
@@ -3254,6 +3255,12 @@ struct NewSessionView: View {
                 stage(draft)
             }
             await draft.prepareDraft()
+            // The first task this workspace was made for goes by itself, on an engine that can run it. Its own task:
+            // leaving the page does not stop the send.
+            if app.takeFirstTask(workspaceID: agent.id) {
+                draft.settleDraftDefault()
+                if !draft.draftCantRun { Task { await draft.send() } }
+            }
         }
         // New session again while this draft is showing (⌘N after a click elsewhere): back into the box.
         .onChange(of: app.newSessionFocusRequests) { _, _ in

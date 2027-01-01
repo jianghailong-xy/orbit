@@ -23,7 +23,7 @@ import {
 import { dshRepair } from '../lib/dshRuntime';
 import { formatResetTime } from '../lib/providerPools';
 import { ENGINE_CLI_NAME } from '../lib/runnerEngines';
-import { sessionRetryPending, sessionRunStateOf, type SessionStateSource } from '../lib/sessionState';
+import { sessionHoldReasonOf, sessionRetryPending, sessionRunStateOf, type SessionStateSource } from '../lib/sessionState';
 import { sourceRefusalWhy } from '../lib/sourceRefusal';
 import { isMe } from '../lib/teamAccount';
 import { noLoginHold } from '../lib/teamMachines';
@@ -583,7 +583,7 @@ export function runNeverStarted(
   const error = typeof input.session.error === 'string' ? input.session.error.trim() : '';
   const refused = sourceRefused(input.session, error, input.runnerName, t);
   if (refused) return refused;
-  if (!applies(input.session)) return null;
+  if (!applies(input.session) || sessionHoldReasonOf(input.session) === 'NO_TEAM_KEY') return null;
   // Held by its workspace's clone (docs/github-workspace-design.md §6). Still cloning is a wait that ends by itself, which
   // the queued notice says, and no `error` line from an earlier run is this run's cause. A failed clone is this run's
   // cause, and its way out is the clone's Retry; the conversation's first line says why it failed.
