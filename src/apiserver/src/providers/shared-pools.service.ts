@@ -21,6 +21,7 @@ import { slugBase } from './provider-slug';
 import { ProvidersService } from './providers.service';
 import { maskedKey, nextUsageWindowStart, parsePoolApiKey, usageWindowStart } from './shared-pool';
 import { poolPageScope, poolReaders, sharedPoolScope } from './usable-pools';
+import { wakeTeamCloudMachine } from './team-cloud-key';
 import { type By, changedFields, recordForTeam } from '../accounts/team-audit';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 
@@ -735,6 +736,7 @@ export class SharedPoolsService {
   private publish(readers: Iterable<string>, poolId: string): void {
     for (const accountId of new Set(readers)) {
       this.realtime.publishForUser(accountId, RunEventType.PROVIDER_CHANGED, poolId);
+      void wakeTeamCloudMachine(this.prisma, this.realtime, accountId).catch(() => undefined);
     }
   }
 }

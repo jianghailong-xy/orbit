@@ -1982,6 +1982,7 @@ export class SessionsService implements OnModuleDestroy {
         prompt: dto.prompt,
         // Its first turn waits for a claim (plan §2.2 #18).
         turnState: 'QUEUED',
+        ...(start.noTeamKey ? { error: start.noTeamKey } : {}),
         ...start.columns,
         // Pre-generate the Claude session id so the runner spawns with --session-id.
         // Codex/Kimi/OpenCode/Antigravity create and return their own thread id after process init.

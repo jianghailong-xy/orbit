@@ -371,6 +371,59 @@ final class SessionSettingsTests: XCTestCase {
         XCTAssertNil(model.moveError)
     }
 
+    @MainActor func testSlowMachineSwitchUpdatesCurrentMachineWhenSessionUpdatesWithoutOpeningPicker() async throws {
+        let api = FakeSettingsAPI()
+        api.targets = try JSONDecoder().decode(SessionMoveTargets.self, from: Data(Self.machineJSON.utf8))
+        let model = SessionSettingsModel(sessionID: "s1", api: api)
+        model.observeSession(.init(assignedRunnerId: "r1", updateRevision: 0))
+        await model.load()
+        let destination = api.targets.machines[1]
+
+        // Slow switch (> 45 s) answers 409 MACHINE_SWITCH_RUNNING while still on the old machine.
+        api.moveError = APIError.http(
+            status: 409,
+            body: #"{"code":"MACHINE_SWITCH_RUNNING","message":"Still moving to Orbit Cloud. The conversation will say whether it moved."}"#
+        )
+        await model.move(to: destination)
+        XCTAssertEqual(model.currentMachine?.id, "source")
+        XCTAssertEqual(model.moveError, "Still moving to Orbit Cloud. The conversation will say whether it moved.")
+
+        // The switch finishes on the server and session.updated arrives (updateRevision bumps even when
+        // ControlSessionSummary omits assignedRunnerId).
+        api.targets = try JSONDecoder().decode(SessionMoveTargets.self, from: Data(
+            #"{"machines":[{"machineId":"source","runnerName":"orbit-ws05","runnerOnline":true,"available":true},{"machineId":"cloud","runnerName":"Orbit Cloud","runnerOnline":true,"current":true}]}"#.utf8))
+        await model.handleSessionSignalChange(.init(assignedRunnerId: "r1", updateRevision: 1))
+        XCTAssertEqual(model.currentMachine?.id, "cloud")
+        XCTAssertNil(model.moveError)
+    }
+
+    @MainActor func testSlowMachineSwitchFailureKeepsOldMachine() async throws {
+        let api = FakeSettingsAPI()
+        api.targets = try JSONDecoder().decode(SessionMoveTargets.self, from: Data(Self.machineJSON.utf8))
+        let model = SessionSettingsModel(sessionID: "s1", api: api)
+        model.observeSession(.init(assignedRunnerId: "r1", updateRevision: 0))
+        await model.load()
+        let destination = api.targets.machines[1]
+
+        api.moveError = APIError.http(
+            status: 409,
+            body: #"{"code":"MACHINE_SWITCH_RUNNING","message":"Still moving to Orbit Cloud. The conversation will say whether it moved."}"#
+        )
+        await model.move(to: destination)
+        XCTAssertEqual(model.currentMachine?.id, "source")
+
+        // The switch fails on the server; move-targets still reports the old machine as current.
+        await model.handleSessionSignalChange(.init(assignedRunnerId: "r1", updateRevision: 1))
+        XCTAssertEqual(model.currentMachine?.id, "source")
+
+        // A later poll updating assignedRunnerId when a switch actually moved the session also refreshes.
+        api.targets = try JSONDecoder().decode(SessionMoveTargets.self, from: Data(
+            #"{"machines":[{"machineId":"source","runnerName":"orbit-ws05","runnerOnline":true,"available":true},{"machineId":"cloud","runnerName":"Orbit Cloud","runnerOnline":true,"current":true}]}"#.utf8))
+        await model.handleSessionSignalChange(.init(assignedRunnerId: "r2", updateRevision: 1))
+        XCTAssertEqual(model.currentMachine?.id, "cloud")
+        XCTAssertNil(model.moveError)
+    }
+
     private static let machineJSON = """
     {"machines":[
         {"machineId":"source","runnerName":"orbit-ws05","runnerOnline":true,"current":true},

@@ -525,3 +525,51 @@ test('github is refused as newWorkspace.github is: its 400s, then not connected,
   );
   assert.equal(writes.length, 0);
 });
+
+test('a team member without their own Cloud Machine defaults github and newFolder workspaces to the Team Cloud Machine, while a member with one gets their own and a viewer gets none', async () => {
+  const ready = { managementState: 'READY', desiredState: 'RUNNING', nextAttemptAt: null, lastError: null };
+  const ownRunner = { ...CLONES, id: 'own-cloud', status: 'ONLINE', managedRunner: { ...ready, teamShared: false, assignedToId: 'alice' } };
+  const teamRunner = { ...CLONES, id: 'team-cloud', status: 'ONLINE', managedRunner: { ...ready, teamShared: true, assignedToId: null } };
+  const makeService = (writes: Record<string, unknown>[], opts: { seated: boolean; runners: Array<typeof ownRunner | typeof teamRunner> }) => {
+    const prisma = prismaStub(writes) as unknown as Record<string, Record<string, unknown>>;
+    prisma.accountMember = { findFirst: async () => (opts.seated ? { userId: 'member' } : null) };
+    prisma.runner = {
+      findMany: async (args: { where?: { OR?: Array<{ managedRunner?: { teamShared?: boolean } }> } }) => {
+        const wantsTeam = args.where?.OR?.some((branch) => branch.managedRunner?.teamShared === true);
+        return opts.runners.filter((r) => !r.managedRunner.teamShared || wantsTeam);
+      },
+      findFirst: async (args: { where: { id: string } }) => opts.runners.find((r) => r.id === args.where.id) ?? null,
+      findFirstOrThrow: async (args: { where: { id: string } }) => opts.runners.find((r) => r.id === args.where.id)!,
+    };
+    const sessions = {
+      githubWorkspaceFor: SessionsServiceClass.prototype.githubWorkspaceFor.bind({ githubConnections: reaches } as unknown as SessionsService),
+    } as unknown as SessionsService;
+    return new WorkspacesService(prisma as unknown as PrismaService, sessions);
+  };
+
+  // Member WITH own Cloud Machine -> prefers own even when Team Cloud Machine is listed first.
+  const aliceWrites: Record<string, unknown>[] = [];
+  await makeService(aliceWrites, { seated: true, runners: [teamRunner, ownRunner] }).create(
+    'team-1', { github: { repoId: 4242 } }, 'alice',
+  );
+  assert.equal(aliceWrites[0].runnerId, 'own-cloud');
+
+  // Member WITHOUT own Cloud Machine -> falls back to Team Cloud Machine for both github and newFolder.
+  const blairWrites: Record<string, unknown>[] = [];
+  const blairSvc = makeService(blairWrites, { seated: true, runners: [teamRunner] });
+  await blairSvc.create('team-1', { github: { repoId: 4242 } }, 'blair');
+  assert.equal(blairWrites[0].runnerId, 'team-cloud');
+  const blairFolderWrites: Record<string, unknown>[] = [];
+  await makeService(blairFolderWrites, { seated: true, runners: [{ ...teamRunner, ...MAKES_FOLDERS }] }).create(
+    'team-1', { name: 'scratch', newFolder: 'scratch' }, 'blair',
+  );
+  assert.equal(blairFolderWrites[0].runnerId, 'team-cloud');
+
+  // Viewer -> Team Cloud Machine is never selected.
+  const viewerWrites: Record<string, unknown>[] = [];
+  await assert.rejects(
+    makeService(viewerWrites, { seated: false, runners: [teamRunner] }).create('team-1', { github: { repoId: 4242 } }, 'vera'),
+    /github needs runnerId/,
+  );
+  assert.equal(viewerWrites.length, 0);
+});

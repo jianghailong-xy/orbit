@@ -1229,6 +1229,11 @@ struct WikiChatComposer: View {
                 }
                 .padding(.bottom, .composerBandGap)
             }
+            if creates != nil {
+                TeamMachinePrivateNotice(draft: console, cloud: chat.origin == .drive ? chat.driveRead?.cloud : nil)
+            } else {
+                TeamKeyHoldCardView(console: console)
+            }
             // Drive's composer is the session page's, with no chips: what a message carries is one grey line under the
             // box (board drive-chat 03 ② ④, the web's `quiet`).
             let drive = chat.origin == .drive
@@ -1313,7 +1318,7 @@ struct WikiChatNewComposer: View {
             let made: ConsoleModel
             if chat.origin == .drive {
                 guard let cloud = chat.driveRead?.cloud, let seed = DriveChatLogic.composerSeed(cloud) else { return }
-                made = registry.driveDraftModel(seed: seed, runnerID: cloud.runnerId, agents: model.agents,
+                made = registry.driveDraftModel(seed: seed, runnerID: cloud.runnerId, teamShared: cloud.teamShared, agents: model.agents,
                                                 accountDefaultEffort: model.user?.preferences?.defaultEffort)
             } else {
                 guard let agent, let agents = model.agents else { return }

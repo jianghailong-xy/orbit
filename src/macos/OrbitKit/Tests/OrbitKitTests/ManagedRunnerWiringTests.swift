@@ -58,7 +58,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
         let load = try slice(model, from: "func load(now: Date = Date()) async {", to: "\n    }\n")
         let capability = try XCTUnwrap(load.range(of: "ManagedRunnerLogic.offered(try? await api.serverCapabilities())"))
         let offeredGate = try XCTUnwrap(load.range(of: "guard offered == true else {"))
-        let status = try XCTUnwrap(load.range(of: "try await api.managedRunnerStatus()"))
+        let status = try XCTUnwrap(load.range(of: "try await api.managedRunnerStatus(team: teamRunnerID)"))
         XCTAssertLessThan(capability.lowerBound, offeredGate.lowerBound)
         XCTAssertLessThan(offeredGate.lowerBound, status.lowerBound, "no status read without the capability")
         // A failed status read is no managed UI, never a wait.
@@ -165,7 +165,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
     func testMachinesAndModelsOffersTheEntryAndTakesTheAnswerToTheMachine() throws {
         let list = code(try source("Views/SkillsRunnersView.swift"))
         let page = try slice(list, from: "struct RunnersListView: View {", to: ".modifier(RunnersLoadOverlay(")
-        XCTAssertTrue(flat(page).contains("let managed = runners.loadState.hasLoaded ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners.runners.count, status: model.managedRunner?.status, teamRole: model.accounts.team?.role) : nil"))
+        XCTAssertTrue(flat(page).contains("let managed = runners.loadState.hasLoaded && TeamMachines.shared(runners.runners) == nil ? ManagedRunnerLogic.onboarding(model.managedRunner?.display, runnerCount: runners.runners.count, status: model.managedRunner?.status, teamRole: model.accounts.team?.role) : nil"))
         // In the list on iOS; in room of its own above the list on the Mac, whose table does not
         // follow a row or a top inset that arrives after it has drawn. Both ask first on an
         // established account and take an accepted Set up to the managed runner's own page.
@@ -194,12 +194,12 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertTrue(confirm.contains("ManagedRunnerLogic.confirmsSetup(runnerCount: model.runners?.runners.count ?? 0,"))
         XCTAssertTrue(confirm.contains("workspaceCount: model.agents?.items.count ?? 0)"))
         // Its row in the list is the managed one: the shared short label, never Online/Offline (D4).
-        XCTAssertTrue(flat(list).contains("managed: ManagedRunnerLogic.row(runnerID: r.id, status: model.managedRunner?.status, l10n: l10n)"))
+        XCTAssertTrue(flat(list).contains("managed: ManagedRunnerLogic.row(runnerID: r.id, status: model.managedRunner?.status(for: r.id), l10n: l10n)"))
         // Needs you does not repeat the heartbeat's "offline" for it.
         XCTAssertTrue(flat(page).contains("let attention = lists.attention(l10n: l10n).filter { !isManagedOffline($0) && shows($0) }"))
         let notOffline = try slice(list, from: "private func isManagedOffline(", to: "\n    }")
         XCTAssertTrue(notOffline.contains("guard case .offline(let runnerID) = item.kind else { return false }"))
-        XCTAssertTrue(notOffline.contains("ManagedRunnerLogic.row(runnerID: runnerID, status: model.managedRunner?.status) != nil"))
+        XCTAssertTrue(notOffline.contains("ManagedRunnerLogic.row(runnerID: runnerID, status: model.managedRunner?.status(for: runnerID)) != nil"))
     }
 
     func testTheManagedMachinePageShowsItsBannerItsLabelAndNothingBeforeItReports() throws {
@@ -208,16 +208,16 @@ final class ManagedRunnerWiringTests: XCTestCase {
         // Its state in the shared words, as one machine: the label, not the heartbeat's Offline.
         XCTAssertTrue(page.contains("let managed = managedRow"))
         XCTAssertTrue(page.contains("private var managedRow: ManagedRunnerRow? {"))
-        XCTAssertTrue(page.contains("ManagedRunnerLogic.row(runnerID: runner.id, status: model.managedRunner?.status, l10n: l10n)"))
+        XCTAssertTrue(page.contains("ManagedRunnerLogic.row(runnerID: runner.id, status: model.managedRunner?.status(for: runner.id), l10n: l10n)"))
         XCTAssertTrue(page.contains("head(now: now)"))
         XCTAssertTrue(page.contains("Text(managed.label)"))
         // The banner sits on its page while it is anything but ready.
-        XCTAssertTrue(page.contains("if let managedDisplay, managedDisplay.kind != .available {"))
+        XCTAssertTrue(page.contains("if let managedDisplay, managedDisplay.kind != .available, !(teamShared && managedDisplay.kind == .modelUnavailable) {"))
         XCTAssertTrue(page.contains("ManagedRunnerBanner(display: managedDisplay, runnerID: runner.id)"))
         // Its heartbeat "offline" card is not repeated beside the shared state.
         XCTAssertTrue(flat(page).contains(".filter { !(managed != nil && $0.kind == .offline) }"))
         // Before it reports: no Update card, Resources and Engines each one quiet line, no engine rows.
-        XCTAssertTrue(page.contains("if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {"))
+        XCTAssertTrue(page.contains("if !managedWaiting, (!teamShared || access.manages), let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {"))
         XCTAssertTrue(page.contains("managedWaitingSection(RunnerPageCopy.resources(l10n))"))
         XCTAssertTrue(page.contains("managedWaitingSection(RunnerPageCopy.engines(l10n))"))
         let waiting = try slice(page, from: "private func managedWaitingSection(", to: "\n    }")
@@ -225,6 +225,34 @@ final class ManagedRunnerWiringTests: XCTestCase {
         let branch = try slice(page, from: "if managedWaiting {", to: "} else {")
         XCTAssertFalse(branch.contains("enginesSection"), "no engine rows before it reports")
         XCTAssertFalse(branch.contains("resourcesSection"), "no readings before it reports")
+    }
+
+    /// The Team Cloud Machine (docs/mocks/team-accounts, board 14): its own status, never the account's managed runner's
+    /// globals; no engine page, sign-in or Delete on its page; and its notices where a session starts or waits.
+    func testTheTeamCloudMachineIsFollowedBesideTheReadersOwn() throws {
+        let model = code(try source("ManagedRunnerModel.swift"))
+        XCTAssertTrue(model.contains("if teamRunnerID == nil { ManagedRunnerRunningBuild.build = answer?.update?.running }"))
+        XCTAssertTrue(model.contains("if teamRunnerID == nil { ManagedRunnerIdentity.runnerID = display == nil ? nil : answer?.runnerId }"))
+        let app = code(try source("AppModel.swift"))
+        XCTAssertEqual(app.components(separatedBy: "managedRunner?.followTeamMachine(in: ").count - 1, 2, "the poll's rows and a page's")
+        let open = try slice(app, from: "func openRunnerEngine(", to: "\n    }\n")
+        XCTAssertTrue(open.contains("guard TeamMachines.shared("), "no engine page to sign in on")
+
+        let page = code(try source("Views/SkillsRunnersView.swift"))
+        XCTAssertEqual(page.components(separatedBy: "if !teamShared {\n                    enginesSection(").count - 1, 2)
+        XCTAssertTrue(page.contains("if teamShared {\n                TeamMachineEngineRows(runner: runner)"))
+        XCTAssertFalse(code(try source("Views/TeamMachineViews.swift")).contains("Delete"))
+
+        XCTAssertTrue(code(try source("Views/AgentsView.swift")).contains("TeamMachinePrivateNotice(draft: draft)"))
+        XCTAssertTrue(code(try source("Views/Console/ConsoleView.swift")).contains("TeamKeyHoldCardView(console: console)"))
+        let chat = code(try source("Views/WikiChatViews.swift"))
+        XCTAssertTrue(chat.contains("TeamMachinePrivateNotice(draft: console, cloud: chat.origin == .drive ? chat.driveRead?.cloud : nil)"))
+        XCTAssertTrue(chat.contains("TeamKeyHoldCardView(console: console)"))
+        for list in ["Views/SkillsRunnersView.swift", "Views/SettingsSheet.swift", "Views/SettingsMacShell.swift"] {
+            let text = code(try source(list))
+            XCTAssertTrue(text.contains("model.teamMachineNeedsKey"), list)
+            XCTAssertTrue(text.contains("model.offersOwnMachine"), list)
+        }
     }
 
     func testAsleepIsSaidInTheComposerTheSidebarAndThePicker() throws {
@@ -238,7 +266,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
         // "Runner offline" badge for it.
         let agents = code(try source("Views/AgentsView.swift"))
         let row = try slice(agents, from: "struct WorkspaceNavigationRow: View {", to: "\n}\n")
-        XCTAssertTrue(row.contains("ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status, l10n: l10n)"))
+        XCTAssertTrue(row.contains("ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status(for: agent.recommendedRunnerID), l10n: l10n)"))
         XCTAssertTrue(row.contains("let offlineNow = offline && managedRow == nil"))
         XCTAssertTrue(row.contains("Text(managedRow.label)"))
         let icon = try slice(agents, from: "struct WorkspaceFolderIcon: View {", to: "\n}\n")
@@ -250,7 +278,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId)"))
         // The project page's Change workspace picker: Asleep rather than Runner offline.
         let picker = code(try source("Views/CoordinatorChangeSheet.swift"))
-        XCTAssertTrue(picker.contains("ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status, l10n: l10n)"))
+        XCTAssertTrue(picker.contains("ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status(for: runnerID), l10n: l10n)"))
         XCTAssertTrue(picker.contains("if let managed, row.runnerOffline {"))
         XCTAssertTrue(picker.contains("Text(managed.label).font(.orbitLabel).foregroundStyle(managed.ink)"))
     }
@@ -302,14 +330,14 @@ final class ManagedRunnerWiringTests: XCTestCase {
         let model = code(try source("ManagedRunnerModel.swift"))
         let retry = try slice(model, from: "func retry() async {", to: "\n    }")
         XCTAssertTrue(retry.contains("guard let status, display?.retry == true, !acting else { return }"))
-        XCTAssertTrue(retry.contains("api.retryManagedRunner(revision: status.revision)"))
-        let ensure = try slice(model, from: "func ensure(then open:", to: "\n    }")
-        XCTAssertTrue(ensure.contains("guard display?.ensure == true, !acting else { return false }"))
+        XCTAssertTrue(retry.contains("api.retryManagedRunner(revision: status.revision, team: self.teamRunnerID)"))
+        let ensure = try slice(model, from: "func ensure(offered: Bool = false, then open:", to: "\n    }")
+        XCTAssertTrue(ensure.contains("guard offered || display?.ensure == true, !acting else { return false }"))
         XCTAssertTrue(ensure.contains("api.ensureManagedRunner()"))
         // The accepted answer names the runner, and that is where a caller asked to land.
         XCTAssertTrue(ensure.contains("if let runnerID = status?.runnerId { open?(runnerID) }"))
         let banner = code(try source("Views/ManagedRunnerBanner.swift"))
-        XCTAssertTrue(banner.contains("Button(ManagedRunnerCopy.retry(l10n)) { Task { await model.managedRunner?.retry() } }"))
+        XCTAssertTrue(banner.contains("Button(ManagedRunnerCopy.retry(l10n)) { Task { await managedRunner?.retry() } }"))
         XCTAssertTrue(banner.contains("ManagedRunnerCopy.ensure(l10n)"))
         XCTAssertTrue(banner.contains("Task { await model.managedRunner?.ensure(then: onEnsured) }"))
         XCTAssertTrue(banner.contains("Button(ManagedRunnerCopy.signIn(l10n)) { model.route(to: .runner(runnerID)) }"))

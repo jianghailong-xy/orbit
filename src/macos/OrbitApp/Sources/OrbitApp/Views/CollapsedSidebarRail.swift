@@ -78,7 +78,7 @@ struct CollapsedSidebarRail: View {
                     ForEach(workspaces) { agent in
                         let runnerLabel = agent.machineCountLabel(l10n) ?? agents?.runnerLabel(agent.recommendedRunnerID) ?? ""
                         let managed = ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID,
-                                                             status: model.managedRunner?.status, l10n: l10n)
+                                                             status: model.managedRunner?.status(for: agent.recommendedRunnerID), l10n: l10n)
                         let mark = CollapsedRailLogic.workspaceMark(
                             managed: managed,
                             offline: agents?.runnerIsOffline(agent.recommendedRunnerID) ?? false,
@@ -139,11 +139,11 @@ struct CollapsedSidebarRail: View {
 
     /// A workspace row's right-click menu (docs/mocks/workspace-row-menu).
     private func workspaceMenu(_ agent: Agent) -> some View {
-        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status(for: agent.runnerId)), id: \.self) { item in
             switch item {
             case .wakeMachine:
                 Button(l10n.t(OrbitL10n.Common.wakeMachine)) { Task { await model.managedRunner?.wake(for: agent) } }
-                    .disabled(model.managedRunner?.acting == true)
+                    .disabled(model.managedRunner?.model(for: agent.runnerId).acting == true)
             case .newSession:
                 Button(l10n.t(OrbitL10n.Macos.newSession)) {
                     openWorkspace(agent.id)

@@ -40,7 +40,8 @@ import { worktreeNeedsGit } from './worktree-needs-git';
 import { cloneRootOn, isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
 import { activeMachines, machineView, requireMultiMachine } from './workspace-machines.service';
 import { demandAnswer, MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
-import { theirMachine } from '../managed-runners/team-machines';
+import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
+import { canEnsureOwnCloudMachine, isSeatedMember, theirMachine } from '../managed-runners/team-machines';
 import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { workspaceLandingView } from '../projects/pull-request-landing';
@@ -81,6 +82,7 @@ export class WorkspacesService {
     /** What each installation granted, for the Landing section's "has not accepted the new permissions" notice (§10). */
     @Optional() private readonly grants?: GithubInstallationGrants,
     @Optional() @Inject(MANAGED_RUNNER_DEMAND) private readonly demand?: ManagedRunnerDemand,
+    @Optional() @Inject(MANAGED_RUNNER_GATE) private readonly managedGate?: ManagedRunnerGate,
   ) {}
 
   /** Resolve each machine on the server so changing the chosen runner never guesses at credentials: whether a session of
@@ -118,8 +120,8 @@ export class WorkspacesService {
   }
 
   /** Where `newFolder` puts the workspace: under its runner's reposRoot, as POST /sessions `newWorkspace` does. */
-  private async newFolderOn(ownerId: string, dto: CreateWorkspaceDto): Promise<string> {
-    if (!dto.runnerId) throw new BadRequestException('newFolder needs runnerId: the machine it is made on');
+  private async newFolderOn(ownerId: string, dto: CreateWorkspaceDto, runnerId = dto.runnerId): Promise<string> {
+    if (!runnerId) throw new BadRequestException('newFolder needs runnerId: the machine it is made on');
     if (dto.workDir !== undefined) throw new BadRequestException('Send one of workDir and newFolder');
     if (!isNewFolderName(dto.newFolder)) {
       throw new BadRequestException(
@@ -127,7 +129,7 @@ export class WorkspacesService {
       );
     }
     const runner = await this.prisma.runner.findFirstOrThrow({
-      where: { id: dto.runnerId, ownerId },
+      where: { id: runnerId, ownerId },
       select: { reposRoot: true, capabilities: true, capabilitiesReportedAt: true, managedRunner: { select: { id: true } }, status: true, ...RUNNER_BEATS },
     });
     return newFolderWorkDirOn(runner, dto.newFolder);
@@ -163,22 +165,34 @@ export class WorkspacesService {
     }
     if ((dto.runnerIds?.length ?? 0) > 1) requireMultiMachine();
     let ids = dto.runnerIds ?? (dto.runnerId ? [dto.runnerId] : []);
-    if (dto.github && !ids.length) {
-      // Of a team's Cloud Machines only the asker's own: another member's is that member's to start on.
+    if ((dto.github || dto.newFolder !== undefined) && !ids.length) {
+      // Of a team's Cloud Machines: the asker's own first, else the shared Team Cloud Machine (never for a viewer).
+      const allowTeamShared = ownerId !== personId && await isSeatedMember(this.prisma, ownerId, personId);
       const runners = await this.prisma.runner.findMany({
-        where: { ownerId, OR: [{ managedRunner: null }, { managedRunner: theirMachine(ownerId, personId) }] }, orderBy: { id: 'asc' },
-        select: { id: true, status: true, managedRunner: true, ...RUNNER_BEATS } });
-      const selected = runners.find(r => r.managedRunner && demandAnswer(r.managedRunner).comingBack)
-        ?? runners.find(r => !r.managedRunner && runnerIsOnline(r));
-      if (!selected) throw new BadRequestException('github needs runnerId: no available machine');
-      ids = [selected.id];
+        where: {
+          ownerId,
+          OR: [
+            ...(dto.github ? [{ managedRunner: null }] : []),
+            { managedRunner: theirMachine(ownerId, personId) },
+            ...(allowTeamShared ? [{ managedRunner: { ownerId, teamShared: true } }] : []),
+          ],
+        },
+        orderBy: { id: 'asc' },
+        select: { id: true, status: true, managedRunner: true, ...RUNNER_BEATS },
+      });
+      const selected =
+        runners.find(r => r.managedRunner && !r.managedRunner.teamShared && demandAnswer(r.managedRunner).comingBack)
+        ?? runners.find(r => r.managedRunner && r.managedRunner.teamShared && demandAnswer(r.managedRunner).comingBack)
+        ?? (dto.github ? runners.find(r => !r.managedRunner && runnerIsOnline(r)) : undefined);
+      if (selected) ids = [selected.id];
+      else if (dto.github) throw new BadRequestException('github needs runnerId: no available machine');
     }
     for (const id of ids) await this.assertOwnedRunner(ownerId, id);
     const clones = dto.github ? await this.githubTargets(ownerId, dto, ids, personId) : [];
     const cloned = clones[0];
     const name = dto.name ?? cloned?.clone?.repoUrl.split('/').pop()?.replace(/\.git$/, '');
     if (!name) throw new BadRequestException('Workspace name is required');
-    const workDir = cloned ? cloned.workDir : dto.newFolder === undefined ? dto.workDir : await this.newFolderOn(ownerId, dto);
+    const workDir = cloned ? cloned.workDir : dto.newFolder === undefined ? dto.workDir : await this.newFolderOn(ownerId, dto, ids[0]);
     // The workspace and its first machine row, which the legacy runner/workDir/clone columns mirror (§3.3), in one
     // transaction.
     const workspace = await withTransactionRetry(this.prisma, async (tx) => {
@@ -258,6 +272,7 @@ export class WorkspacesService {
         repoCleanupBranch: true,
         repoCleanupMessage: true,
         capabilities: true,
+        managedRunner: { select: { teamShared: true } },
       },
     },
   } as const;
@@ -281,12 +296,13 @@ export class WorkspacesService {
       repoCleanupBranch,
       repoCleanupMessage,
       capabilities,
+      managedRunner,
       ...runner
-    } = workspace.runner as Record<string, unknown> & { repoHealth?: unknown };
+    } = workspace.runner as Record<string, unknown> & { repoHealth?: unknown; managedRunner?: { teamShared?: boolean } | null };
     return {
       ...workspace,
       machines,
-      runner,
+      runner: { ...runner, ...(managedRunner?.teamShared ? { teamShared: true } : {}) },
       // The entry carries the main checkout counts and fingerprint a runner with main-checkout-git/v1 reports
       // (head, upstream, ahead, behind, fileCount, truncated, fingerprint), for Shared and Worktree workspaces alike:
       // both work in or fork from this one checkout.
@@ -326,17 +342,35 @@ export class WorkspacesService {
       freeTrial: null, accountPermissionMode: accountDefaultPermissionMode(person),
     };
     const deps = this.sessions.engineProviderDeps();
+    const canEnsureOwn = async () => (explain && ownerId !== actorId
+      ? canEnsureOwnCloudMachine(this.prisma, ownerId, actorId, this.managedGate?.enabled ?? true)
+      : false);
     if (multiMachineReads()) {
-      const { machineId, runnerId, reason, machines, full } = await resolveWorkspaceMachineStart(this.prisma, deps, input, { ownerPick: false }, explain);
-      return { machineId: machineId ?? null, runnerId, reason, machines, full };
+      const { machineId, runnerId, reason, machines, full, teamShared } = await resolveWorkspaceMachineStart(this.prisma, deps, input, { ownerPick: false }, explain);
+      return {
+        machineId: machineId ?? null,
+        runnerId,
+        reason,
+        machines,
+        full,
+        teamShared,
+        ...(explain ? { canEnsureOwnMachine: await canEnsureOwn() } : {}),
+      };
     }
     // Until the rollout flag flips, session creation still places on the legacy workspace runner.
     if (!workspace.runnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
     const start = await resolveSessionMachineStart(this.prisma, deps, input, workspace.runnerId);
     const machineId = workspace.machines.find(machine => machine.runnerId === start.runnerId)?.id ?? null;
-    const { reason } = start;
-    return { machineId, runnerId: start.runnerId, reason, machines: explain && machineId
-      ? [{ machineId, runnerId: start.runnerId, pass: start.pass, reason }] : [] };
+    const { reason, teamShared } = start;
+    return {
+      machineId,
+      runnerId: start.runnerId,
+      reason,
+      teamShared,
+      ...(explain ? { canEnsureOwnMachine: await canEnsureOwn() } : {}),
+      machines: explain && machineId
+        ? [{ machineId, runnerId: start.runnerId, pass: start.pass, reason }] : [],
+    };
   }
 
   private async recommendedMachineId(ownerId: string, workspace: PlacementWorkspace, actorId = ownerId) {

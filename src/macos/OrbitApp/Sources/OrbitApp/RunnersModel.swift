@@ -349,16 +349,16 @@ final class RunnersModel {
         return failure
     }
 
-    /// The other machines in a new order, Orbit Cloud kept first in the order saved (as the web sends it, for a
+    /// The other machines in a new order, Orbit Cloud and the Team Cloud Machine kept first in the order saved (as the web sends it, for a
     /// client that does not pin it): the rows move at once, and the server's answer settles it.
     func reorder(_ orderedIDs: [String]) async {
         let before = runners
         let ordered = orderedIDs.compactMap { id in before.first { $0.id == id } }
-            .filter { !RunnerPageFormat.isOwnManaged($0) }
+            .filter { !RunnerPageFormat.leads($0) }
         guard !ordered.isEmpty else { return }
         let moved = Set(ordered.map(\.id))
-        let pinned = before.filter { RunnerPageFormat.isOwnManaged($0) }
-        runners = pinned + ordered + before.filter { !moved.contains($0.id) && !RunnerPageFormat.isOwnManaged($0) }
+        let pinned = RunnerPageFormat.managedFirst(before, managedRunnerID: ManagedRunnerIdentity.runnerID).filter { RunnerPageFormat.leads($0) }
+        runners = pinned + ordered + before.filter { !moved.contains($0.id) && !RunnerPageFormat.leads($0) }
         let ids = runners.map(\.id)
         do {
             runners = try await api.reorderRunners(ids)

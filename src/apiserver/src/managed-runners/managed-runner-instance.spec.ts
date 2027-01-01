@@ -162,7 +162,7 @@ test('the runner guards: a self-managed runner keeps its protocol, whatever it s
   }
   assert.deepEqual(lookups[0], {
     where: { runnerId: 'runner-1' },
-    select: { id: true, generation: true, podUid: true, managementState: true },
+    select: { id: true, generation: true, podUid: true, managementState: true, teamShared: true },
   }, 'one read of the mapping by its unique runner key, and no write');
 });
 

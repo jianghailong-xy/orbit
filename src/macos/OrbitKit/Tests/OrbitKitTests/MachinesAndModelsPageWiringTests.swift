@@ -341,7 +341,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let text = try runners()
         for list in try lists() {
             try assertInOrder(list.code, ["RunnerPageFormat.managedFirst(runners.runners",
-                                          "row(pinned, isManaged: true, separates: !movable.isEmpty)",
+                                          "row(pinned, isManaged: true, separates: shared != nil || !movable.isEmpty)",
+                                          "row(shared, isManaged: true)", "if model.teamMachineNeedsKey { TeamMachineAddKeyRow() }",
                                           "ForEach(movable)", ".onMove { moveRunners(runners, movable: movable, from: $0, to: $1) }",
                                           ".onDelete { offsets in", "pendingRemoval = movable[index]"],
                               list.name)
@@ -358,7 +359,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         XCTAssertTrue(move.contains("order.move(fromOffsets: source, toOffset: destination)"))
         XCTAssertTrue(move.contains("await runners.reorder(ids)"))
         let model = code(try appSource("RunnersModel.swift"))
-        try assertInOrder(model, ["func reorder(", ".filter { !RunnerPageFormat.isOwnManaged($0) }",
+        try assertInOrder(model, ["func reorder(", ".filter { !RunnerPageFormat.leads($0) }",
                                   "runners = pinned + ordered + before.filter", "let ids = runners.map(\\.id)",
                                   "runners = try await api.reorderRunners(ids)"],
                           "Orbit Cloud stays first in the order sent, and the optimistic list keeps every row")
@@ -376,7 +377,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         try assertInOrder(macBlock, ["resourcesSection(workspaces, now: now)", "enginesSection(offline: offline, now: now)",
                                      "capacitySection(now: now)"], "the Mac's sections")
         let body = wholeBody.replacingOccurrences(of: macBlock, with: "")
-        try assertInOrder(body, ["head(now: now)", "sharedSection", "if !items.isEmpty {", "attentionSection(items, now: now)",
+        try assertInOrder(body, ["head(now: now)", "sharedSection", "if !items.isEmpty, !teamShared || access.manages {", "attentionSection(items, now: now)",
                                  "resourcesSection(workspaces, now: now)", "capacitySection(now: now)", "enginesSection(offline: offline, now: now)",
                                  "workspacesSection(workspaces)", "teamsSection", "aboutSection(now: now)", "rotateSection",
                                  "removeSection"], "the page's sections")

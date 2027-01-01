@@ -20,7 +20,7 @@ export const activeMachines = {
   select: {
     id: true, runnerId: true, position: true, schedulingMode: true, env: true, workDir: true,
     cloneState: true, cloneError: true, workDirFreeBytes: true, workDirTotalBytes: true,
-    runner: { select: { id: true, name: true, displayName: true, status: true, capabilities: true, ...RUNNER_BEATS } },
+    runner: { select: { id: true, name: true, displayName: true, status: true, capabilities: true, managedRunner: { select: { teamShared: true } }, ...RUNNER_BEATS } },
     added: { select: { personId: true, opened: true, member: { select: { user: { select: { name: true } } } } } },
   },
 } satisfies Prisma.WorkspaceMachineFindManyArgs;
@@ -29,9 +29,15 @@ type MachineRow = Prisma.WorkspaceMachineGetPayload<{ select: typeof activeMachi
 
 /** `added`: whose own runner the machine is, and whether it takes every member's work; null on one of the account's. */
 export function machineView({ added, ...machine }: MachineRow) {
-  const { presence, ...runner } = machine.runner;
+  const { presence, managedRunner, ...runner } = machine.runner;
   return {
-    ...machine, runner: { ...runner, lastHeartbeatAt: runnerPresentAt(machine.runner), online: runnerIsOnline(machine.runner) },
+    ...machine,
+    runner: {
+      ...runner,
+      lastHeartbeatAt: runnerPresentAt(machine.runner),
+      online: runnerIsOnline(machine.runner),
+      ...(managedRunner?.teamShared ? { teamShared: true } : {}),
+    },
     added: added ? { person: { id: added.personId, name: added.member.user.name }, opened: added.opened } : null,
   };
 }

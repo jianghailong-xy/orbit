@@ -4420,9 +4420,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2545 adds a default-false flag to help_ask_feedback_update: the sender of a report wrote it. Catalog only: no row is
       // written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2545_feedback_replies',
-      // 2546 adds a nullable text column to session: why a task's run starts where it does. No row is written, and no task,
+      // 2547 adds two default-false flags to managed_runner, widens its seat CHECK and adds a trigger there, then renames
+      // the Cloud Machines of team accounts in managed_runner and runner. No task, preserved relation or DONE fence is named.
+      '2547_team_cloud_machine',
+      // 2548 adds a nullable text column to session: why a task's run starts where it does. No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named.
-      '2546_session_source_reason'],
+      '2548_session_source_reason'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

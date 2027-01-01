@@ -41,9 +41,11 @@ export type SessionWaitingOn = (typeof SESSION_WAITING_ON)[number];
  * no reason a client words on its own:
  *   - `ACCOUNT_PAUSED`: the account it runs on was paused by hand; switching the session to another account, or
  *     resuming that one, lets it start.
+ *   - `NO_TEAM_KEY`: on the Team Cloud Machine, which uses only the team's keys, the team has no key for its engine yet;
+ *     adding a team key starts it by itself.
  * The list can grow; a client reads a value it does not know as null and says the generic On hold.
  */
-export const SESSION_HOLD_REASONS = ['ACCOUNT_PAUSED'] as const;
+export const SESSION_HOLD_REASONS = ['ACCOUNT_PAUSED', 'NO_TEAM_KEY'] as const;
 export type SessionHoldReason = (typeof SESSION_HOLD_REASONS)[number];
 
 /** How the session's last turn ended (`session.last_turn_outcome`), or null before any turn recorded one. */

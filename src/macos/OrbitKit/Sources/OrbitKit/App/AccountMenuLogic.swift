@@ -151,6 +151,7 @@ public enum AccountMenuLogic {
         runners: [Runner],
         managedRunnerID: String?,
         managedStatus: ManagedRunnerStatus?,
+        teamStatus: ManagedRunnerStatus? = nil,
         localMac: LocalMacSidebarState? = nil,
         now: Date = Date(),
         l10n: OrbitL10n = OrbitL10n(.en)
@@ -159,7 +160,7 @@ public enum AccountMenuLogic {
         let localKey = localMac?.runnerID.map(PublicID.storageKey)
         let serverRows: [MachineRow] = ordered.map { runner in
             let isManaged = RunnerPageFormat.isOwnManaged(runner, managedRunnerID: managedRunnerID)
-            let managedRow = ManagedRunnerLogic.row(runnerID: runner.id, status: managedStatus, l10n: l10n)
+            let managedRow = ManagedRunnerLogic.row(runnerID: runner.id, status: runner.teamShared == true ? teamStatus : managedStatus, l10n: l10n)
             let ready = managedRow.map { $0.tone == .ready } ?? !RunnerPageFormat.isOffline(runner, now: now)
             let offlineLabel: String? = ready ? nil : (managedRow?.label ?? RunnerPageCopy.offline(l10n))
             return MachineRow(
@@ -169,7 +170,7 @@ public enum AccountMenuLogic {
                 os: RunnerPageFormat.os(runner),
                 ready: ready,
                 offlineLabel: offlineLabel,
-                assignedLine: TeamMachines.listLine(runner)
+                assignedLine: TeamMachines.listLine(runner, l10n: l10n)
             )
         }
 

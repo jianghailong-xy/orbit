@@ -25,7 +25,7 @@ final class TeamPhoneLayoutTests: XCTestCase {
         stub = nil
     }
 
-    func testTheNewSessionPageNamesTheAccountOnlyForSomebodyInATeam() async throws {
+    func testTheNewSessionPageNamesTheAccountOnlyWhenItIsInATeam() async throws {
         for (name, accounts, team) in [("no-team", [Self.own], nil), ("own-with-team", [Self.own, Self.acme], nil),
                                        ("in-team", [Self.own, Self.acme], "Acme")] as [(String, [String], String?)] {
             let app = try await app(accounts: accounts)
@@ -39,7 +39,7 @@ final class TeamPhoneLayoutTests: XCTestCase {
             try await pump(5)   // past the toast that says the account was switched
             XCTAssertTrue(labels().contains { $0.text == "Runs in: orbit-ws01" }, "\(name) is not the new-session page: \(labels().map(\.text))")
             let chips = labels().filter { $0.text.hasPrefix("Account: ") && $0.frame.minY < 130 && $0.frame.minX > 200 }.map(\.text)
-            XCTAssertEqual(Set(chips), accounts.count == 1 ? [] : ["Account: \(team ?? "Hailong")"], "\(name): \(labels().map(\.text))")
+            XCTAssertEqual(Set(chips), Set(team.map { ["Account: \($0)"] } ?? []), "\(name): \(labels().map(\.text))")
             try picture("new-session-\(name)")
         }
     }
@@ -181,6 +181,160 @@ final class TeamPhoneLayoutTests: XCTestCase {
     private static let cloudMachine = #"[{"id":"r1","name":"cloud-1","displayName":"Cloud Machine 1","online":true,"managed":true,"status":"ONLINE","maxConcurrent":4,"activeSessions":0,"assignedTo":{"id":"0190a000-0000-7000-8000-000000000002","name":"Mei"},"memberLogins":[],"engines":[{"engine":"claude","installed":true,"auth":"no"}]}]"#
     private static let members = #"{"members":[{"userId":"0190a000-0000-7000-8000-000000000001","name":"Hailong","role":"ADMIN"},{"userId":"0190a000-0000-7000-8000-000000000002","name":"Mei","role":"MEMBER"},{"userId":"0190a000-0000-7000-8000-000000000003","name":"Jun","role":"MEMBER"}],"invites":[]}"#
 
+    // MARK: the Team Cloud Machine (board 14)
+
+    private static let notice = "Members' agents share this machine and its files. Use your own Cloud Machine for private work."
+    private static let keyHold = "Team Cloud Machine uses only the team's keys, and Acme has none for Codex."
+
+    private static func teamMachine(own: Bool = false, canEnsure: Bool = true) -> String {
+        let beat = ISO8601DateFormatter().string(from: Date())
+        func row(_ id: String, _ name: String, _ more: String) -> String {
+            #"{"id":"\#(id)","name":"\#(id)","displayName":"\#(name)","online":true,"status":"ONLINE","version":"0.2.4","lastHeartbeatAt":"\#(beat)","maxConcurrent":4,"activeSessions":1,"runsAsRoot":false,"engines":[{"engine":"claude","installed":true,"auth":"no"},{"engine":"codex","installed":true,"auth":"no"}]\#(more)}"#
+        }
+        let mine = #","managed":true,"assignedTo":{"id":"0190a000-0000-7000-8000-000000000001","name":"Hailong"}"#
+        let team = #","managed":true,"assignedTo":null,"teamShared":true,"canEnsureOwnMachine":\#(canEnsure),"sharedNotice":"\#(notice)""#
+        return "[" + ([row("r3", "build-server-in-the-basement-with-a-very-long-name", "")]
+            + [row("r1", "Team Cloud Machine", team)] + (own ? [row("r2", "Cloud Machine 1", mine)] : [])).joined(separator: ",") + "]"
+    }
+
+    private static func managed(wake: Bool, sleep: Bool) -> Data {
+        Data(#"{"contractVersion":1,"enabled":true,"revision":3,"managementState":"\#(wake ? "SLEEPING" : "READY")","runnerId":"r1","usable":\#(!wake),"actions":{"canEnsure":false,"canWake":\#(wake),"canSleep":\#(sleep),"canRetry":false,"canDelete":true}}"#.utf8)
+    }
+
+    /// Acme, as `role` reads it, with its shared machine and `keys`.
+    private func teamApp(_ role: String, runners: String, keys: String = "[]", wake: Bool = false, more: [String: Data] = [:]) async throws -> AppModel {
+        let acme = Self.acme.replacingOccurrences(of: #""ADMIN""#, with: "\"\(role)\"")
+        let app = try await app(accounts: [Self.own, acme], more: [
+            "/api/auth/capabilities": Data(#"{"managedRunners":{"enabled":true,"contractVersion":1}}"#.utf8),
+            "/api/runners": Data(runners.utf8),
+            "/api/runners/r1/managed": Self.managed(wake: wake, sleep: !wake),
+            "/api/managed-runner": Data(#"{"contractVersion":1,"enabled":true,"revision":0,"managementState":"NOT_PROVISIONED","usable":false,"actions":{"canEnsure":true,"canWake":false,"canSleep":false,"canRetry":false,"canDelete":false}}"#.utf8),
+            "/api/providers/mine": Data(keys.utf8),
+            "/api/account/visibility-default": Data(#"{"visibility":"PRIVATE"}"#.utf8),
+        ].merging(more) { $1 })
+        app.switchAccount(to: try XCTUnwrap(app.accounts.all.first(where: \.isTeam)))
+        await app.runners?.load()
+        await app.agents?.loadOwnKeys()
+        app.managedRunner?.followTeamMachine(in: app.runners?.runners ?? [])
+        await app.managedRunner?.load()
+        await app.managedRunner?.team?.load()
+        XCTAssertNotNil(app.managedRunner?.team?.status, role)
+        XCTAssertEqual(app.agents?.ownKeysState.hasLoaded, true, "\(role): the team's keys are read")
+        return app
+    }
+
+    private func says(_ text: String) -> Bool { labels().contains { $0.text.contains(text) } }
+
+    func testTheTeamCloudMachineFollowsTheReadersOwnInTheList() async throws {
+        let key = #"[{"slug":"acme-claude","label":"Acme Claude","models":[],"enabled":true,"engines":["claude"]}]"#
+        for (name, role, own, keys, addsKey, setsUp) in [
+            ("new-team-admin", "ADMIN", false, "[]", true, true), ("own-admin", "ADMIN", true, key, false, false),
+            ("member", "MEMBER", false, "[]", false, true), ("viewer", "VIEWER", false, "[]", false, false),
+        ] as [(String, String, Bool, String, Bool, Bool)] {
+            let app = try await teamApp(role, runners: Self.teamMachine(own: own, canEnsure: !own), keys: keys)
+            for scheme in [ColorScheme.light, .dark] {
+                try await show(NavigationStack { SettingsHomeView() }, in: app, height: 1500, scheme: scheme)
+                try await pump(1.5)
+                try picture("team-machine-list-\(name)-\(scheme == .dark ? "dark" : "light")")
+            }
+            let read = labels()
+            func top(_ text: String) -> CGFloat? { read.first { $0.text.contains(text) }?.frame.minY }
+            let shared = try XCTUnwrap(top("Shared by the team"), "\(name): \(read.map(\.text))")
+            XCTAssertLessThan(shared, try XCTUnwrap(top("build-server")), name)
+            if own { XCTAssertLessThan(try XCTUnwrap(top("Assigned to Hailong")), shared, name) }
+            XCTAssertEqual(says("Add a team key"), addsKey, "\(name): \(read.map(\.text))")
+            XCTAssertEqual(says("Set up my Cloud Machine"), setsUp, "\(name): \(read.map(\.text))")
+            for label in read { XCTAssertLessThanOrEqual(label.frame.maxX, 403, "\(name) runs off the phone: \(label.text)") }
+        }
+    }
+
+    func testTheTeamCloudMachinesPageOffersEachRoleItsOwnPresses() async throws {
+        for (role, wake) in [("ADMIN", false), ("MEMBER", false), ("MEMBER", true), ("VIEWER", true)] {
+            let key = #"[{"slug":"acme-claude","label":"Acme Claude","models":[],"enabled":true,"engines":["claude"]}]"#
+            let app = try await teamApp(role, runners: Self.teamMachine(), keys: key, wake: wake)
+            let runners = try XCTUnwrap(app.runners), runner = try XCTUnwrap(runners.runner("r1"))
+            let name = "\(role.lowercased())\(wake ? "-asleep" : "")"
+            for scheme in [ColorScheme.light, .dark] {
+                try await show(NavigationStack { RunnerDetailContent(runners: runners, runner: runner) }.teamMachinePage(), in: app,
+                               height: role == "ADMIN" ? 1900 : 900, scheme: scheme)
+                try await pump(1.5)
+                try picture("team-machine-page-\(name)-\(scheme == .dark ? "dark" : "light")")
+            }
+            let read = labels().map(\.text)
+            for always in ["Acme", Self.notice, "Team key: Acme Claude", "No team key yet"] { XCTAssertTrue(says(always), "\(name), \(always): \(read)") }
+            XCTAssertEqual(read.contains("Add a team key"), role == "ADMIN", "\(name): \(read)")
+            XCTAssertEqual(read.contains("Put to sleep"), role == "ADMIN", "\(name): \(read)")
+            XCTAssertEqual(read.contains("Wake"), wake && role == "MEMBER", "\(name): \(read)")
+            for never in ["Sign in", "Browser", "Delete", TeamMachines.assignEllipsis, RunnerPageCopy.RUNNER_REMOVE, TeamMachines.signInsNote] {
+                XCTAssertFalse(read.contains(never), "\(name) offers \(never): \(read)")
+            }
+        }
+    }
+
+    func testOnlyAPrivateDraftOnTheTeamCloudMachineIsWarned() async throws {
+        let app = try await teamApp("MEMBER", runners: Self.teamMachine())
+        for scheme in [ColorScheme.light, .dark] {
+            app.nav.path = [] // Open a fresh composer so it takes the staging callback in each theme.
+            var draft: ConsoleModel?
+            try await show(CompactShell().environment(\.horizontalSizeClass, .compact), in: app, scheme: scheme)
+            app.selectedSection = .agents
+            app.selectedAgentID = "ws1"
+            for _ in 0..<50 where app.currentAgentID == nil { try await pump(0.1) }
+            app.openNewSession(inWorkspace: "ws1") { draft = $0 }
+            try await pump(5)
+            try picture("team-machine-draft-\(scheme == .dark ? "dark" : "light")")
+            XCTAssertTrue(says("Other members' agents share this machine"), "\(labels().map(\.text))")
+            XCTAssertTrue(says("Set up my Cloud Machine"))
+            let composer = try XCTUnwrap(draft)
+            XCTAssertTrue(composer.choiceSources.teamShared)
+            XCTAssertFalse(composer.draftCantRun)
+            XCTAssertEqual(composer.engineProviders.first?.kind, .team)
+        }
+        app.sharesNextDraft = true
+        try await pump(1.5)
+        XCTAssertFalse(says("Other members' agents share this machine"), "a session the team sees is not warned: \(labels().map(\.text))")
+        try picture("team-machine-draft-team-visible")
+    }
+
+    func testAPrivateDriveChatOnTheTeamCloudMachineIsWarned() async throws {
+        let chats = #"{"workspace":null,"cloud":{"state":"READY","runner":"Team Cloud Machine","online":true,"runnerId":"r1","teamShared":true,"canEnsureOwnMachine":true,"seed":{"engine":"claude","provider":"claude","providerBuiltin":true,"model":"claude-opus-4-8","effort":null}},"chats":[],"fab":{},"more":false}"#
+        for (visibility, warned) in [("PRIVATE", true), ("TEAM", false)] {
+            let app = try await teamApp("MEMBER", runners: Self.teamMachine(), more: [
+                "/api/drive/chats": Data(chats.utf8),
+                "/api/account/visibility-default": Data(#"{"visibility":"\#(visibility)"}"#.utf8),
+            ])
+            let chat = try XCTUnwrap(app.driveChat)
+            await chat.load(spaceID: DriveChatLogic.scope)
+            for scheme in [ColorScheme.light, .dark] {
+                try await show(DriveChatNewBody(chat: chat, scope: DriveChatLogic.scope), in: app, scheme: scheme)
+                try await pump(2)
+                if warned { try picture("team-machine-drive-\(scheme == .dark ? "dark" : "light")") }
+                XCTAssertEqual(says("Other members' agents share this machine"), warned, "\(visibility): \(labels().map(\.text))")
+            }
+        }
+    }
+
+    func testASessionWaitingForATeamKeySaysWhyAndOffersItToAdminsAlone() async throws {
+        let now = ISO8601DateFormatter().string(from: Date())
+        let session = #"{"id":"s1","title":"Tidy the changelog","agentId":"ws1","runnerId":"r1","provider":"codex","engine":"codex","status":"PENDING","runStatus":"PENDING","phase":"QUEUED","waitingOn":"HOLD","holdReason":"NO_TEAM_KEY","error":"\#(Self.keyHold)","createdAt":"\#(now)","updatedAt":"\#(now)","numTurns":0}"#
+        for role in ["MEMBER", "ADMIN"] {
+            let app = try await teamApp(role, runners: Self.teamMachine(), more: [
+                "/api/sessions": Data("[\(session)]".utf8), "/api/sessions/s1": Data(session.utf8), "/api/sessions/s1/events": Data("[]".utf8),
+            ])
+            for scheme in [ColorScheme.light, .dark] {
+                try await show(CompactShell().environment(\.horizontalSizeClass, .compact), in: app, scheme: scheme)
+                app.route(to: .session("s1"))
+                try await pump(5)
+                try picture("team-key-hold-\(role.lowercased())-\(scheme == .dark ? "dark" : "light")")
+                let read = labels().map(\.text)
+                XCTAssertTrue(says("Waiting for a team key"), "\(role): \(read)")
+                XCTAssertTrue(says(Self.keyHold), "\(role): \(read)")
+                XCTAssertEqual(read.contains("Add a team key"), role == "ADMIN", "\(role): \(read)")
+                XCTAssertEqual(says("An admin can add one."), role == "MEMBER", "\(role): \(read)")
+            }
+        }
+    }
+
     func testAnInvitationIsReadBeforeAnySignIn() async throws {
         let app = try await app(accounts: [Self.own])
         app.signedIn = false
@@ -247,12 +401,13 @@ final class TeamPhoneLayoutTests: XCTestCase {
         return app
     }
 
-    private func show(_ view: some View, in app: AppModel, height: CGFloat? = nil) async throws {
+    private func show(_ view: some View, in app: AppModel, height: CGFloat? = nil, scheme: ColorScheme? = nil) async throws {
         enableAccessibility()
         window?.isHidden = true
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         if let height { window.frame.size.height = height }
+        if let scheme { window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light }
         window.rootViewController = UIHostingController(rootView: view.environment(app))
         window.makeKeyAndVisible()
         self.window = window
@@ -295,9 +450,14 @@ final class TeamPhoneLayoutTests: XCTestCase {
 
     private func picture(_ name: String) throws {
         let window = try XCTUnwrap(window)
-        let attachment = XCTAttachment(image: UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
+        let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        })
+        }
+        if let dir = ProcessInfo.processInfo.environment["TEAM_PHONE_SHOTS_DIR"], !dir.isEmpty {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try image.pngData()?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        }
+        let attachment = XCTAttachment(image: image)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

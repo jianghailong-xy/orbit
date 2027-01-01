@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from '@nestjs/common';
 import type { ManagedRunnerStatus } from '@orbit/shared';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { PublicIdPipe } from '../common/public-id';
 import { ManagedRunnerUpdateNowDto, ManagedRunnerWriteDto } from './dto';
 import { ManagedRunnerEnabledGuard } from './managed-runner-gate';
 import { ManagedRunnerService } from './managed-runner.service';
@@ -86,5 +87,91 @@ export class ManagedRunnerController {
   @Reads('actorId', 'ownerId')
   delete(@CurrentUser() user: AuthUser, @Body() _dto: ManagedRunnerWriteDto): Promise<never> {
     return this.managed.refuseUnsupported(user.ownerId, 'delete', user.actorId);
+  }
+}
+
+/**
+ * Status and lifecycle controls for a team's shared Team Cloud Machine by its runner id (docs/team-design.md §6.1).
+ * `GET /managed-runner` and `POST /managed-runner/*` keep meaning the caller's own machine; these routes answer for
+ * the Team Cloud Machine alone (seat machines — anybody's or nobody's — answer 404 without changing anything).
+ * A MEMBER may wake it by hand; sleep, retry, Update Now and delete require an ADMIN.
+ */
+@UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
+@Controller('runners/:id/managed')
+export class RunnerManagedController {
+  constructor(private readonly managed: ManagedRunnerService) {}
+
+  @PatScope('runners:read', { workspaceConfinable: false })
+  @Get()
+  @Reads('actorId', 'ownerId')
+  status(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ManagedRunnerStatus> {
+    return this.managed.status(user.ownerId, user.actorId, id);
+  }
+
+  @PatForbidden('RUNNER_CONTROL')
+  @UseGuards(ManagedRunnerEnabledGuard)
+  @TeamRole('MEMBER')
+  @Post('wake')
+  @HttpCode(202)
+  @Reads('actorId', 'ownerId')
+  wake(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ManagedRunnerWriteDto,
+  ): Promise<ManagedRunnerStatus> {
+    return this.managed.wake(user.ownerId, dto.idempotencyKey, user.actorId, id);
+  }
+
+  @PatForbidden('RUNNER_CONTROL')
+  @UseGuards(ManagedRunnerEnabledGuard)
+  @Post('sleep')
+  @HttpCode(202)
+  @Reads('actorId', 'ownerId')
+  sleep(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ManagedRunnerWriteDto,
+  ): Promise<ManagedRunnerStatus> {
+    return this.managed.sleep(user.ownerId, dto.idempotencyKey, dto.revision, user.actorId, id);
+  }
+
+  @PatForbidden('RUNNER_CONTROL')
+  @UseGuards(ManagedRunnerEnabledGuard)
+  @Post('retry')
+  @HttpCode(202)
+  @Reads('actorId', 'ownerId')
+  retry(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ManagedRunnerWriteDto,
+  ): Promise<ManagedRunnerStatus> {
+    return this.managed.retry(user.ownerId, dto.idempotencyKey, dto.revision, user.actorId, id);
+  }
+
+  @PatForbidden('RUNNER_CONTROL')
+  @UseGuards(ManagedRunnerEnabledGuard)
+  @Post('update-now')
+  @HttpCode(202)
+  @Reads('ownerId', 'actorId')
+  updateNow(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ManagedRunnerUpdateNowDto,
+  ): Promise<ManagedRunnerStatus> {
+    return this.managed.updateNow(user.ownerId, dto.interruptTurns === true, user.actorId, id);
+  }
+
+  @PatForbidden('RUNNER_CONTROL')
+  @UseGuards(ManagedRunnerEnabledGuard)
+  @Post('delete')
+  @HttpCode(202)
+  @Reads('actorId', 'ownerId')
+  delete(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() _dto: ManagedRunnerWriteDto,
+  ): Promise<never> {
+    return this.managed.refuseUnsupported(user.ownerId, 'delete', user.actorId, id);
   }
 }

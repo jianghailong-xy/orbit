@@ -144,11 +144,29 @@ test('an owner deletes a team: it closes at once and is erased by the purge', { 
   const invites = () => count('account_invite WHERE account_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL', [teamId]);
   await db.managedServiceBackupSet.create({ data: { deploymentId: RUN, serviceId: randomUUID(), ownerId: teamId, passwordEnc: 'sealed' } });
 
-  // Olga's Cloud Machine in the team, its drive mounted, and a sandbox of the team's, both running.
+  // Both the team's shared Team Cloud Machine and Olga's seat Cloud Machine, plus a sandbox, all running.
   const cloud = managedRunnerWorld(db);
+  await cloud.service.teamMade(teamId, olga.userId);
   await cloud.service.ensure(teamId, 'ensure-harbor', olga.userId);
-  assert.equal((await cloud.drive(teamId)).at(-1), 'READY');
-  const machine = await cloud.mappingOf(teamId);
+  const driveById = async (id: string, until: Array<'READY' | 'SLEEPING'> = ['READY']) => {
+    for (let i = 0; i < 40; i += 1) {
+      const outcome = await cloud.primary.reconcile(id);
+      if (until.includes(outcome as 'READY' | 'SLEEPING')) return outcome;
+      const after = await db.managedRunner.findUniqueOrThrow({ where: { id } });
+      if (after.podUid && after.managementState === 'STARTING') {
+        cloud.advance(1_000);
+        await cloud.heartbeat(after.runnerId);
+      }
+      if (after.nextAttemptAt && after.nextAttemptAt > cloud.now() && after.managementState !== 'WAITING_CAPACITY') {
+        cloud.clock.ms = after.nextAttemptAt.getTime() + 1;
+      }
+    }
+    throw new Error(`machine ${id} did not reach ${until.join('/')}`);
+  };
+  const machines = await db.managedRunner.findMany({ where: { ownerId: teamId }, orderBy: { seat: 'asc' } });
+  assert.deepEqual(machines.map((m) => [m.seat, m.teamShared]), [[0, true], [1, false]]);
+  for (const m of machines) assert.equal(await driveById(m.id), 'READY');
+  const [teamMachine, machine] = await db.managedRunner.findMany({ where: { ownerId: teamId }, orderBy: { seat: 'asc' } });
   await issueDriveMountCredential(prisma, { ownerId: teamId, runnerId: machine.runnerId, generation: machine.generation });
   const sandboxes = await sandboxWorld(db);
   await sandboxes.sweepNow();
@@ -292,13 +310,16 @@ test('an owner deletes a team: it closes at once and is erased by the purge', { 
     assert.deepEqual(teams.filter(({ id, addedAt }) => addedAt || toUuid(id) === teamId), [], 'it works for none, and this one is not offered');
   });
 
-  await t.test('(2) its Cloud Machine and its sandbox are stopped, and keep their disks until the purge', async () => {
-    assert.ok((await cloud.primary.dueMappings(50)).includes(machine.id), 'the next pass takes it up');
-    await cloud.primary.reconcile(machine.id);
-    assert.equal((await cloud.mappingOf(teamId)).managementState, 'DRAINING');
-    cloud.cluster.stopPod(machine.podName!);
-    await cloud.drive(teamId, ['SLEEPING']);
-    assert.ok(cloud.cluster.object('persistentvolumeclaims', machine.pvcName));
+  await t.test('(2) its Cloud Machines (team shared and seat) and its sandbox are stopped, and keep their disks until the purge', async () => {
+    const due = await cloud.primary.dueMappings(50);
+    for (const m of [teamMachine, machine]) {
+      assert.ok(due.includes(m.id), 'the next pass takes it up');
+      await cloud.primary.reconcile(m.id);
+      assert.equal((await db.managedRunner.findUniqueOrThrow({ where: { id: m.id } })).managementState, 'DRAINING');
+      cloud.cluster.stopPod(m.podName!);
+      await driveById(m.id, ['SLEEPING']);
+      assert.ok(cloud.cluster.object('persistentvolumeclaims', m.pvcName));
+    }
 
     await sandboxes.sweepNow();
     const stopped = await sandboxes.drive(sandbox.id, 'STOPPED');
@@ -332,6 +353,7 @@ test('an owner deletes a team: it closes at once and is erased by the purge', { 
     }
     for (const sha256 of teamBytes) assert.equal(await store.has(sha256), false, 'its bytes are gone from the store');
     assert.ok(await store.has(bothBytes), 'and what a member keeps too is not');
+    assert.equal(cloud.cluster.object('persistentvolumeclaims', teamMachine.pvcName), undefined, "its Team Cloud Machine's disk is gone");
     assert.equal(cloud.cluster.object('persistentvolumeclaims', machine.pvcName), undefined, "its Cloud Machine's disk is gone");
     assert.equal(await sandboxes.kube.persistentVolumeClaims.get(sandbox.pvcName), null, "and its sandbox's");
     assert.equal(await count('activity WHERE type = $1', [ACCOUNT_PURGED_ACTIVITY]), 1);

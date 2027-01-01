@@ -1,6 +1,7 @@
 package io.orbitd.android.composer
 
 import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
@@ -96,7 +97,13 @@ internal fun rememberManagedOffered(api: ManagementApi, enabled: Boolean = true)
 
 /** The owner's managed runner and its Retry and Set up, as the welcome card reads them. */
 @Stable
-internal class ManagedRunnerReader(private val api: ManagementApi) {
+internal class ManagedRunnerReader(private val api: ManagementApi, sharedRunnerId: String? = null) {
+    private val shared = sharedRunnerId != null
+    private val path = if (sharedRunnerId == null) "managed-runner" else "runners/$sharedRunnerId/managed"
+
+    private fun display(status: ManagedRunner.Status?) = ManagedRunner.display(status, l10n)?.let {
+        if (shared) it.copy(signIn = false, ensure = false) else it
+    }
     var shown by mutableStateOf<ManagedRunner.Shown?>(null)
         private set
     var loaded by mutableStateOf(false)
@@ -123,24 +130,24 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         set(value) {
             if (field.language == value.language) return
             field = value
-            shown = shown?.let { it.copy(display = ManagedRunner.display(it.status, value) ?: it.display) }
+            shown = shown?.let { it.copy(display = display(it.status) ?: it.display) }
         }
 
     suspend fun read() {
-        val answer = runCatching { ManagedRunner.status(api.get("managed-runner")) }
+        val answer = runCatching { ManagedRunner.status(api.get(path)) }
         val status = answer.getOrNull()
         failed = answer.isFailure
         adopt(status)
         loaded = true
-        if (status != null) ManagedRunnerIdentity.runnerId = shown?.status?.runnerId
+        if (status != null && !shared) ManagedRunnerIdentity.runnerId = shown?.status?.runnerId
     }
 
     private fun adopt(status: ManagedRunner.Status?) {
         val finished = ManagedRunnerUpdateLogic.observe(shown?.status, status, updated, pending, System.currentTimeMillis())
         if (finished != null && finished != updated) pending = null
         updated = finished
-        ManagedRunnerRunningBuild.build = status?.update?.running
-        shown = ManagedRunner.display(status, l10n)?.let { ManagedRunner.Shown(status!!, it) }
+        if (!shared) ManagedRunnerRunningBuild.build = status?.update?.running
+        shown = display(status)?.let { ManagedRunner.Shown(status!!, it) }
     }
 
     /** What pressing Update Now… came to: taken (the card turns to Restarting), busy (confirm, then [updateNow] with interrupt), or refused. */
@@ -155,7 +162,7 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         if (busy) return UpdateResult.Failed(ManagedRunnerCopy.nowFailed(l10n))
         busy = true
         try {
-            val answer = api.post(ManagedRunnerUpdateLogic.POST_PATH, buildJsonObject { put("interruptTurns", interruptTurns) })
+            val answer = api.post("$path/update-now", buildJsonObject { put("interruptTurns", interruptTurns) })
             pending = ManagedPendingUpdate(System.currentTimeMillis(), turns, to)
             adopt(ManagedRunner.status(answer))
             return UpdateResult.Started
@@ -168,18 +175,21 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
     }
 
     suspend fun retry() = act(l10n.t(Sessions.consoleManagedRetryFailed)) { status ->
-        api.post("managed-runner/retry", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()); put("revision", status.revision) })
+        api.post("$path/retry", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()); put("revision", status.revision) })
     }
 
-    suspend fun ensure() = act(l10n.t(Sessions.consoleManagedSetUpFailed)) {
-        api.post("managed-runner/ensure", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()) })
+    suspend fun ensure() {
+        if (shown == null) read()
+        act(l10n.t(Sessions.consoleManagedSetUpFailed)) {
+            api.post("managed-runner/ensure", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()) })
+        }
     }
 
     /** A drawer workspace row's Wake machine: asks the server to wake the asleep runner, then reads its status again. The refusal, if any,
      * in the server's words (null when the wake was taken). */
     suspend fun wake(): String? {
         val refused = try {
-            adopt(ManagedRunner.status(api.post("managed-runner/wake", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()) })))
+            adopt(ManagedRunner.status(api.post("$path/wake", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()) })))
             null
         } catch (cancel: CancellationException) { throw cancel }
         catch (e: Exception) {
@@ -190,13 +200,17 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         return refused
     }
 
+    suspend fun sleep() = act(l10n.t(Common.couldNotCompleteAction)) { status ->
+        api.post("$path/sleep", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()); put("revision", status.revision) })
+    }
+
     private suspend fun act(headline: String, call: suspend (ManagedRunner.Status) -> JsonElement) {
         val current = shown?.status ?: return
         busy = true; refusal = null
         try {
             val status = ManagedRunner.status(call(current))
             adopt(status)
-            if (status != null) ManagedRunnerIdentity.runnerId = shown?.status?.runnerId
+            if (status != null && !shared) ManagedRunnerIdentity.runnerId = shown?.status?.runnerId
         } catch (cancel: CancellationException) { throw cancel }
         catch (e: Exception) {
             // The server's own sentence where it gave one (a 403 for a disabled account says why), else what went wrong.
@@ -209,14 +223,14 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
 
 /** The managed runner, read once while [ask]: nothing at all without the capability. [FollowManagedRunner] keeps it current. */
 @Composable
-internal fun rememberManagedRunner(api: ManagementApi, ask: Boolean): ManagedRunnerReader {
-    val reader = remember(api) { ManagedRunnerReader(api) }
+internal fun rememberManagedRunner(api: ManagementApi, ask: Boolean, sharedRunnerId: String? = null): ManagedRunnerReader {
+    val reader = remember(api, sharedRunnerId) { ManagedRunnerReader(api, sharedRunnerId) }
     val l10n = LocalOrbitL10n.current
     SideEffect { reader.l10n = l10n }
-    val offeredRead = rememberManagedOffered(api, ask)
-    val offered = offeredRead == true
+    val offeredRead = rememberManagedOffered(api, ask && sharedRunnerId == null)
+    val offered = sharedRunnerId != null || offeredRead == true
     // No managed runners on this server (or for this account): no machine is Orbit Cloud, whatever an earlier read said.
-    LaunchedEffect(offeredRead) { if (offeredRead == false) ManagedRunnerIdentity.runnerId = null }
+    LaunchedEffect(offeredRead) { if (sharedRunnerId == null && offeredRead == false) ManagedRunnerIdentity.runnerId = null }
     LaunchedEffect(reader, ask && offered) { if (ask && offered) reader.read() }
     return reader
 }

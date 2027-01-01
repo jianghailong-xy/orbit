@@ -90,7 +90,7 @@ export class RunnerBrowserController {
   @Post('sign-in-result')
   @HttpCode(200)
   async signInResult(@CurrentRunner() runner: Runner, @Body() dto: CloudBrowserSignInResultDto): Promise<{ ok: true; applied: boolean }> {
-    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId: runner.id, ownerId: runner.ownerId }, select: WHOSE_MACHINE });
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId: runner.id, ownerId: runner.ownerId, teamShared: false }, select: WHOSE_MACHINE });
     if (!managed) throw new ForbiddenException('Only the account\'s Orbit Cloud runner signs another runner in from its browser');
     let id: string;
     try {

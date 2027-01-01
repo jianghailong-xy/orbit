@@ -45,6 +45,7 @@ struct SettingsMacSidebar: View {
     @Environment(\.l10n) private var l10n
     let nav: SettingsMacNav
     @State private var addingRunner = false
+    @Environment(\.openURL) private var openURL
     @State private var hoveringMachines = false
     @State private var hoveringProfile = false
 
@@ -181,7 +182,10 @@ struct SettingsMacSidebar: View {
             LocalMacSidebarState.matchesRunner($0, query: nav.search, managedRunnerID: managedID, l10n: l10n) ? $0 : nil
         }
         let control = model.runnerControl
-        let nonCloud = cloudRunner == nil ? runners : Array(runners.dropFirst())
+        let shared = TeamMachines.shared(runners).flatMap {
+            LocalMacSidebarState.matchesRunner($0, query: nav.search, managedRunnerID: managedID, l10n: l10n) ? $0 : nil
+        }
+        let nonCloud = runners.filter { !RunnerPageFormat.leads($0, managedRunnerID: managedID) }
         let localRunner = control.flatMap { c in nonCloud.first { c.matchesLocalRunner($0.id) } }
         let own = nonCloud.filter { runner in
             !(control?.matchesLocalRunner(runner.id) ?? false)
@@ -209,7 +213,7 @@ struct SettingsMacSidebar: View {
             l10n: l10n
         )
         let seatsTaken = nav.search.isEmpty ? TeamMachines.seatsTaken(managedStatus, role: model.accounts.team?.role) : nil
-        if cloud != nil || showLocalMac || !own.isEmpty || seatsTaken != nil {
+        if cloud != nil || shared != nil || showLocalMac || !own.isEmpty || seatsTaken != nil {
             // Orbit Cloud leads the Machines group (main c8f511c6b6), as on the web. This Mac sits
             // second — unified with its server runner record when enrolled on the current server so
             // the local machine never appears twice in the sidebar.
@@ -230,17 +234,24 @@ struct SettingsMacSidebar: View {
                     TeamSeatsTakenNote(text: seatsTaken)
                         .padding(.horizontal, 20).padding(.vertical, 6)
                 }
-                if let cloud {
+                ForEach([cloud, shared].compactMap { $0 }) { cloud in
+                    let managedStatus = model.managedRunner?.status(for: cloud.id)
                     let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus, l10n: l10n)
                     let updateAvailable = managedRow != nil && ManagedRunnerUpdateLogic.showsDot(managedStatus)
                     row(icon: "cloud", iconColor: OrbitTokens.Palette.brand,
                         title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID, l10n: l10n),
-                        subtitle: TeamMachines.listLine(cloud),
+                        subtitle: TeamMachines.listLine(cloud, l10n: l10n),
                         selected: model.selectedSection == .runners && model.selectedRunnerID == cloud.id,
                         trailing: AnyView(cloudRowTrailing(cloud, managedRow: managedRow, updateAvailable: updateAvailable))) {
                         nav.workspaceID = nil
                         model.selectedRunnerID = cloud.id
                         model.selectedSection = .runners
+                    }
+                    if cloud.teamShared == true, model.teamMachineNeedsKey, nav.search.isEmpty {
+                        row(icon: "plus", title: l10n.t(OrbitL10n.Settings.teamMachineAddKey),
+                            subtitle: l10n.t(OrbitL10n.Settings.teamMachineAddKeyDetail), selected: false) {
+                            if let url = model.newProviderURL { openURL(url) }
+                        }
                     }
                 }
                 if showLocalMac {
@@ -272,13 +283,26 @@ struct SettingsMacSidebar: View {
                     machineRow(
                         os: RunnerPageFormat.os(runner),
                         title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID, l10n: l10n),
-                        subtitle: TeamMachines.listLine(runner),
+                        subtitle: TeamMachines.listLine(runner, l10n: l10n),
                         selected: selected,
                         trailing: AnyView(machineRowDot(runner, now: now))
                     ) {
                         nav.workspaceID = nil
                         model.selectedRunnerID = runner.id
                         model.selectedSection = .runners
+                    }
+                }
+                if model.offersOwnMachine, nav.search.isEmpty {
+                    row(icon: "plus", title: l10n.t(OrbitL10n.Settings.teamMachineSetUp),
+                        subtitle: model.managedRunner?.errorText ?? l10n.t(OrbitL10n.Settings.teamMachineSetUpDetail), selected: false) {
+                        Task {
+                            await model.managedRunner?.ensure(offered: true) { id in
+                                Task { await model.runners?.load() }
+                                nav.workspaceID = nil
+                                model.selectedRunnerID = id
+                                model.selectedSection = .runners
+                            }
+                        }
                     }
                 }
             }

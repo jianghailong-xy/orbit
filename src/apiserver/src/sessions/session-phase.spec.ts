@@ -213,10 +213,16 @@ test('lastTurnOutcome passes the column through, and nothing else', () => {
   assert.equal(sessionPhaseFields({ ...row, lastTurnOutcome: 'SUCCEEDED' }, NO_HOLD, 0).lastTurnOutcome, null);
 });
 
-test('holdReason names a paused account, also when the runner or the dispatch pause holds it too', () => {
+test('holdReason names a paused account or missing team key, also when the runner or the dispatch pause holds it too', () => {
   const queued: SessionPhaseRow = { finishedAt: null, turnState: 'QUEUED', error: 'Account paused until 2026-11-23T00:00:00.000Z' };
   assert.equal(sessionPhaseFields(queued, NO_HOLD, 0).holdReason, 'ACCOUNT_PAUSED');
   assert.equal(sessionPhaseFields(queued, { dispatchPaused: true, runnerUnavailable: true }, 0).holdReason, 'ACCOUNT_PAUSED');
+  const noTeamKey: SessionPhaseRow = {
+    finishedAt: null, turnState: 'QUEUED', error: "Team Cloud Machine uses only the team's keys, and Acme has none for Codex.",
+  };
+  assert.equal(sessionPhaseFields(noTeamKey, NO_HOLD, 0).waitingOn, 'HOLD');
+  assert.equal(sessionPhaseFields(noTeamKey, NO_HOLD, 0).holdReason, 'NO_TEAM_KEY');
+  assert.equal(sessionPhaseFields(noTeamKey, { dispatchPaused: true, runnerUnavailable: true }, 0).holdReason, 'NO_TEAM_KEY');
   // Another hold notice, a held runner with no notice, or an answer owed first: no reason of its own.
   assert.equal(sessionPhaseFields({ ...queued, error: PROVIDER_UNAVAILABLE }, NO_HOLD, 0).holdReason, null);
   assert.equal(sessionPhaseFields({ ...queued, error: null }, { dispatchPaused: false, runnerUnavailable: true }, 0).holdReason, null);

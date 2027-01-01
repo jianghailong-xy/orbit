@@ -15,7 +15,7 @@ object SessionFacts {
     private val PHASES = setOf("PENDING", "RUNNING", "IDLE")
     private val OUTCOMES = setOf("ANSWERED", "FAILED", "INTERRUPTED", "CANCELLED")
     private val WAITING_ON = setOf("PERSON", "HOLD", "WAKE")
-    private val HOLD_REASONS = setOf("ACCOUNT_PAUSED")
+    private val HOLD_REASONS = setOf("ACCOUNT_PAUSED", "NO_TEAM_KEY")
 
     private fun word(o: JsonObject, key: String, known: Set<String>?): String? =
         ((o[key] as? JsonPrimitive)?.takeIf { it.isString })?.contentOrNull?.takeIf { it.isNotEmpty() && (known == null || it in known) }

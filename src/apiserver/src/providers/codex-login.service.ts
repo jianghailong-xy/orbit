@@ -26,6 +26,7 @@ import {
 } from './codex-login';
 import { encryptSecret } from './provider-crypto';
 import { poolPageScope, poolReaders } from './usable-pools';
+import { wakeTeamCloudMachine } from './team-cloud-key';
 import { type By, recordForTeam } from '../accounts/team-audit';
 
 /**
@@ -677,6 +678,7 @@ export class CodexLoginService implements OnModuleDestroy {
   private async publish(poolId: string, userIds: Iterable<string>): Promise<void> {
     for (const userId of new Set(userIds)) {
       this.realtime.publishForUser(userId, RunEventType.PROVIDER_CHANGED, poolId);
+      void wakeTeamCloudMachine(this.prisma, this.realtime, userId).catch(() => undefined);
     }
   }
 }

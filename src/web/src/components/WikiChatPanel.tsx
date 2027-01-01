@@ -108,6 +108,8 @@ import { returnsToComposer } from '../lib/queuedTurnRestore';
 import { engineTitleFor } from '../lib/sessionProviderChoices';
 import { outlivingSessionWork } from '../lib/sessionActivity';
 import { autoMenuNote, modeCorrectionRefusals, ownerPickPending, standingRefusal, type StandingRefusal } from '../lib/sessionPermissionMode';
+import { useNewWorkVisibility } from './accounts/WorkVisibility';
+import { TeamMachineKeyHold, TeamMachinePrivateNotice } from './TeamMachineSessionNotices';
 import { isSessionLive, isSessionTerminal, sessionRetryPending, sessionRunStateOf, sessionRunStatusOf } from '../lib/sessionState';
 import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
 import { sharedPoolAsProviderPool, sharedPoolsQuery } from '../lib/sharedPools';
@@ -796,6 +798,8 @@ type ChatRunner = Parameters<typeof SessionComposer>[0]['runner'] & {
   commands?: Parameters<typeof composerSlashItems>[0];
   skills?: Parameters<typeof composerSlashItems>[1];
   runtimeDefaultModels?: Parameters<typeof effectiveSessionModel>[6];
+  teamShared?: boolean;
+  canEnsureOwnMachine?: boolean;
   activeSessions?: number;
   maxConcurrent?: number;
 };
@@ -1124,6 +1128,7 @@ function WikiChatNew({
   // A Drive chat runs on Orbit Cloud: no workspace to choose, and what the panel draws is the list's `cloud` (board
   // drive-chat 02). The seed stands in for the workspace row, so the first chat works before the workspace exists.
   const cloud = list?.cloud ?? null;
+  const visibility = useNewWorkVisibility();
   const frame = cloud ? driveChatFrame(cloud, t) : null;
   // A new Drive chat runs on Claude Code only (S7c): a seed naming another engine is read as Claude Code's, so the
   // composer never offers another engine's models (the server would refuse the create DRIVE_CHAT_ENGINE_UNSUPPORTED).
@@ -1350,6 +1355,11 @@ function WikiChatNew({
       </div>
       {detached ? <EmptyMachineComposer workspaceId={workspaceRow.id} /> : open && (
         <div className="wk-chat-composer">
+          <TeamMachinePrivateNotice
+            visibility={visibility}
+            teamShared={cloud?.teamShared ?? placement.teamMachine.teamShared ?? machine.runner?.teamShared}
+            canEnsureOwnMachine={cloud?.canEnsureOwnMachine ?? placement.teamMachine.canEnsureOwnMachine ?? machine.runner?.canEnsureOwnMachine}
+          />
           {frame?.kind === 'composer' && frame.asleep && <div className="wk-chat-asleep">{t('drive.chatCloudAsleep')}</div>}
           {failed && (
             <div className="wk-chat-failed" role="alert">
@@ -2068,6 +2078,7 @@ export function WikiChatSession({
         />
         </ScheduleChatHostContext.Provider>
         {driveCards.rest}
+        {!session?.deletedAt && <TeamMachineKeyHold session={session} />}
         {!session?.deletedAt &&
           approvals.map((approval) => (
             <ApprovalPanel

@@ -10,10 +10,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.ManagedRunner
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.teams.AccountMember
 import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.navigation.ObjectId
@@ -38,7 +45,13 @@ internal object TeamMachines {
 
     /** A team's Cloud Machine: the server says whose it is, somebody's or nobody's (`assignedTo` null). It is absent from every other
      * runner, and in a personal account. */
-    fun isCloudMachine(runner: JsonObject) = "assignedTo" in runner
+    fun isCloudMachine(runner: JsonObject) = "assignedTo" in runner || isShared(runner)
+    fun isShared(runner: JsonObject?) = runner?.bool("teamShared") == true
+    fun canSetUp(accounts: AccountsState, runner: JsonObject?) =
+        accounts.role >= AccountRole.MEMBER && runner?.bool("canEnsureOwnMachine") == true
+
+    fun addKeyUrl(server: String, teamSlug: String) =
+        "${server.trimEnd('/')}/a/${android.net.Uri.encode(teamSlug)}/settings/providers/new"
 
     /** The member it is assigned to, or null for nobody. */
     fun holder(runner: JsonObject): JsonObject? = runner.obj("assignedTo")
@@ -54,8 +67,11 @@ internal object TeamMachines {
     const val NOT_SIGNED_IN_DETAIL = "Your sessions can't run on a subscription here until you sign in."
 
     /** What a list of machines says of whose it is; null for a machine that is not a team's Cloud Machine. */
-    fun listLine(runner: JsonObject): String? =
-        if (!isCloudMachine(runner)) null else holder(runner)?.let { "Assigned to ${it.text("name")}" } ?: "Assigned to nobody yet"
+    fun listLine(runner: JsonObject, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
+        isShared(runner) -> l10n.t(Settings.sharedByTeam)
+        !isCloudMachine(runner) -> null
+        else -> holder(runner)?.let { "Assigned to ${it.text("name")}" } ?: "Assigned to nobody yet"
+    }
 
     fun holderTitle(runner: JsonObject) = holder(runner)?.text("name") ?: "Nobody yet"
 
@@ -99,6 +115,16 @@ internal object TeamMachines {
 internal fun MachineAssigneeSection(runner: JsonObject, machine: String, assign: suspend (String?) -> String?) {
     if (!TeamMachines.isCloudMachine(runner)) return
     val accounts = LocalAccounts.current
+    val l10n = LocalOrbitL10n.current
+    if (TeamMachines.isShared(runner)) {
+        FormSection(l10n.t(Settings.teamMachineSharedBy), footer = runner.str("sharedNotice")) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("team-machine-shared-by")) {
+                Text(accounts.team?.name.orEmpty())
+                Text(l10n.t(Settings.teamMachineStartsHere), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            }
+        }
+        return
+    }
     var assigning by remember { mutableStateOf(false) }
     FormSection(TeamMachines.SECTION) {
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("machine-assignee"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -113,6 +139,67 @@ internal fun MachineAssigneeSection(runner: JsonObject, machine: String, assign:
         }
     }
     if (assigning) AssignMachineSheet(runner, machine, accounts.members?.members.orEmpty(), assign) { assigning = false }
+}
+
+/** Team keys are managed on the web, as on the Providers page. */
+@Composable
+internal fun TeamMachineAddKey(server: String, inList: Boolean = false) {
+    val accounts = LocalAccounts.current
+    val uri = LocalUriHandler.current
+    val slug = accounts.team?.slug ?: return
+    if (!accounts.manages) return
+    val l10n = LocalOrbitL10n.current
+    TextButton(onClick = { uri.openUri(TeamMachines.addKeyUrl(server, slug)) }, modifier = Modifier.testTag("team-machine-add-key")) {
+        Column {
+            Text(l10n.t(Settings.teamMachineAddKey))
+            if (inList) Text(l10n.t(Settings.teamMachineAddKeyDetail), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        }
+    }
+}
+
+@Composable
+internal fun TeamMachineSetupRow(busy: Boolean, setUp: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    TextButton(onClick = setUp, enabled = !busy, modifier = Modifier.testTag("team-machine-set-up")) {
+        Column {
+            Text(l10n.t(Settings.teamMachineSetUp))
+            Text(l10n.t(Settings.teamMachineSetUpDetail), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        }
+    }
+}
+
+@Composable
+internal fun TeamMachineEngines(api: ManagementApi, runner: JsonObject, onlyEngine: String? = null, actions: @Composable () -> Unit = {}) {
+    val l10n = LocalOrbitL10n.current
+    val resumed = rememberResumed()
+    var keys by remember(api) { mutableStateOf<List<JsonObject>?>(null) }
+    LaunchedEffect(api, resumed) {
+        if (resumed) keys = try { providerObjects(api.get("providers/mine")).filter { it.bool("enabled") != false } }
+        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) { keys }
+    }
+    val engines = onlyEngine?.let(::listOf) ?: (listOf("claude", "codex")
+        + RunnerPage.engines(runner).filter { it.bool("installed") == true }.map { it.text("engine") }
+        + keys.orEmpty().flatMap(KeyEngines::engines)).distinct()
+    FormSection(l10n.t(Settings.runnerEngines), footer = l10n.t(Settings.teamMachineEnginesNote)) {
+        engines.forEachIndexed { index, engine ->
+            if (index > 0) HorizontalDivider()
+            val key = keys?.firstOrNull { engine in KeyEngines.engines(it) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(RunnerPage.engineName(engine))
+                    if (keys != null) Text(
+                        if (key == null) l10n.t(Settings.teamMachineNoKey)
+                        else l10n.t(Settings.teamMachineKey, mapOf("name" to (key.str("label") ?: key.text("slug")))),
+                        style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (key != null) Text(l10n.t(Projects.landingPageReady), color = Ink.green)
+                else if (keys != null) TeamMachineAddKey(api.handle.account.server)
+            }
+        }
+        actions()
+    }
 }
 
 /** Who has the machine next, and what that changes and leaves as it is. A refusal stays on the sheet, in the server's words. */
