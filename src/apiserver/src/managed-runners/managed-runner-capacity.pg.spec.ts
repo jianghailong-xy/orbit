@@ -16,6 +16,7 @@
  *   (3) storage is reserved per volume against the pool's usable bytes less its headroom, and a
  *       sleeping runner keeps its storage share: its sleep frees compute, not storage;
  *  (3b) a profile without `capacity.storage` has no storage limit: one that waited for it starts, and shares still add up;
+ *  (3c) a profile that sets no limit at all: one that waited for a runner slot starts, and shares still add up;
  *   (4) a release rescans the waiting intents before their retry time, oldest first: the runner that
  *       sleeps makes room for the first waiter, the second keeps waiting, and the status says why
  *       and until when; nothing was deleted, evicted or resized;
@@ -166,6 +167,22 @@ test('managed runner capacity admission: persistent, atomic reservations of a fi
     const w = managedRunnerWorld(db, { clusterKey, capacity: { storage: undefined } });
     assert.equal((await w.drive(waiting)).at(-1), 'READY', 'the one that waited starts');
     await w.readyRunner('unlimited-c');
+    const { pool, shares } = await w.ledger();
+    assert.deepEqual(pool, shares);
+    assert.equal(pool.durable, 3 * storageShare(w.profile).durableBytes);
+  });
+
+  await t.test('(3c) with no limit in the profile, no runner waits in Orbit for room, and what each holds is still counted', async () => {
+    const clusterKey = `no-limit-${randomUUID()}`;
+    const limited = managedRunnerWorld(db, { clusterKey, capacity: { maxActiveUsers: 1 } });
+    await limited.readyRunner('slot-a');
+    const waiting = await limited.makeUser('slot-b');
+    await limited.service.ensure(waiting, 'ensure-slot-b');
+    assert.equal((await limited.drive(waiting, ['WAITING_CAPACITY'])).at(-1), 'WAITING_CAPACITY');
+
+    const w = managedRunnerWorld(db, { clusterKey, capacity: { compute: undefined, storage: undefined, maxActiveUsers: undefined } });
+    assert.equal((await w.drive(waiting)).at(-1), 'READY', 'the one that waited starts');
+    await w.readyRunner('slot-c');
     const { pool, shares } = await w.ledger();
     assert.deepEqual(pool, shares);
     assert.equal(pool.durable, 3 * storageShare(w.profile).durableBytes);

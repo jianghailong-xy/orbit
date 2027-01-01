@@ -273,6 +273,10 @@ profile is refused when `usable` less `headroom` cannot hold one volume of the d
 sizes, not what is written to them. Leave `capacity.storage` out to set no limit: no runner then waits for storage and no
 resize is refused for it, and you watch how full Ceph itself is, which stops every write once it is full.
 
+`capacity.compute` and `capacity.maxActiveUsers` may be left out the same way on Kubernetes: Orbit then admits every
+runner and the scheduler decides what fits, by the Pods' requests against each node's allocatable. That is only as good
+as allocatable is: reserve on each node (the kubelet's `systemReserved`) what runs there outside Kubernetes.
+
 **A resize to more cores grows the volume.** The administrator's size write (Admin → Users) reserves the extra
 storage in the same transaction that stores the size; when the pool has no room for it, the size is refused (409,
 saying so) and nothing is written. When the manager recreates the runner at its new size, it raises the claim's
