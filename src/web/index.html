@@ -61,9 +61,10 @@
         letter-spacing: 0.3px;
         color: #1f2329;
       }
-      /* Only a page that loads the workspace shows the bar: theme-boot.js marks it for the first paint and
-         BootGate once the app runs (lib/bootScope.ts). Every other page's splash is the logo alone.
-         `.bar` keeps it while the splash fades, once the mark is gone. */
+      /* Every gated route shows the progress bar: theme-boot.js marks workspace routes `data-boot='app'`
+         and other gated routes (Settings, Admin, signed-out setup checks) `data-boot='page'`, and BootGate
+         confirms once the app runs (lib/bootScope.ts). Bypass routes show the logo alone, and `.bar` keeps
+         the bar visible while the splash fades once `data-boot` is cleared. */
       #boot .boot-progress {
         display: none;
         flex-direction: column;
@@ -89,6 +90,7 @@
         color: #8f959e;
       }
       html[data-boot='app'] #boot .boot-progress,
+      html[data-boot='page'] #boot .boot-progress,
       #boot.bar .boot-progress {
         display: flex;
       }
@@ -116,7 +118,7 @@
       </div>
       <div class="boot-progress">
         <div class="boot-bar"><div id="boot-fill" class="boot-fill"></div></div>
-        <div class="boot-cap">Loading your workspace…</div>
+        <div class="boot-cap">Loading…</div>
       </div>
     </div>
     <div id="root"></div>

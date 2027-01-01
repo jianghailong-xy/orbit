@@ -297,14 +297,13 @@ extension AppModel {
     /// Every destination an Orbit link can have, applied in one place. A task, a session, a project
     /// or a wiki entry opened from a phone's conversation is pushed over it (`openFromConversation`,
     /// `openProjectFromConversation`, `openWikiEntry`); a task on a wide shell opens over the page it
-    /// was pressed on; a task list is a scope of the Tasks page rather than a page of its own, so it
-    /// routes there wherever the link is.
+    /// was pressed on; a link to a task list opens the Tasks page wherever the link is.
     func open(_ destination: OrbitLinkDestination, overConsole: Bool = false, overPage: Bool = false) {
         switch destination {
         case .task(let id):      openFromConversation(.task(id), overConsole: overConsole, overPage: overPage)
         case .session(let id):   openFromConversation(.session(id), overConsole: overConsole)
         case .project(let id):   openProjectFromConversation(id, overConsole: overConsole)
-        case .list(let id):      route(to: .list(id))
+        case .tasks:             route(to: .tasks)
         case .wikiEntry(let id): openWikiEntry(id, overConsole: overConsole)
         case .web(let url):      openExternal(url)
         }

@@ -10,7 +10,7 @@ const id = (suffix) => uuidToBase62(`0196e000-0000-7000-8000-${suffix.padStart(1
 const earlier = '2026-09-27T10:00:00.000Z';
 export const PILOT_IDS = {
   task: id('102'), done: id('103'), prerequisiteDone: id('111'), prerequisiteOpen: id('112'), dependent: id('113'),
-  image: id('801'), pdf: id('802'), uploaded: id('803'), run: id('901'), list: id('951'), otherList: id('952'),
+  image: id('801'), pdf: id('802'), uploaded: id('803'), run: id('901'),
 };
 export const PILOT_PATHS = { task: `/tasks/${PILOT_IDS.task}`, done: `/tasks/${PILOT_IDS.done}`, runner: `/runners/${RUNNER.id}` };
 export const PILOT_SHARE_TOKEN = 'uiMigrationPilotTask20260928';
@@ -74,7 +74,7 @@ export function pilotTask() {
     ...base, id: PILOT_IDS.task, title: 'Migrate the task detail pilot',
     provider: 'claude', model: 'claude-opus-5-5', modelHint: 'M',
     modelHintReason: 'one panel and its dialogs; the browser comparison decides it', modelHintOptions: MODEL_HINT_OPTIONS,
-    listId: PILOT_IDS.list, list: { id: PILOT_IDS.list, title: 'Pilot' },
+    listId: null, list: null,
     autoRunWhenReady: true, dependencyState: 'BLOCKED',
     dependsOn: prerequisites.map((task) => ({ dependsOnTask: task })),
     dependedOnBy: [{ task: dependent }],
@@ -141,7 +141,6 @@ export async function installPilotFixtures(page, { theme = 'light', modelRouting
   const task = pilotTask();
   const done = doneTask();
   const state = { task, done, share: null };
-  const lists = [{ id: PILOT_IDS.list, title: 'Pilot' }, { id: PILOT_IDS.otherList, title: 'Later' }];
   // Two Claude accounts on the runner, so a workspace form asks which one its sessions use.
   const runner = { ...RUNNER, modelCatalog: MODEL_CATALOG, engines: [{ ...RUNNER.engines[0], accounts: [
     { id: 'default', home: '/home/orbit/.claude', auth: 'yes' },
@@ -171,7 +170,6 @@ export async function installPilotFixtures(page, { theme = 'light', modelRouting
       const none = { workDir, windowDays: 30, conversations: 0, bytes: 0, events: 0, transcripts: [] };
       return json({ workDir, status: 'done', requestedAt: earlier, result: none });
     }
-    if (method === 'GET' && path === '/api/task-lists') return json(lists);
     if (method === 'GET' && path === '/api/tasks/page' && searchParams.get('counts') === 'none') {
       const q = (searchParams.get('q') ?? '').toLowerCase();
       return json({ items: search.filter((row) => row.title.toLowerCase().includes(q)), nextCursor: null });

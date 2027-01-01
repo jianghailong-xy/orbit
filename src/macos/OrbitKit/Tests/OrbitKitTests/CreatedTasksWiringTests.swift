@@ -78,7 +78,7 @@ final class CreatedTasksWiringTests: XCTestCase {
         let app = code(try source("AppModel.swift"))
         XCTAssertTrue(try slice(app, from: "private func alignOnScreenAfterConnect() async {", to: "\n    }\n")
             .contains("nudgeCreatedTasks()"))
-        XCTAssertTrue(try slice(app, from: "case .tasks:\n", to: "case .taskLists:")
+        XCTAssertTrue(try slice(app, from: "case .tasks:\n", to: "scheduleTaskRefresh(ids)")
             .contains("nudgeCreatedTasks()"))
         XCTAssertTrue(try slice(app, from: "case .sessionRow:", to: "case .approvalRow:")
             .contains("nudgeCreatedTasks(taskID: taskID)"))
@@ -134,22 +134,20 @@ final class CreatedTasksWiringTests: XCTestCase {
 
     /// View all narrows the page, its tab counts and the rows events fold in — the same scope on every
     /// read, so no read of the whole account can land in the session's page. The prerequisite picker
-    /// and the drawer's No-list count are not the page and stay unscoped.
+    /// is not the page and stays unscoped.
     func testViewAllNarrowsEveryReadOfThePage() throws {
         let model = code(try source("TasksModel.swift"))
         let scoped = "creatorSessionId: creatorFilter?.sessionID"
         for (start, end) in [("func load(refreshCounts:", "private func scheduleCountsRefresh("),
-                             ("func loadMore() async {", "func loadNavigation() async {"),
+                             ("func loadMore() async {", "func loadPinned() async {"),
                              ("private func reconcileFirstPageRows(", "func loadDetail(")] {
             XCTAssertTrue(try slice(model, from: start, to: end).contains(scoped), "\(start) reads unscoped")
         }
         let counts = try slice(model, from: "private func scheduleCountsRefresh(", to: "func loadMore() async {")
-        XCTAssertTrue(counts.contains("taskCounts(listId: listID, creatorSessionId: creatorID,"))
-        XCTAssertTrue(counts.contains("let key = countsScope"), "counts are keyed by both scopes")
+        XCTAssertTrue(counts.contains("taskCounts(creatorSessionId: creatorID,"))
+        XCTAssertTrue(counts.contains("let key = countsScope"), "counts are keyed by the scope")
         XCTAssertTrue(try slice(model, from: "private func applyChangedTask(", to: "\n    }")
             .contains("creatorSessionID: creatorFilter?.sessionID"))
-        XCTAssertFalse(try slice(model, from: "func loadNavigation() async {", to: "\n    }")
-            .contains("creatorSessionId"))
         XCTAssertFalse(try slice(model, from: "func loadDependencyCandidates(", to: "\n    }")
             .contains("creatorSessionId"))
 

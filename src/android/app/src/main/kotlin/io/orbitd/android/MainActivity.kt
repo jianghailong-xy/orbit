@@ -757,7 +757,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                                                 }
                                                 Destination.DRAFT -> NewSessionComposer(app, signedIn.handle, pageRoute, data, ::open, ::land, ::replaceTop)
                                                 // A task opened over one of its own runs is that run's task card: the frame under it says which conversation.
-                                                Destination.TASKS, Destination.TASK, Destination.LIST -> TasksScreen(app, signedIn.handle, pageRoute, revision, ::open,
+                                                Destination.TASKS, Destination.TASK -> TasksScreen(app, signedIn.handle, pageRoute, revision, ::open,
                                                     from = entry.fromSessionId) { navigation = navigation.back() }
                                                 Destination.PROJECTS, Destination.PROJECT -> ProjectsScreen(app, signedIn.handle, pageRoute, ::open) { navigation = navigation.back() }
                                                 Destination.WIKI, Destination.WIKI_ENTRY, Destination.WIKI_BROWSE, Destination.WIKI_INDEX,

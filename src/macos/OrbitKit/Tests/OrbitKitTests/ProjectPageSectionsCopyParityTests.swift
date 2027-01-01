@@ -255,24 +255,20 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
 
     func testTheRunQueueWords() throws {
         let web = try source(Self.queue)
-        try assertShared(web, ["projectQueueHelpReady", "projectQueueHelpActive", "projectQueueHelpPaused",
+        try assertShared(web, ["projectQueueHelpReady", "projectQueueHelpActive",
                                "projectQueueOrderActiveStable", "projectQueueOrderStable", "projectQueueOrderReadyByImpact",
-                               "projectQueueOrderByImpact", "projectQueueReadyPaused", "projectRunQueueEmpty",
+                               "projectQueueOrderByImpact", "projectRunQueueEmpty",
                                "projectImpactNotComputed", "projectImpactNotComputedBody", "projectWorkInProgress",
-                               "projectWaitingForRunner", "projectListPaused", "projectPrerequisitesComplete",
-                               "projectReadyNow", "projectReadyAfterResume", "projectImpactNotRanked", "projectUnblocks",
-                               "projectRunStarting", "projectRun", "projectResumeList", "projectOpenSession",
-                               "projectQueueRunning", "projectPaused", "projectQueued", "projectResumeTitle",
-                               "projectResumeBody", "projectResumeImmediate", "projectRunQueue"], in: Self.queue)
-        let busy = ProjectReadyToRun(readyCount: 2, queuedCount: 1, runningCount: 3, pausedCount: 1)
+                               "projectWaitingForRunner", "projectPrerequisitesComplete",
+                               "projectReadyNow", "projectImpactNotRanked", "projectUnblocks",
+                               "projectRunStarting", "projectRun", "projectOpenSession",
+                               "projectQueueRunning", "projectQueued", "projectRunQueue"], in: Self.queue)
+        let busy = ProjectReadyToRun(readyCount: 2, queuedCount: 1, runningCount: 3)
         XCTAssertNotEqual(ProjectPage.queueHelp(busy), ProjectPage.queueHelp(busy, l10n: Self.zh))
         XCTAssertEqual(ProjectPage.queueEmpty, Self.en.t(OrbitL10n.Projects.projectRunQueueEmpty))
         XCTAssertEqual(ProjectPage.runPress, Self.en.t(OrbitL10n.Projects.projectRun))
         XCTAssertEqual(ProjectPage.runPressStarting, Self.en.t(OrbitL10n.Projects.projectRunStarting))
-        XCTAssertEqual(ProjectPage.resumeListPress, Self.en.t(OrbitL10n.Projects.projectResumeList))
         XCTAssertEqual(ProjectPage.openRunSession, Self.en.t(OrbitL10n.Projects.projectOpenSession))
-        // The note the server records stays English at both ends.
-        assertSays(web, "note: '\(ProjectPage.resumeListNote)'", in: Self.queue)
     }
 
     func testTheCriteriaCardsFramingWords() throws {

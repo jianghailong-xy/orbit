@@ -87,7 +87,7 @@ class ProjectCopyParityTest {
         val notOnWeb = (keys - native - sharedWithNativeOnly - androidOnly).filter { key -> listOf("'$key'", "\"$key\"", "`$key`").none { webSource.contains(it) } }
         assertTrue("catalog keys the Android project page draws that the web does not: $notOnWeb", notOnWeb.isEmpty())
         // No sentence a reader sees is left as an English literal in the page's own copy object.
-        val leftover = strings(ProjectPage).filterKeys { it !in setOf("landingSkipCheckReason", "resumeListNote", "landingOnto",
+        val leftover = strings(ProjectPage).filterKeys { it !in setOf("landingSkipCheckReason", "landingOnto",
             "landingNothingToDo", "landingAllJobs") }
             .filterValues { value -> value.contains(' ') && !value.startsWith("projects.") && !value.startsWith("common.") && !value.startsWith("sessions.") }
         assertTrue("ProjectPage still holds English sentences: $leftover", leftover.isEmpty())
@@ -96,7 +96,7 @@ class ProjectCopyParityTest {
         val pairs = listOf(
             Triple(ProjectPage.metByItsWork, Projects.acceptMet, "Met by its work"),
             Triple(ProjectPage.criteriaOutcomeNote, Projects.acceptNoteCompact, "Tasks track process · Nothing judges these criteria."),
-            Triple(ProjectPage.queueEmpty, Projects.projectRunQueueEmpty, "No tasks are ready, running, or otherwise ready inside a paused task list. " +
+            Triple(ProjectPage.queueEmpty, Projects.projectRunQueueEmpty, "No tasks are ready or running. " +
                 "A task appears here when its prerequisites are complete and it has an assigned workspace."),
             Triple(ProjectPage.openItemsLoading, Projects.projectNativeOpenItemsLoading, "Loading"),
             Triple(ProjectPage.gone, Projects.projectNativeGone, "This project is gone"),

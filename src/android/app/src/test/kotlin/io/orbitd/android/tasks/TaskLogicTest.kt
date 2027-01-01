@@ -49,11 +49,9 @@ class TaskLogicTest {
     }
 
     @Test fun emptyPagesAndTabsReadAsTheBrowserDoes() {
-        assertEquals(TaskListCopy.noneReady, TaskListLogic.emptyTitle(null, TaskFilter.RUNNABLE))
-        assertEquals(TaskListCopy.noneRunning, TaskListLogic.emptyTitle("list", TaskFilter.RUNNING))
-        assertEquals(TaskListCopy.noneInList, TaskListLogic.emptyTitle("list", TaskFilter.ALL))
-        assertEquals(TaskListCopy.noneUnlisted, TaskListLogic.emptyTitle("none", TaskFilter.DONE))
-        assertEquals(TaskListCopy.noneYet, TaskListLogic.emptyTitle(null, TaskFilter.ALL))
+        assertEquals(TaskListCopy.noneReady, TaskListLogic.emptyTitle(TaskFilter.RUNNABLE))
+        assertEquals(TaskListCopy.noneRunning, TaskListLogic.emptyTitle(TaskFilter.RUNNING))
+        assertEquals(TaskListCopy.noneYet, TaskListLogic.emptyTitle(TaskFilter.ALL))
         assertFalse(TaskFilter.CANCELLED in TaskListLogic.availableFilters(TaskOverview(), TaskFilter.ALL))
         assertTrue(TaskFilter.CANCELLED in TaskListLogic.availableFilters(TaskOverview(cancelled = 1), TaskFilter.ALL))
         assertTrue(TaskFilter.CANCELLED in TaskListLogic.availableFilters(TaskOverview(), TaskFilter.CANCELLED))
@@ -61,9 +59,6 @@ class TaskLogicTest {
         assertFalse(TaskListLogic.pinsHappeningNow(TaskFilter.ALL, null, listOf("a")))
         assertFalse(TaskListLogic.pinsHappeningNow(TaskFilter.FAILED, null, emptyList()))
         assertEquals(TaskFilter.ALL, TaskFilter.remembered(null)); assertEquals(TaskFilter.DONE, TaskFilter.remembered("DONE"))
-        assertTrue(TaskListLogic.isProjectOnlyList(json("""{"_count":{"tasks":3},"tasksOutsideProjects":0}""")))
-        assertFalse(TaskListLogic.isProjectOnlyList(json("""{"_count":{"tasks":0},"tasksOutsideProjects":0}""")))
-        assertFalse(TaskListLogic.isProjectOnlyList(json("""{"_count":{"tasks":3}}""")))
     }
 
     @Test fun statusSortRanksLiveWorkFirstAndTitlesCompareNumbers() {

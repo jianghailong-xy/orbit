@@ -50,7 +50,6 @@ public enum TaskEnvelopeListRow: String, Sendable, Identifiable {
     case engine
     case provider
     case model
-    case list
     case startAt
 
     public var id: String { rawValue }
@@ -59,6 +58,6 @@ public enum TaskEnvelopeListRow: String, Sendable, Identifiable {
 public enum TaskEnvelopeListLogic {
     public static func rows(smartSelection: Bool) -> [TaskEnvelopeListRow] {
         [.assignee] + (smartSelection ? [.suggested] : [])
-            + [.engine, .provider, .model, .list, .startAt]
+            + [.engine, .provider, .model, .startAt]
     }
 }

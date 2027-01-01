@@ -10,20 +10,16 @@ struct TaskCreatorFilter: Equatable {
     let sessionTitle: String
 }
 
-/// Drives the shared native Tasks section. Every scope uses the interactive paged endpoint;
-/// named-list detail may contain tens of thousands of embedded tasks and is never a list refresh
-/// primitive. One instance is owned by `AppModel`, so navigation, selection and detail share state.
+/// Drives the shared native Tasks section, from the interactive paged endpoint. One instance
+/// is owned by `AppModel`, so navigation, selection and detail share state.
 @MainActor
 @Observable
 final class TasksModel {
     private(set) var items: [TaskItem] = []
-    private(set) var lists: [TaskListSummary] = []
-    private(set) var unlistedCount = 0
 
-    var scope: TaskScope = .all
-    /// A scope on top of `scope`, like the list the server narrows by: only the tasks this session
-    /// created (`creatorSessionId` on the page, its counts and its events). Set by
-    /// `showCreated(in:)`, dropped by the chip's ✕ or by picking a scope.
+    /// Only the tasks this session created (`creatorSessionId` on the page, its counts and its
+    /// events), instead of the tasks outside projects. Set by `showCreated(in:)`, dropped by the
+    /// chip's ✕ or by opening Tasks from the drawer or a link (`showAll`).
     private(set) var creatorFilter: TaskCreatorFilter?
     /// Whose tasks, in a team: the reader's, or everything the team shares. Every list opens on Mine.
     private(set) var workScope = WorkScope.mine
@@ -36,18 +32,15 @@ final class TasksModel {
         remembered: UserDefaults.standard.string(forKey: TasksModel.filterDefaultsKey))
     static let filterDefaultsKey = "orbit.tasks.filter"
     var searchText = ""
-    /// The labels the page is narrowed to. A scope like the list, not a filter over loaded rows:
+    /// The labels the page is narrowed to. A scope, not a filter over loaded rows:
     /// the server applies labels before it counts, so the chips narrow with the rows (web `labels`).
     private(set) var labelFilter: [String] = []
-    /// Tasks or Batches — the web's segmented control, kept in the one trailing menu here.
-    var viewMode: TaskListViewMode = .tasks
     /// Happening now: running, queued, in progress or failed, fetched apart from the paged rows,
     /// which are newest-first and would never reach them (`GET /tasks/active`).
     private(set) var pinned: [TaskItem] = []
     private(set) var pinnedTotal = 0
-    /// Every label in scope with its tallies — Batches, and the labels sheet's choices.
+    /// Every label in scope with its tallies — the labels sheet's choices.
     private(set) var labelSummary: TaskLabelSummary?
-    private(set) var openingConsole = false
     private var pinnedGeneration = 0
     private var labelsGeneration = 0
     var sort: TaskSort = .created {
@@ -64,7 +57,6 @@ final class TasksModel {
     private(set) var countsRefreshedAt: Date?
     private(set) var loading = false
     private(set) var loadingMore = false
-    private(set) var navigationLoading = false
     private(set) var sectionActive = false
 
     private(set) var detail: TaskItem?
@@ -84,7 +76,6 @@ final class TasksModel {
     private let api: APIClient
     private var listGeneration = 0
     private var loadMoreGeneration = 0
-    private var navigationGeneration = 0
     private var countsGeneration = 0
     private var countsTask: Task<Void, Never>?
     private var countsScopeKey: String?
@@ -94,7 +85,6 @@ final class TasksModel {
     private var countsRetryNotBefore = Date.distantPast
     private var detailGeneration = 0
     private var dependencyGeneration = 0
-    private var loadedListTitle: String?
     /// A request can be in flight without ever becoming the page the UI committed. Keeping these
     /// keys separate prevents an event from treating old-scope counts as the seed for a new query.
     private var requestedSnapshotKey: String?
@@ -110,26 +100,6 @@ final class TasksModel {
 
     init(baseURL: URL, tokenStore: TokenStore) {
         api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
-    }
-
-    var activeLists: [TaskListSummary] {
-        lists.filter { !TaskListLogic.listIsCompleted($0) }
-    }
-
-    var completedLists: [TaskListSummary] {
-        lists.filter(TaskListLogic.listIsCompleted)
-    }
-
-    var scopeTitle: String { scopeTitle(OrbitL10n(.en)) }
-
-    func scopeTitle(_ l10n: OrbitL10n) -> String {
-        switch scope {
-        case .all:      return l10n.taskList.allTasks
-        case .unlisted: return l10n.taskList.noList
-        case .list(let id):
-            return lists.first(where: { $0.id == id })?.title ?? loadedListTitle
-                ?? l10n.t(OrbitL10n.Projects.listUntitledList)
-        }
     }
 
     /// The rows after the active filter/search and client-side sort. Applying filter/search again
@@ -152,31 +122,28 @@ final class TasksModel {
     var hasMore: Bool { nextCursor != nil }
     var hasBusyTasks: Bool { overview.running > 0 || overview.queued > 0 }
 
-    /// Drives SwiftUI `.task(id:)`. Every scope is paged and filtered by the server; named lists
-    /// used to embed their complete task collection, which made opening a large list a multi-MB
-    /// response and made every event-driven refresh repeat it.
+    /// Drives SwiftUI `.task(id:)`: everything the server pages and filters by.
     var queryKey: String {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(workScope.rawValue)|\(scope.id)|\(filter.rawValue)|\(q)|\(creatorFilter?.sessionID ?? "")|\(labelFilter.joined(separator: ","))"
+        return "\(workScope.rawValue)|\(filter.rawValue)|\(q)|\(creatorFilter?.sessionID ?? "")|\(labelFilter.joined(separator: ","))"
     }
 
-    /// What the scope counts are read for: the list, creator and label scopes together, since all
-    /// three narrow them.
+    /// What the scope counts are read for: the creator and label scopes together, since both narrow
+    /// them.
     private var countsScope: String {
-        "\(scope.id)|\(creatorFilter?.sessionID ?? "")|\(labelFilter.joined(separator: ","))"
+        "\(creatorFilter?.sessionID ?? "")|\(labelFilter.joined(separator: ","))"
     }
 
-    /// The `projectId` every read of this page sends: `none` on the browsing scopes (the tasks filed
-    /// under no project), nothing on a list the reader opened or one conversation's tasks.
+    /// The `projectId` every read of this page sends: `none` (the tasks filed under no project),
+    /// nothing on one conversation's tasks.
     var projectScope: String? {
-        TaskListLogic.projectScope(scope, creatorSessionID: creatorFilter?.sessionID)
+        TaskListLogic.projectScope(creatorSessionID: creatorFilter?.sessionID)
     }
 
-    /// Whether Happening now is pinned over the rows (web: the unfiltered tab of a browsing view).
+    /// Whether Happening now is pinned over the rows (web: the unfiltered tab).
     var pinsHappeningNow: Bool {
-        viewMode == .tasks
-            && TaskListLogic.pinsHappeningNow(filter: filter, creatorSessionID: creatorFilter?.sessionID,
-                                              labels: labelFilter)
+        TaskListLogic.pinsHappeningNow(filter: filter, creatorSessionID: creatorFilter?.sessionID,
+                                       labels: labelFilter)
     }
 
     /// The pinned rows, ranked by live state (running, queued, in progress, failed) — the web's
@@ -194,28 +161,17 @@ final class TasksModel {
         return visible.filter { !pinnedKeys.contains(PublicID.storageKey($0.id)) }
     }
 
-    /// The lists the title switcher offers: the owner's own, not a project's (those are reached
-    /// from the project's page, and their tasks are not on this one).
-    var switcherActiveLists: [TaskListSummary] {
-        activeLists.filter { !TaskListLogic.isProjectOnlyList($0) }
-    }
-    var switcherCompletedLists: [TaskListSummary] {
-        completedLists.filter { !TaskListLogic.isProjectOnlyList($0) }
-    }
-
     func item(_ id: String) -> TaskItem? {
         items.first { $0.id == id }
     }
 
     func isMutating(_ id: String) -> Bool { mutatingTaskIDs.contains(id) }
 
-    /// Switch list scope as one UI transaction. The web keeps the tab the reader last picked across
-    /// scopes and scopes the search and labels to the route, so a newly opened list keeps its tab,
-    /// starts with a clean search and no labels, and orders newest-first.
-    func selectScope(_ newScope: TaskScope) {
-        guard scope != newScope || creatorFilter != nil else { return }
+    /// The whole page again, from one session's tasks: no labels, a clean search, newest first. The
+    /// tab stays the one the reader last picked.
+    func showAll() {
+        guard creatorFilter != nil else { return }
         resetSnapshot()
-        scope = newScope
         creatorFilter = nil
         labelFilter = []
         searchText = ""
@@ -253,7 +209,6 @@ final class TasksModel {
     /// the reader asked for all of it, not the part that happens to be runnable.
     func showCreated(in creator: TaskCreatorFilter) {
         resetSnapshot()
-        scope = .all
         creatorFilter = creator
         labelFilter = []
         filter = .all
@@ -262,7 +217,7 @@ final class TasksModel {
         descending = true
     }
 
-    /// The chip's ✕: back to the whole scope, keeping the status and search the reader is on.
+    /// The chip's ✕: back to the whole page, keeping the status and search the reader is on.
     func clearCreatorFilter() {
         guard creatorFilter != nil else { return }
         resetSnapshot()
@@ -286,7 +241,6 @@ final class TasksModel {
         nextCursor = nil
         loadMoreGeneration &+= 1
         loadingMore = false
-        loadedListTitle = nil
         requestedSnapshotKey = nil
         committedSnapshotKey = nil
         eventSeedRetryKey = nil
@@ -347,25 +301,11 @@ final class TasksModel {
         // in front of it: the first rows never wait on them.
         Task { await self.loadPinned() }
         if api.account != nil { Task { await self.loadTeamTotal() } }
-        if viewMode == .batches || labelSummary == nil { Task { await self.loadLabelSummary() } }
+        if labelSummary == nil { Task { await self.loadLabelSummary() } }
 
         do {
-            // Deep links can select a list before the navigation summaries arrive. Fetch only its
-            // header in that rare case; task rows always come from the bounded page endpoint.
-            if case .list(let id) = scope,
-               lists.first(where: { $0.id == id }) == nil,
-               let header = try? await api.taskListHeader(id),
-               generation == listGeneration, key == queryKey {
-                loadedListTitle = header.title
-            }
-            // Header hydration can be slower than a task event or a scope change. Do not launch a
-            // page request that is already known to be obsolete just because the optional header
-            // request finally returned.
-            guard generation == listGeneration, key == queryKey else { return false }
-
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let response = try await api.taskPage(limit: 200, status: filter.queryValue,
-                                                  listId: scope.listQueryValue,
                                                   query: query.isEmpty ? nil : query,
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
@@ -418,7 +358,6 @@ final class TasksModel {
 
         countsGeneration &+= 1
         let generation = countsGeneration
-        let listID = scope.listQueryValue
         let creatorID = creatorFilter?.sessionID
         let projectID = projectScope
         let labels = labelFilter
@@ -428,7 +367,7 @@ final class TasksModel {
         countsScopeKey = key
         countsTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let response = try? await self.api.taskCounts(listId: listID, creatorSessionId: creatorID,
+            let response = try? await self.api.taskCounts(creatorSessionId: creatorID,
                                                           projectId: projectID, labels: labels)
             guard !Task.isCancelled,
                   self.countsGeneration == generation,
@@ -466,7 +405,6 @@ final class TasksModel {
             // aggregates for every 200 rows was pure duplicate database work.
             let response = try await api.taskPage(cursor: cursor, limit: 200,
                                                   status: filter.queryValue,
-                                                  listId: scope.listQueryValue,
                                                   query: query.isEmpty ? nil : query,
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
@@ -483,27 +421,6 @@ final class TasksModel {
         }
     }
 
-    /// Navigation data is independent from the open list query: task-list summaries feed the
-    /// drawer preview and searchable Active/Completed directory, while a one-row page supplies
-    /// the No-list aggregate count.
-    func loadNavigation() async {
-        navigationGeneration &+= 1
-        let generation = navigationGeneration
-        navigationLoading = true
-        defer { if generation == navigationGeneration { navigationLoading = false } }
-
-        if let response = try? await api.taskLists(), generation == navigationGeneration {
-            lists = response
-        }
-        guard generation == navigationGeneration else { return }
-        // This surface needs one number, not the scope-wide status/running/Ready aggregate block —
-        // counted over the tasks outside projects, the scope the No list page lists.
-        if let response = try? await api.taskPage(limit: 1, listId: "none", counts: .total, projectId: "none"),
-           generation == navigationGeneration {
-            unlistedCount = response.total ?? 0
-        }
-    }
-
     /// Happening now, for the scope on screen. Bounded by the server (50, with the true total), so
     /// it is re-read whole rather than patched.
     func loadPinned() async {
@@ -515,8 +432,8 @@ final class TasksModel {
             pinnedTotal = 0
             return
         }
-        guard let response = try? await api.activeTasks(listId: scope.listQueryValue, projectId: projectScope,
-                                                           scope: workScope),
+        guard let response = try? await api.activeTasks(projectId: projectScope,
+                                                          scope: workScope),
               generation == pinnedGeneration, key == queryKey else { return }
         pinned = response.items
         pinnedTotal = response.total
@@ -524,20 +441,20 @@ final class TasksModel {
 
     private func loadTeamTotal() async {
         let key = countsScope
-        let total = try? await api.taskPage(limit: 1, listId: scope.listQueryValue, counts: .total,
+        let total = try? await api.taskPage(limit: 1, counts: .total,
                                             creatorSessionId: creatorFilter?.sessionID, projectId: projectScope,
                                             labels: labelFilter, scope: .team).total
         if let total, key == countsScope { teamTotal = total }
     }
 
-    /// The label table for the scope on screen — Batches, and the labels sheet's choices.
+    /// The label table for the scope on screen — the labels sheet's choices.
     func loadLabelSummary() async {
         labelsGeneration &+= 1
         let generation = labelsGeneration
-        let scopeID = scope.id
-        guard let response = try? await api.taskLabels(listId: scope.listQueryValue, projectId: projectScope,
-                                                          scope: workScope),
-              generation == labelsGeneration, scopeID == scope.id else { return }
+        let key = projectScope
+        guard let response = try? await api.taskLabels(projectId: projectScope,
+                                                         scope: workScope),
+              generation == labelsGeneration, key == projectScope else { return }
         labelSummary = response
     }
 
@@ -577,20 +494,6 @@ final class TasksModel {
         }
     }
 
-    /// A list's steering session: the one durable conversation the list is steered from, resolved
-    /// or created by the server. Answers its id, or nil with the server's reason on screen.
-    func openListConsole(_ listID: String) async -> String? {
-        guard !openingConsole else { return nil }
-        openingConsole = true
-        defer { openingConsole = false }
-        do {
-            return try await api.openTaskListConsole(listID)
-        } catch {
-            errorText = friendly(error)
-            return nil
-        }
-    }
-
     /// Reconcile every Tasks surface after reconnect or an explicit coarse invalidation. Ordinary
     /// `task.changed` events use `refreshChangedTasks` and never reach this snapshot path.
     func refresh() async {
@@ -600,10 +503,8 @@ final class TasksModel {
     }
 
     private func performFullRefresh() async {
-        await loadNavigation()
-        // The drawer owns navigation summaries even before a task page mounts. Do not turn a
-        // reconnect/coarse nudge into a speculative page read; a live selected detail, if any, is
-        // still reconciled below.
+        // Do not turn a reconnect/coarse nudge into a speculative page read; a live selected detail,
+        // if any, is still reconciled below.
         guard sectionActive else { return }
         scheduleCountsRefresh(force: true)
         let key = queryKey
@@ -733,7 +634,6 @@ final class TasksModel {
             items: items,
             changed: changed,
             taskID: id,
-            scope: scope,
             filter: filter,
             search: searchText,
             hasMore: nextCursor != nil,
@@ -751,7 +651,6 @@ final class TasksModel {
         do {
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let response = try await api.taskPage(limit: 200, status: filter.queryValue,
-                                                  listId: scope.listQueryValue,
                                                   query: query.isEmpty ? nil : query,
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
@@ -1009,13 +908,6 @@ final class TasksModel {
         let field: FieldUpdate<String> = assigneeId.map { .set($0) } ?? .clear
         _ = await mutate(id) {
             _ = try await self.api.updateTask(id, UpdateTaskRequest(assigneeId: field))
-        }
-    }
-
-    func setList(_ id: String, _ listId: String?) async {
-        let field: FieldUpdate<String> = listId.map { .set($0) } ?? .clear
-        _ = await mutate(id) {
-            _ = try await self.api.updateTask(id, UpdateTaskRequest(listId: field))
         }
     }
 

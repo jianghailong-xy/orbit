@@ -613,6 +613,10 @@ function isPlatformContentTurn(clientTurnId: string | null | undefined): boolean
 // at worst, never indefinitely.
 const MAX_ARM_AHEAD_MS = 8 * 24 * 60 * 60 * 1000;
 
+/** How often `stopWork` tries a session whose turn is changing hands, and how long it waits in between. */
+const STOP_TRIES = 5;
+const STOP_RETRY_MS = 400;
+
 /** How long a finished Open-list build answers the reads of its version (`sharedOpenList`). */
 const OPEN_LIST_BUILD_KEEP_MS = 5_000;
 
@@ -10475,6 +10479,44 @@ export class SessionsService implements OnModuleDestroy {
     return queued.turn
       ? { ok: true as const, turnId: queued.turn.id, seq: queued.turn.seq }
       : { ok: true as const };
+  }
+
+  /**
+   * Stop what the sessions `ids` are doing, as the composer's Stop does, and what would wake them for more: a turn running, a turn
+   * queued, background work, an armed retry. None loses its conversation: each goes on with the next message it is sent. Those
+   * that do nothing, are in Trash, or are not the account's are left alone. False when one could not be stopped.
+   */
+  async stopWork(ownerId: string, ids: string[]): Promise<boolean> {
+    if (ids.length === 0) return true;
+    const busy = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s."id" FROM "session" AS s
+      WHERE s."id" = ANY(${ids}::uuid[]) AND s."owner_id" = ${ownerId}::uuid AND s."deleted_at" IS NULL
+        AND (s."retry_at" IS NOT NULL OR s."retry_claimed_at" IS NOT NULL OR (${Prisma.raw(sessionActivitySql('s'))}) IS NOT NULL)`;
+    let stopped = true;
+    for (const { id } of busy) stopped = (await this.stopOneSession(ownerId, id)) && stopped;
+    return stopped;
+  }
+
+  private async stopOneSession(ownerId: string, id: string): Promise<boolean> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.cancelAutoRetry(ownerId, id);
+        const session = await this.prisma.session.findFirst({ where: { id, ownerId } });
+        if (!session || isReleased(session) || session.cancelRequestedAt) return true;
+        // No runner holds a queued one, so there is nothing to interrupt.
+        if (turnStateOf(session) === 'QUEUED') await this.cancel(ownerId, id);
+        else await this.interrupt(ownerId, id, { stopBackgroundWork: true });
+        return true;
+      } catch (error) {
+        // Claimed, queued or handed its next turn in between: read again, and stopped as what it is then.
+        if (!(error instanceof HttpException)) throw error;
+        if (attempt === STOP_TRIES) {
+          this.logger.warn(`session ${id} could not be stopped: ${error.message}`);
+          return false;
+        }
+        await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_MS));
+      }
+    }
   }
 
   /** The clientTurnId the interrupt half of an interrupt-and-send is filed under, derived

@@ -17,7 +17,7 @@ import type { createTranslator } from '@orbit/shared';
 import { sameResourceId } from '../lib/watches';
 import { AnsweredBy, useAnswersToAnother } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { useDecisionCardKeys } from './CardHotkey';
 import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { Alert } from './ui/Alert';
 import { Textarea } from './ui/Textarea';
@@ -123,9 +123,8 @@ function SettingsChangeBody({ request }: { request: OwnerRequest }): JSX.Element
         </div>
       ) : (
         <CardActions className="approval-actions">
-          <CardActionButton tone="primary" disabled={!answerable} onClick={() => apply.mutate()}>
+          <CardActionButton tone="primary" disabled={!answerable} hotkey={keys ? 'enter' : null} onClick={() => apply.mutate()}>
             {COPY.save}
-            {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
           <CardActionButton disabled={!answerable} onClick={() => setDeclining(true)}>
             {COPY.chat}

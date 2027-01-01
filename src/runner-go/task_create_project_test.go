@@ -60,7 +60,7 @@ func TestTaskCLICreateSendsProjectID(t *testing.T) {
 }
 
 // The project is one field among many, and the flag that adds it must not cost another: a create
-// that files under a project still has to carry its list, labels, prerequisites and schedule.
+// that files under a project still has to carry its labels, prerequisites and schedule.
 func TestTaskCLICreateCombinesProjectIDWithTheOtherFields(t *testing.T) {
 	srv, bodies := captureCreateBody(t, "/api/runner/tasks")
 	configureCLITestRunner(t, srv.URL)
@@ -72,7 +72,6 @@ func TestTaskCLICreateCombinesProjectIDWithTheOtherFields(t *testing.T) {
 		"--completion-criterion", "EVIDENCE_JUDGMENT",
 		"--description", "Do the thing",
 		"--project-id", "proj-1",
-		"--list-id", "list-1",
 		"--assignee-id", "agent-9",
 		"--due-date", "2026-09-01",
 		"--depends-on", "dep-1,dep-2",
@@ -85,10 +84,8 @@ func TestTaskCLICreateCombinesProjectIDWithTheOtherFields(t *testing.T) {
 	}
 
 	body := (*bodies)[0]
-	// listId and projectId are orthogonal: the list decides how it runs, the project says what it
-	// is for, and a task filed under both must reach the server carrying both.
-	if body["projectId"] != "proj-1" || body["listId"] != "list-1" {
-		t.Fatalf("projectId/listId = %#v / %#v", body["projectId"], body["listId"])
+	if body["projectId"] != "proj-1" {
+		t.Fatalf("projectId = %#v", body["projectId"])
 	}
 	if body["title"] != "Ship it" || body["description"] != "Do the thing" || body["assigneeId"] != "agent-9" {
 		t.Fatalf("body lost a field: %#v", body)
@@ -176,16 +173,11 @@ func TestMCPTaskCreateTakesAProjectIDOnSingleAndBatchItems(t *testing.T) {
 					t.Fatalf("%s made projectId required", name)
 				}
 			}
-			// The model has to be told which of listId/projectId answers which question, or it
-			// will reach for whichever it saw last.
 			description, _ := tool["description"].(string)
 			if !strings.Contains(description, "projectId") {
 				t.Fatalf("%s description does not mention projectId: %q", name, description)
 			}
 		}
-	}
-	if !strings.Contains(itemProject["description"].(string), "listId") {
-		t.Fatalf("projectId description does not distinguish it from listId: %q", itemProject["description"])
 	}
 }
 
@@ -196,7 +188,6 @@ func TestMCPTaskCreateSendsTheProjectIDToTheServer(t *testing.T) {
 	res := mcp.callTool("task_create", map[string]interface{}{
 		"title":               "Ship it",
 		"projectId":           "proj-1",
-		"listId":              "list-1",
 		"completionCriterion": "EVIDENCE_JUDGMENT",
 	})
 	if res["isError"] == true {
@@ -204,7 +195,7 @@ func TestMCPTaskCreateSendsTheProjectIDToTheServer(t *testing.T) {
 	}
 
 	body := (*bodies)[0]
-	if body["projectId"] != "proj-1" || body["listId"] != "list-1" {
+	if body["projectId"] != "proj-1" {
 		t.Fatalf("task_create body = %#v", body)
 	}
 }

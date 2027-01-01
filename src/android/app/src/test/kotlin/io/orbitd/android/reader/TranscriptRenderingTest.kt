@@ -69,9 +69,24 @@ class TranscriptRenderingTest {
     }
     @Test fun streamingFenceNeverReflowsUnclosedBlockAndDropsNoText() {
         val source = "完成段落\n\n~~~~kotlin\nval x = 1\n\n```\n"
-        val split = streamingSplit(source)
-        assertEquals("完成段落\n\n", split.first)
-        assertEquals(source, split.first + split.second)
+        assertEquals(StreamingParts("完成段落\n\n", "", "~~~~kotlin\nval x = 1\n\n```\n"), streamingSplit(source))
+    }
+    @Test fun streamingFenceIsItsOwnPartFromItsFirstLineAndCompletesAtItsLast() {
+        assertEquals(StreamingParts("", "run this:\n", "```sh\nls"), streamingSplit("run this:\n```sh\nls"))
+        // Its closing line completes it: it does not go back to plain text until a blank line.
+        assertEquals(StreamingParts("```sh\nls\n```\n", "done", ""), streamingSplit("```sh\nls\n```\ndone"))
+        assertEquals(StreamingParts("```sh\nls\n```", "", ""), streamingSplit("```sh\nls\n```"))
+        // Inline code in three backticks opens nothing, and a fence deep in a list stays plain until it closes.
+        assertEquals(StreamingParts("", "```ls``` lists", ""), streamingSplit("```ls``` lists"))
+        assertEquals(StreamingParts("", "- a\n  - b\n    ```sh\n    ls", ""), streamingSplit("- a\n  - b\n    ```sh\n    ls"))
+    }
+    @Test fun streamingSplitDropsNoTextWhereverItIsCut() {
+        val source = "一段\n\n## 结构\n\n```text\nZadig\n\n├── AI\n```\n接着写\n~~~\n`x`\n~~~\n\n完"
+        for (length in 0..source.length) {
+            val cut = source.take(length)
+            val parts = streamingSplit(cut)
+            assertEquals(cut, parts.stable + parts.tail + parts.fence)
+        }
     }
     @Test fun commonMarkParsesGfmTableCodeAndTaskListWithChinese() {
         val source = "# 中文\n\n| A | B |\n| :- | -: |\n| **bold** | \\| |\n\n- [x] done\n\n~~~diff\n-old\n+new\n~~~\n\n![image](orbit-attachment:123)"

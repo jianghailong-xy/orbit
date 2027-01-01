@@ -1405,94 +1405,6 @@ func hasMCPTool(tools []map[string]interface{}, name string) bool {
 	return false
 }
 
-func TestMCPTaskListPolicyToolsSendOnlyWhatWasSet(t *testing.T) {
-	tools := toolDescriptors(false, false)
-	for _, name := range []string{"tasklist_get", "tasklist_update"} {
-		if !hasMCPTool(tools, name) {
-			t.Fatalf("%s missing from the base task tools", name)
-		}
-	}
-
-	var gotMethod, gotPath, gotAgent, gotSession string
-	var body map[string]interface{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod, gotPath = r.Method, r.URL.Path
-		gotAgent = r.Header.Get("X-Orbit-Agent-Id")
-		gotSession = r.Header.Get("X-Orbit-Session-Id")
-		json.NewDecoder(r.Body).Decode(&body)
-		w.Write([]byte(`{"ok":true}`))
-	}))
-	defer srv.Close()
-
-	mcp := &mcpServer{agentID: "workspace-1", sessionID: "session-9", t: NewTransport(srv.URL, "tok")}
-	res := mcp.callTool("tasklist_update", map[string]interface{}{
-		"listId":       "list-1",
-		"instructions": "按 manifest 逐个下载。",
-		"paused":       true,
-		"note":         "disk below floor",
-	})
-	if res["isError"] == true {
-		t.Fatalf("tasklist_update returned an error: %#v", res["content"])
-	}
-	if gotMethod != http.MethodPatch || gotPath != "/api/runner/task-lists/list-1" {
-		t.Fatalf("tasklist_update hit %s %s", gotMethod, gotPath)
-	}
-	// Attribution: the revision this creates has to name the agent AND the run that made it.
-	// The agent alone is not enough — a workspace has thousands of sessions, and the point of
-	// recording the author is that a human can open the run and read why.
-	if gotAgent != "workspace-1" || gotSession != "session-9" {
-		t.Fatalf("attribution headers = agent %q session %q", gotAgent, gotSession)
-	}
-	// Every field the caller set must survive the trip — a silently dropped key would mean an
-	// agent believing it had changed policy that never moved.
-	if body["instructions"] != "按 manifest 逐个下载。" || body["paused"] != true ||
-		body["note"] != "disk below floor" {
-		t.Fatalf("body = %#v", body)
-	}
-	// And nothing the caller did not set: a partial edit must never blank the rest of the policy.
-	// listId included: it addresses the list in the path, and echoing it into the body would be
-	// the signature of blindly forwarding the whole argument map.
-	for _, absent := range []string{"listId", "title", "maxConcurrent", "foremanWorkspaceId", "foremanStallMinutes"} {
-		if _, ok := body[absent]; ok {
-			t.Fatalf("tasklist_update sent unset field %q: %#v", absent, body)
-		}
-	}
-}
-
-func TestMCPTaskListUpdateRequiresAListId(t *testing.T) {
-	mcp := &mcpServer{t: NewTransport("http://127.0.0.1:1", "tok")}
-	if res := mcp.callTool("tasklist_update", map[string]interface{}{"paused": true}); res["isError"] != true {
-		t.Fatalf("tasklist_update without listId did not error: %#v", res)
-	}
-	// A call that names a list but changes nothing is a mistake worth reporting rather than an
-	// empty PATCH that records a no-op revision.
-	if res := mcp.callTool("tasklist_update", map[string]interface{}{"listId": "list-1"}); res["isError"] != true {
-		t.Fatalf("empty tasklist_update did not error: %#v", res)
-	}
-}
-
-func TestMCPTaskListDelete(t *testing.T) {
-	var gotMethod, gotPath string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod, gotPath = r.Method, r.URL.Path
-		w.Write([]byte(`{"ok":true}`))
-	}))
-	defer srv.Close()
-
-	mcp := &mcpServer{agentID: "workspace-1", t: NewTransport(srv.URL, "tok")}
-	res := mcp.callTool("tasklist_delete", map[string]interface{}{"listId": "list-1"})
-	if res["isError"] == true {
-		t.Fatalf("tasklist_delete returned an error: %#v", res["content"])
-	}
-	if gotMethod != http.MethodDelete || gotPath != "/api/runner/task-lists/list-1" {
-		t.Fatalf("tasklist_delete hit %s %s", gotMethod, gotPath)
-	}
-	// Without an id this must fail here, not send DELETE to the collection route.
-	if res := mcp.callTool("tasklist_delete", map[string]interface{}{}); res["isError"] != true {
-		t.Fatalf("tasklist_delete without listId did not error: %#v", res)
-	}
-}
-
 // Building a DAG is the most consequential thing an agent does here and the least visible: fifty
 // titles say nothing, and what happens is some number of runs starting within the minute. This
 // deployment created 43 lists and ~21,500 tasks from one session before anyone looked, which is
@@ -1868,7 +1780,7 @@ func TestMCPOwnerWaitIsRefusedWithoutAJobService(t *testing.T) {
 	t.Setenv(envBgToken, "")
 	s := &mcpServer{t: NewTransport(d.srv.URL, "tok"), sessionID: "sess-ho", agentID: "agent-ho", callTimeout: time.Minute}
 	for _, name := range []string{"task_create", "task_create_batch", "project_create", "project_blocker_resolve",
-		"tasklist_propose_dag", "provider_create", "provider_update", "provider_delete"} {
+		"provider_create", "provider_update", "provider_delete"} {
 		res := s.callTool(name, map[string]interface{}{"title": "x", "tasks": []interface{}{ownerWaitTaskArgs}})
 		if text := resultText(res); res["isError"] != true || !strings.Contains(text, "nothing was filed or written") {
 			t.Fatalf("%s: %s", name, text)

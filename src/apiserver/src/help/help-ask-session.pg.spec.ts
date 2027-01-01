@@ -175,6 +175,8 @@ test('a session-based Ask stays read-only', {
         const paths = ([] as string[]).concat(Reflect.getMetadata(PATH_METADATA, handler) ?? '');
         for (const sub of paths) {
           const full = ('/' + [base, sub].map((p) => p.replace(/^\/+|\/+$/gu, '')).filter(Boolean).join('/'));
+          // Task lists are gone: their doors are answered in front of every guard, with nothing (common/task-lists-removed.ts).
+          if (full.startsWith('/runner/task-lists')) continue;
           if (full === '/runner' || full.startsWith('/runner/')) routes.push([method, full]);
         }
       }

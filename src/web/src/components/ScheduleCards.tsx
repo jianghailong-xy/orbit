@@ -69,7 +69,8 @@ import {
 } from '../lib/schedules';
 import { sameResourceId } from '../lib/watches';
 import { Button } from './ui/Button';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { useDecisionCardKeys } from './CardHotkey';
+import { CardKeyMark, CardKeyTip } from './CardKey';
 import { useScheduleChatHost } from '../lib/scheduleChatHost';
 import { useLocale } from '../lib/locale';
 import type { TranscriptInsert } from './Transcript';
@@ -264,10 +265,12 @@ function CreateCard({ card, layout = 'chat', onOpenConversation }: ScheduleCreat
           {pending && !isStale(decide.error) ? (
             <CardAnswer>
               <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>{t(C.actions.notNow)}</Button>
-              <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
-                {t(C.actions.create)}
-                {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
-              </Button>
+              <CardKeyTip label={t(C.actions.create)} hotkey={keys ? 'enter' : null}>
+                <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
+                  {t(C.actions.create)}
+                  {keys && <CardKeyMark hotkey="enter" />}
+                </Button>
+              </CardKeyTip>
             </CardAnswer>
           ) : null}
         </div>
@@ -359,10 +362,12 @@ function EnvelopeCard({ card }: { card: ScheduleEnvelopeCard }): JSX.Element {
           <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>
             {scheduleKeepLabel(widens, now, nowName, t)}
           </Button>
-          <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
-            {t(C.actions.allow)}
-            {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
-          </Button>
+          <CardKeyTip label={t(C.actions.allow)} hotkey={keys ? 'enter' : null}>
+            <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
+              {t(C.actions.allow)}
+              {keys && <CardKeyMark hotkey="enter" />}
+            </Button>
+          </CardKeyTip>
           </CardAnswer>
         </div>
       ) : null}

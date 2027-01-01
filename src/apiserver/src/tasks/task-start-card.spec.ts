@@ -41,6 +41,7 @@ type TaskRow = {
   project: {
     id: string;
     title: string;
+    instructions?: string | null;
     codebases?: Array<{
       deliveryMode: string;
       integrationStartedAt: Date | null;
@@ -162,6 +163,7 @@ test('a new run: its seeded first turn is recorded with the task the brief was b
     acceptanceCommand: 'go test ./... -run TestCodexAccountQuota',
     acceptanceExpectedExitCode: 0,
     listInstructions: null,
+    projectInstructions: null,
     project: { id: PROJECT, title: 'Codex 多账户：一台机器上登录多个 Codex' },
     auto: false,
   });
@@ -266,6 +268,15 @@ test('the list\'s instructions ride the card when the brief carried them, and no
   const foremanBrief = buildTaskExecutionPrompt(foreman);
   const run = await ingest({ clientTurnId: OPENING, content: foremanBrief, payload: { text: foremanBrief }, task: foreman });
   assert.equal((run.stored.taskStart as { listInstructions: string | null }).listInstructions, null);
+});
+
+test('the project\'s instructions ride the card when the brief carried them, and not for a foreman', async () => {
+  const project = { id: PROJECT, title: 'Codex 多账户：一台机器上登录多个 Codex', instructions: '  不得删除数据。 ' };
+  for (const [row, carried] of [[taskRow({ project }), '不得删除数据。'], [taskRow({ isForeman: true, project }), null]] as const) {
+    const brief = buildTaskExecutionPrompt(row);
+    const { stored } = await ingest({ clientTurnId: OPENING, content: brief, payload: { text: brief }, task: row });
+    assert.equal((stored.taskStart as { projectInstructions: string | null }).projectInstructions, carried);
+  }
 });
 
 test('O-L3: a brief that says how the project delivers rebuilds into its card; one whose mode moved since gets none', async () => {

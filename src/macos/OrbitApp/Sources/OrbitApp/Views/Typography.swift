@@ -53,7 +53,6 @@ import AppKit
 // orbitHeroFigure  a single-value sheet's centerpiece numeral        56 bold (static)      44 bold
 // orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
 // orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
-// orbitBatchLabel  a Batches row's label (macOS only)               —                     12.5 mono
 // orbitCountFigure the menu bar card's waiting count (macOS only)    —                     22 bold
 // orbitTooltipText(Mono) the hover tooltip's text (macOS only)       —                     OrbitTooltipMetrics 14 / 12.5 mono
 // orbitViewer*Glyph the Drive viewer's fixed-button glyphs (macOS)   —                     44/15 semi/16 semi/15 (static)
@@ -222,7 +221,6 @@ extension Font {
     /// A group's note, a meter's figures: 11.5.
     static var orbitFine: Font { .system(size: OrbitTextScale.points(11.5)) }
     /// A batch's label on the Tasks page's Batches table (`.batch-name`): 12.5 monospaced.
-    static var orbitBatchLabel: Font { .system(size: OrbitTextScale.points(12.5), design: .monospaced) }
     /// A row's badge and its task count: 11.
     static var orbitBadge: Font { .system(size: OrbitTextScale.points(11)) }
     // Web `.orbit-menu` type ramp (`Floating.css` & `index.css`): 15pt labels, 16pt icons, 13pt trailing values.

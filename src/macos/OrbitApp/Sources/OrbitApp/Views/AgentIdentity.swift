@@ -437,7 +437,7 @@ struct EngineSwitchSheet: View {
 }
 
 extension Font {
-    /// The name drawn bare on a list's bar (`WorkspaceTitle`, `WorkspaceTitleSwitcher`): body size at
+    /// The name drawn bare on a list's bar (`WorkspaceTitle`): body size at
     /// medium weight, one step lighter than `.headline` — the owner's pick on 2026-11-12, after
     /// Gemini's bar (docs/mocks/ios-header-soft-edge/01-board.html, ② and D2).
     static let barTitle = Font.body.weight(.medium)
@@ -547,52 +547,3 @@ struct WorkspaceTitle: View {
         }
     }
 }
-
-/// Clickable title used by the iOS task list.
-///
-/// `.fixedSize()` is load-bearing, not tidiness. iOS 26 hands a *custom* item in the leading slot a
-/// proposal far narrower than the item's own content: measured on an iPhone 17 Pro Max simulator
-/// (`.ios-probe` probe, iOS 26 — the same arrangement the shipped bar has), the label drew the name
-/// at 14.7pt against an ideal of 37.7pt for `orbit`, and 14.7 against 125.3 for `wikova-develop`
-/// — i.e. a two-letter "or" on a bar with ~190pt of empty space beside it. Nothing else in the bar
-/// was doing it: removing the two trailing buttons, or the `.navigationBarDrawer` search field,
-/// left the name at 14.7. `.fixedSize()` makes the control answer with its ideal width instead, and
-/// both names then measure FULL; so does a `Menu`. `.layoutPriority(1)` on the name does not (still
-/// 14.7), and neither does dropping the `Button` for a bare `Text` (31.7 of 37.7).
-///
-/// The one case this does not cover is a name wider than the bar itself, which would be clipped
-/// rather than truncated — today's longest workspace name is 125pt against ~250pt of room.
-///
-/// Its sibling on the task list's bar is the item's *shared background*: iOS 26 would group this
-/// control with the drawer button into one glass platter, so `TasksListView` declares the item with
-/// `.sharedBackgroundVisibility(.hidden)` and the name draws on the bar instead. iOS 26 only, and
-/// measured on an iPhone 17 Pro Max simulator like the widths above: with the system's shared
-/// background the two share one 102pt platter, without it the name sits on the bar beside the
-/// drawer button's own circle.
-struct WorkspaceTitleSwitcher: View {
-    @Environment(\.l10n) private var l10n
-    let name: String
-    /// What the name names, for VoiceOver ("Workspace: orbit. Switch"); nil is a workspace.
-    var subject: String?
-    /// A cap on the name's width, past which it truncates rather than pushing the bar's trailing
-    /// buttons. Nil draws the whole name; a task list's title can be a sentence.
-    var maxNameWidth: CGFloat?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(name)
-                    .font(.barTitle).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: maxNameWidth, alignment: .leading)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listSwitchLabel, ["subject": .text(subject ?? l10n.t(OrbitL10n.Common.workspace)), "name": .text(name)]))
-    }
-}
-

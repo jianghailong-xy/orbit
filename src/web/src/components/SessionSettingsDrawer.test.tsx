@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   patchSessionSettings: vi.fn(),
   restartSession: vi.fn(),
   getSession: vi.fn(),
+  getToken: vi.fn(),
   api: vi.fn(),
 }));
 vi.mock('../api', () => api);
@@ -34,6 +35,7 @@ vi.mock('./ui/Select', () => ({
   ),
 }));
 
+import { ControlPlaneProvider } from '../lib/useControlPlane';
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
 
 const ID = '019ed8aa-e82e-7b01-9a1f-75af5720abaa';
@@ -82,34 +84,37 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let qc: QueryClient;
 
-async function mount(d: SessionDetail, variant: 'drawer' | 'column' = 'drawer'): Promise<void> {
+async function mount(d: SessionDetail, variant: 'drawer' | 'column' = 'drawer', withStream = false): Promise<void> {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(['session', ID], d);
   qc.setQueryData(['user', 'me'], { preferences: {} });
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
+  const drawer = (
+    <SessionSettingsDrawer
+      open
+      onClose={() => {}}
+      sessionId={ID}
+      sessionTags={[{ id: 't1', name: 'web', color: '#3370ff', isSystem: false, position: 0 }]}
+      tagLibrary={[
+        { id: 't1', name: 'web', color: '#3370ff', isSystem: false, position: 0 },
+        { id: 't2', name: 'needs review', color: '#f5a623', isSystem: false, position: 1 },
+      ]}
+      onToggleTag={onToggleTag}
+      tagsSaving={false}
+      engineName="Claude Code"
+      runnerName="HPC"
+      accountLabel="Claude · Max (account 2)"
+      title="Fix login redirect"
+      onRename={onRename}
+      variant={variant}
+    />
+  );
   await act(async () =>
     root!.render(
       <QueryClientProvider client={qc}>
-        <SessionSettingsDrawer
-          open
-          onClose={() => {}}
-          sessionId={ID}
-          sessionTags={[{ id: 't1', name: 'web', color: '#3370ff', isSystem: false, position: 0 }]}
-          tagLibrary={[
-            { id: 't1', name: 'web', color: '#3370ff', isSystem: false, position: 0 },
-            { id: 't2', name: 'needs review', color: '#f5a623', isSystem: false, position: 1 },
-          ]}
-          onToggleTag={onToggleTag}
-          tagsSaving={false}
-          engineName="Claude Code"
-          runnerName="HPC"
-          accountLabel="Claude · Max (account 2)"
-          title="Fix login redirect"
-          onRename={onRename}
-          variant={variant}
-        />
+        {withStream ? <ControlPlaneProvider>{drawer}</ControlPlaneProvider> : drawer}
       </QueryClientProvider>,
     ),
   );
@@ -130,6 +135,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   for (const fn of [...Object.values(api), ...Object.values(toast), onToggleTag, onRename]) fn.mockReset();
+  api.getToken.mockReturnValue(null);
   api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT));
   api.getShareLink.mockResolvedValue({ link: null });
   // A refetch after a write answers with the detail as the cache holds it.
@@ -370,8 +376,8 @@ describe('Machine', () => {
     expect(menu.querySelector('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true');
   });
 
-  async function chooseTarget() {
-    await mount(detail(), 'column');
+  async function chooseTarget(withStream = false) {
+    await mount(detail(), 'column', withStream);
     await click(picker()!);
     await click([...body().querySelectorAll<HTMLElement>('[role="menuitem"]')]
       .find((option) => option.textContent?.includes('Orbit Cloud'))!);
@@ -426,5 +432,80 @@ describe('Machine', () => {
     expect(toast.error).not.toHaveBeenCalled();
     expect(button('Machine: HPC')).toBeTruthy();
     expect(body().textContent).not.toContain('Moved from');
+  });
+
+  it('updates the Machine row without a page refresh when a slow switch finishes after 409 MACHINE_SWITCH_RUNNING', async () => {
+    const streams: Array<{ onopen: (() => void) | null; onmessage: ((e: { data: string }) => void) | null; close: () => void }> = [];
+    vi.stubGlobal('EventSource', class {
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      close() {}
+      constructor() { streams.push(this); }
+    });
+    api.getToken.mockReturnValue('token');
+    api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT, TARGET));
+    const running = 'Still moving to Orbit Cloud. The conversation will say whether it moved.';
+    api.moveSessionMachine.mockRejectedValue(Object.assign(new Error(running), { status: 409, code: 'MACHINE_SWITCH_RUNNING' }));
+
+    await chooseTarget(true);
+    await act(async () => streams[0].onopen?.());
+    await click(button('Move')!);
+    expect(toast.info).toHaveBeenCalledWith(running);
+    expect(button('Machine: HPC')).toBeTruthy();
+
+    // The switch finishes on the server: the session is reassigned and session.updated is published.
+    api.getSessionMoveTargets.mockResolvedValue(targets(
+      { ...CURRENT, current: false, available: true },
+      { ...TARGET, current: true, available: false },
+    ));
+    api.getSession.mockResolvedValue(detail({ assignedRunnerId: 'r2' }));
+    await act(async () => {
+      streams[0].onmessage?.({
+        data: JSON.stringify({
+          type: 'session.updated',
+          sessionId: ID,
+          agentId: 'w1',
+          data: { id: ID, agentId: 'w1', status: 'IDLE', runStatus: 'IDLE', lifecycleState: 'OPEN' },
+        }),
+      });
+    });
+    // Wait out the control-plane stream's 1s coalescing window.
+    await act(async () => { await new Promise((r) => setTimeout(r, 1_150)); });
+    await vi.waitFor(() => expect(button('Machine: Orbit Cloud')).toBeTruthy());
+  });
+
+  it('keeps the Machine row on the old machine when a slow switch fails after 409 MACHINE_SWITCH_RUNNING', async () => {
+    const streams: Array<{ onopen: (() => void) | null; onmessage: ((e: { data: string }) => void) | null; close: () => void }> = [];
+    vi.stubGlobal('EventSource', class {
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      close() {}
+      constructor() { streams.push(this); }
+    });
+    api.getToken.mockReturnValue('token');
+    api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT, TARGET));
+    const running = 'Still moving to Orbit Cloud. The conversation will say whether it moved.';
+    api.moveSessionMachine.mockRejectedValue(Object.assign(new Error(running), { status: 409, code: 'MACHINE_SWITCH_RUNNING' }));
+
+    await chooseTarget(true);
+    await act(async () => streams[0].onopen?.());
+    await click(button('Move')!);
+    expect(button('Machine: HPC')).toBeTruthy();
+
+    await act(async () => {
+      streams[0].onmessage?.({
+        data: JSON.stringify({
+          type: 'session.updated',
+          sessionId: ID,
+          agentId: 'w1',
+          data: { id: ID, agentId: 'w1', status: 'IDLE', runStatus: 'IDLE', lifecycleState: 'OPEN' },
+        }),
+      });
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 1_150)); });
+    expect(button('Machine: HPC')).toBeTruthy();
+    expect(button('Machine: Orbit Cloud')).toBeFalsy();
   });
 });

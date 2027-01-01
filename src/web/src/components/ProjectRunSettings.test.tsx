@@ -454,6 +454,13 @@ describe('How it runs — Pause project', () => {
     expect(writes).toEqual([{ method: 'POST', path: `/projects/${PROJECT}/resume`, body: undefined }]);
   });
 
+  it.each([['MEMBER', true], ['ADMIN', true], ['OWNER', true], ['VIEWER', false]] as const)('offers a %s of the team Pause project: %s', async (role, offered) => {
+    setAccounts([OWN, acme(role)]);
+    enterAccount(acme(role));
+    const node = await mount();
+    expect([...node.querySelectorAll('button')].some((each) => each.textContent?.trim() === RUN_PAUSE)).toBe(offered);
+  });
+
   it.each([['MEMBER', true], ['VIEWER', false]] as const)('offers a %s of the team Resume project: %s', async (role, offered) => {
     setAccounts([OWN, acme(role)]);
     enterAccount(acme(role));

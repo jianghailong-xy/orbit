@@ -63,6 +63,12 @@ In a connected group, the bot's owner sends `@bot /switch` and the session's lin
 
 One session can have only one group. To have the group start new sessions again, remove it under **Groups** and connect it again.
 
+### Switch the bot off in a group
+
+To stop the bot in one group, its owner sends `@bot /off` there. In a team, an admin does. The bot takes no more requests in that group, and the work it is doing there stops. Other groups and your direct chat are not affected.
+
+Send `@bot /on` to switch it back on with the same settings. Work that was stopped doesn't restart by itself: @mention the bot to continue it.
+
 ## If the bot says it isn't allowed to download files
 
 Apps set up before the bot took images and files lack one permission. In the developer console, add `im:message:readonly` and publish a new version, then send the file again.

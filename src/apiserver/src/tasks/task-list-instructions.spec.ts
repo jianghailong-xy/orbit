@@ -21,6 +21,7 @@ function promptFor(task: {
   isForeman?: boolean;
   verifiesTaskId?: string | null;
   list?: { instructions?: string | null } | null;
+  project?: { instructions: string | null; codebases: never[] };
 }) {
   const created: any[][] = [];
   const prisma = {
@@ -205,6 +206,42 @@ test('a verification task is not given the list instructions either', async () =
   const text = await prompt();
   assert.ok(!text.includes('List instructions'), text);
   assert.ok(text.includes('核实任务 X 是否真的完成。'), text);
+});
+
+// ── the project's standing instructions (docs/task-list-removal-design.md §3) ─────────────────
+
+test("a project's instructions are spliced where the list's are, after them while both exist", async () => {
+  const prompt = await promptFor({
+    description: '下载 000_00008.parquet',
+    list: { instructions: '断点续传。' },
+    project: { instructions: '  不得删除数据。\n', codebases: [] },
+  });
+  assert.equal(
+    await prompt(),
+    'Start the task “Ship it”.\n\n' +
+      'Task description:\n下载 000_00008.parquet\n\n' +
+      'List instructions (the same for every task in this list):\n断点续传。\n\n' +
+      'Project instructions (the same for every task in this project):\n不得删除数据。\n\n' +
+      'Follow these steps:\n' +
+      '1. First use task_get to read the task in full with its comment history.\n' +
+      '2. Do the task.\n' +
+      NO_STANDARD_STEP +
+      STEP_FOUR,
+  );
+});
+
+test('a project with no instructions, or blank ones, adds nothing', async () => {
+  for (const instructions of [null, '  \n\t ']) {
+    const prompt = await promptFor({ description: '下载 000_00008.parquet', list: null, project: { instructions, codebases: [] } });
+    assert.equal(await prompt(), PROMPT_WITHOUT_INSTRUCTIONS);
+  }
+});
+
+test("neither a foreman nor a verifier is given the project's instructions", async () => {
+  for (const system of [{ isForeman: true }, { verifiesTaskId: 'subject-task' }]) {
+    const prompt = await promptFor({ description: '核实。', list: null, project: { instructions: '不得删除数据。', codebases: [] }, ...system });
+    assert.ok(!(await prompt()).includes('Project instructions'));
+  }
 });
 
 // ── the acceptance criteria, and the reporting protocol they exist for ───────────────────────

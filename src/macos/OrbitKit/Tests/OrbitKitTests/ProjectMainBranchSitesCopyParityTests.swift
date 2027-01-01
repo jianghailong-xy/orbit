@@ -286,7 +286,7 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
         assertSays(web, "<Row k={t('projects.promoteNowOn', { branch: mainBranchName(promotion.upstreamRef) })}>",
                    in: Self.promotionCard)
         XCTAssertEqual(PromotionCards.nowOnLabel(merged), "Now on \(Self.branch)")
-        assertSays(web, "{mergeTo(mainBranchName(promotion.upstreamRef), t)}", in: Self.promotionCard)
+        assertSays(web, "mergeTo(mainBranchName(promotion.upstreamRef), t)", in: Self.promotionCard)
         let strip = try self.web(Self.mergeStrip)
         assertSays(strip, "{mergeTo(mainBranchName(current.upstreamRef), t)}", in: Self.mergeStrip)
         // …and in Simplified Chinese, the same keys with the same branch.

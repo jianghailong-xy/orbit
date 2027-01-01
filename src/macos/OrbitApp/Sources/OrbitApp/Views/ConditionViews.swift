@@ -164,7 +164,7 @@ struct ConditionWaitingCardView: View {
     var body: some View {
         let condition = appModel.scheduled?.condition(item.conditionId)
         let zone = TimeZone.current.identifier
-        let actions = ConditionDisplay.waitingActions(item, scheduleId: condition?.scheduleId, l10n: l10n)
+        let actions = ConditionDisplay.waitingActions(item, scheduleId: condition?.scheduleId, mayWork: appModel.accounts.mayWork, l10n: l10n)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(l10n.t(CC.waitingKind)).font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.scheduleWarn)

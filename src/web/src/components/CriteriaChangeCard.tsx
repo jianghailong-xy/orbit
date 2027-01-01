@@ -23,7 +23,7 @@ import {
   type SettlementPlanChat,
 } from './AcceptanceConfirmationCard';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { useDecisionCardKeys } from './CardHotkey';
 import { CriteriaChangeList, criteriaChangeRows } from './CriteriaChangeList';
 import { ReviewCard } from './ReviewCard';
 import { useLocale } from '../lib/locale';
@@ -173,9 +173,8 @@ export function CriteriaChangeCard({
         ) : null}
       </div>
       <CardActions className="approval-actions settlement-card-actions">
-        <CardActionButton tone="primary" disabled={!answerable} onClick={onConfirm}>
+        <CardActionButton tone="primary" disabled={!answerable} hotkey={keys && answerable ? 'enter' : null} onClick={onConfirm}>
           {criteriaChangeConfirmLabel(count, t)}
-          {keys && answerable && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         <CardActionButton tone="secondary" onClick={onChatAbout}>
           {t('sessions.ownerRequestChat')}

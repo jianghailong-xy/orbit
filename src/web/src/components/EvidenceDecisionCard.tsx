@@ -13,7 +13,7 @@ import { pendingDecisionsQuery, taskEvidenceQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
 import { dateLocales } from '../lib/timeWords';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { useDecisionCardKeys } from './CardHotkey';
 import { EvidenceFilesArea } from './EvidenceFiles';
 import {
   decisionRowKey,
@@ -348,9 +348,8 @@ export function EvidenceDecisionActions({
   return (
     <>
       <CardActions className="decision-ask-actions">
-        <CardActionButton tone="primary" disabled={disabled || unproven} onClick={onConfirm}>
+        <CardActionButton tone="primary" disabled={disabled || unproven} hotkey={keys && !disabled && !unproven ? 'enter' : null} onClick={onConfirm}>
           {t('projects.evidenceDecisionConfirm')}
-          {keys && !disabled && !unproven && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         {unproven && onAcceptUnproven && (
           <CardActionButton tone="secondary" disabled={disabled} onClick={onAcceptUnproven}>

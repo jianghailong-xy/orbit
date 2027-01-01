@@ -233,7 +233,6 @@ final class ListFreshnessWiringTests: XCTestCase {
     func testTheTasksPageAndTheLandingLogStopWhileHidden() throws {
         let tasks = try source("Views/TasksView.swift")
         for loop in ["private func listRefreshLoop(_ tasks: TasksModel) async {",
-                     "private func navigationRefreshLoop(_ tasks: TasksModel) async {",
                      "private func pollLanding() async {",
                      "private func pollBusyDetail() async {"] {
             XCTAssertTrue(try slice(tasks, from: loop, to: "\n    }").contains("if !model.appVisible { continue }"), loop)

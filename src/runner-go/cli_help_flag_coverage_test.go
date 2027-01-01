@@ -16,20 +16,19 @@ import (
 // text, closing the other half of the same gap.
 func TestPerActionHelpDocumentsEveryAdvertisedFlag(t *testing.T) {
 	helpByFamily := map[string]map[string]string{
-		"task":      taskActionHelp,
-		"task-list": taskListActionHelp,
-		"project":   projectActionHelp,
-		"session":   sessionActionHelp,
-		"provider":  providerActionHelp,
-		"agent":     agentActionHelp,
-		"runner":    runnerActionHelp,
-		"watch":     watchActionHelp,
-		"wiki":      wikiActionHelp,
-		"file":      fileActionHelp,
-		"drive":     driveActionHelp,
-		"browser":   browserActionHelp,
-		"sandbox":   sandboxActionHelp,
-		"subagent":  subagentActionHelp,
+		"task":     taskActionHelp,
+		"project":  projectActionHelp,
+		"session":  sessionActionHelp,
+		"provider": providerActionHelp,
+		"agent":    agentActionHelp,
+		"runner":   runnerActionHelp,
+		"watch":    watchActionHelp,
+		"wiki":     wikiActionHelp,
+		"file":     fileActionHelp,
+		"drive":    driveActionHelp,
+		"browser":  browserActionHelp,
+		"sandbox":  sandboxActionHelp,
+		"subagent": subagentActionHelp,
 	}
 	flagRe := regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 

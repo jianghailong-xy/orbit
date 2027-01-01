@@ -658,13 +658,6 @@ final class ProjectDetailModel {
         }
     }
 
-    /// Lift the pause on the list holding a ready task, so Run is offered for it.
-    func resumeList(_ listID: String) async -> String? {
-        await write(OrbitL10n.Projects.projectNativeListResumeFailed) {
-            try await self.api.resumeTaskList(listID, note: ProjectPage.resumeListNote)
-        }
-    }
-
     /// Replace the coordinator conversation with an empty one; the server completes an open one first.
     /// A workspace named opens the new one there (Change workspace's Start a new one there).
     func replaceCoordinator(inWorkspace workspaceID: String? = nil) async -> Result<ProjectCoordinatorOpened, ProjectActionError> {

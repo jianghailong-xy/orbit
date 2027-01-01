@@ -16,6 +16,7 @@ import {
   type ScheduleWaitingKind,
 } from '@orbit/shared';
 import { api, type ApprovalInfo, type PermissionRule } from '../api';
+import { useMayWork } from '../lib/accounts';
 import type { OwnerRequest } from '../lib/ownerRequests';
 import { scheduleDetailQuery, scheduleRequestQuery, scheduleRunSessionPath, schedulePath, viewerTimezone } from '../lib/schedules';
 import type { SessionReach } from '../lib/sessionReach';
@@ -73,6 +74,8 @@ function ScheduleWaitingBody({ request, now = Date.now() }: { request: OwnerRequ
   const { t } = useLocale();
   const qc = useQueryClient();
   const waitingOn = useWaitingOn();
+  // The server refuses a team's viewer the pause and the resume.
+  const mayWork = useMayWork();
   const navigate = useNavigate();
   const timezone = viewerTimezone();
   const scheduleId = request.scheduleId ?? '';
@@ -125,14 +128,14 @@ function ScheduleWaitingBody({ request, now = Date.now() }: { request: OwnerRequ
       body: text.body,
       doors: [
         { label: text.actions[0]!, primary: true, navigates: true, run: () => { if (runPath) navigate(runPath); } },
-        {
+        ...(mayWork ? [{
           label: text.actions[1]!,
           // Pausing settles the failure: the item is the owner's to dismiss, and pausing is how they answered it.
           run: async () => {
             await post(`${schedulePathOf}/pause`);
             await post(`/owner-requests/${encodeURIComponent(request.id)}/done`);
           },
-        },
+        }] : []),
       ],
     };
   } else if (request.kind === 'SCHEDULE_HELD' && schedule) {
@@ -157,7 +160,7 @@ function ScheduleWaitingBody({ request, now = Date.now() }: { request: OwnerRequ
           navigates: true,
           run: () => navigate(agent ? `/settings/workspaces/${encodeURIComponent(schedule.workspaceId)}` : schedulePath(schedule.id)),
         },
-        { label: text.actions[1]!, run: () => post(`${schedulePathOf}/resume`) },
+        ...(mayWork ? [{ label: text.actions[1]!, run: () => post(`${schedulePathOf}/resume`) }] : []),
       ],
     };
   } else if (request.kind === 'SCHEDULE_APPROVAL') {

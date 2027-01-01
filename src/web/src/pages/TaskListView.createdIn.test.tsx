@@ -26,8 +26,7 @@ vi.mock('../api', async (importOriginal) => {
     api,
     // Calls the module-local `api`, which replacing the export alone would not reach.
     getSession: (id: string) => api(`/sessions/${id}`),
-    openTaskListConsole: () => new Promise(() => {}),
-  };
+    };
 });
 
 const SESSION = '34Ufyv4TQVdD5gtYW7Oza';
@@ -76,7 +75,7 @@ function answer(path: string): Promise<unknown> {
   if (path.startsWith('/tasks/counts')) return Promise.resolve(counts(scoped ? 1 : 2));
   if (path.startsWith('/tasks/active')) return Promise.resolve({ items: [], total: 0, truncated: false });
   if (path.startsWith('/tasks/labels')) return Promise.resolve({ items: [], labelTotal: 0, truncated: false });
-  if (path === '/task-lists' || path === '/workspaces') return Promise.resolve([]);
+  if (path === '/workspaces') return Promise.resolve([]);
   if (path === `/sessions/${SESSION}`) {
     return sessionReadable
       ? Promise.resolve({ id: SESSION, title: SESSION_TITLE })
