@@ -218,6 +218,20 @@ function chatEventLabel(kind: string, locale: UiLanguage = 'en'): string {
   return TEAM_CHAT_EVENT_KINDS[kind] ?? serverTranslator(locale).t('server.pushFeishuEventDefault');
 }
 
+/** What a schedule card's alert says: the schedule's title, its own or the one proposed for it, and what is asked. */
+function scheduleCardWords(request: { kind: string; proposed: unknown; schedule: { title: string } | null }) {
+  const proposedTitle = (request.proposed as { title?: unknown } | null)?.title;
+  const explicitTitle = request.schedule?.title ?? (typeof proposedTitle === 'string' ? proposedTitle : null);
+  return {
+    explicitTitle,
+    renderTitle: explicitTitle
+      ? undefined
+      : (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardScheduleDefaultTitle'),
+    renderBody: (locale: UiLanguage) =>
+      serverTranslator(locale).t(request.kind === 'CREATE' ? 'server.pushOwnerCardScheduleCreate' : 'server.pushOwnerCardScheduleUpdate'),
+  };
+}
+
 /** A push payload string, or a builder called once per distinct resolved device `UiLanguage`. */
 export type PushPayloadBuilder = string | ((locale: UiLanguage) => string);
 
@@ -2031,13 +2045,7 @@ export class PushService {
         },
       });
       if (!request || request.state !== 'PENDING' || request.askedBy === 'RUN' || !request.askedBySessionId) return;
-      const proposedTitle = (request.proposed as { title?: unknown } | null)?.title;
-      const explicitTitle = request.schedule?.title ?? (typeof proposedTitle === 'string' ? proposedTitle : null);
-      const renderTitle = explicitTitle
-        ? undefined
-        : (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardScheduleDefaultTitle');
-      const renderBody = (locale: UiLanguage) =>
-        serverTranslator(locale).t(request.kind === 'CREATE' ? 'server.pushOwnerCardScheduleCreate' : 'server.pushOwnerCardScheduleUpdate');
+      const { explicitTitle, renderTitle, renderBody } = scheduleCardWords(request);
       await this.sendDecisionCard(request.ownerId, {
         key: `schedule-card:${requestId}`,
         kind: 'SCHEDULE_CARD',
@@ -2506,6 +2514,38 @@ export class PushService {
     const waiting = await this.waitsByPerson(viewer.ownerId, waits);
     const [first, ...others] = await Promise.all(viewer.people.map((person) => this.waitingOn(viewer.ownerId, person, waiting.get(person)).then(({ ids }) => ids)));
     return first.filter((id) => others.every((ids) => ids.includes(id)));
+  }
+
+  /**
+   * Of `ids` that `needsYouSessions` gave for this member, the cards asked in a conversation they do not see, each as
+   * its alert names it: what is asked and by whom, and nothing of the conversation (docs/team-design.md §7.3).
+   */
+  async unseenCards(ownerId: string, personId: string, ids: readonly string[], locale: UiLanguage): Promise<Array<{ title: string; body: string }>> {
+    if (personId === ownerId || ids.length === 0) return [];
+    const id = { in: [...ids] };
+    const orderBy = { createdAt: 'asc' } as const;
+    const [approvals, requests, schedules] = await Promise.all([
+      this.prisma.approval.findMany({ where: { id, session: { ownerId } }, orderBy, select: { sessionId: true, toolName: true } }),
+      this.prisma.ownerRequest.findMany({ where: { id, ownerId }, orderBy, select: { askedBySessionId: true, kind: true, title: true } }),
+      this.prisma.scheduleChangeRequest.findMany({
+        where: { id, ownerId }, orderBy, select: { askedBySessionId: true, kind: true, proposed: true, schedule: { select: { title: true } } },
+      }),
+    ]);
+    const { t } = serverTranslator(locale);
+    const cards = [
+      ...approvals.map(({ sessionId, toolName }) => ({ sessionId, title: t('server.feishuWithheldCardTitle'), body: t('server.pushApprovalBody', { toolName }) })),
+      ...requests.map(({ askedBySessionId, kind, title }) => ({ sessionId: askedBySessionId, ...ownerRequestAlert(kind as FiledOwnerRequestKind, title, locale) })),
+      ...schedules.map((request) => {
+        const { explicitTitle, renderTitle, renderBody } = scheduleCardWords(request);
+        return { sessionId: request.askedBySessionId, title: explicitTitle ?? renderTitle!(locale), body: renderBody(locale) };
+      }),
+    ];
+    // One they can see by now is left out: its conversation is what waits on them.
+    const named = await Promise.all(cards.map(async ({ sessionId, title, body }) => {
+      const asker = await this.unseenAsker(ownerId, personId, { sessionId });
+      return asker ? [{ title: `${title} · ${asker}`, body }] : [];
+    }));
+    return named.flat();
   }
 
   /** The conversations of the account's that need somebody, and about what: the `cards` asked in one, or the work an item is about. */
