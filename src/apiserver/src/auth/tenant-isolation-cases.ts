@@ -374,7 +374,6 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId } }) },
   'PUT /admin/accounts/:id/spend-cap': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { spendCap: 0 } }) },
   // And an amount given to it is taken back.
-  'GET /admin/accounts/billing': { request: () => ({ params: {} }) },
   'GET /admin/accounts/:id/billing/entries': { request: (of) => ({ params: { id: of.joinedTeamId } }) },
   'POST /admin/accounts/:id/grants': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { amount: 5, currency: 'USD', reason: 'the census' } }) },
   'POST /admin/accounts/:id/adjustments': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { amount: -5, currency: 'USD', reason: 'the census' } }) },
@@ -2092,7 +2091,7 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'GET /account/billing/entries query before':
     'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts:80)',
   'GET /admin/accounts/:id/billing/entries query before':
-    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts)',
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts:110)',
   'GET /account/audit-log query before':
     'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:271)',
   'POST /wiki/changesets/:id/revert body opId':

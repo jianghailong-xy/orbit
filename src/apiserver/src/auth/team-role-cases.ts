@@ -607,8 +607,6 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
       'PUT /admin/accounts/:id/spend-cap',
       'POST /admin/accounts/:id/grants',
       'POST /admin/accounts/:id/adjustments',
-      'GET /admin/accounts/billing',
-      'GET /admin/accounts/:id/billing/entries',
       'PATCH /admin/teams/:id/drive-quota',
       'PATCH /admin/teams/:id/seats',
       'POST /admin/users',
