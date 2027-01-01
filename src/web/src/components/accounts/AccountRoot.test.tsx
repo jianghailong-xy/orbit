@@ -169,6 +169,8 @@ describe('the switcher', () => {
     await open('/projects', { idx: 0 });
     expect(row().textContent).toBe('Hailong');
     expect(row().hasAttribute('data-elsewhere')).toBe(true);
+    // Their own account has nobody else in it, so its pages carry no chip.
+    expect(host.querySelector('.account-chip')).toBeNull();
     await press(row());
     expect(menuRows().map((item) => item.textContent)).toEqual([
       'HHailongPersonal · only you', 'AAcmeTeam · 6 members · Admin3', 'LLabTeam · 3 members · Member',
