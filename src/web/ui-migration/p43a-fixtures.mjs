@@ -27,7 +27,6 @@ export const P43A_IDS = {
   dialogs: id('4321'), toasts: id('4322'), focus: id('4323'), datePicker: id('4324'), settings: id('4325'), sidebar: id('4326'),
   icons: id('4327'), legacyTokens: id('4328'), colors: id('4329'), inventory: id('4330'), oldModal: id('4331'),
   dialogPort: id('4341'), popconfirmPort: id('4342'), darkAudit: id('4343'), keyboardRecord: id('4344'),
-  accessibilityList: id('4351'), uiWave: id('4352'), releaseList: id('4353'),
   docsSite: id('4361'), releaseBot: id('4362'),
   blockerScope: id('4371'), blockerConflict: id('4372'), blockerProvider: id('4373'), blockerResolved: id('4374'),
   silentItem: id('4381'), conflictItem: id('4382'), doneItem: id('4383'),
@@ -39,7 +38,7 @@ export const P43A_PATHS = {
   projects: '/projects', running: '/projects?view=RUNNING', ready: '/projects?view=READY', history: '/projects?status=DONE',
   cancelled: '/projects?status=CANCELLED', project: `/projects/${P43A_IDS.project}`, share: `/s/${PROJECT_SHARE_TOKEN}`,
   tasks: '/tasks', labelled: '/tasks?labels=ui-migration', createdIn: `/tasks?createdIn=${FIXTURE_IDS.session}`,
-  list: `/lists/${P43A_IDS.uiWave}`, task: `/tasks/${PILOT_IDS.task}`, coordinator: `/sessions/${P0_SESSION.id}`,
+  task: `/tasks/${PILOT_IDS.task}`, coordinator: `/sessions/${P0_SESSION.id}`,
 };
 export const STATUS_REFUSAL = 'A request made from a session cannot write a project’s status — record it from the project page.';
 export const DELETE_REFUSAL = 'This project still holds 11 task(s) and cannot be deleted — move them to another project or delete them first';
@@ -245,15 +244,13 @@ const openItems = (doneRequest) => ({
       gaps: [{ criterionKey: id('4415'), title: 'No merge receipt', whyNotProven: 'Merged outside Orbit.', coordinatorChecked: 'main has the baseline commit', evidenceRefs: [] }] } },
 });
 
-/** GET …/panorama/ready: one running (its session open), one queued, one ready and one in a paused list. */
-const readyQueue = () => ({ readyCount: 1, queuedCount: 1, runningCount: 1, pausedCount: 1,
+/** GET …/panorama/ready: one running (its session open), one queued and one ready. */
+const readyQueue = () => ({ readyCount: 1, queuedCount: 1, runningCount: 1, pausedCount: 0,
   manualReady: { count: 1, taskId: P43A_IDS.toasts, title: 'Restyle the toast stack' }, impactTruncated: null,
   items: [
     { taskId: P43A_IDS.dialogs, title: 'Port the dialog primitives', status: 'IN_PROGRESS', runState: 'RUNNING', sessionId: SESSION, runReason: 'TURN', runStalled: false, pausedList: null, downstreamBlocked: 2 },
     { taskId: P43A_IDS.darkAudit, title: 'Audit dark theme', status: 'OPEN', runState: 'QUEUED', sessionId: null, pausedList: null, downstreamBlocked: 0 },
     { taskId: P43A_IDS.toasts, title: 'Restyle the toast stack', status: 'OPEN', runState: 'READY', sessionId: null, pausedList: null, downstreamBlocked: 1 },
-    { taskId: P43A_IDS.keyboardRecord, title: 'Record keyboard focus', status: 'OPEN', runState: 'PAUSED', sessionId: null,
-      pausedList: { id: P43A_IDS.accessibilityList, title: 'Accessibility', readyCount: 1, autoRunReadyCount: 0 }, downstreamBlocked: 0 },
   ] });
 
 const shareCounts = { tasks: 11, comments: 0, files: 0, runs: 0, transcripts: 0 };
@@ -299,12 +296,12 @@ const T = (n, title, createdAt, over = {}) => ({ id: n, title, status: 'OPEN', o
 export const pilotRow = () => T(PILOT_IDS.task, 'Migrate the task detail pilot', '2026-09-28T12:00:00.000Z');
 export function listTasks() {
   return [
-    T(P43A_IDS.runTask, 'Migrate the task list toolbar', '2026-09-28T11:00:00.000Z', { status: 'IN_PROGRESS', running: true, labels: ['ui-migration'], listId: P43A_IDS.uiWave }),
-    T(P43A_IDS.queueTask, 'Capture dark-theme baselines', '2026-09-28T10:00:00.000Z', { queued: true, labels: ['ui-migration', 'baseline'], listId: P43A_IDS.uiWave }),
+    T(P43A_IDS.runTask, 'Migrate the task list toolbar', '2026-09-28T11:00:00.000Z', { status: 'IN_PROGRESS', running: true, labels: ['ui-migration'] }),
+    T(P43A_IDS.queueTask, 'Capture dark-theme baselines', '2026-09-28T10:00:00.000Z', { queued: true, labels: ['ui-migration', 'baseline'] }),
     T(P43A_IDS.readyTask, 'Review keyboard focus order', '2026-09-28T09:00:00.000Z', { runnable: true, labels: ['accessibility'], runAt: '2026-10-10T01:00:00.000Z' }),
-    T(P43A_IDS.blockedTask, 'Replace legacy select popups', '2026-09-28T08:00:00.000Z', { blocked: true, dependencyState: 'BLOCKED', unmetCount: 1, assignee: null, assigneeId: null, labels: ['ui-migration'], listId: P43A_IDS.uiWave }),
+    T(P43A_IDS.blockedTask, 'Replace legacy select popups', '2026-09-28T08:00:00.000Z', { blocked: true, dependencyState: 'BLOCKED', unmetCount: 1, assignee: null, assigneeId: null, labels: ['ui-migration'] }),
     T(P43A_IDS.retryTask, 'Publish the release notes', '2026-09-28T07:00:00.000Z', { status: 'FAILED', outcome: 'FAILED', runnable: true, labels: ['release'] }),
-    T(P43A_IDS.doneTask, 'Inventory existing components', '2026-09-28T06:00:00.000Z', { status: 'DONE', outcome: 'DONE', dependencyState: 'TERMINAL', labels: ['ui-migration', 'baseline'], listId: P43A_IDS.uiWave }),
+    T(P43A_IDS.doneTask, 'Inventory existing components', '2026-09-28T06:00:00.000Z', { status: 'DONE', outcome: 'DONE', dependencyState: 'TERMINAL', labels: ['ui-migration', 'baseline'] }),
   ];
 }
 const countsOf = (rows) => ({
@@ -318,10 +315,6 @@ const LABELS = { items: [
   { label: 'baseline', total: 2, open: 1, inProgress: 0, done: 1, failed: 0, cancelled: 0 },
   { label: 'accessibility', total: 1, open: 1, inProgress: 0, done: 0, failed: 0, cancelled: 0 },
   { label: 'release', total: 1, open: 0, inProgress: 0, done: 0, failed: 1, cancelled: 0 } ], labelTotal: 4, truncated: false };
-const LISTS = [
-  { id: P43A_IDS.uiWave, title: 'UI migration wave 1', _count: { tasks: 4 }, runningTasks: 1, completed: false, tasksOutsideProjects: 4, paused: false },
-  { id: P43A_IDS.releaseList, title: 'Release 0.1.200 checks', _count: { tasks: 2 }, runningTasks: 0, completed: true, tasksOutsideProjects: 2, paused: false },
-];
 const WORKSPACES = [WORKSPACE, { ...WORKSPACE, id: P43A_IDS.docsSite, name: 'Docs site' }, { ...WORKSPACE, id: P43A_IDS.releaseBot, name: 'Release bot' }];
 
 /** The fullest attribution answer: counted towards the project, noticed elsewhere, a pending crossing
@@ -376,8 +369,7 @@ export async function installP43aFixtures(page) {
     statusRefusal: null, deleteRefusal: null, resolveRefusal: null, saveRefusal: null,
     tasks: listTasks(), holdTasks: null, holdTask: null, holdAttribution: null, attributionError: null,
     // `{ id, gate }`: that task's first read waits on the gate (a row opened from the keyboard waits there).
-    holdRead: null,
-    // Over the P3.2 pilot task: its own task lists and model routing stay the pilot's.
+    // Over the P3.2 pilot task: its own model routing stays the pilot's.
     pilot: false,
     // The P0 conversation as this project's coordinator, which draws the project's exceptions as cards;
     // `doneRequest` off leaves out the coordinator's done question (P4.3b's card) there.
@@ -468,7 +460,6 @@ export async function installP43aFixtures(page) {
       edges: [{ sourceTaskId: P43A_IDS.focus, targetTaskId: P43A_IDS.settings }, { sourceTaskId: P43A_IDS.datePicker, targetTaskId: P43A_IDS.settings }] });
     }
     if (method === 'POST' && /^\/api\/tasks\/[^/]+\/execute$/.test(path)) { note(); return json({ ok: true }); }
-    if (method === 'PATCH' && /^\/api\/task-lists\/[^/]+$/.test(path)) { note(); return json({ ok: true }); }
 
     if (method === 'GET' && path === `/api/sessions/${P0_SESSION.id}` && state.coordinatorSession) return json({ ...P0_SESSION, projectId: P43A_IDS.project });
     // What a coordinator conversation reads besides: no criteria change waiting, the criteria as
@@ -491,16 +482,12 @@ export async function installP43aFixtures(page) {
     if (method === 'GET' && path === `/api/shared/${PROJECT_SHARE_TOKEN}`) return json(sharedProject());
 
     // The Tasks page.
-    if (method === 'GET' && path === '/api/task-lists' && !state.pilot) return json(LISTS);
     if (method === 'GET' && path === '/api/tasks/labels') return json(LABELS);
     if (method === 'GET' && (path === '/api/tasks/page' || path === '/api/tasks/counts')) {
       const labels = searchParams.getAll('labels');
-      const listId = searchParams.get('listId');
       const creator = searchParams.get('creatorSessionId');
       let rows = state.tasks;
       if (labels.length) rows = rows.filter((row) => labels.every((label) => row.labels.includes(label)));
-      if (listId === 'none') rows = rows.filter((row) => !row.listId);
-      else if (listId) rows = rows.filter((row) => row.listId === listId);
       if (creator) rows = rows.slice(0, 2);
       if (path === '/api/tasks/counts') return json(countsOf(rows));
       if (searchParams.get('limit') === '1') return json({ items: rows.slice(0, 1), nextCursor: null, total: rows.length, counts: countsOf(rows) });
@@ -516,11 +503,6 @@ export async function installP43aFixtures(page) {
     if (method === 'POST' && path === '/api/tasks/batch-assign') { note(); return json({ updated: request.postDataJSON().taskIds.length }); }
     if (method === 'POST' && path === '/api/tasks/batch-stop') { note(); return json({ stopped: 1, failed: [], tasks: [] }); }
     if (method === 'POST' && path === '/api/tasks/batch-delete') { note(); return json({ deleted: request.postDataJSON().taskIds.length }); }
-
-    if (method === 'GET' && state.holdRead && path === `/api/tasks/${state.holdRead.id}`) {
-      await state.holdRead.gate.promise;
-      return route.fallback();
-    }
 
     // The task page (the P3.2 pilot task): its first read can be held (then the pilot answers it), and
     // its attribution held or refused.

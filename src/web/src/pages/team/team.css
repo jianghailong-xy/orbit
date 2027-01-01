@@ -208,3 +208,305 @@
     margin-left: 32px;
   }
 }
+
+/* Team Get started guide panel (docs/mocks/team-get-started/board.html), extending FirstRunGuide.css. */
+.team-get-started > header {
+  padding: 13px 24px;
+}
+.team-get-started > header > h1 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.team-get-started > header a.team-guide-inline-link {
+  color: var(--brand);
+}
+.team-get-started > .first-run-thread {
+  padding-top: 16px;
+  padding-bottom: 14px;
+}
+.team-get-started .first-run-say {
+  margin: 12px 0 10px;
+}
+.team-get-started .help-ask-pane {
+  padding-top: 10px;
+}
+.team-get-started .help-ask-pane > .composer-box {
+  margin-bottom: 0;
+}
+.team-guide-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0;
+  margin: 0 0 11px;
+  list-style: none;
+}
+.team-guide-steps > li {
+  border-top: 3px solid var(--border);
+  padding-top: 5px;
+  min-width: 0;
+}
+.team-guide-steps > li.done {
+  border-color: var(--success);
+}
+.team-guide-steps > li[aria-current='step'] {
+  border-color: var(--guide);
+}
+.team-guide-step-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-guide-steps > li.done > .team-guide-step-btn {
+  color: var(--success);
+  font-weight: 500;
+}
+.team-guide-steps > li[aria-current='step'] > .team-guide-step-btn {
+  color: var(--guide-strong);
+  font-weight: 600;
+}
+.team-guide-step-btn:hover {
+  color: var(--text-1);
+}
+
+.team-guide-status-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.team-guide-status-pill[data-tone='attention'] {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.team-guide-status-pill[data-tone='ready'] {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.team-guide-card {
+  margin-bottom: 10px;
+}
+.team-guide-card-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8125rem;
+  font-weight: normal;
+  color: var(--text-2);
+}
+
+.team-guide-group-cap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 4px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.team-guide-group-cap.is-spaced {
+  margin-top: 12px;
+}
+.team-guide-cap-badge {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.team-guide-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.team-guide-opt-row.is-first {
+  border-top: 0;
+  padding-top: 4px;
+}
+.team-guide-opt-text {
+  flex: 1;
+  min-width: 0;
+}
+.team-guide-opt-text > strong {
+  display: block;
+  color: var(--text-1);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.team-guide-opt-text > span {
+  display: block;
+  margin-top: 1px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.team-guide-folded {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.team-guide-folded[data-done] {
+  border-color: color-mix(in srgb, var(--success) 25%, var(--border-subtle));
+  background: color-mix(in srgb, var(--success-bg) 55%, var(--bg-base));
+}
+.team-guide-folded-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.team-guide-folded[data-done] > .team-guide-folded-mark {
+  border-color: var(--success);
+  background: var(--success);
+  color: #fff;
+}
+.team-guide-folded-title {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.team-guide-folded-sub {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-guide-folded-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.team-guide-folded-actions .team-link-compact {
+  margin-top: 0;
+  flex-wrap: nowrap;
+}
+.team-guide-folded-actions .team-link-compact > .team-link-url {
+  flex: 0 1 180px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.team-guide-inline-link {
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.team-guide-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border));
+  border-radius: 8px;
+  background: var(--warning-bg);
+  font-size: 12.5px;
+}
+.team-guide-pending-text {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.team-guide-pending-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+  flex: none;
+}
+
+.team-guide-share-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.team-guide-ws-foot {
+  margin: 10px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.team-guide-done-card {
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--success) 30%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--success-bg) 60%, var(--bg-base));
+  margin-bottom: 10px;
+}
+.team-guide-done-card > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--success);
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.team-guide-done-card > p {
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .team-guide-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 8px;
+  }
+  .team-guide-folded {
+    flex-wrap: wrap;
+  }
+  .team-guide-folded-actions {
+    width: 100%;
+    padding-left: 28px;
+  }
+  .team-guide-opt-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

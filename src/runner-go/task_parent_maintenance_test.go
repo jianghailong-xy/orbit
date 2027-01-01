@@ -97,7 +97,7 @@ func TestTaskCLIUpdateLeavesTheParentAloneWhenNotAsked(t *testing.T) {
 }
 
 // Both contradictory instructions and a blank id are caught locally, before any request: the same
-// treatment --clear-list/--list-id already get, because a round trip that writes nothing and
+// treatment --clear-assignee/--assignee-id already get, because a round trip that writes nothing and
 // returns a validation error about a field the caller never meant to send explains nothing.
 func TestTaskCLIUpdateRejectsContradictoryParentFlagsWithoutCallingTheServer(t *testing.T) {
 	var requests int

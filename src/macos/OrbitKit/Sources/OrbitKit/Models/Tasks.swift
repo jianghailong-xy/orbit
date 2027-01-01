@@ -25,7 +25,6 @@ public struct TaskItem: Codable, Equatable, Sendable, Identifiable {
         let description: String?
         let status: TaskStatus
         let assigneeId: String?
-        let listId: String?
         let dueDate: String?
         let projectId: String?
         let terminalReason: String?
@@ -87,7 +86,7 @@ public struct TaskItem: Codable, Equatable, Sendable, Identifiable {
         var standing: WorkStanding? = nil
 
         enum CodingKeys: String, CodingKey {
-            case id, title, description, status, assigneeId, listId, dueDate, engine, provider, model
+            case id, title, description, status, assigneeId, dueDate, engine, provider, model
             case modelHint, modelHintReason, modelHintOptions
             case projectId, terminalReason
             case completionCriterion
@@ -138,7 +137,6 @@ public struct TaskItem: Codable, Equatable, Sendable, Identifiable {
     public var description: String? { storage.fields.description }
     public var status: TaskStatus { storage.fields.status }
     public var assigneeId: String? { storage.fields.assigneeId }
-    public var listId: String? { storage.fields.listId }
     public var dueDate: String? { storage.fields.dueDate }
     /// The project this task is filed under, and how the attempt ended when it did so by being
     /// replaced or dropped. Both are read by `TaskReopen`'s question and by nothing else here: the
@@ -613,29 +611,6 @@ public struct TaskRunRoute: Codable, Equatable, Sendable {
 
 // MARK: - list/page responses
 
-/// A user-created task list as returned by `GET /task-lists`. `runningTasks` and `completed`
-/// are server-derived navigation state: a busy list stays active even when its other tasks are
-/// done, and an empty list is never considered completed.
-public struct TaskListSummary: Codable, Equatable, Sendable, Identifiable {
-    public let id: String
-    public let title: String
-    public let createdAt: String?
-    public let updatedAt: String?
-    public let runningTasks: Int?
-    public let completed: Bool?
-    /// How many of its tasks are filed under no project. A list with tasks and none outside a
-    /// project is that project's, reached from its page (`TaskListLogic.isProjectOnlyList`).
-    public let tasksOutsideProjects: Int?
-    public let counts: TaskListCounts?
-
-    public var taskCount: Int { counts?.tasks ?? 0 }
-
-    enum CodingKeys: String, CodingKey {
-        case id, title, createdAt, updatedAt, runningTasks, completed, tasksOutsideProjects
-        case counts = "_count"
-    }
-}
-
 /// The project a task is filed under, as the detail read names it.
 public struct TaskProjectRef: Codable, Equatable, Sendable {
     public let id: String
@@ -644,21 +619,7 @@ public struct TaskProjectRef: Codable, Equatable, Sendable {
     public let status: String?
 }
 
-public struct TaskListCounts: Codable, Equatable, Sendable {
-    public let tasks: Int?
-}
-
-/// A named list detail. Its task rows use the same list shape as `GET /tasks`, including live
-/// run/dependency overlays, so the native list can render either endpoint identically.
-public struct TaskListDetail: Codable, Equatable, Sendable, Identifiable {
-    public let id: String
-    public let title: String
-    public let createdAt: String?
-    public let updatedAt: String?
-    public let tasks: [TaskItem]
-}
-
-/// Aggregate counts are scoped to the selected list (or No list), but deliberately ignore the
+/// Aggregate counts are scoped to the page, but deliberately ignore the
 /// active status/search filter. This keeps the filter badges and progress summary stable.
 public struct TaskPageCounts: Codable, Equatable, Sendable {
     public let total: Int
@@ -692,7 +653,7 @@ public struct ActiveTasksPage: Codable, Equatable, Sendable {
 }
 
 /// `GET /tasks/labels`: every label in scope with its tallies, capped with the count it was cut
-/// from — the web's Batches table.
+/// from — the Labels filter's choices.
 public struct TaskLabelSummary: Codable, Equatable, Sendable {
     public let items: [TaskLabelRow]
     public let labelTotal: Int
@@ -755,7 +716,7 @@ public struct CreateTaskRequest: Encodable, Sendable {
     }
 }
 
-/// PATCH /tasks/:id — `assigneeId`/`listId`/`dueDate`/`engine`/`provider`/`model`/`modelHint`/
+/// PATCH /tasks/:id — `assigneeId`/`dueDate`/`engine`/`provider`/`model`/`modelHint`/
 /// `modelHintReason` are three-state (omit / null=clear / set), mirroring `UpdateTaskDto` where
 /// they're typed `string | null`.
 /// `dependsOnTaskIds` replaces the complete prerequisite set when present: nil omits the field,
@@ -765,7 +726,6 @@ public struct UpdateTaskRequest: Encodable, Sendable {
     public var description: String?
     public var status: TaskStatus?
     public var assigneeId: FieldUpdate<String>
-    public var listId: FieldUpdate<String>
     public var dueDate: FieldUpdate<String>
     /// The engine pin and the provider pin of it: a provider named without an engine pins the engine it
     /// runs on by default; an engine named alone keeps the provider pin, which has to be one it runs.
@@ -797,7 +757,7 @@ public struct UpdateTaskRequest: Encodable, Sendable {
     public var landingCheckExemptReason: String?
 
     public init(title: String? = nil, description: String? = nil, status: TaskStatus? = nil,
-                assigneeId: FieldUpdate<String> = .keep, listId: FieldUpdate<String> = .keep,
+                assigneeId: FieldUpdate<String> = .keep,
                 dueDate: FieldUpdate<String> = .keep, engine: FieldUpdate<String> = .keep,
                 provider: FieldUpdate<String> = .keep,
                 model: FieldUpdate<String> = .keep, dependsOnTaskIds: [String]? = nil,
@@ -817,7 +777,6 @@ public struct UpdateTaskRequest: Encodable, Sendable {
         self.description = description
         self.status = status
         self.assigneeId = assigneeId
-        self.listId = listId
         self.dueDate = dueDate
         self.engine = engine
         self.provider = provider
@@ -835,7 +794,7 @@ public struct UpdateTaskRequest: Encodable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, description, status, assigneeId, listId, dueDate, engine, provider, model
+        case title, description, status, assigneeId, dueDate, engine, provider, model
         case dependsOnTaskIds, autoRunWhenReady
         case supersededByTaskId, terminalReason
         case runAt, acceptanceCriteria, acceptanceCommand, acceptanceExpectedExitCode
@@ -849,7 +808,6 @@ public struct UpdateTaskRequest: Encodable, Sendable {
         try c.encodeIfPresent(description, forKey: .description)
         try c.encodeIfPresent(status, forKey: .status)
         try assigneeId.encode(into: &c, forKey: .assigneeId)
-        try listId.encode(into: &c, forKey: .listId)
         try dueDate.encode(into: &c, forKey: .dueDate)
         try engine.encode(into: &c, forKey: .engine)
         try provider.encode(into: &c, forKey: .provider)
@@ -899,11 +857,6 @@ public struct BatchExecuteRequest: Encodable, Sendable {
 public struct BatchDeleteRequest: Encodable, Sendable {
     public let taskIds: [String]
     public init(taskIds: [String]) { self.taskIds = taskIds }
-}
-
-/// POST /task-lists/:id/console — the list's steering session, resolved or created.
-public struct TaskListConsole: Decodable, Sendable {
-    public let sessionId: String
 }
 
 /// POST /tasks/batch-stop

@@ -36,7 +36,6 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   vi.mocked(api).mockReset().mockImplementation((async (path: string) => {
     if (path === '/account/members') return { members: PEOPLE, invites: [] };
-    if (path === '/task-lists') return [];
     if (path.startsWith('/owner-requests')) return { requests: [] };
     if (path.endsWith('/owner-confirmation')) {
       return { waiting: { requestId: 'r1', sessionId: 's1', requestedAt: '2026-12-29T00:00:00Z', report: null, ...(review && { review }) }, decisions: [] };

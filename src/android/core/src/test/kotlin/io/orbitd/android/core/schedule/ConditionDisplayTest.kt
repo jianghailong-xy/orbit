@@ -319,6 +319,8 @@ class ConditionDisplayTest {
         assertEquals(listOf("CONDITION_UNKNOWN", "CONDITION_STILL_WAITING"), items.map { it.kind })
         assertEquals(listOf("Pause", "Look into it"), ConditionDisplay.waitingActions(items[0], "s-mon"))
         assertEquals(listOf("Look into it"), ConditionDisplay.waitingActions(items[0], null))
+        assertEquals("the server refuses a team's viewer the pause", listOf("Look into it"),
+            ConditionDisplay.waitingActions(items[0], "s-mon", mayWork = false))
         assertEquals(listOf("Keep waiting", "Stop"), ConditionDisplay.waitingActions(items[1], null))
     }
 

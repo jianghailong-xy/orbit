@@ -95,6 +95,20 @@ final class TaskStartTests: XCTestCase {
             auto: true))
     }
 
+    /// The project's instructions are their own field: read when the card carries them, absent on a
+    /// card stored before it did.
+    func testReadsTheProjectsInstructions() throws {
+        let start = try XCTUnwrap(TaskStart.parse(try started("""
+            {"taskId": "t", "title": "x", "projectInstructions": "Land on main.", "listInstructions": "One at a time."}
+            """).payload))
+        XCTAssertEqual(start.projectInstructions, "Land on main.")
+        XCTAssertEqual(start.listInstructions, "One at a time.")
+        for json in [card, #"{"taskId": "t", "title": "x", "projectInstructions": null}"#,
+                     #"{"taskId": "t", "title": "x", "projectInstructions": ""}"#] {
+            XCTAssertNil(try XCTUnwrap(TaskStart.parse(try started(json).payload)).projectInstructions)
+        }
+    }
+
     func testIsACardOnlyWithItsTaskAndTitle() throws {
         for value in ["null", "\"not an object\"", "{\"title\": \"x\"}", "{\"taskId\": \"t\"}",
                       "{\"taskId\": \"\", \"title\": \"x\"}", "{\"taskId\": \"t\", \"title\": \"\"}"] {
@@ -212,6 +226,7 @@ final class TaskStartTests: XCTestCase {
 
         XCTAssertTrue(TaskStartCard.hasDetails(TaskStart(taskId: "t", title: "x", acceptanceCriteria: "判据")))
         XCTAssertTrue(TaskStartCard.hasDetails(TaskStart(taskId: "t", title: "x", listInstructions: "作业指导")))
+        XCTAssertTrue(TaskStartCard.hasDetails(TaskStart(taskId: "t", title: "x", projectInstructions: "Land on main.")))
         XCTAssertTrue(TaskStartCard.hasDetails(TaskStart(taskId: "t", title: "x", completionCriterion: .executable,
                                                          acceptanceCommand: "true")))
         XCTAssertFalse(TaskStartCard.hasDetails(TaskStart(taskId: "t", title: "x", completionCriterion: .ownerConfirmed,

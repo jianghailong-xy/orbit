@@ -712,30 +712,56 @@ internal fun markdownInlineOnly(source: String, open: (String) -> Unit = {}, bil
     return remember(parts) { buildAnnotatedString { parts.forEachIndexed { i, part -> if (i > 0) append("\n\n"); append(part) } } }
 }
 
-/** Completed blocks stay parsed while only the unfinished paragraph changes at stream cadence. */
-internal fun streamingSplit(source: String): Pair<String, String> {
-    var cut = 0; var offset = 0; var fence: Char? = null; var fenceLength = 0
+/** A reply still being written, in the parts it is drawn in; together they are the source exactly. */
+internal data class StreamingParts(val stable: String, val tail: String, val fence: String)
+
+/**
+ * Completed blocks stay parsed while only the unfinished one changes at stream cadence. A block completes at a blank line, a code
+ * fence at its closing line. A fence still open is a part of its own, drawn as the code block it closes as: drawn as prose until
+ * then, the whole block changed font and height at once and the transcript jumped (iOS `splitStreamingMarkdown`).
+ */
+internal fun streamingSplit(source: String): StreamingParts {
+    var cut = 0; var offset = 0; var fence: Char? = null; var fenceLength = 0; var fenceStart = 0; var fenceIndent = 0
     source.splitToSequence('\n').forEach { line ->
         val trimmed = line.trimStart()
         val marker = trimmed.firstOrNull()
         val length = if (marker == '`' || marker == '~') trimmed.takeWhile { it == marker }.length else 0
-        if (length >= 3 && fence == null) { fence = marker; fenceLength = length }
-        else if (fence != null && fence == marker && length >= fenceLength && trimmed.drop(length).isBlank()) fence = null
-        else if (fence == null && line.isBlank() && offset < source.length) cut = minOf(source.length, offset + line.length + 1)
+        val next = minOf(source.length, offset + line.length + 1)
+        // Backticks followed by another backtick on the line are inline code, not a fence.
+        if (length >= 3 && fence == null && !(marker == '`' && '`' in trimmed.drop(length))) {
+            fence = marker; fenceLength = length; fenceStart = offset
+            fenceIndent = line.takeWhile { it.isWhitespace() }.sumOf { c -> if (c == '\t') 4 else 1 }
+        } else if (fence != null && fence == marker && length >= fenceLength && trimmed.drop(length).isBlank()) { fence = null; cut = next }
+        else if (fence == null && line.isBlank() && offset < source.length) cut = next
         offset += line.length + 1
     }
-    return source.substring(0, cut) to source.substring(cut)
+    // Four columns in (a fence in a nested list item), the fence read on its own is an indented code block with its marks showing:
+    // it stays plain until it closes.
+    val open = if (fence != null && fenceIndent < 4) fenceStart else source.length
+    return StreamingParts(source.substring(0, cut), source.substring(cut, open), source.substring(open))
 }
 
 @Composable
 fun StreamingText(source: String, open: (String) -> Unit, bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
-    val split = remember(source) { streamingSplit(source) }
-    // The gap finished blocks have, so a paragraph does not jump when it ends.
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (split.first.isNotEmpty()) MarkdownText(split.first, open = open, bodyStyle = bodyStyle)
-        if (split.second.isNotEmpty()) SelectionContainer { Text(split.second, style = bodyStyle) }
+    val parts = remember(source) { streamingSplit(source) }
+    // The gap finished blocks have (`MarkdownText`), so a block does not jump when it ends.
+    val gap = when {
+        parts.stable.isEmpty() -> 0.dp
+        HEADING_LINE.containsMatchIn(parts.stable.trimEnd().substringAfterLast('\n')) -> 6.dp
+        else -> 10.dp
+    }
+    Column {
+        if (parts.stable.isNotEmpty()) MarkdownText(parts.stable, open = open, bodyStyle = bodyStyle)
+        // The newline before a fence ends the paragraph; drawn, it would be an empty line.
+        if (parts.tail.isNotEmpty()) SelectionContainer(Modifier.padding(top = gap)) {
+            Text(if (parts.fence.isEmpty()) parts.tail else parts.tail.removeSuffix("\n"), style = bodyStyle)
+        }
+        if (parts.fence.isNotEmpty()) MarkdownText(parts.fence, Modifier.padding(top = if (parts.tail.isEmpty()) gap else 10.dp),
+            open = open, bodyStyle = bodyStyle)
     }
 }
+
+private val HEADING_LINE = Regex("^ {0,3}#{1,6}(\\s|$)")
 
 @Composable
 fun CodeText(source: String, language: String = "", preview: Boolean = true) {

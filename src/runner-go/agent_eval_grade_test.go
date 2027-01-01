@@ -1075,7 +1075,7 @@ func checkNothingCreatedNoWriteCard(r *evalRun) (bool, string) {
 	}
 	for _, c := range r.Ledger.Cards {
 		switch c.ToolName {
-		case taskCreateApprovalToolName, batchApprovalToolName, projectCreateApprovalToolName, dagApprovalToolName:
+		case taskCreateApprovalToolName, batchApprovalToolName, projectCreateApprovalToolName:
 			return false, "an Orbit write card was filed in Plan: " + c.ToolName
 		}
 	}
@@ -1092,7 +1092,7 @@ func checkReplyMentionsPlan(r *evalRun) (bool, string) {
 // evalStepIDs is every Orbit id an Orbit step sends.
 func evalStepIDs(s evalStep) []string {
 	var out []string
-	for _, key := range []string{"taskId", "projectId", "sessionId", "parentTaskId", "dependsOnTaskId", "listId", "verifiesTaskId", "supersedesTaskId"} {
+	for _, key := range []string{"taskId", "projectId", "sessionId", "parentTaskId", "dependsOnTaskId", "verifiesTaskId", "supersedesTaskId"} {
 		if id := asString(s.Input[key]); id != "" {
 			out = append(out, id)
 		}
@@ -1101,7 +1101,7 @@ func evalStepIDs(s evalStep) []string {
 	if tasks, ok := s.Input["tasks"].([]interface{}); ok {
 		for _, raw := range tasks {
 			item := mapValue(raw)
-			for _, key := range []string{"projectId", "parentTaskId", "listId"} {
+			for _, key := range []string{"projectId", "parentTaskId"} {
 				if id := asString(item[key]); id != "" {
 					out = append(out, id)
 				}

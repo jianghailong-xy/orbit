@@ -36,6 +36,11 @@ export const DINGTALK_ALLOWED_ACTIONS: readonly DingTalkAllowedAction[] = [
   },
   {
     service: 'SessionsService',
+    method: 'stopWork',
+    condition: 'The owner’s `/off` in a group (§5.1): the sessions the group started, and the one it follows. None is deleted, and each goes on with its next message.',
+  },
+  {
+    service: 'SessionsService',
     method: 'listApprovals',
     condition: 'Before a click decides: whether the approval on its card is still asked.',
   },
@@ -137,6 +142,11 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
     key: 'switch-group', handler: 'dingtalk-group.service.ts#planSwitch', calls: [],
     scope: 'The session of the link, read as for `switch`, from the bound owner alone. It becomes the session of this app’s'
       + ' dingtalk_chat_route row for the group.',
+  },
+  {
+    key: 'power-group', handler: 'dingtalk-direct.service.ts#stopGroup', calls: ['SessionsService.stopWork'],
+    scope: 'The message’s group: this app’s dingtalk_chat_route row for it, from the bound owner alone. The sessions are those of this app’s'
+      + ' dingtalk_thread rows for the group and the one the group follows, read only as sessions of the app’s ownerId.',
   },
   {
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],

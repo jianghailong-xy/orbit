@@ -140,6 +140,7 @@ import {
   parseQuotaResetAt,
   RunFailureKind,
   runFailureIs,
+  runnerFailureCode,
   usageLimitResetsAt,
   workflowLaunchReceipt,
   delegateLaunchReceipt,
@@ -572,7 +573,7 @@ import {
   recordRegionCheck,
   regionCheckAnswer,
   regionCheckRequestOf,
-  regionFlipConfirmed,
+  regionFlipToAnnounce,
   regionMachineName,
 } from '../runners/runner-region';
 import { readRunnerLinkHints, readRunnerPersonWaiting, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
@@ -2304,8 +2305,8 @@ export class RunnerApiController {
     const region = await recordRegionCheck(this.prisma, runner.id, answer, new Date());
     // A confirmed flip is news the owner hears once (§10, board 04 "push (flip)"): the blocked check that takes
     // blockedChecks to 2. One blocked check alone is not one, and the checks after it, unknown ones included, are the
-    // same flip.
-    if (region && regionFlipConfirmed(answer.verdict, region)) void this.push.notifyClaudeRegionBlocked(runner.id, region.name);
+    // same flip. A connection that goes back and forth is news once a day (REGION_FLIP_QUIET_MS).
+    if (region && regionFlipToAnnounce(answer.verdict, region)) void this.push.notifyClaudeRegionBlocked(runner.id, region.name);
     return answer;
   }
 
@@ -9291,15 +9292,16 @@ export class RunnerApiController {
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
       // A failure of Orbit's own (a HARNESS code: the engine did not start, exited or broke its protocol, or gave no
       // reason) is re-sent once, 30 seconds later, and only when the runner measured that nothing had run in the turn
-      // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this completion records
-      // below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never re-sent. Where
-      // this rule decides, the ladder below does not: one retry, not five.
-      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed
+      // (`nothingRan`, else `admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this
+      // completion records below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never
+      // re-sent. Where this rule decides, the ladder below does not: one retry, not five. Never an unconfirmed
+      // delivery, whatever was measured: its code says the engine exited, and the message may already have been acted on.
+      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed && !deliveryUnconfirmed
         ? failureCodeOf(dto, { otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null })
         : null;
       const harnessDecides = harnessRetryDecides(harnessCode);
       const harnessArmAt = harnessDecides && current.retryAt == null
-        ? harnessRetryAt({ code: harnessCode, nothingRan: dto.admission, attempts: current.retryAttempts }, new Date())
+        ? harnessRetryAt({ code: harnessCode, nothingRan: dto.nothingRan ?? dto.admission, attempts: current.retryAttempts }, new Date())
         : null;
       const retryArmAt = filed ? null : keyRetryAt
         ? new Date(keyRetryAt.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS))
@@ -9504,7 +9506,11 @@ export class RunnerApiController {
           : acceptanceUnavailable
             ? (dto.status === RunStatus.SUCCEEDED ? 'RUNNER_TOO_OLD' : 'CHECK_INTERRUPTED')
             : swallowed ? 'NO_ANSWER' : null,
-        otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,
+        // A message the engine never took off its input, which the runner names by its subtype alone: the engine's side
+        // of the protocol broke. Decided here and not in `harnessCode`, so its re-send stays on the ladder.
+        otherwise: dto.subtype === TURN_COMPLETE_DELIVERY_FAILED && !deliveryUnconfirmed
+          ? 'ENGINE_PROTOCOL'
+          : failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,
       };
       // Beside the status the ack wrote, in its transaction and only when it won, so a retried completion
       // records nothing twice. The session's copy rides on the park below, the one Session write (I3).
@@ -11215,12 +11221,15 @@ export class RunnerApiController {
       // The same provider outage when a runtime reports it as the turn's error instead of as a reply
       // — Codex's model-at-capacity or exhausted-429 message. Only an error the retry would re-send past counts:
       // every other error line is the runtime narrating its own reconnects or a failure a re-send
-      // reproduces, and neither is an answer, which is what a reply here would clear the streak for.
+      // reproduces, and neither is an answer, which is what a reply here would clear the streak for. Nor does one the
+      // runner decided under a HARNESS code, whatever its text: its one re-send is settled with its turn
+      // (sessions/harness-retry.ts), and an arm made here would stand in its place.
       const lastRetryableError = durable
         .filter(
           (e) =>
             e.type === RunEventType.ERROR &&
-            !(e.payload as { parentToolUseId?: string } | null)?.parentToolUseId,
+            !(e.payload as { parentToolUseId?: string } | null)?.parentToolUseId &&
+            !harnessRetryDecides(runnerFailureCode((e.payload as { failureCode?: unknown } | null)?.failureCode)),
         )
         .reduce<{ seq: number; text: string; turnId: string | null } | null>((acc, e) => {
           const text = (e.payload as { message?: string } | null)?.message?.trim();
@@ -12093,11 +12102,11 @@ export class RunnerApiController {
       });
       // A run that ended on a failure of Orbit's own (a HARNESS code: the engine did not come up) with no failed turn
       // reported is re-sent once, 30 seconds later, and only when the runner measured that nothing had run
-      // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. Never over an arm already standing or one
-      // decided above, never for an end somebody asked for, and never on a session filed away.
+      // (`nothingRan`, else `admission`; absent, nothing is armed): sessions/harness-retry.ts. Never over an arm already
+      // standing or one decided above, never for an end somebody asked for, and never on a session filed away.
       const harnessRetry = engineFailed && !filed && current.retryAt == null && !quotaRetryAt && !signInRetryAt
         ? harnessRetryAt(
-            { code: releaseFailure.failureCode, nothingRan: dto.admission, attempts: current.retryAttempts },
+            { code: releaseFailure.failureCode, nothingRan: dto.nothingRan ?? dto.admission, attempts: current.retryAttempts },
             new Date(),
           )
         : null;

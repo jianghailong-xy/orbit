@@ -173,8 +173,8 @@ test('the Claude region check: trusted headers only, kept without an address, re
     assert.deepEqual(await answerOf(trusted, throughEdge('UA')), unknown());
     // The last decided answer is what is kept.
     assert.deepEqual(
-      { ...(await stored(trusted)), decidedAt: undefined, checkedAt: undefined },
-      { verdict: 'allowed', country: 'UA', regionCode: 'UA-30', name: 'Ukraine', viaProxy: false, decidedAt: undefined, checkedAt: undefined, blockedChecks: 0 },
+      { ...(await stored(trusted)), decidedAt: undefined, checkedAt: undefined, notifiedAt: undefined },
+      { verdict: 'allowed', country: 'UA', regionCode: 'UA-30', name: 'Ukraine', viaProxy: false, decidedAt: undefined, checkedAt: undefined, notifiedAt: undefined, blockedChecks: 0 },
     );
     // Without the runner's credential there is no check.
     assert.equal((await api('GET', '/runner/region-check?viaProxy=0', undefined, undefined, throughEdge('SG'))).status, 401);
@@ -219,7 +219,8 @@ test('the Claude region check: trusted headers only, kept without an address, re
     await answerOf(runner, throughEdge('UA', '43'), '1');
     const last = await stored(runner);
     assert.deepEqual([last!.verdict, last!.regionCode, last!.blockedChecks], ['blocked', 'UA-43', 1], 'and the next blocked one counts from one');
-    assert.deepEqual(Object.keys(last!).sort(), DECIDED_KEYS, 'the eight fields and nothing else');
+    assert.deepEqual(Object.keys(last!).sort(), [...DECIDED_KEYS, 'notifiedAt'].sort(), 'the eight fields, when the owner was told, and nothing else');
+    assert.equal(last!.notifiedAt, second!.decidedAt, 'every check after the second blocked one keeps when the owner was told');
 
     // No address anywhere in the runner's row, in any spelling it was sent in.
     const row = (await sql.query(`SELECT to_jsonb(r)::text AS row FROM "runner" r WHERE r."id" = $1`, [runner.id])).rows[0].row as string;

@@ -10,7 +10,7 @@ import { renderSegments, useLocale } from '../../lib/locale';
 import { meQuery } from '../../lib/queries';
 import { coreHoursNumber } from '../../lib/sandboxRows';
 import { teamMembersQuery } from '../../lib/teamAccount';
-import { billingDay, BillingNotice, holdReasonText, moneyText, useAccountBilling } from './billing';
+import { billingDay, BillingNotice, holdReasonText, moneyText, noBalanceYet, useAccountBilling } from './billing';
 import './Billing.css';
 
 const PLAN_KEY = { FREE: 'settings.billingPlanFree', PRO: 'settings.billingPlanPro', TEAM: 'settings.billingPlanTeam' } as const;
@@ -24,6 +24,8 @@ export function BillingSettingsPage() {
   const { t } = useLocale();
   const billing = useAccountBilling();
   const view = billing.data;
+  // Absent for whoever sees no amounts. Null before the account has a currency, which on Free is a balance of nothing.
+  const money = view?.money ?? (view?.money === null && view.plan === 'FREE' ? noBalanceYet() : null);
   return (
     <div className="settings-page billing-page">
       <SettingsHeader title={t('settings.pageBilling')} description={t('settings.billingDescription')} />
@@ -31,9 +33,9 @@ export function BillingSettingsPage() {
         <>
           <BillingNotice billing={view} />
           <Plan view={view} />
-          {view.money && <Balance view={view} money={view.money} />}
+          {money && <Balance view={view} money={money} />}
           <CoreHours view={view} />
-          {view.money && <History />}
+          {money && <History />}
         </>
       ) : billing.isError ? (
         <SettingsCard>
@@ -82,7 +84,7 @@ function Balance({ view, money }: { view: AccountBillingView; money: BillingMone
   const { t, resolved: locale } = useLocale();
   const { currency, available, coreHourPrice, spendCap } = money;
   const amount = (value: number) => moneyText(value, currency, locale);
-  // Without a paid plan there is no extra usage: a balance is only kept, and one never used is not worth a word.
+  // A team without a plan has no extra usage: a balance is only kept, and one never used is not worth a word.
   if (coreHourPrice === null && available === 0) return null;
   const hours = coreHourPrice === null ? 0 : Math.floor(Math.max(0, available) / coreHourPrice + 1e-6);
   const use = coreHourPrice === null
@@ -95,11 +97,15 @@ function Balance({ view, money }: { view: AccountBillingView; money: BillingMone
       <SettingsCard>
         <div className="billing-block">
           <div className="billing-figure">{amount(available)}</div>
-          <div className="billing-legend">{use}</div>
+          {/* An account that never had a balance has nothing "left". */}
+          {view.money && <div className="billing-legend">{use}</div>}
+          {view.plan === 'FREE' && coreHourPrice !== null && (
+            <div className="billing-legend">{t('settings.billingBalanceFree', { price: amount(coreHourPrice) })}</div>
+          )}
           {/* The notice above says it when it is what the account waits for. */}
           {coreHourPrice !== null && view.limit?.state !== 'EMPTY' && <p className="billing-note">{t('settings.billingRemedyBalance')}</p>}
         </div>
-        {coreHourPrice !== null && (
+        {view.money && coreHourPrice !== null && (
           <SettingsRow
             title={t('settings.billingCap')}
             description={[
@@ -117,7 +123,7 @@ function CoreHours({ view }: { view: AccountBillingView }) {
   const { t, segments, resolved: locale } = useLocale();
   const team = useTeam();
   const sandboxes = useQuery(meQuery()).data?.sandboxesAvailable === true;
-  const { period, usedCoreHours: used, extraCoreHours: extra, money, plan } = view;
+  const { period, usedCoreHours: used, extraCoreHours: extra, unchargedCoreHours: uncharged, money, plan } = view;
   const hours = (value: number) => coreHoursNumber(value, locale);
   if (!period) return team && view.money === undefined ? <OwnersSee /> : null;
   const span = Math.max(used, period.includedCoreHours);
@@ -130,12 +136,13 @@ function CoreHours({ view }: { view: AccountBillingView }) {
       <SettingsCard>
         <div className="billing-block">
           <div className="billing-used">
-            {renderSegments(extra > 0
+            {renderSegments(extra > 0 || uncharged > 0
               ? segments('settings.billingUsed', { used: hours(used) })
               : segments('settings.billingUsedOf', { used: hours(used), included: hours(period.includedCoreHours) }), strong)}
           </div>
           <div className="billing-bar" aria-hidden>
-            <span className="billing-included" style={{ width: `${span > 0 ? ((used - extra) / span) * 100 : 0}%` }} />
+            <span className="billing-included" style={{ width: `${span > 0 ? ((used - extra - uncharged) / span) * 100 : 0}%` }} />
+            {uncharged > 0 && <span className="billing-uncharged" style={{ width: `${(uncharged / span) * 100}%` }} />}
             {extra > 0 && <span className="billing-extra" />}
           </div>
           <div className="billing-legend">
@@ -144,6 +151,7 @@ function CoreHours({ view }: { view: AccountBillingView }) {
                 ? t('settings.billingIncludedTeam', { hours: hours(period.includedCoreHours) })
                 : t('settings.billingIncluded', { hours: hours(period.includedCoreHours), plan: t(PLAN_KEY[plan ?? 'FREE']) })}
             </span>
+            {uncharged > 0 && <span className="k-uncharged">{t('settings.billingUncharged', { hours: hours(uncharged) })}</span>}
             {extra > 0 && (
               <span className="k-extra">
                 {money && money.coreHourPrice !== null

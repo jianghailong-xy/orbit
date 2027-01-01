@@ -228,8 +228,8 @@ func TestCodexStartupSession(t *testing.T) {
 				return
 			}
 			want := "failed to initialize codex app-server: codex app-server closed"
-			// A start that ran out of time is ENGINE_START_TIMEOUT (failure_code.go); a process that exited names none.
-			var wantCode interface{}
+			// A start that ran out of time is ENGINE_START_TIMEOUT (failure_code.go), a process that exited ENGINE_EXITED.
+			wantCode := failureCodeEngineExited
 			if tc.fault == "hang" {
 				want = "failed to initialize codex app-server: context deadline exceeded"
 				wantCode = failureCodeEngineStartTimeout

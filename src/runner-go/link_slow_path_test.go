@@ -33,6 +33,9 @@ type linkValve struct {
 	net.Conn
 	// rate, when non-zero, is how many bytes a second writes go at.
 	rate atomic.Int64
+	// paced is how long the writes at rate have taken by that rate: a clock that stands still while the machine does not
+	// run them.
+	paced atomic.Int64
 	// holdWrites and holdReads, while set, keep writes and reads from going until they are closed.
 	holdWrites, holdReads atomic.Pointer[chan struct{}]
 	// holdNextWrite has the next write held (holdWrites), whatever starts it.
@@ -83,7 +86,9 @@ func (v *linkValve) Write(p []byte) (int, error) {
 	n := 0
 	for n < len(p) {
 		k := min(1024, len(p)-n)
-		time.Sleep(time.Duration(k) * time.Second / time.Duration(rate))
+		pause := time.Duration(k) * time.Second / time.Duration(rate)
+		time.Sleep(pause)
+		v.paced.Add(int64(pause))
 		m, err := v.Conn.Write(p[n : n+k])
 		n += m
 		if err != nil {
@@ -329,12 +334,47 @@ func TestABlockedWriteWithNoProgressAndNothingReadIsDeadAfterTheLimit(t *testing
 	})
 }
 
+// A ping whose pong is late because writes were slow while it waited does not end the connection, also when its time
+// runs out between two writes and none is in flight at that instant: a slow upload has such an instant after every
+// 4 KiB, and a busy machine makes them long. Here the ping's time runs out after the slow call has gone.
+func TestALatePongAfterASlowWriteDoesNotEndTheConnection(t *testing.T) {
+	r := newSlowPathRig(t, 10*time.Second)
+	r.m.work.pingTimeout = 5 * time.Second
+	c := r.useLink(t)
+	conn := r.m.work.current()
+	v := r.valve()
+	release := linkHold(&v.holdReads)
+	defer release()
+	linkWaitFor(t, 5*time.Second, "a read to be held", func() bool { return v.waiting.Load() > 0 })
+	landed := r.g.pings.Load()
+	linkWaitFor(t, 5*time.Second, "a ping whose pong is held", func() bool { return r.g.pings.Load() > landed })
+	landed = r.g.pings.Load()
+	v.rate.Store(32 << 10)
+	if _, err := conn.send(linkTestRpc("slow", 16<<10)); err != nil {
+		t.Fatalf("the slow write: %v", err)
+	}
+	v.rate.Store(0)
+	// The pinger pings again only once it has let the late one pass.
+	linkWaitFor(t, 20*time.Second, "the ping's time to run out", func() bool { return conn.ended() || r.g.pings.Load() > landed })
+	release()
+	linkWaitFor(t, 5*time.Second, "pings after the late pong", func() bool { return conn.ended() || r.g.pings.Load() >= landed+3 })
+	if cur := r.m.work.current(); cur == nil || cur.id != c.id {
+		t.Fatalf("a late pong behind a slow write ended the connection: %s", r.logs.String())
+	}
+}
+
 // A write that keeps moving, however slowly, is never cut off: here one 320 KiB call goes at 32 KiB/s, about 10 s and
 // over three times the limit, with nothing read meanwhile; each 4 KiB the library hands the socket takes about 125 ms.
-// The 10 s deadline it replaces would have ended it.
+// The 10 s deadline it replaces would have ended it. The stall limit runs on the time the write itself has taken
+// (linkValve.paced): by the wall clock, a busy machine that did not run this process for 3 s had stopped the write too.
 func TestAWriteThatKeepsMovingSlowlyIsNotCutOff(t *testing.T) {
 	const limit = 3 * time.Second
 	r := newSlowPathRig(t, limit)
+	limits, base := *linkSocketTuning.Load(), time.Now()
+	limits.now = func() time.Time { return base.Add(time.Duration(r.valve().paced.Load())) }
+	linkSocketTuning.Store(&limits)
+	// The pings run on the wall clock, and theirs is the test above.
+	r.m.work.pingEvery = time.Hour
 	c := r.useLink(t)
 	conn := r.m.work.current()
 	v := r.valve()
@@ -343,7 +383,7 @@ func TestAWriteThatKeepsMovingSlowlyIsNotCutOff(t *testing.T) {
 	v.rate.Store(32 << 10)
 	start := time.Now()
 	if _, err := conn.send(linkTestRpc("slow", 320<<10)); err != nil {
-		t.Fatalf("the slow write: %v", err)
+		t.Fatalf("the slow write: %v: %s", err, r.logs.String())
 	}
 	if took := time.Since(start); took < 3*limit {
 		t.Fatalf("the write took %s, too fast to prove anything", took)

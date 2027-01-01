@@ -13,7 +13,9 @@ import Foundation
 // describe, the link opens the deployment in a browser instead, the honest answer for an object this
 // client cannot show.
 //
-// A wiki entry is the one kind whose unread card stays in the app. Its page here reads by the id
+// A task list has no page any more, so its link opens the Tasks page, read or not.
+//
+// A wiki entry is the one other kind whose unread card stays in the app. Its page here reads by the id
 // alone, while the deployment's page takes the entry's space too (`/wiki/<space>/e/<id>`), which only
 // the read names — so for an entry the server would not describe there is no browser page to leave
 // for, and the entry's own page is the one that can say so ("That entry is no longer in this space.").
@@ -22,7 +24,8 @@ import Foundation
 public enum OrbitLinkDestination: Equatable, Sendable {
     case task(id: String)
     case session(id: String)
-    case list(id: String)
+    /// The Tasks page: where a link to a task list goes, now that lists are gone.
+    case tasks
     /// A project's page, pushed where the link was — over a phone's conversation, or in the Projects
     /// section.
     case project(id: String)
@@ -42,7 +45,7 @@ public enum OrbitLinkDestination: Equatable, Sendable {
         switch target.kind {
         case .task:    return .task(id: PublicID.toPublic(target.id))
         case .session: return .session(id: PublicID.toPublic(target.id))
-        case .list:    return .list(id: PublicID.toPublic(target.id))
+        case .list:    return .tasks
         case .wiki:    return .wikiEntry(id: PublicID.toPublic(target.id))
         case .project: return .project(id: PublicID.toPublic(target.id))
         }
@@ -57,11 +60,12 @@ public enum OrbitLinkDestination: Equatable, Sendable {
         let target = ref.target
         // Read or not: see the note at the top of this file.
         if target.kind == .wiki { return .wikiEntry(id: PublicID.toPublic(target.id)) }
+        if target.kind == .list { return .tasks }
         if let preview, preview.state == .ok {
             switch target.kind {
             case .task:    return .task(id: PublicID.toPublic(target.id))
             case .session: return .session(id: PublicID.toPublic(target.id))
-            case .list:    return .list(id: PublicID.toPublic(target.id))
+            case .list:    return .tasks
             case .wiki:    return .wikiEntry(id: PublicID.toPublic(target.id))
             case .project: return .project(id: PublicID.toPublic(target.id))
             }

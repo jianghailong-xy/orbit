@@ -274,10 +274,10 @@ struct RootView: View {
                     .enrollSheet(model)
                     .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
                     .sessionRowModals(model)
-                    .accountSheets(model)
             } else {
                 LoginView()
             }
         }
+        .teamPages(model)
     }
 }

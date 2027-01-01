@@ -29,7 +29,7 @@ var piMCPServerNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 func piMCPServers(job *ClaimedSession) (map[string]map[string]interface{}, error) {
 	command := orbitCLIExecutable()
 	if !filepath.IsAbs(command) {
-		return nil, errors.New("PI_MCP_UNAVAILABLE: cannot resolve the orbit executable for the Orbit MCP server")
+		return nil, withErrorCode(failureCodeEngineStateUnusable, errors.New("PI_MCP_UNAVAILABLE: cannot resolve the orbit executable for the Orbit MCP server"))
 	}
 	env := map[string]interface{}{}
 	for _, pair := range orbitMCPDeclaredEnv(job, piMCPToolCallTimeout) {

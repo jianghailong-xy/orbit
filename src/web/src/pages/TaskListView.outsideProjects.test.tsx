@@ -25,11 +25,9 @@ vi.mock('../api', async (importOriginal) => {
     ...actual,
     api,
     getSession: (id: string) => api(`/sessions/${id}`),
-    openTaskListConsole: () => new Promise(() => {}),
-  };
+    };
 });
 
-const LIST_KEY = encodeId('00000000-0000-7000-8000-000000000031');
 const row = (n: number, title: string, status = 'OPEN') => ({
   id: encodeId(`00000000-0000-7000-8000-00000000003${n}`),
   title,
@@ -70,7 +68,6 @@ function answer(path: string): Promise<unknown> {
   if (path.startsWith('/tasks/labels')) {
     return Promise.resolve({ items: [{ label: 'release', total: 3, open: 0, inProgress: 0, done: 2, failed: 1, cancelled: 0 }], labelTotal: 1, truncated: false });
   }
-  if (path === '/task-lists') return Promise.resolve([{ id: LIST_KEY, title: 'NCE3', _count: { tasks: 32 } }]);
   if (path === '/workspaces') return Promise.resolve([]);
   return new Promise(() => {});
 }
@@ -121,7 +118,6 @@ async function visit(path: string): Promise<void> {
         <BrowserRouter>
           <Routes>
             <Route path="/tasks" element={<TaskListView />} />
-            <Route path="/lists/:key" element={<TaskListView />} />
           </Routes>
         </BrowserRouter>
       </QueryClientProvider>,
@@ -149,10 +145,10 @@ describe('the Tasks page lists the tasks outside projects', () => {
     }
   });
 
-  it('calls the view All tasks, the same name iOS gives it', async () => {
+  it('titles the page Tasks', async () => {
     await visit('/tasks');
 
-    expect(title()).toBe('All tasks');
+    expect(title()).toBe('Tasks');
   });
 
   it('says in one sentence where the rest went, and links to Projects', async () => {
@@ -168,23 +164,6 @@ describe('the Tasks page lists the tasks outside projects', () => {
     inProjects = undefined;
     await visit('/tasks');
 
-    expect(note()).toBeNull();
-  });
-
-  it('keeps the tasks in no list to the ones outside projects too', async () => {
-    await visit('/lists/none');
-
-    expect(title()).toBe('No list');
-    for (const path of reads('/tasks/page')) expect(path).toContain('projectId=none');
-  });
-
-  // NEGATIVE CONTROL: a list the reader opened is a scope somebody picked, so it lists its members
-  // whoever filed them — and says nothing about the tasks outside projects.
-  it('lists an opened list’s members whoever filed them', async () => {
-    await visit(`/lists/${LIST_KEY}`);
-
-    expect(reads('/tasks/page').length).toBeGreaterThan(0);
-    expect(requested.filter((p) => p.includes('projectId'))).toEqual([]);
     expect(note()).toBeNull();
   });
 

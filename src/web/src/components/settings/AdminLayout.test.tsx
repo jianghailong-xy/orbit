@@ -61,6 +61,10 @@ vi.mock('../../pages/AdminSandboxesPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminSandboxesPage')>()),
   AdminSandboxesPage: () => <p data-page="sandboxes">sandboxes</p>,
 }));
+vi.mock('../../pages/AdminBillingPage', async (original) => ({
+  ...(await original<typeof import('../../pages/AdminBillingPage')>()),
+  AdminBillingPage: () => <p data-page="billing">billing</p>,
+}));
 vi.mock('../../pages/AdminIntegrationsPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminIntegrationsPage')>()),
   AdminIntegrationsPage: () => <p data-page="integrations">integrations</p>,
@@ -78,6 +82,7 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 /** What GET /users/me says of sandboxes on this server. */
 let sandboxesAvailable: boolean;
+let billingAvailable: boolean;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -85,8 +90,9 @@ beforeEach(() => {
   localStorage.setItem('orbit_token', 'access-token');
   resetSettingsReturn();
   sandboxesAvailable = false;
+  billingAvailable = false;
   apiMock.mockImplementation((async (path: string) => {
-    if (path === '/users/me') return { id: 'u1', role: 'ADMIN', sandboxesAvailable };
+    if (path === '/users/me') return { id: 'u1', role: 'ADMIN', sandboxesAvailable, billingAvailable };
     if (path === '/admin/users') return [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }];
     // Google: switched on but no secret saved, so not working: Off.
     if (path === '/admin/sign-in/google') {
@@ -265,6 +271,20 @@ describe('the Admin window', () => {
     await visit('/admin/sandboxes');
     expect(nav().querySelector('a[href="/admin/sandboxes"]')).toBeNull();
     expect(page()).toBeUndefined();
+  });
+
+  it('has Billing under Server when billing is on, and no menu entry or page when billing is off', async () => {
+    await visit('/admin/billing');
+    expect(nav().querySelector('a[href="/admin/billing"]')).toBeNull();
+    expect(page()).toBeUndefined();
+
+    billingAvailable = true;
+    await visit('/admin');
+    expect(groups()[2].rows.map((row) => row.label)).toEqual(['Email', 'Model tiers', 'Billing']);
+    await click(nav().querySelector('a[href="/admin/billing"]'));
+    expect(addressBar()).toBe('/admin/billing');
+    expect(page()).toBe('billing');
+    expect(active()).toBe('Billing');
   });
 
   it('Back to Orbit returns to the page Admin was opened from, across pages inside it', async () => {

@@ -46,7 +46,7 @@ public enum TeamAccounts {
 
     /// "3 waiting in other accounts:", or nil where nothing waits elsewhere.
     public static func waitingElsewhere(_ accounts: [AccountSummary], current: AccountSummary?) -> String? {
-        let waiting = others(accounts, current: current).reduce(0) { $0 + $1.waitingCount }
+        let waiting = others(accounts, current: current).reduce(0) { $0 + $1.waiting }
         return waiting > 0 ? "\(waiting) waiting in other accounts:" : nil
     }
 
@@ -407,30 +407,19 @@ public enum TeamAccounts {
         return parts.url.map { (slug, $0) }
     }
 
-    /// The token of `https://<server>/team-invite#<token>`, on any host: a self-hosted server sends its own.
-    public static func inviteToken(_ url: URL) -> String? {
-        guard ["http", "https"].contains(url.scheme?.lowercased()), url.pathComponents.last == "team-invite",
+    /// `https://<server>/team-invite#<token>` or `/join#<token>`, on any host: a self-hosted server sends its own.
+    public static func link(_ url: URL) -> TeamLink? {
+        guard ["http", "https"].contains(url.scheme?.lowercased()), url.pathComponents.count == 2,
               let token = url.fragment, !token.isEmpty else { return nil }
-        return token
+        switch url.pathComponents.last {
+        case "team-invite": return .invitation(token: token)
+        case "join": return .join(token: token)
+        default: return nil
+        }
     }
 
-    /// The invitation as the app shows it (board 7, ㉓ and ㉔).
+    /// Why an invitation cannot be accepted (board ㉔).
     public enum InviteCopy {
-        public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamInviteSheetTitle) }
-
-        public static func body(email: String?, _ l10n: OrbitL10n) -> String {
-            let lead = email.map { l10n.t(OrbitL10n.Settings.teamInviteSheetSignedIn, ["email": .text($0)]) + " " } ?? ""
-            return lead + l10n.t(OrbitL10n.Settings.teamInviteSheetBody)
-        }
-
-        public static func join(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamInviteSheetJoin) }
-        public static func notNow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamJoinNotNow) }
-        public static func signIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamInviteSheetSignIn) }
-        public static func useAnotherAccount(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamJoinOtherAccount) }
-        public static func joined(team: String, _ l10n: OrbitL10n) -> String {
-            l10n.t(OrbitL10n.Settings.teamInviteSheetJoined, ["team": .text(team)])
-        }
-
         /// Why it cannot be accepted, or nil for a failure worth trying again.
         public static func refusal(_ error: Error, _ l10n: OrbitL10n) -> (title: String, body: String)? {
             switch APIClient.refusalCode(error) {
@@ -449,11 +438,16 @@ public enum TeamAccounts {
         }
     }
 
-    /// "expires in 6 days", "expires within a day", "expired".
-    public static func expiry(_ expiresAt: String?, now: Date) -> String {
+    /// "expires in 6 days", "expires within a day", "expired yesterday".
+    public static func expiry(_ expiresAt: String?, now: Date, l10n: OrbitL10n) -> String {
         guard let at = expiresAt.flatMap(RelativeTime.parse) else { return "invited" }
         let days = Int((at.timeIntervalSince(now) / 86_400).rounded(.up))
-        return days <= 0 ? "expired" : days == 1 ? "expires within a day" : "expires in \(days) days"
+        if days <= 0 { return l10n.t(OrbitL10n.Settings.teamInviteExpired, ["count": .number(-days)]) }
+        return days == 1 ? "expires within a day" : "expires in \(days) days"
+    }
+
+    public static func expired(_ invite: AccountInvite, now: Date) -> Bool {
+        invite.expiresAt.flatMap(RelativeTime.parse).map { $0 <= now } ?? false
     }
 
     /// The roles `role` may give or invite: only an Owner makes an Owner.

@@ -13,7 +13,7 @@
  *   (4) a conversation a run opened answers as that run, at every door here and at the doors of the verification relation;
  *   (5) a conversation anybody else opened is as it was;
  *   (6) a run deletes only ordinary work it filed itself;
- *   (7) a run does not change what a verifier waits for: one edge at a time, or in a batch without the owner's card;
+ *   (7) a run does not change what a verifier waits for;
  *   (8) a run does not report a verifier's progress;
  *   (9) a run does not write which criterion another task serves;
  *  (10) cancelling or failing work serving a criterion does not satisfy it, and stays a run's to do;
@@ -56,10 +56,6 @@ const VERIFIER_REFUSED = 'VERIFIER_WRITE_FROM_RUN_REFUSED';
 // door answers an uncarded verifier create with the universal code; the verifier rule still
 // requires the card to name the verifiers, and a card covering the whole body does.
 const CARD_REQUIRED = 'TASK_WRITE_NEEDS_OWNER_CARD';
-// The control plane now cards every session restructure by caller (`task-write-approval.ts`), so
-// the door answers an uncarded edit with the universal code; the verifier rule still requires the
-// card to name the verifier edits, and a card covering the whole batch does.
-const DAG_CARD_REQUIRED = 'TASK_WRITE_NEEDS_OWNER_CARD';
 const DELETE_REFUSED = 'TASK_DELETE_FROM_RUN_REFUSED';
 const CRITERION_KEY_REFUSED = 'CRITERION_KEY_FROM_RUN_REFUSED';
 const STANDARD_REFUSED = 'COMPLETION_STANDARD_FROM_RUN_REFUSED';
@@ -214,8 +210,6 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
     call(api, 'POST', `/api/runner/tasks/${b62(taskId)}/dependencies`, token, { dependsOnTaskId: b62(dependsOn) }, header(sessionId));
   const removeEdge = (sessionId: string | undefined, taskId: string, dependsOn: string) =>
     call(api, 'DELETE', `/api/runner/tasks/${b62(taskId)}/dependencies/${b62(dependsOn)}`, token, undefined, header(sessionId));
-  const applyDag = (sessionId: string | undefined, listId: string, ops: unknown[]) =>
-    call(api, 'POST', `/api/runner/task-lists/${b62(listId)}/dag-apply`, token, { ops }, header(sessionId));
   const report = (sessionId: string | undefined, taskId: string, body: unknown) =>
     call(api, 'POST', `/api/runner/tasks/${b62(taskId)}/progress`, token, body, header(sessionId));
   const pin = (sessionId: string | undefined, body: unknown) =>
@@ -617,50 +611,6 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
         ok(await add(verifier), `${who} adding`);
         ok(await drop(verifier), `${who} removing`);
       }
-    });
-    await t.test('in a batch, without the owner\'s answered card', async () => {
-      const listId = randomUUID();
-      await db.taskList.create({ data: { id: listId, ownerId, title: 'a list' } });
-      const listed = await taskOf('a listed verifier', project, { ...verifierExtra(subject), listId });
-      const ordinary = await taskOf('a listed sibling', project, { listId });
-      const onVerifier = [{ op: 'add', taskId: b62(listed), dependsOnTaskId: b62(another) }];
-      const cardOf = (input: Prisma.InputJsonValue, status = 'ALLOWED', decidedById: string | null = ownerId, sessionId = peer.sessionId, toolName = 'orbit_dag_change') =>
-        db.approval.create({ data: { sessionId, toolName, input, status, decidedById, decidedAt: status === 'PENDING' ? null : new Date() } });
-
-      const noCard = await applyDag(peer.sessionId, listId, onVerifier);
-      assert.deepEqual([noCard.status, noCard.json?.code], [403, DAG_CARD_REQUIRED], noCard.text);
-      assert.match(noCard.json.message, /Nothing was written/);
-      assert.deepEqual(await edgesOf(listed), []);
-
-      await cardOf({ listId: b62(listId), ops: onVerifier }, 'PENDING', null);
-      await cardOf({ listId: b62(listId), ops: onVerifier }, 'DENIED');
-      await cardOf({ listId: b62(listId), ops: [{ op: 'remove', taskId: b62(listed), dependsOnTaskId: b62(another) }] });
-      await cardOf({ listId: b62(listId), ops: [{ op: 'add', taskId: b62(listed), dependsOnTaskId: b62(subject) }] });
-      await cardOf({ listId: b62(listId), ops: onVerifier }, 'ALLOWED', ownerId, project.coordinator);
-      await cardOf({ listId: b62(listId), ops: onVerifier }, 'ALLOWED', ownerId, peer.sessionId, 'orbit_task_batch');
-      const noneCovers = await applyDag(peer.sessionId, listId, onVerifier);
-      assert.deepEqual([noneCovers.status, noneCovers.json?.code], [403, DAG_CARD_REQUIRED], 'none of those covers it');
-
-      await cardOf({ listId: b62(listId), ops: onVerifier });
-      ok(await applyDag(peer.sessionId, listId, onVerifier), 'the owner\'s answered card');
-      assert.deepEqual(await edgesOf(listed), [{ dependsOnTaskId: another }]);
-
-      const onOrdinary = [{ op: 'add', taskId: b62(ordinary), dependsOnTaskId: b62(another) }];
-      // Every session's restructure takes the card now, not only one that touches a verifier: the
-      // batch can release work into the dispatcher whichever tasks it edits (task-write-approval.ts).
-      const unapproved = await applyDag(peer.sessionId, listId, onOrdinary);
-      assert.deepEqual([unapproved.status, unapproved.json?.code], [403, 'TASK_WRITE_NEEDS_OWNER_CARD'], unapproved.text);
-      await cardOf({ listId: b62(listId), ops: onOrdinary });
-      ok(await applyDag(peer.sessionId, listId, onOrdinary), 'an ordinary sibling on its card');
-      const removal = [{ op: 'remove', taskId: b62(listed), dependsOnTaskId: b62(another) }];
-      const coordinatorUnapproved = await applyDag(project.coordinator, listId, removal);
-      assert.deepEqual([coordinatorUnapproved.status, coordinatorUnapproved.json?.code], [403, 'TASK_WRITE_NEEDS_OWNER_CARD'], coordinatorUnapproved.text);
-      await cardOf({ listId: b62(listId), ops: removal }, 'ALLOWED', ownerId, project.coordinator);
-      ok(await applyDag(project.coordinator, listId, removal), 'the coordinator on its card');
-      // A request that names no session is not the owner's terminal any more: the machine credential
-      // is the agent's, and a write that sheds its session is refused (task-write-approval.ts).
-      const noSession = await applyDag(undefined, listId, onVerifier);
-      assert.deepEqual([noSession.status, noSession.json?.code], [403, 'TASK_WRITE_NEEDS_OWNER_CARD'], noSession.text);
     });
   });
 

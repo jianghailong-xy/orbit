@@ -7,7 +7,7 @@ import { feishuGroupWorkReplies } from '../feishu/feishu-group.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
-import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
+import { POWER_COMMAND, SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { orbitUrl } from '../push/feishu-transport';
@@ -30,6 +30,7 @@ const { notAllowed, empty, busy, dailyLimit, gone } = feishuGroupWorkReplies('en
 const HELP_EITHER_KIND = [
   "- @bot /switch <link of the work> has this group follow that work. Only the bot's owner can do this.",
   "- @bot connect lets the bot's owner choose who can give work here.",
+  "- @bot /off stops the bot in this group, and the work it is doing here. @bot /on switches it back on. Only the bot's owner can do this.",
   '- @bot /help shows this message.',
 ];
 
@@ -43,6 +44,12 @@ export const DINGTALK_GROUP_REPLIES = {
   /** The first mention in a group, when there is no telling where its sessions would run. */
   noWorkspace: "This bot isn't ready to work in groups yet, so nothing was started. Its owner has to choose where new work runs first.",
   switchedOff,
+  /** The owner's `/off`, once what the group had running was stopped. */
+  off: 'The bot is now off in this group, and the work it was doing here was stopped. To switch it back on, send "@bot /on".',
+  offUnfinished: 'The bot is now off in this group, but some of its work here is still running. To stop it, send "@bot /off" again in a moment.',
+  on: 'The bot is on in this group, with the same settings as before.',
+  onFollowed: 'Nothing was switched on: another group already follows the same work.',
+  powerOwner: 'Only the owner of this bot can switch it off or on in this group.',
   strangerConnect,
   notAllowed,
   empty: empty('bot'),
@@ -154,6 +161,7 @@ export async function newSessionWorkspace(
  *   - In a group that follows one session, a mention from any of them continues that session, whatever it quotes but another
  *     session's message, and starts nothing.
  *   - `/switch` with a session's link, from the owner alone, has a connected group of either kind follow that session.
+ *   - `/off` from the owner alone switches the group off and stops what it has running; `/on` switches it back on as it was.
  *   - `/help` is answered with what can be sent in the group, and starts nothing.
  *   - Everything else is answered with one line and starts nothing.
  */
@@ -182,6 +190,9 @@ export class DingTalkGroupService {
     await tx.$queryRaw`SELECT 1 FROM "dingtalk_chat_route" WHERE "app_id" = ${app.id}::uuid AND "conversation_id" = ${conversationId} FOR UPDATE`;
     const read = () => tx.dingTalkChatRoute.findUnique({ where: { appId_conversationId: { appId: app.id, conversationId } } });
     let route = await read();
+    const power = text === null ? null : POWER_COMMAND.exec(text);
+    // Before all that a group which is off is refused, or the owner could not switch it back on.
+    if (power) return answer(await this.planPower(tx, app, message, conversationId, route, power[1].toLowerCase() === 'on'));
     // One its owner removed stays closed, though the bot may still be there: only the owner connects it again.
     if (!route?.confirmedAt && route?.disabledReason !== 'OWNER' && app.ownerStaffId !== null) {
       if (!inside(app, message)) return answer(DINGTALK_GROUP_REPLIES.notAllowed);
@@ -233,19 +244,62 @@ export class DingTalkGroupService {
   }
 
   /**
+   * The owner's `/off` and `/on`, for this group alone. Off is as Settings switches it off, and DingTalkDirectService.stopGroup
+   * then stops what it has running; on changes nothing else of it, and does not bring back a group its owner removed.
+   */
+  private async planPower(
+    tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string,
+    route: { id: string; confirmedAt: Date | null; disabledReason: string | null; enabled: boolean; sessionId: string | null } | null, on: boolean,
+  ): Promise<string> {
+    if (!isOwner(app, message)) return DINGTALK_GROUP_REPLIES.powerOwner;
+    if (!route?.confirmedAt) {
+      if (route?.disabledReason === 'OWNER') return DINGTALK_GROUP_REPLIES.notConnected;
+      if (!(await this.openNew(tx, app, message, conversationId, on))) return DINGTALK_GROUP_REPLIES.noWorkspace;
+      return on ? DINGTALK_GROUP_REPLIES.on : DINGTALK_GROUP_REPLIES.off;
+    }
+    // This message shows that the bot is there, if that was not known.
+    if (!route.enabled && route.disabledReason !== 'OWNER') await this.open(tx, app, conversationId, route.sessionId);
+    if (!on) {
+      await tx.dingTalkChatRoute.update({ where: { id: route.id }, data: { enabled: false, disabledReason: 'OWNER' } });
+      return DINGTALK_GROUP_REPLIES.off;
+    }
+    if (route.enabled) return DINGTALK_GROUP_REPLIES.on;
+    // Another group may have been switched to its session while it was off.
+    if (route.sessionId !== null && (await tx.dingTalkChatRoute.count({ where: { appId: app.id, sessionId: route.sessionId, enabled: true, id: { not: route.id } } })) > 0) {
+      return DINGTALK_GROUP_REPLIES.onFollowed;
+    }
+    await tx.dingTalkChatRoute.update({ where: { id: route.id }, data: { enabled: true, disabledReason: null } });
+    return DINGTALK_GROUP_REPLIES.on;
+  }
+
+  /**
+   * The sessions a group that is off may have running: those it started, whose thread is older than they are, and the one it follows.
+   * Not one it followed before, which is its owner's other work. Null when the group is on again.
+   */
+  async sessionsToStop(app: DingTalkDirectApp, conversationId: string): Promise<string[] | null> {
+    const route = await this.prisma.dingTalkChatRoute.findUnique({ where: { appId_conversationId: { appId: app.id, conversationId } }, select: { enabled: true, sessionId: true } });
+    if (route?.enabled) return null;
+    const started = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s."id" FROM "dingtalk_thread" AS t JOIN "session" AS s ON s."id" = t."session_id" AND s."owner_id" = ${app.ownerId}::uuid
+      WHERE t."app_id" = ${app.id}::uuid AND t."conversation_id" = ${conversationId} AND t."is_group" AND t."created_at" <= s."created_at" AT TIME ZONE 'UTC'`;
+    return [...new Set([...started.map(({ id }) => id), ...(route?.sessionId ? [route.sessionId] : [])])];
+  }
+
+  /**
    * Open a group the bot was added to, which nobody was asked about: everyone there from the owner's organization may start sessions,
    * in the bot's workspace for new ones and in Plan mode, within the default limits. The owner is told in their direct chat. False when
    * there is no telling which workspace. The UPDATE decides between two first messages: the second waits for it, and matches nothing.
+   * With `on` false it is set up the same and left switched off: the owner's `/off` came first, and there is nothing to tell them.
    */
-  private async openNew(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string): Promise<boolean> {
+  private async openNew(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string, on = true): Promise<boolean> {
     const workspace = await newSessionWorkspace(tx, app);
     if ('none' in workspace) return false;
     await tx.dingTalkChatRoute.createMany({ data: [{ appId: app.id, conversationId, chatName: message.chatName }], skipDuplicates: true });
     const { count } = await tx.dingTalkChatRoute.updateMany({
       where: { appId: app.id, conversationId, confirmedAt: null, disabledReason: null },
-      data: { workspaceId: workspace.id, permissionMode: PermissionMode.PLAN, confirmedAt: new Date(), enabled: true },
+      data: { workspaceId: workspace.id, permissionMode: PermissionMode.PLAN, confirmedAt: new Date(), enabled: on, disabledReason: on ? null : 'OWNER' },
     });
-    if (count === 0) return true;
+    if (count === 0 || !on) return true;
     await tx.dingTalkOutbox.createMany({
       data: [{
         appId: app.id, conversationId: app.ownerConversationId, staffId: app.ownerStaffId!, alertKey: `${GROUP_OPENED_KEY}${conversationId}`,

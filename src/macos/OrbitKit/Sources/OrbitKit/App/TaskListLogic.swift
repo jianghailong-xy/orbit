@@ -4,34 +4,6 @@ import Foundation
 // `runnableTaskWhere` predicate are the product baseline; keeping those rules here prevents the
 // row action, Ready filter and detail action from drifting independently again.
 
-public enum TaskScope: Hashable, Sendable {
-    case all
-    case unlisted
-    case list(String)
-
-    public var id: String {
-        switch self {
-        case .all:            return "all"
-        case .unlisted:       return "unlisted"
-        case .list(let id):   return "list:\(id)"
-        }
-    }
-
-    /// Query value understood by `GET /tasks/page`; nil means the owner's aggregate task scope.
-    public var listQueryValue: String? {
-        switch self {
-        case .all:          return nil
-        case .unlisted:     return "none"
-        case .list(let id): return id
-        }
-    }
-}
-
-/// The two views of one scope — the web's segmented control: the rows, or each label's progress.
-public enum TaskListViewMode: String, Sendable {
-    case tasks, batches
-}
-
 /// What a row's second line says after its status pill: the first of these that is true, else who
 /// it is assigned to. Every sentence is one the web or the session list already says.
 public enum TaskRowPhrase: Equatable, Sendable {
@@ -200,24 +172,11 @@ public enum TaskListLogic {
         remembered.flatMap(TaskFilter.init(rawValue:)) ?? .all
     }
 
-    /// The `projectId` the page's reads send. Every task and No list are the owner's own work —
-    /// the tasks filed under no project (`none`); a project's tasks are on that project's page. A
-    /// list the reader opened, or one conversation's tasks, is a scope somebody picked and lists
-    /// its members whoever filed them (a coordinator's "View all" would otherwise land on nothing).
-    public static func projectScope(_ scope: TaskScope, creatorSessionID: String?) -> String? {
-        guard creatorSessionID == nil else { return nil }
-        switch scope {
-        case .all, .unlisted: return "none"
-        case .list:           return nil
-        }
-    }
-
-    /// A list whose every task is some project's: reached from that project's page, not from
-    /// Tasks. An empty list stays — it is somebody's plan — and so does every list when the server
-    /// does not report the split.
-    public static func isProjectOnlyList(_ list: TaskListSummary) -> Bool {
-        guard let outside = list.tasksOutsideProjects else { return false }
-        return list.taskCount > 0 && outside == 0
+    /// The `projectId` the page's reads send: `none` — the tasks filed under no project; a project's
+    /// tasks are on that project's page. One conversation's tasks are a scope somebody picked, so it
+    /// lists them wherever they are filed (a coordinator's "View all" would otherwise land on nothing).
+    public static func projectScope(creatorSessionID: String?) -> String? {
+        creatorSessionID == nil ? "none" : nil
     }
 
     // MARK: a row
@@ -250,33 +209,20 @@ public enum TaskListLogic {
     }
 
     /// The empty page, in the web's sentences.
-    public static func emptyTitle(scope: TaskScope, filter: TaskFilter, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func emptyTitle(filter: TaskFilter, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let copy = l10n.taskList
         switch filter {
         case .runnable: return copy.noneReady
         case .running:  return copy.noneRunning
-        default:
-            switch scope {
-            case .list:     return copy.noneInList
-            case .unlisted: return copy.noneUnlisted
-            case .all:      return copy.noneYet
-            }
+        default:        return copy.noneYet
         }
     }
 
-    /// Whether Happening now is pinned over the rows: only on the unfiltered tab of a browsing
-    /// scope (web: `pinStrip`). `/tasks/active` is narrowed by neither a session nor a label, so
-    /// under either it would pin live tasks the page is not showing.
+    /// Whether Happening now is pinned over the rows: only on the unfiltered tab
+    /// (web: `pinStrip`). `/tasks/active` is narrowed by neither a session nor a label, so under
+    /// either it would pin live tasks the page is not showing.
     public static func pinsHappeningNow(filter: TaskFilter, creatorSessionID: String?, labels: [String]) -> Bool {
         filter == .all && creatorSessionID == nil && labels.isEmpty
-    }
-
-    public static func scoped(_ items: [TaskItem], to scope: TaskScope) -> [TaskItem] {
-        switch scope {
-        case .all:          return items
-        case .unlisted:     return items.filter { $0.listId == nil }
-        case .list(let id): return items.filter { $0.listId == id }
-        }
     }
 
     public static func filtered(_ items: [TaskItem], _ filter: TaskFilter) -> [TaskItem] {
@@ -325,10 +271,6 @@ public enum TaskListLogic {
                      done: counts.done, failed: counts.failed, cancelled: counts.cancelled,
                      running: counts.running, queued: counts.queued, runnable: counts.runnable,
                      inProjects: counts.inProjects)
-    }
-
-    public static func listIsCompleted(_ list: TaskListSummary) -> Bool {
-        list.completed == true && (list.runningTasks ?? 0) == 0
     }
 
     // MARK: sort and status presentation
@@ -404,11 +346,10 @@ public enum TaskListLogic {
         tasks.map(TaskListRow.task) + (hasMore ? [.loadMore] : [])
     }
 
-    /// The phone's Tasks list in the web page's order: the header block, then either the batches or
-    /// Happening now over the rest of the rows, then Load more.
-    public static func compactRows(batches: Bool, pinned: [TaskItem], rest: [TaskItem],
+    /// The phone's Tasks list in the web page's order: the header block, then Happening now
+    /// over the rest of the rows, then Load more.
+    public static func compactRows(pinned: [TaskItem], rest: [TaskItem],
                                    hasMore: Bool) -> [TaskCompactListRow] {
-        if batches { return [.header, .batches] }
         var rows: [TaskCompactListRow] = [.header]
         if !pinned.isEmpty {
             rows.append(.pinnedHeader)
@@ -461,7 +402,6 @@ public enum TaskListRow: Equatable, Sendable, Identifiable {
 /// One row of the phone's Tasks list — the web page's blocks in their order, then the rows.
 public enum TaskCompactListRow: Equatable, Sendable, Identifiable {
     case header
-    case batches
     case pinnedHeader
     case pinned(TaskItem)
     case restHeader
@@ -471,7 +411,6 @@ public enum TaskCompactListRow: Equatable, Sendable, Identifiable {
     public var id: String {
         switch self {
         case .header: "header"
-        case .batches: "batches"
         case .pinnedHeader: "pinned-header"
         case .pinned(let task): "pinned:\(task.id)"
         case .restHeader: "rest-header"

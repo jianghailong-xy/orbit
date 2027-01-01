@@ -18,7 +18,6 @@ var mcpHelpObjects = []struct {
 	label  string
 }{
 	{objectTask, "tasks"},
-	{objectTaskList, "task lists"},
 	{objectProject, "projects"},
 	{objectSession, "sessions"},
 	{objectSubagent, "SubAgents"},

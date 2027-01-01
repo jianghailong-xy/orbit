@@ -57,7 +57,6 @@ public enum NavNode: Hashable, Sendable {
     /// destination (``NavState/atDestinationRoot``).
     case sessionProject(SessionProjectAddress, asDestination: Bool = false)
     case taskDetail(taskID: String)
-    case taskListsDirectory
     case runnerDetail(runnerID: String)
     /// One engine CLI on a runner — its version and updates, and each account it is signed into —
     /// pushed from the Engines rows of that runner's record, onto whichever stack the record rides.
@@ -466,14 +465,6 @@ public struct NavState: Equatable, Sendable {
     public var taskDetailOnTop: String? {
         guard case .taskDetail(let id) = path.last else { return nil }
         return id
-    }
-
-    /// `AppModel.taskListsDirectoryPresented` — the searchable directory of every named task list is
-    /// the second thing this section pushes (the compact drawer's "View All Lists" row). It is a
-    /// frame, not a boolean beside the stack, so opening it cannot disagree with what is on screen.
-    public var taskListsDirectoryOnTop: Bool {
-        if case .taskListsDirectory = path.last { return true }
-        return false
     }
 
     /// `AppModel.selectedScheduleColumn` — the scheduled row's page on top of the Scheduled stack

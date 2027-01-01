@@ -38,6 +38,8 @@ beforeEach(() => {
   vi.mocked(api).mockReset().mockImplementation((async (path: string) => {
     if (path === '/users/me') return { id: ME, name: 'Hailong', email: 'hailong@acme.test', role: 'MEMBER', avatarUpdatedAt: null };
     if (path === '/accounts/invites') return invites;
+    // Said, not left to fail: a read that fails counts as Drive being on, and adds Resources to the menu a second later.
+    if (path === '/auth/capabilities') return { managedRunners: { enabled: false }, documents: { enabled: false } };
     if (['/projects/sidebar', '/runners', '/workspaces', '/sessions/counts', '/wiki/spaces'].includes(path)) return [];
     throw new Error(`unstubbed ${path}`);
   }) as never);

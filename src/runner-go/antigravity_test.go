@@ -1085,13 +1085,14 @@ func TestAntigravityLoginRelayUsesGoogleOAuth(t *testing.T) {
 
 // fakeAgy is a stand-in for agy that speaks just enough stream-json: an init, then for every stdin
 // line a user_input step, a reply and a result. It logs its argv and each line it reads, and holds
-// its first turn open until AGY_FAKE_HOLD exists.
+// its first turn open until AGY_FAKE_HOLD exists. With an `exit` file it exits on the line it reads.
 const fakeAgy = `printf '%s\n' "$*" >> "$AGY_FAKE_DIR/argv"
 echo '{"event":"init","conversation_id":"fake-conv","init":{"cwd":"x","tools":[],"permission_mode":"request-review"}}'
 n=0
 while IFS= read -r line; do
   n=$((n+1))
   printf '%s\n' "$line" >> "$AGY_FAKE_DIR/stdin"
+  [ -f "$AGY_FAKE_DIR/exit" ] && exit 3
   echo '{"event":"step_update","step_update":{"conversation_id":"fake-conv","step_index":1,"state":"DONE","step_type":"user_input"}}'
   if [ "$n" = 1 ]; then while [ ! -f "$AGY_FAKE_DIR/release" ]; do sleep 0.02; done; fi
   echo '{"event":"step_update","step_update":{"conversation_id":"fake-conv","step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"reply","usage":{"input_tokens":10,"output_tokens":2,"cache_read_tokens":0,"total_tokens":12}}}'

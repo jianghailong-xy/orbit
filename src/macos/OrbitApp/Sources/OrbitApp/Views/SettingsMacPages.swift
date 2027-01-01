@@ -586,6 +586,7 @@ struct SettingsMacSharedLinksPage: View {
             case .task: return ("T", OrbitTokens.Palette.successSolid, OrbitTokens.Palette.successSolid.opacity(0.12))
             case .project: return ("P", OrbitTokens.Palette.brandStrong, OrbitTokens.Palette.brandTint)
             case .wiki: return ("W", OrbitTokens.Palette.text2, OrbitTokens.Palette.fillMuted)
+            case .ask: return ("A", OrbitTokens.Palette.text2, OrbitTokens.Palette.fillMuted)
             case .preview: return ("V", OrbitTokens.Palette.text2, OrbitTokens.Palette.fillMuted)
             }
         }()
@@ -605,6 +606,8 @@ struct SettingsMacSharedLinksPage: View {
         case .session:
             return [(l10n.t(OrbitL10n.Settings.shareLayerMessages), false)]
                 + ((i.toolOutput ?? true) ? [(l10n.t(OrbitL10n.Settings.shareLayerToolOutputChip), false)] : [])
+        case .ask:
+            return [(l10n.t(OrbitL10n.Settings.shareLayerMessages), false)]
         case .wiki:
             return [(l10n.t(OrbitL10n.Settings.shareLayerDocuments), false)]
                 + ((i.footnotes ?? false) ? [(l10n.t(OrbitL10n.Settings.shareLayerFootnotes), true)] : [])

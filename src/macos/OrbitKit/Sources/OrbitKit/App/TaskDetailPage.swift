@@ -90,7 +90,6 @@ public enum TaskDetailCopy {
         public func engineDefault(_ provider: String) -> String {
             t(OrbitL10n.Projects.taskEngineDefaultOf, ["provider": .text(provider)])
         }
-        public var listLabel: String { t(OrbitL10n.Projects.taskListLabel) }
         public var startAtLabel: String { t(OrbitL10n.Projects.scheduleStartAt) }
 
         /// Under the project line when that project was cancelled: no door starts its tasks. The web
@@ -281,7 +280,6 @@ public enum TaskDetailCopy {
     public static var modelLabel: String { en.modelLabel }
     public static var assigneesEngine: String { en.assigneesEngine }
     public static var engineDefault: String { en.engineDefault }
-    public static var listLabel: String { en.listLabel }
     public static var startAtLabel: String { en.startAtLabel }
     public static var projectCancelledNote: String { en.projectCancelledNote }
 

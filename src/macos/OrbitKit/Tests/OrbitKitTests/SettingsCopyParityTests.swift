@@ -261,6 +261,7 @@ final class SettingsCopyParityTests: XCTestCase {
             (.task, OrbitL10n.Settings.sharedLinksKindTask),
             (.project, OrbitL10n.Settings.sharedLinksKindProject),
             (.wiki, OrbitL10n.Settings.sharedLinksKindWiki),
+            (.ask, OrbitL10n.Settings.sharedLinksKindAsk),
             (.preview, OrbitL10n.Settings.sharedLinksKindPreview),
         ] {
             assertSays(page, "'\(key)'", in: Self.sharedLinks)
@@ -278,11 +279,14 @@ final class SettingsCopyParityTests: XCTestCase {
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
                                                            root: ShareRootSummary(id: "sb", title: "Dev"))),
                        SharedLinksList.kindWord(.preview))
-        // A wiki has no status: its line is the kind alone, as the web's `rootWhere` says it.
+        // A wiki and an assistant conversation have no status: the line is the kind alone, as the web's `rootWhere` says it.
         assertSays(page, "if (link.kind === 'WIKI' || link.kind === 'ASK') return kind;", in: Self.sharedLinks)
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .wiki, token: "t",
                                                            root: ShareRootSummary(id: "w", title: "orbit", slug: "orbit"))),
                        SharedLinksList.kindWord(.wiki))
+        XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .ask, token: "t",
+                                                           root: ShareRootSummary(id: "a", title: "How do I add a machine?"))),
+                       SharedLinksList.kindWord(.ask))
         assertSays(page, "segments('settings.sharedLinksPausedDetail')", in: Self.sharedLinks)
         let paused = SharedLinksList.whereLine(ShareLink(id: "l", kind: .session, token: "t", state: .paused,
                                                          root: ShareRootSummary(id: "r")))

@@ -155,7 +155,7 @@ const WHY: Record<SandboxAllowanceHold, string> = {
 
 const REMEDY: Record<SandboxAllowanceHold, string> = {
   PLAN_NOT_STARTED: '',
-  CORE_HOURS: `More come with its next period. Before then its owner can ask ${ADMINISTRATOR} for a larger plan, or for extra usage on a paid one.`,
+  CORE_HOURS: `More come with its next period. Before then its owner can ask ${ADMINISTRATOR} for a larger plan, or for extra usage, which its balance pays for.`,
   BALANCE_EMPTY: `Its owner can ask ${ADMINISTRATOR} to add to the balance. More core-hours come with its next period.`,
   SPEND_CAP: `Its owner can ask ${ADMINISTRATOR} to raise the cap. More core-hours come with its next period.`,
   MEMBER_CAP: 'An owner of the team can raise that limit. It starts again with the next calendar month.',

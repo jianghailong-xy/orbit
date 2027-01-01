@@ -88,7 +88,7 @@ final class SharePanelTests: XCTestCase {
 
     func testEachKindHasItsOwnTitle() {
         XCTAssertEqual(ShareRootKind.allCases.map { SharePanel(kind: $0).title },
-                       ["Share session", "Share task", "Share project", "Share wiki"])
+                       ["Share session", "Share task", "Share project", "Share wiki", "Share conversation"])
     }
 
     // MARK: Includes
@@ -102,6 +102,15 @@ final class SharePanelTests: XCTestCase {
         XCTAssertEqual(rows.map(\.isOn), [true, false])
         XCTAssertEqual(rows.map(\.isEditable), [false, true], "Messages is always included")
         XCTAssertEqual(rows[1].detail, "Commands, file reads and what they returned. Off shows only which tools ran.")
+    }
+
+    /// An assistant conversation (share-links §11): one layer, always on, and nothing to turn off.
+    func testAnAssistantConversationSharesItsMessagesAlone() {
+        let panel = panel(.ask, link(.ask), counts: ShareCounts(messages: 4))
+        XCTAssertEqual(panel.layers.map(\.name), ["Questions, answers and images"])
+        XCTAssertEqual(panel.layers.map(\.count), ["4 messages"])
+        XCTAssertEqual(panel.layers.map(\.isEditable), [false])
+        XCTAssertEqual(panel.accessDetail, SharePanelCopy.publicDetail(.session))
     }
 
     /// A wiki (share-links §10): its documents, always, and Footnotes — off until it is turned on, and

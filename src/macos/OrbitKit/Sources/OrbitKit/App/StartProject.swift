@@ -447,8 +447,6 @@ public enum StartProject {
     /// The control that opens the full-screen graph.
     public static let openGraph = "⤢"
     public static var openGraphLabel: String { en.openGraphLabel }
-    /// The key hint the primary button carries where the buttons are not stretched.
-    public static let enterHint = "⏎"
     public static var action: String { en.action }
     public static var chatPlaceholder: String { en.chatPlaceholder }
     public static var nobodyAsked: String { en.nobodyAsked }

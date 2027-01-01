@@ -13,7 +13,10 @@ import {
 import { App } from './App';
 import { api, getRefreshToken, getToken, type SharedSession } from './api';
 import { BootGate } from './components/BootGate';
+import { LocaleProvider } from './lib/locale';
 import { ThemeProvider } from './lib/theme';
+import { loadUiTranslator } from './lib/uiLanguage';
+import { SharedLoading } from './pages/SharedSessionPage';
 
 /**
  * A shared link (`/s/<token>`) opened in a browser that still holds a session the server no longer
@@ -204,5 +207,30 @@ describe('where a 401 that no refresh mends sends the browser', () => {
     expect(sentTo).toEqual(sends);
     expect(getToken()).toBeNull();
     expect(getRefreshToken()).toBeNull();
+  });
+});
+
+describe('SharedLoading for public share links and guest sessions', () => {
+  it('pairs the Orbit spinner with localized loading copy across locales', async () => {
+    localStorage.setItem('orbit-ui-language', 'zh-Hans');
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={client}>
+          <LocaleProvider>
+            <SharedLoading className="guest-view" />
+          </LocaleProvider>
+        </QueryClientProvider>,
+      );
+      await loadUiTranslator('zh-Hans');
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector('.share-page.guest-view .orbit-spinner')).not.toBeNull();
+    expect(container.querySelector('.share-state--loading')?.textContent).toBe('正在加载…');
   });
 });

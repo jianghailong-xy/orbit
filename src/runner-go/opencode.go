@@ -41,6 +41,9 @@ type openCodeTurnResult struct {
 	ContextTokens int
 	NumTurns      int
 	CostUSD       float64
+	// code is the code the failure was decided with (failure_code.go); handed is whether a process was given the prompt.
+	code   string
+	handed bool
 	// Produced is whether the turn put out a reply or a tool call, for a failed turn's admission (§5.2).
 	Produced bool
 	// RetryAt is when the error event said to try again (OpenCode 2's retryAfterMs, the provider's Retry-After); zero
@@ -245,7 +248,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 		}, job))
 		liveFiles, livePatches := liveDiff(job.WT)
 		liveBaseSha := job.WT.baseSha()
-		if err := completeTurn(TurnCompleteRequest{
+		request := TurnCompleteRequest{
 			TurnID:           turnID,
 			Status:           result.Status,
 			Result:           result.Result,
@@ -262,7 +265,11 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			WorktreeDirty:    worktreeIsDirty(job.WT),
 			BranchMerged:     branchMergedInto(job.WT),
 			WorktreeBranch:   currentBranch(job.WT),
-		}.withFailure(openCodeTurnFailureOf(result), turnAdmission(result.Produced, result.Usage, result.CostUSD))); err != nil {
+		}.withFailure(openCodeTurnFailureOf(result), turnAdmission(result.Produced, result.Usage, result.CostUSD)).withFailureCode(result.code)
+		if result.handed {
+			request = request.promptTaken()
+		}
+		if err := completeTurn(request); err != nil {
 			logln("turn-complete failed for", job.SessionID+":", err)
 		}
 		activeID = ""
@@ -816,7 +823,8 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 		if escaping, err = openCodeEscapingWorkspacePaths(execDir); err != nil {
 			message := "refusing unsafe OpenCode workspace: " + err.Error()
 			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", message, message
-			emit(evError, map[string]interface{}{"message": message})
+			result.code = failureCodeWorkDirUnusable
+			emit(evError, errorEvent(message, result.code))
 			return result
 		}
 		if len(escaping) > 0 {
@@ -862,14 +870,16 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 			if err != nil {
 				message := "create isolated OpenCode agent name: " + err.Error()
 				result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", message, message
-				emit(evError, map[string]interface{}{"message": message})
+				result.code = failureCodeEngineStateUnusable
+				emit(evError, errorEvent(message, result.code))
 				return result
 			}
 		}
 		_, baseEnv, err = buildConfig(agentName)
 		if err != nil {
 			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", err.Error(), err.Error()
-			emit(evError, map[string]interface{}{"message": err.Error()})
+			result.code = errorCode(err)
+			emit(evError, errorEvent(err.Error(), result.code))
 			return result
 		}
 		fingerprint := openCodeServerFingerprint(binPath, execDir, scratchDir, job, escaping, baseEnv)
@@ -957,13 +967,15 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 		if err != nil {
 			message := "create isolated OpenCode agent name: " + err.Error()
 			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", message, message
-			emit(evError, map[string]interface{}{"message": message})
+			result.code = failureCodeEngineStateUnusable
+			emit(evError, errorEvent(message, result.code))
 			return result
 		}
 		_, baseEnv, err = buildConfig(agentName)
 		if err != nil {
 			result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", err.Error(), err.Error()
-			emit(evError, map[string]interface{}{"message": err.Error()})
+			result.code = errorCode(err)
+			emit(evError, errorEvent(err.Error(), result.code))
 			return result
 		}
 	}
@@ -1033,6 +1045,7 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		}
 		return openCodeExecOutcome{result: failedOpenCodeSpawn("process", err, emit)}
 	}
+	result.handed = true
 	if spawned := subagentSpawnedHook(ctx); spawned != nil {
 		spawned(cmd)
 	}
@@ -1191,10 +1204,12 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 	showStderr()
 	if scanErr != nil && result.Status == stSucceeded {
 		result.Status, result.Subtype, result.Error = stFailed, "stream_error", scanErr.Error()
-		emit(evError, map[string]interface{}{"message": result.Error})
+		result.code = failureCodeEngineProtocol
+		emit(evError, errorEvent(result.Error, result.code))
 	} else if waitErr != nil && result.Status == stSucceeded {
 		result.Status, result.Subtype, result.Error = stFailed, "process_error", waitErr.Error()
-		emit(evError, map[string]interface{}{"message": result.Error})
+		result.code = failureCodeEngineExited
+		emit(evError, errorEvent(result.Error, result.code))
 	}
 	if result.Result == "" {
 		result.Result = result.Error
@@ -1238,8 +1253,8 @@ func applyOpenCodeCancellation(ctx context.Context, result *openCodeTurnResult) 
 
 func failedOpenCodeSpawn(stage string, err error, emit emitFn) openCodeTurnResult {
 	message := "failed to start OpenCode " + stage + ": " + err.Error()
-	emit(evError, map[string]interface{}{"message": message})
-	return openCodeTurnResult{Status: stFailed, Subtype: "spawn_failed", Error: message, Result: message}
+	emit(evError, errorEvent(message, failureCodeEngineStartFailed))
+	return openCodeTurnResult{Status: stFailed, Subtype: "spawn_failed", Error: message, Result: message, code: failureCodeEngineStartFailed}
 }
 
 // openCodeTurnStartEmit is emit for one delivery of a turn, the first step_start going with "provider": that makes it an
@@ -1571,7 +1586,7 @@ func openCodeConfigContent(job *ClaimedSession, scratchDir, agentName string, es
 	if strings.TrimSpace(job.Agent.SystemPrompt) != "" {
 		systemPath := filepath.Join(scratchDir, "opencode-system-prompt.txt")
 		if err := os.WriteFile(systemPath, []byte(job.Agent.SystemPrompt), 0o600); err != nil {
-			return "", fmt.Errorf("write OpenCode system prompt: %w", err)
+			return "", withErrorCode(failureCodeEngineStateUnusable, fmt.Errorf("write OpenCode system prompt: %w", err))
 		}
 		orbitAgent["prompt"] = "{file:" + systemPath + "}"
 	} else {
@@ -1584,7 +1599,7 @@ func openCodeConfigContent(job *ClaimedSession, scratchDir, agentName string, es
 	if appendPrompt != "" {
 		instructionsPath := filepath.Join(scratchDir, "opencode-instructions.txt")
 		if err := os.WriteFile(instructionsPath, []byte(appendPrompt), 0o600); err != nil {
-			return "", fmt.Errorf("write OpenCode instructions: %w", err)
+			return "", withErrorCode(failureCodeEngineStateUnusable, fmt.Errorf("write OpenCode instructions: %w", err))
 		}
 		config["instructions"] = appendConfigString(config["instructions"], instructionsPath)
 	}

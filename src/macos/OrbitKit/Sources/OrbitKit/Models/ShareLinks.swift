@@ -1,12 +1,12 @@
 import Foundation
 
 // Public links (docs/share-links-design.md §4–§5, §10): a `share_link` row of its own, rooted at
-// exactly one session, task, project or wiki space, with the layers it includes, an expiry, and how
+// exactly one session, task, project, wiki space or assistant conversation, with the layers it includes, an expiry, and how
 // often it was opened. The public address is `<baseURL>/s/<token>`. Mirrors `src/web/src/api.ts`
 // (`ShareLink` and its neighbours) and the owner view `share-links.service.ts` answers.
 
 /// What a link is rooted at. Each kind's owner endpoints hang off the root's own path:
-/// `GET | PUT | DELETE /{sessions|tasks|projects|wiki/spaces}/:id/share`.
+/// `GET | PUT | DELETE /{sessions|tasks|projects|wiki/spaces|help/ask}/:id/share`.
 ///
 /// A closed set: Settings → Shared links asks the server for these kinds by name
 /// (`APIClient.shareLinks`), and a server lists no other, so a kind added later never reaches a
@@ -16,6 +16,8 @@ public enum ShareRootKind: String, Codable, Sendable, CaseIterable {
     case task = "TASK"
     case project = "PROJECT"
     case wiki = "WIKI"
+    /// A conversation with the Orbit Assistant.
+    case ask = "ASK"
 
     /// The path segment the root's `…/:id/share` endpoints live under.
     public var pathSegment: String {
@@ -24,6 +26,7 @@ public enum ShareRootKind: String, Codable, Sendable, CaseIterable {
         case .task: return "tasks"
         case .project: return "projects"
         case .wiki: return "wiki/spaces"
+        case .ask: return "help/ask"
         }
     }
 
@@ -33,17 +36,19 @@ public enum ShareRootKind: String, Codable, Sendable, CaseIterable {
         case .task:    return .task
         case .project: return .project
         case .wiki:    return .wiki
+        case .ask:     return .ask
         }
     }
 }
 
 /// Every kind of link Settings → Shared links lists (`GET /share-links?kind=…`), including public
-/// sandbox previews (`PREVIEW`) alongside the four `ShareRootKind`s that have a Share panel.
+/// sandbox previews (`PREVIEW`) alongside the five `ShareRootKind`s that have a Share panel.
 public enum ShareLinkKind: String, Codable, Sendable, CaseIterable {
     case session = "SESSION"
     case task = "TASK"
     case project = "PROJECT"
     case wiki = "WIKI"
+    case ask = "ASK"
     case preview = "PREVIEW"
 
     public var rootKind: ShareRootKind? {
@@ -52,13 +57,15 @@ public enum ShareLinkKind: String, Codable, Sendable, CaseIterable {
         case .task:    return .task
         case .project: return .project
         case .wiki:    return .wiki
+        case .ask:     return .ask
         case .preview: return nil
         }
     }
 }
 
 /// A layer a link can turn on or off. Which of them a link has depends on its root. The root's own
-/// content — a session's Messages, a task's or a project's Overview, a wiki's Documents — is not one
+/// content — a session's Messages, a task's or a project's Overview, a wiki's Documents, a
+/// conversation's questions and answers — is not one
 /// of them: every link includes it.
 public enum ShareLayer: String, Codable, Sendable, CaseIterable {
     case taskPages, commentsAndFiles, conversations, toolOutput, footnotes
@@ -186,7 +193,7 @@ public struct ShareLink: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// How much each of a root's layers holds, so the panel can say what a link exposes before anyone
-/// opens it: a session's messages and tool calls; a task's comments, input files and transcripts; a
+/// opens it: a session's messages and tool calls; an assistant conversation's messages; a task's comments, input files and transcripts; a
 /// project's tasks, their comments and files, their runs, and the transcripts (the runs plus the
 /// coordinator's conversation when it has one); a wiki's written documents and the footnotes their
 /// pages carry. A count the root does not have is absent.

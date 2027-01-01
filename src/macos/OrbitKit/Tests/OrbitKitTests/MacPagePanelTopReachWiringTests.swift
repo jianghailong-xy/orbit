@@ -192,8 +192,8 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
                       "the chat head and its fade are mounted inside the conversation panel")
 
         let heads: [(page: String, file: String, from: String, to: String, required: [String])] = [
-            ("Tasks", "MacTasksTable.swift", "private var header: some View {", "/// The web's small `Segmented`",
-             ["scopeMenu", ".frame(height: MacChromeLayout.panelHeaderHeight)", ".padding(.top, 25 + 5)"]),
+            ("Tasks", "MacTasksTable.swift", "private var header: some View {", "private var progress: some View {",
+             ["OrbitL10n.Common.navTasks", ".frame(height: MacChromeLayout.panelHeaderHeight)", ".padding(.top, 25 + 5)"]),
             ("Projects", "MacProjectsPage.swift", "private var toolbar: some View {", "@ViewBuilder private var filter",
              ["Text(AppSection.projects.title(l10n: l10n))", "MacSearchField", ".padding(.top, 25 + 5)"]),
             ("Project detail", "ProjectsView.swift", "private func macHeader(", "private func macPresses(",

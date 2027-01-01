@@ -45,6 +45,8 @@ final class AssistantStore {
     private(set) var articles: [HelpArticleMeta] = []
     /// The composer should take the cursor: set by opening the panel or starting a conversation, cleared once it has.
     var wantsFocus = false
+    /// The conversation's Share panel is up.
+    var sharing = false
     /// The report an unread row was pressed for, until its card has been scrolled to.
     var wantedReport: String?
 
@@ -281,6 +283,12 @@ extension AppModel {
 
     func closeMacAssistant() {
         if let panel = assistant?.panel, panel.isOpen { panel.close() }
+    }
+
+    /// Esc: the past conversations' card first, then the panel.
+    func escapeMacAssistant() {
+        guard let panel = assistant?.panel, panel.showsHistory else { return closeMacAssistant() }
+        Task { await panel.showHistory(false) }
     }
     #else
     // MARK: the phone's and the iPad's sheet

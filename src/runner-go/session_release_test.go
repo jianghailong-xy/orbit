@@ -35,6 +35,8 @@ type releaseControlPlane struct {
 	// answerLost: the answer to a held failed turn never reaches the runner. The handler keeps it until the runner
 	// has given the request up, and then has nobody to write it to.
 	answerLost bool
+	// refuseFailedTurn: a failed turn's report is answered 400 and never recorded.
+	refuseFailedTurn bool
 }
 
 func newReleaseControlPlane(holds bool) *releaseControlPlane {
@@ -49,8 +51,13 @@ func (c *releaseControlPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		_ = json.Unmarshal(body, &req)
 		c.mu.Lock()
 		hold := c.holds && req.ReleaseProtocol == sessionReleaseV1 && turnCompletionEndsSession(req)
+		refuse := c.refuseFailedTurn && turnCompletionEndsSession(req)
 		onHold, answerLost := c.onHold, c.answerLost
 		c.mu.Unlock()
+		if refuse {
+			http.Error(w, `{"message":"bad request"}`, http.StatusBadRequest)
+			return
+		}
 		if hold {
 			c.runnerStopControlPlane.mu.Lock()
 			c.runnerStopControlPlane.completions = append(c.runnerStopControlPlane.completions, req)
@@ -128,6 +135,13 @@ func superviseForRelease(t *testing.T, id string, active, offered bool, api *rel
 		fake := newFakeClaude(t, steps...)
 		t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
+	return superviseJobForRelease(t, job, active, offered, api)
+}
+
+// superviseJobForRelease supervises job, which has its checkout.
+func superviseJobForRelease(t *testing.T, job *ClaimedSession, active, offered bool, api *releaseControlPlane) *releaseSession {
+	t.Helper()
+	wt := job.WT
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
 	transport := NewTransport(server.URL, "runner-token")

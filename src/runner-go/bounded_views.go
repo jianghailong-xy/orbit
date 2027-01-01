@@ -39,7 +39,7 @@ func clipText(s string, limit int) string {
 // what it says. task_get answers the rest.
 func taskSummaryRow(row map[string]interface{}) map[string]interface{} {
 	out := map[string]interface{}{}
-	for _, key := range []string{"id", "title", "status", "projectId", "parentTaskId", "assigneeId", "listId", "labels", "priority", "updatedAt"} {
+	for _, key := range []string{"id", "title", "status", "projectId", "parentTaskId", "assigneeId", "labels", "priority", "updatedAt"} {
 		v, ok := row[key]
 		if !ok || v == nil {
 			continue

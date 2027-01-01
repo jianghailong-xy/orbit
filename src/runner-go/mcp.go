@@ -17,7 +17,7 @@ import (
 )
 
 // orbit mcp — a minimal Model Context Protocol server (JSON-RPC 2.0 over stdio,
-// pure stdlib) that lets an in-session coding agent manage Orbit Tasks/TaskLists.
+// pure stdlib) that lets an in-session coding agent manage Orbit Tasks.
 // The runner injects it into each runtime's MCP config; the engine speaks to
 // it over stdin/stdout, so NOTHING may be printed to stdout except JSON-RPC frames —
 // all diagnostics go to stderr.
@@ -651,7 +651,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 				limit = defaultTaskSummaryLimit
 			}
 			text, err := boundedTaskSummary(func(n int) (json.RawMessage, string, error) {
-				return s.t.listTaskPage(getString(args, "status"), getString(args, "listId"), getString(args, "projectId"), getStringSlice(args, "labels"), n, cursor, minPriority)
+				return s.t.listTaskPage(getString(args, "status"), getString(args, "projectId"), getStringSlice(args, "labels"), n, cursor, minPriority)
 			}, limit)
 			if err != nil {
 				return toolResult("list tasks failed: "+err.Error(), true)
@@ -659,7 +659,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult(text, false)
 		}
 		if cursor != "" {
-			items, next, err := s.t.listTaskPage(getString(args, "status"), getString(args, "listId"), getString(args, "projectId"), getStringSlice(args, "labels"), limit, cursor, minPriority)
+			items, next, err := s.t.listTaskPage(getString(args, "status"), getString(args, "projectId"), getStringSlice(args, "labels"), limit, cursor, minPriority)
 			if err != nil {
 				return toolResult("list tasks failed: "+err.Error(), true)
 			}
@@ -669,18 +669,18 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			}
 			return toolResult(more+"\n"+prettyJSON(items), false)
 		}
-		raw, err := s.t.listTasks(getString(args, "status"), getString(args, "listId"), getString(args, "projectId"), getStringSlice(args, "labels"), limit, minPriority)
+		raw, err := s.t.listTasks(getString(args, "status"), getString(args, "projectId"), getStringSlice(args, "labels"), limit, minPriority)
 		if err != nil {
 			return toolResult("list tasks failed: "+err.Error(), true)
 		}
 		body := prettyJSON(raw)
 		if countJSONArray(raw) >= limit {
-			body = fmt.Sprintf("Showing the newest %d tasks; narrow with status/listId/projectId/labels/minPriority or raise limit.\n%s", limit, body)
+			body = fmt.Sprintf("Showing the newest %d tasks; narrow with status/projectId/labels/minPriority or raise limit.\n%s", limit, body)
 		}
 		return toolResult(body, false)
 
 	case "task_labels":
-		raw, err := s.t.labelSummary(getString(args, "listId"))
+		raw, err := s.t.labelSummary()
 		if err != nil {
 			return toolResult("label summary failed: "+err.Error(), true)
 		}
@@ -1406,7 +1406,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult("title is required", true)
 		}
 		body := map[string]interface{}{"title": title}
-		copyIfPresent(body, args, "description", "attachmentIds", "listId", "projectId", "fixesOpenItemId", "parentTaskId", "verifiesTaskId", "verification", "acceptanceCriteria", "criterionKey", "codeless", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "assigneeId", "dueDate", "runAt", "startWhen", "engine", "provider", "model", "modelHint", "modelHintReason", "dependsOnTaskIds", "autoRunWhenReady", "completionPolicy", "labels", "supersedesTaskId", "handoff", "idempotencyKey")
+		copyIfPresent(body, args, "description", "attachmentIds", "projectId", "fixesOpenItemId", "parentTaskId", "verifiesTaskId", "verification", "acceptanceCriteria", "criterionKey", "codeless", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "assigneeId", "dueDate", "runAt", "startWhen", "engine", "provider", "model", "modelHint", "modelHintReason", "dependsOnTaskIds", "autoRunWhenReady", "completionPolicy", "labels", "supersedesTaskId", "handoff", "idempotencyKey")
 		// Before the card, so the card's forecast says what the yes will do (task_start_now.go).
 		startNow := getBool(args, "startNow")
 		if startNow {
@@ -1493,7 +1493,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 				return toolResult(fmt.Sprintf("tasks[%d]: title is required", i), true)
 			}
 			body := map[string]interface{}{"title": title}
-			copyIfPresent(body, item, "description", "attachmentIds", "listId", "projectId", "fixesOpenItemId", "parentTaskId", "verifiesTaskId", "acceptanceCriteria", "criterionKey", "codeless", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "assigneeId", "dueDate", "runAt", "startWhen", "engine", "provider", "model", "modelHint", "modelHintReason", "dependsOnTaskIds", "autoRunWhenReady", "completionPolicy", "labels", "supersedesTaskId", "ref", "dependsOnRefs", "parentRef", "verifiesRef", "handoff")
+			copyIfPresent(body, item, "description", "attachmentIds", "projectId", "fixesOpenItemId", "parentTaskId", "verifiesTaskId", "acceptanceCriteria", "criterionKey", "codeless", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "assigneeId", "dueDate", "runAt", "startWhen", "engine", "provider", "model", "modelHint", "modelHintReason", "dependsOnTaskIds", "autoRunWhenReady", "completionPolicy", "labels", "supersedesTaskId", "ref", "dependsOnRefs", "parentRef", "verifiesRef", "handoff")
 			// An item's startNow is its schedule alone: runAt = now, which the batch card already
 			// counts as starting within the minute. No item is started one by one — the server's
 			// once-a-minute scan starts them, so a batch stays one decision about how many runs begin.
@@ -1553,7 +1553,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 
 	case "task_batch_pin":
 		body := map[string]interface{}{}
-		copyIfPresent(body, args, "taskIds", "projectId", "listId", "labels", "engine", "provider", "model")
+		copyIfPresent(body, args, "taskIds", "projectId", "labels", "engine", "provider", "model")
 		raw, err := s.t.pinTasksBatch(s.agentID, s.sessionID, body)
 		if err != nil {
 			// Verbatim. The two refusals this door has of its own are the codes the server sends
@@ -1573,7 +1573,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		// gives it all three outcomes for free: absent stays absent (the task keeps what it says),
 		// a string is forwarded as given, and an explicit null survives as null rather than being
 		// mistaken for "not supplied" — that last one is the whole clear path.
-		copyIfPresent(body, args, "title", "description", "status", "listId", "projectId", "fixesOpenItemId", "assigneeId", "parentTaskId", "verifiesTaskId", "dueDate", "runAt", "engine", "provider", "model", "modelHint", "modelHintReason", "acceptanceCriteria", "criterionKey", "codeless", "codelessReason", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "dependsOnTaskIds", "autoRunWhenReady", "priority", "completionPolicy", "verdict", "labels", "supersededByTaskId", "terminalReason", "handoff")
+		copyIfPresent(body, args, "title", "description", "status", "projectId", "fixesOpenItemId", "assigneeId", "parentTaskId", "verifiesTaskId", "dueDate", "runAt", "engine", "provider", "model", "modelHint", "modelHintReason", "acceptanceCriteria", "criterionKey", "codeless", "codelessReason", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "dependsOnTaskIds", "autoRunWhenReady", "priority", "completionPolicy", "verdict", "labels", "supersededByTaskId", "terminalReason", "handoff")
 		if len(body) == 0 {
 			return toolResult("no fields to update", true)
 		}
@@ -1677,70 +1677,6 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult(err.Error(), true)
 		}
 		return toolResult(text, false)
-
-	case "tasklist_list":
-		raw, err := s.t.listTaskLists()
-		if err != nil {
-			return toolResult("list task-lists failed: "+err.Error(), true)
-		}
-		return toolResult(prettyJSON(raw), false)
-
-	case "tasklist_create":
-		title := getString(args, "title")
-		if title == "" {
-			return toolResult("title is required", true)
-		}
-		s.rec.sentBody(map[string]interface{}{"title": title})
-		raw, err := s.t.createTaskList(title)
-		if err != nil {
-			return toolResult("create task-list failed: "+err.Error(), true)
-		}
-		return toolResult(prettyJSON(raw), false)
-
-	case "tasklist_get":
-		id := getString(args, "listId")
-		if id == "" {
-			return toolResult("listId is required", true)
-		}
-		raw, err := s.t.getTaskList(id)
-		if err != nil {
-			return toolResult("get task-list failed: "+err.Error(), true)
-		}
-		return toolResult(prettyJSON(raw), false)
-
-	case "tasklist_update":
-		id := getString(args, "listId")
-		if id == "" {
-			return toolResult("listId is required", true)
-		}
-		body := map[string]interface{}{}
-		// Only the keys the caller actually sent: a partial edit must not blank the rest of the
-		// policy, and the server distinguishes absent from null.
-		copyIfPresent(body, args, "title", "instructions", "note", "foremanWorkspaceId")
-		copyIfPresent(body, args, "paused", "maxConcurrent", "foremanStallMinutes", "verifyOnDone")
-		if len(body) == 0 {
-			return toolResult("nothing to update", true)
-		}
-		s.rec.sentBody(body)
-		raw, err := s.t.updateTaskList(id, s.agentID, s.sessionID, body)
-		if err != nil {
-			return toolResult("update task-list failed: "+err.Error(), true)
-		}
-		return toolResult(prettyJSON(raw), false)
-
-	case "tasklist_propose_dag":
-		return s.proposeDag(args)
-
-	case "tasklist_delete":
-		id := getString(args, "listId")
-		if id == "" {
-			return toolResult("listId is required", true)
-		}
-		raw, err := s.t.deleteTaskList(id)
-		if err != nil {
-			return toolResult("delete task-list failed: "+err.Error(), true)
-		}
-		return toolResult(prettyJSON(raw), false)
 
 	case "provider_list":
 		raw, err := s.t.listProviders(strings.TrimSpace(getString(args, "workspace")))
@@ -2373,9 +2309,10 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 	}
 }
 
-// batchApprovalToolName is the batch-create card's key, alongside dagApprovalToolName. Building
-// a DAG and restructuring one are the same decision seen from two ends, so they are gated the
-// same way and rendered by two cards that read alike.
+// batchApprovalToolName is the batch-create card's key: what the approval is filed under, and what
+// the web keys its typed card off. Not an `mcp__orbit__` name: this is not the engine's permission
+// prompt for a tool call, it is Orbit asking about a change of its own, and a card that rendered it
+// as "allow this tool?" would put the decision in the wrong frame.
 const batchApprovalToolName = "orbit_task_batch"
 
 // taskCreateApprovalToolName and projectCreateApprovalToolName key the cards for the two single
@@ -2423,7 +2360,7 @@ const projectIntegrationApprovalToolName = "orbit_project_update_integration"
 // ownerWaitTools are the calls that put a card in front of the owner and block until it is answered.
 var ownerWaitTools = map[string]bool{
 	"task_create": true, "task_create_batch": true, "project_create": true, "project_blocker_resolve": true,
-	"tasklist_propose_dag": true, "provider_create": true, "provider_update": true, "provider_delete": true,
+	"provider_create": true, "provider_update": true, "provider_delete": true,
 	"integration_skip_merge_check": true, "runner_delete": true, "agent_delete": true,
 	"browser_clear_logins": true,
 	"agent_machine_attach": true, "agent_machine_update": true, "agent_machine_detach": true,
@@ -3227,44 +3164,6 @@ func openBlockerFacts(t *Transport, projectID, blockerID string) (*blockerCardFa
 		"blockers.open, spelled as the project read spells it", blockerID, projectID)
 }
 
-// dagApprovalToolName is what the approval is filed under, and what the web keys its typed card
-// off. Not an `mcp__orbit__` name: this is not the engine's permission prompt for a tool call, it
-// is Orbit asking about a change of its own, and a card that rendered it as "allow this tool?"
-// would put the decision in the wrong frame.
-const dagApprovalToolName = "orbit_dag_change"
-
-// proposeDag runs a DAG restructure past a human before writing any of it.
-//
-// The approval is raised explicitly rather than left to the engine's own permission gating,
-// because that gating is a function of the session's permission mode: on a session running
-// permissively the write would land silently, and "silently" is the one thing a batch that can
-// release forty tasks into the dispatcher must never be. One card for the whole batch, carrying
-// the server-computed impact — the human is approving what results, not fourteen edge writes.
-//
-// The preview, the card and the apply are `dagChangeWithApproval`'s, the same path
-// `orbit task-list propose-dag --apply` takes (dag_approval.go).
-func (s *mcpServer) proposeDag(args map[string]interface{}) map[string]interface{} {
-	if s.sessionID == "" {
-		return toolResult("no session context (ORBIT_SESSION_ID unset)", true)
-	}
-	listID := getString(args, "listId")
-	if listID == "" {
-		return toolResult("listId is required", true)
-	}
-	ops, ok := args["ops"].([]interface{})
-	if !ok || len(ops) == 0 {
-		return toolResult("ops is required and must be a non-empty array", true)
-	}
-	applied, declined, err := dagChangeWithApproval(s.t, s.sessionID, listID, ops, getString(args, "note"))
-	if err != nil {
-		return toolResult(err.Error(), true)
-	}
-	if declined != nil {
-		return toolResult(declinedCardRefusal(dagApprovalToolName, "this DAG change", declined), false)
-	}
-	return toolResult(prettyJSON(applied), false)
-}
-
 // permissionPrompt is claude's --permission-prompt-tool: it registers the gated tool
 // call as a pending approval, blocks until a human allows/denies it (re-polling across
 // the server's long-poll windows), and returns the decision in the shape claude wants:
@@ -3901,7 +3800,7 @@ func getStringSlice(args map[string]interface{}, key string) []string {
 }
 
 // copyIfPresent passes through keys the caller supplied (including explicit null,
-// so e.g. listId:null reaches the server as a clear).
+// so e.g. assigneeId:null reaches the server as a clear).
 func copyIfPresent(dst, src map[string]interface{}, keys ...string) {
 	for _, k := range keys {
 		if v, ok := src[k]; ok {

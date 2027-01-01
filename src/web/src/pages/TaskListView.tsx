@@ -22,7 +22,7 @@ import {
 import { t as englishT, type createTranslator } from '@orbit/shared';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, openTaskListConsole } from '../api';
+import { api } from '../api';
 import { encodeId, routeId } from '../lib/idCodec';
 import { TaskDetailPanel } from '../components/TaskDetailPanel';
 import { WaitingOnYouTaskBadge } from '../components/OwnerRequestCard';
@@ -55,7 +55,6 @@ import { ConfirmationWaits } from '../components/accounts/WorkInCharge';
 import { InCharge, MineTeam, WorkLine, WorkMark } from '../components/accounts/WorkVisibility';
 import { activeTasksQuery, labelSummaryQuery, sessionQuery, taskCountsQuery } from '../lib/queries';
 import { listPollMs, streamDown } from '../lib/listBudget';
-import type { LabelSummaryRow } from '../lib/taskPages';
 import { taskPagePath, type TaskCounts, type TaskPage } from '../lib/taskPages';
 import {
   anchorAt,
@@ -82,7 +81,6 @@ import { Checkbox } from '../components/ui/Checkbox';
 import { Combobox } from '../components/ui/Combobox';
 import { Dialog } from '../components/ui/Dialog';
 import { Input } from '../components/ui/Input';
-import { Menu, type MenuItem } from '../components/ui/Menu';
 import { MultiSelect } from '../components/ui/MultiSelect';
 import { NumberInput } from '../components/ui/NumberInput';
 import { Popconfirm } from '../components/ui/Popconfirm';
@@ -258,193 +256,9 @@ export function batchRunMutationOptions(
   };
 }
 
-// The task-list view: the task table (all tasks, or a single user list) plus its detail
-// panel and batch-action modals. The task-list routes ("/tasks", "/lists/:key")
+// The task-list view: the task table plus its detail
+// panel and batch-action modals. The task routes ("/tasks", "/tasks/:id")
 // render it, so all of its state is scoped to this component.
-
-/**
- * Per-label progress: one row per batch, newest work included, all of it from a single
- * aggregate request.
- *
- * A table rather than a chart because 110 labels is far past the ~7 classes any colour scheme can
- * keep apart — past that the honest form is rows you can read and sort. Each row's meter is the
- * same one the page header already draws, so a batch and the whole scope are read the same way.
- */
-function BatchesTable({
-  rows,
-  truncated,
-  labelTotal,
-  loading,
-  onPick,
-}: {
-  rows: LabelSummaryRow[];
-  truncated: boolean;
-  labelTotal: number;
-  loading: boolean;
-  onPick: (label: string) => void;
-}) {
-  const { t } = useLocale();
-  // Label order, not size order: these read as a progress table, and one whose rows reorder as
-  // the work moves is one nobody can follow across two refreshes. For `CC-MAIN-yyyy-ww` it is
-  // also chronological for free.
-  const [sort, setSort] = useState<'label' | 'done' | 'remaining'>('label');
-  const sorted = useMemo(() => {
-    const copy = [...rows];
-    if (sort === 'done') copy.sort((a, b) => b.done / b.total - a.done / a.total || a.label.localeCompare(b.label));
-    else if (sort === 'remaining') copy.sort((a, b) => (b.total - b.done) - (a.total - a.done) || a.label.localeCompare(b.label));
-    else copy.sort((a, b) => a.label.localeCompare(b.label));
-    return copy;
-  }, [rows, sort]);
-
-  if (loading) {
-    return (
-      <div style={{ padding: 48, textAlign: 'center' }}>
-        <Spinner aria-busy="true" />
-      </div>
-    );
-  }
-  if (rows.length === 0) {
-    return (
-      <div style={{ padding: '24px 16px', color: 'var(--text-3)', fontSize: 13 }}>
-        {t('projects.listNoLabels')}
-      </div>
-    );
-  }
-
-  const head = (key: typeof sort, text: string, className: string) => (
-    <div
-      className={`col-head ${className}${sort === key ? ' sorted' : ''}`}
-      onClick={() => setSort(key)}
-      role="button"
-    >
-      {text}
-      {sort === key && <span className="batch-sort-caret">↓</span>}
-    </div>
-  );
-
-  return (
-    <div className="orbit-batchlist">
-      <div className="col-head-row">
-        {head('label', t('projects.listLabelColumn'), 'batch-name')}
-        <div className="col-head batch-meter">{t('projects.listProgress')}</div>
-        {head('done', t('common.statusDone'), 'batch-num')}
-        <div className="col-head batch-num">{t('settings.deepseekTotal')}</div>
-        {head('remaining', t('projects.taskCommitsLeft'), 'batch-num')}
-      </div>
-      {sorted.map((row) => {
-        const donePct = (row.done / row.total) * 100;
-        const runPct = (row.inProgress / row.total) * 100;
-        return (
-          <Tooltip key={row.label} content={t('projects.listLabelHint', { count: row.total.toLocaleString(), label: row.label })} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-            <div
-              className="batch-row clickable"
-              onClick={() => onPick(row.label)}
-            >
-              <div className="batch-name">{row.label}</div>
-              <div className="batch-meter">
-                <div className="task-progress-track">
-                  {/* A zero-width segment renders nothing at all — no sliver, and no gap either. */}
-                  {donePct > 0 && (
-                    <span className="task-progress-seg done" style={{ width: `${donePct}%` }} />
-                  )}
-                  {runPct > 0 && (
-                    <span
-                      className="task-progress-seg ongoing"
-                      style={{ width: `${runPct}%`, marginLeft: donePct > 0 ? 2 : 0 }}
-                    />
-                  )}
-                </div>
-              </div>
-              <div className="batch-num strong">{row.done.toLocaleString()}</div>
-              <div className="batch-num">{row.total.toLocaleString()}</div>
-              <div className="batch-num muted">{(row.total - row.done).toLocaleString()}</div>
-            </div>
-          </Tooltip>
-        );
-      })}
-      {truncated && (
-        <div className="batch-truncated">
-          {t('projects.listLabelsTruncated', { shown: rows.length.toLocaleString(), total: labelTotal.toLocaleString() })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** One row of `GET /task-lists`, as the Tasks page's title reads it. */
-export interface TaskListRow {
-  id: string;
-  title: string;
-  _count?: { tasks: number };
-  /** Tasks of the list executing right now; above zero the list's dot breathes blue. */
-  runningTasks?: number;
-  /** Every task DONE; the dot turns green once nothing is running either. */
-  completed?: boolean;
-  /** How many of its tasks are filed under no project. A list with tasks and none of them outside a
-   *  project is that project's list: it is reached from the project's page, not offered here. */
-  tasksOutsideProjects?: number;
-}
-
-/** A list whose every task belongs to a project — reached from that project's page, not from Tasks. */
-export function isProjectOnlyList(list: { _count?: { tasks: number }; tasksOutsideProjects?: number }): boolean {
-  // An older server that does not report the split lists everything, as it always did.
-  if (list.tasksOutsideProjects === undefined) return false;
-  return (list._count?.tasks ?? 0) > 0 && list.tasksOutsideProjects === 0;
-}
-
-/**
- * What the Tasks page's title offers: all tasks, the tasks in no list, then the lists — the groups
- * the sidebar held before its foot became the open projects, with the same dots and counts, the way
- * the iPhone's Tasks page offers them under `List:`. Each key is the address it opens, the one on
- * screen is marked selected, and picking one hands its address to `onPick`.
- *
- * `unlisted` is undefined until counted; No list is offered meanwhile, and left out only once the
- * count says there is nothing in it (unless it is the page on screen).
- */
-export function taskScopeMenuItems(
-  lists: readonly TaskListRow[],
-  unlisted: number | undefined,
-  current: string,
-  onPick?: (path: string) => void,
-  t: TranslateFn = englishT,
-): MenuItem[] {
-  const row = (title: string, count?: number, dot?: string) => (
-    <span className="tasks-scope-row">
-      {dot !== undefined && <span className={`tp-list-dot ${dot}`} />}
-      <span className="tasks-scope-title">{title}</span>
-      {count !== undefined && <span className="tasks-scope-count">{count}</span>}
-    </span>
-  );
-  const scope = (key: string, title: string, count?: number, dot?: string): MenuItem => ({
-    key,
-    label: row(title, count, dot),
-    textValue: title,
-    selected: key === current,
-    onSelect: onPick && (() => onPick(key)),
-  });
-  const listItem = (list: TaskListRow) => {
-    const running = (list.runningTasks ?? 0) > 0;
-    return scope(`/lists/${encodeId(list.id)}`, list.title, list._count?.tasks, running ? 'running' : list.completed ? 'done' : '');
-  };
-  // The tasks outside projects, like the page itself: a project's list is on the project's page.
-  const own = lists.filter((list) => !isProjectOnlyList(list));
-  // A list lands in Completed only once every task is DONE and nothing is still running.
-  const finished = (list: TaskListRow) => !!list.completed && (list.runningTasks ?? 0) === 0;
-  const active = own.filter((list) => !finished(list));
-  const done = own.filter(finished);
-  const showUnlisted = unlisted === undefined || unlisted > 0 || current === '/lists/none';
-  return [
-    scope('/tasks', t('projects.listAllTasks')),
-    ...(showUnlisted ? [scope('/lists/none', t('projects.taskNoList'), unlisted)] : []),
-    ...(active.length || done.length ? [{ type: 'separator' as const, key: 'rule' }] : []),
-    ...(active.length
-      ? [{ type: 'group' as const, key: 'lists', label: t('projects.listGroupLists', { count: String(active.length) }), children: active.map(listItem) }]
-      : []),
-    ...(done.length
-      ? [{ type: 'group' as const, key: 'completed', label: t('projects.listGroupCompleted', { count: String(done.length) }), children: done.map(listItem) }]
-      : []),
-  ];
-}
 
 export function TaskListView() {
   const { t, segments, resolved } = useLocale();
@@ -488,11 +302,6 @@ export function TaskListView() {
     // used. Any non-default tab stays spelled out in the URL and travels with it.
     setParam('filter', v, DEFAULT_TASK_FILTER);
   };
-  // Which of the page's two views is showing. Tasks is the rows; Batches is the same scope
-  // grouped by label. In the URL like every other bit of view state, so a batch table is
-  // shareable and survives a refresh.
-  const view = searchParams.get('view') === 'batches' ? 'batches' : 'tasks';
-  const setView = (v: string) => setParam('view', v, 'tasks');
   // Labels are a scope, not a text match: they narrow the rows, the header bar and the tab
   // badges alike, because the server applies them before it counts. Comma-joined in the URL for
   // readability; sent as repeated params so a label containing a comma still round-trips.
@@ -521,29 +330,14 @@ export function TaskListView() {
     else setSort(DEFAULT_TASK_SORT_FIELD, DEFAULT_TASK_SORT_DIRECTION);
   };
 
-  // /lists/<base62> renders a single user list instead of all tasks. routeId normalizes the
-  // param to the public id the rest of the app holds; the server takes either spelling.
-  // "/lists/none" is the virtual "未分组" view — tasks with no list. It isn't a real
-  // list id, so skip decoding and scope the query with the server's own `none` sentinel.
-  //
-  // A task's own address carries the list it was opened from in `?list=<key>`, and that param
-  // scopes the page exactly as the path does: the panel is what opened, so the list it opened
-  // over is still the background behind it rather than a jump to every task.
-  const listMatch = useMatch('/lists/:key');
-  const listKey = listMatch?.params.key ?? searchParams.get('list');
-  const isUnlisted = listKey === 'none';
-  const listId = listKey && !isUnlisted ? routeId(listKey) : null;
-  const isListView = !!listId;
-  const scopeListId = isUnlisted ? 'none' : (listId ?? undefined);
   // `?createdIn=<session>`: only the tasks one conversation created — where "View all in Tasks ›"
-  // under a session's "Tasks created here" row lands. A scope like the list's, so the server narrows
+  // under a session's "Tasks created here" row lands. A scope, so the server narrows
   // the rows and the tallies alike; the chip in the toolbar names it and takes it off.
   const createdIn = routeId(searchParams.get('createdIn')) ?? undefined;
-  // The browsing views — every task, and the tasks in no list — are the owner's own work: the tasks
-  // filed under no project. A project's tasks are on that project's page, where the project decides
-  // whether they run. A list the reader opened, or one conversation's tasks, is a scope somebody
-  // picked, so it shows its members whoever filed them.
-  const scopeProjectId = isListView || createdIn ? undefined : 'none';
+  // Browsing shows the tasks filed under no project: a project's tasks are on that project's page,
+  // where the project decides whether they run. One conversation's tasks are a scope somebody picked,
+  // so it shows them wherever they are filed.
+  const scopeProjectId = createdIn ? undefined : 'none';
   const createdInSession = useQuery(sessionQuery(createdIn));
   const createdInTitle = createdInSession.data?.title?.trim() || t('projects.listThisSession');
   // In a team: the reader's own tasks, or what its members shared.
@@ -551,12 +345,9 @@ export function TaskListView() {
   const mayWork = useMayWork();
   const [whose, setWhose] = useListScope('tasks');
 
-  // Every view — all tasks, one user list, the unlisted bucket — pages through the same cursor
-  // endpoint, which executes the status/title/list filters server-side, so even an owner with
-  // tens of thousands of tasks downloads at most 200 rows per request. A single list used to be
-  // fetched whole instead (GET /task-lists/:id embeds its tasks), which meant opening a 19k-task
-  // list blocked the first paint on ~13MB of rows and then rendered every one of them. Poll only
-  // the pages the user has actually loaded.
+  // Pages through a cursor endpoint that filters server-side, so even an owner with tens of
+  // thousands of tasks downloads at most 200 rows per request. Poll only the pages the user has
+  // actually loaded.
   const tasks = useInfiniteQuery({
     // `labels` only enters the key when there are any: react-query hashes the key with
     // JSON.stringify, which drops undefined-valued properties, so the unfiltered view keeps the
@@ -568,7 +359,6 @@ export function TaskListView() {
       {
         filter,
         query,
-        listId: scopeListId ?? null,
         ...(scopeProjectId ? { projectId: scopeProjectId } : {}),
         labels: labels.length ? labels : undefined,
         creatorSessionId: createdIn,
@@ -586,7 +376,6 @@ export function TaskListView() {
           cursor: pageParam,
           limit: 200,
           status: filter,
-          listId: scopeListId,
           projectId: scopeProjectId,
           labels,
           q: query,
@@ -625,14 +414,14 @@ export function TaskListView() {
   // The tallies have their own request, keyed by the scope they describe rather than by the tab.
   // They survive a tab change because nothing about them changed — no carrying, no cache trick,
   // just a query whose key says what it depends on.
-  const taskCounts = useQuery(taskCountsQuery(scopeListId, labels, createdIn, scopeProjectId));
+  const taskCounts = useQuery(taskCountsQuery(labels, createdIn, scopeProjectId));
   const taskPageCounts = taskCounts.data;
   // Mine's own number is in the tallies above, which count nothing else; the team's is asked for beside them.
   const sharedCount = useQuery({
-    queryKey: ['tasks', 'shared-count', scopeListId ?? null, scopeProjectId ?? null, labels, createdIn ?? null],
+    queryKey: ['tasks', 'shared-count', scopeProjectId ?? null, labels, createdIn ?? null],
     meta: { entities: ['task'] },
     queryFn: () => api<TaskPage>(taskPagePath({
-      limit: 1, listId: scopeListId, projectId: scopeProjectId, labels, creatorSessionId: createdIn, counts: 'total', scope: 'team',
+      limit: 1, projectId: scopeProjectId, labels, creatorSessionId: createdIn, counts: 'total', scope: 'team',
     })),
     enabled: !!team,
   });
@@ -641,8 +430,6 @@ export function TaskListView() {
     meta: { entities: ['workspace', 'checkout'] },
     queryFn: () => api<any[]>('/workspaces'),
   });
-  // Feeds both the Batches table and the picker's options, so opening the picker costs no
-  // request of its own and its entries can show what they would narrow to.
   // The work that is happening, fetched outside the paged list because it can never be in it:
   // tasks run oldest-first while the list is served newest-first, so the active ones sit at the
   // far end of the pagination — 550 pages down on this deployment. Only on the unfiltered tab;
@@ -651,10 +438,10 @@ export function TaskListView() {
   // be narrowed to it, so it would pin other conversations' work over this one's — and the tasks a
   // session created are few enough to all be on the first page anyway.
   // Nor under a label filter, for the same reason: the strip is not narrowed by label, so it would
-  // pin every live task in scope over a page that shows one batch.
-  const pinStrip = view === 'tasks' && filter === 'ALL' && !createdIn && labels.length === 0;
+  // pin every live task in scope over a page that shows one label.
+  const pinStrip = filter === 'ALL' && !createdIn && labels.length === 0;
   const activeTasks = useQuery({
-    ...activeTasksQuery(scopeListId, scopeProjectId, whose),
+    ...activeTasksQuery(scopeProjectId, whose),
     enabled: pinStrip,
   });
   // Ranked by live state here, which is the one place that ranking is honest: the strip is the
@@ -666,46 +453,22 @@ export function TaskListView() {
     const items = activeTasks.data?.items ?? [];
     return [...items].sort((a: any, b: any) => compareTasksBy(a, b, 'status'));
   }, [activeTasks.data, pinStrip]);
-  const labelSummary = useQuery(labelSummaryQuery(scopeListId, scopeProjectId, whose));
+  // The Labels picker's options, whose entries show what they would narrow to.
+  const labelSummary = useQuery(labelSummaryQuery(scopeProjectId, whose));
   const labelRows = labelSummary.data?.items ?? [];
   const hasLabels = labelRows.length > 0 || labels.length > 0;
 
-  // The open list's own row, for the page title. Read off the lists index the title's menu offers
-  // the lists from — one read for both — rather than the list detail, whose whole payload is the
-  // tasks this view now pages through.
-  const taskLists = useQuery({
-    queryKey: ['task-lists'],
-    meta: { entities: ['task'] },
-    queryFn: () => api<TaskListRow[]>('/task-lists'),
-  });
-  // The title is also where every other scope is picked (`taskScopeMenuItems`). The tasks in no
-  // list are counted only once that menu is open: nothing else on the page reads the number, and a
-  // page scoped to one conversation asks for nothing outside that scope.
-  const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
-  const unlistedCount = useQuery({
-    queryKey: ['tasks', 'unlisted-count'],
-    meta: { entities: ['task'] },
-    // Over the tasks outside projects, the scope the No list page lists.
-    queryFn: () => api<TaskPage>(taskPagePath({ limit: 1, listId: 'none', projectId: 'none' })),
-    enabled: scopeMenuOpen,
-  });
-  const scopePath = isListView ? `/lists/${listId}` : isUnlisted ? '/lists/none' : '/tasks';
-  const listRow = (taskLists.data ?? []).find((l) => l.id === listId);
-  // An index with no such row means the list is gone — but only once it has been refetched for
-  // *this* page view. A copy cached on an earlier visit can be stale, and calling a list that was
-  // created a second ago (over MCP, say, and deep-linked straight into) missing would be wrong.
-  const listMissing = isListView && taskLists.isFetchedAfterMount && !listRow;
   // A /tasks/:id deep link (e.g. a session header's "回到任务") opens that task's detail
   // panel; routeId normalizes it to the public id TaskDetailPanel fetches by.
   const taskMatch = useMatch('/tasks/:id');
   const deepTaskId = taskMatch ? routeId(taskMatch.params.id) : null;
-  // Switching lists/sections closes any open panel; a deep link opens its task instead.
-  useEffect(() => setSelectedTaskId(deepTaskId), [listId, loc.pathname, deepTaskId]);
+  // Leaving the page's address closes any open panel; a deep link opens its task instead.
+  useEffect(() => setSelectedTaskId(deepTaskId), [loc.pathname, deepTaskId]);
   // Opening a task writes its own address, which is the whole point: a task URL can be copied,
   // bookmarked and pasted into a chat, and it reopens over the same background. `replace` and
   // never `push` — the list and the panel above it are one place, and arrowing down a long list
   // would otherwise leave one history entry per row for Back to walk through. A session scope
-  // rides along in `?createdIn=` as the list does in `?list=`, so a task opened over one
+  // rides along in `?createdIn=`, so a task opened over one
   // conversation's tasks still has those behind it.
   const openTask = useCallback(
     (id: string) => {
@@ -713,63 +476,35 @@ export function TaskListView() {
       // public id — so the effect above cannot flip the panel between two spellings of one task.
       const publicId = encodeId(id);
       setSelectedTaskId(publicId);
-      const scope = new URLSearchParams();
-      if (listKey) scope.set('list', listKey);
-      if (createdIn) scope.set('createdIn', createdIn);
-      const search = scope.toString();
-      navigate(`/tasks/${publicId}${search ? `?${search}` : ''}`, { replace: true });
+      const scope = createdIn ? `?${new URLSearchParams({ createdIn })}` : '';
+      navigate(`/tasks/${publicId}${scope}`, { replace: true });
     },
-    [listKey, createdIn, navigate],
+    [createdIn, navigate],
   );
-  // Closing puts the address back where it was before the panel opened — the list it came from,
-  // or every task when there was none. Same replace, so Back still leaves the page rather than
+  // Closing puts the address back where it was before the panel opened — the list behind
+  // it. Same replace, so Back still leaves the page rather than
   // undoing one panel per press.
   const closeTask = useCallback(() => {
     setSelectedTaskId(null);
     const scope = createdIn ? `?${new URLSearchParams({ createdIn })}` : '';
-    navigate(`${listKey ? `/lists/${listKey}` : '/tasks'}${scope}`, { replace: true });
-  }, [listKey, createdIn, navigate]);
+    navigate(`/tasks${scope}`, { replace: true });
+  }, [createdIn, navigate]);
   // The selection is scoped to what's currently visible; reset it whenever that set
-  // changes (different list/section, or a different status filter) to avoid running
+  // changes (another scope or status filter) to avoid running
   // tasks the user can no longer see. Deliberately not keyed on the pathname: the panel opening
   // does not change which rows are behind it, and neither a click nor an arrow key — which
   // re-anchors the selection as it moves — may drop a multi-selection the user just built.
-  useEffect(() => setSelection(EMPTY_SELECTION), [scopeListId, filter, createdIn, whose]);
+  useEffect(() => setSelection(EMPTY_SELECTION), [filter, createdIn, whose]);
   // Re-sorting or re-searching keeps the selection — the rows are still there — but voids
   // the anchor: a range is defined by two rows' positions, which just moved under it.
   useEffect(() => setSelection(dropAnchor), [sortField, sortDir, query]);
-  const pageTitle = isListView ? (listRow?.title ?? '') : isUnlisted ? t('projects.taskNoList') : t('projects.listAllTasks');
-
-  // ── The list's console ────────────────────────────────────────────────────────────────────
-  //
-  // One durable conversation per list, resolved or created server-side: going back to a list
-  // goes back to the same conversation, with the reasoning behind every earlier policy change
-  // still in it. Only offered on an actual list — "Active" and "No list" are views over tasks,
-  // not campaigns with a policy to steer.
-  const [openingConsole, setOpeningConsole] = useState(false);
-  const openConsole = async () => {
-    if (!listId || openingConsole) return;
-    setOpeningConsole(true);
-    try {
-      const { sessionId } = await openTaskListConsole(listId);
-      navigate(`/sessions/${encodeId(sessionId)}`);
-    } catch (e) {
-      // The common cause is a list with no foreman and no workspace to fall back on, which the
-      // server explains; surfacing its message beats a generic failure the user cannot act on.
-      message.error(t('projects.listConsoleFailed'), e instanceof Error ? e.message : undefined);
-      setOpeningConsole(false);
-    }
-  };
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['tasks'] });
-  // A deletion changes every task collection: the paged views (all, unlisted, one list) and
-  // the sidebar's per-list counts.
   const invalidateAfterDelete = () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ['tasks'] }),
       // Deleting a prerequisite removes dependency edges from other task details.
       qc.invalidateQueries({ queryKey: ['task'] }),
-      qc.invalidateQueries({ queryKey: ['task-lists'] }),
     ]);
 
   const remove = useMutation({
@@ -888,7 +623,7 @@ export function TaskListView() {
     // Re-armed after each page: the effect tears the observer down while a fetch is in flight
     // and sets it up again once the new rows have landed, so one page is requested at a time
     // even though the sentinel stays in view throughout.
-  }, [tasks.hasNextPage, tasks.isFetchingNextPage, tasks.fetchNextPage, filter, query, view]);
+  }, [tasks.hasNextPage, tasks.isFetchingNextPage, tasks.fetchNextPage, filter, query]);
 
   // The progress bar and the tab badges describe the whole scope, not the pages loaded so far,
   // so they can only come from the server. Page 1 always carries them (`counts=none` is sent
@@ -1090,7 +825,7 @@ export function TaskListView() {
       body.removeEventListener('scroll', measure);
       resize.disconnect();
     };
-  }, [view, filter]);
+  }, [filter]);
 
   // The toolbar is as tall as the bulk bar, the bar's own scrollbar included. WebKit settles an
   // overflow:auto box's scrollbars only after the page column's flex layout around it, and then
@@ -1099,7 +834,7 @@ export function TaskListView() {
   // out at, so the list starts 8px too high (8px too low once the bar loses it) until something
   // else lays the toolbar out again. So the toolbar takes the bar's height as its minimum. On a
   // commit that can turn the bar's scrollbar on or off (the bar appearing, its count, the panel
-  // opening or closing, the view), reading the bar's height here settles the scrollbar before the
+  // opening or closing), reading the bar's height here settles the scrollbar before the
   // first paint. When only the room around it changes (the window, the panel's width), the bar's
   // ResizeObserver catches it and the toolbar follows on the next frame: following inside the
   // callback would resize the list body after the viewport observer above was told about it, which
@@ -1125,7 +860,7 @@ export function TaskListView() {
       cancelAnimationFrame(frame);
       toolbar.style.minHeight = '';
     };
-  }, [selectedRows.length, selectedTaskId, view]);
+  }, [selectedRows.length, selectedTaskId]);
 
   const windowed = useMemo(() => {
     const total = rows.length;
@@ -1391,59 +1126,11 @@ export function TaskListView() {
         <div className="app-view app-view--doc app-view--tasks panel">
           {/* Title · progress · filters stay put; only the rows below them scroll. */}
           <div className="tasks-header">
-            {/* Title and console share one line: `.page-title` is a block-level h1, so the
-                button needs the row or it drops beneath the heading. */}
             <div className="tasks-title-row">
-              <h1 className="page-title">
-                <Menu
-                  open={scopeMenuOpen}
-                  onOpenChange={setScopeMenuOpen}
-                  // The title keeps focus after a pick, and ↑/↓ step through the tasks (see the keys above).
-                  openOnArrowKeys={false}
-                  popupClassName="tasks-scope-menu"
-                  items={taskScopeMenuItems(
-                    taskLists.data ?? [],
-                    unlistedCount.data?.counts?.total,
-                    scopePath,
-                    (path) => navigate(path),
-                    t,
-                  )}
-                  tooltip={t('projects.listChooseScope')}
-                  trigger={
-                    <button type="button" className="tasks-scope-trigger">
-                      {pageTitle}
-                      <CaretDownOutlined className="tasks-scope-caret" />
-                    </button>
-                  }
-                />
-              </h1>
+              <h1 className="page-title">{t('sessions.transcriptTasks')}</h1>
               <PageAccountChip />
               <MineTeam scope={whose} onChange={setWhose} mine={taskPageCounts?.total} team={sharedCount.data?.total} />
-              {isListView && (
-                <Tooltip content={t('projects.listConsoleHint')} side="bottom" align="end">
-                  <Button
-                    size="small"
-                    onClick={openConsole}
-                    loading={openingConsole}
-                  >
-                    {t('projects.listConsole')}
-                  </Button>
-                </Tooltip>
-              )}
             </div>
-
-            {hasLabels && (
-              <Segmented
-                className="tasks-viewswitch"
-                size="small"
-                value={view}
-                onValueChange={setView}
-                options={[
-                  { label: t('sessions.transcriptTasks'), value: 'tasks' },
-                  { label: t('projects.listBatches'), value: 'batches' },
-                ]}
-              />
-            )}
 
             {whose === 'mine' && counts.total > 0 && (
               <div className="task-progress">
@@ -1497,10 +1184,7 @@ export function TaskListView() {
               </div>
             )}
 
-            {/* The filter row belongs to the rows it filters. In Batches nothing below it is a
-                task — a status tab there highlights a filter that changes nothing, and a label
-                picker duplicates the table itself. */}
-            <div className="tasks-toolbar" hidden={view === 'batches'} ref={toolbarRef}>
+            <div className="tasks-toolbar" ref={toolbarRef}>
               {selectedRows.length > 0 ? (
                 // Selection mode: the batch-action bar takes over the whole toolbar row so it
                 // never has to share width with the filters (which made it wrap to a 2nd line).
@@ -1643,25 +1327,10 @@ export function TaskListView() {
               <div style={{ padding: 48, textAlign: 'center' }}>
                 <Spinner aria-busy="true" />
               </div>
-            ) : listMissing ? (
-              <div style={{ padding: '24px 16px', color: 'var(--text-3)', fontSize: 13 }}>
-                {t('projects.listLoadFailed')}
-              </div>
             ) : tasks.isError ? (
               <div style={{ padding: '24px 16px', color: 'var(--text-3)', fontSize: 13 }}>
                 {t('projects.listTasksLoadFailed')}
               </div>
-            ) : view === 'batches' ? (
-              <BatchesTable
-                rows={labelRows}
-                truncated={labelSummary.data?.truncated ?? false}
-                labelTotal={labelSummary.data?.labelTotal ?? 0}
-                loading={labelSummary.isLoading}
-                onPick={(label) => {
-                  setLabels([label]);
-                  setView('tasks');
-                }}
-              />
             ) : (
               <div className={`orbit-tasklist${showAssigneeCol ? '' : ' no-assignee'}${team ? ' in-team' : ''}`}>
                 <div className="col-head-row">
@@ -1706,11 +1375,7 @@ export function TaskListView() {
                           ? t('projects.listEmptyOther')
                         : whose === 'team'
                         ? `Nobody has shared a task in ${team?.name} yet.`
-                        : isListView
-                        ? t('projects.listEmptyList')
-                        : isUnlisted
-                          ? t('projects.listEmptyUnlisted')
-                          : t('projects.listEmpty')}
+                        : t('projects.listEmpty')}
                   </div>
                 ) : (
                   <>

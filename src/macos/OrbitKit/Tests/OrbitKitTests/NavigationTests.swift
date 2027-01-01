@@ -402,24 +402,6 @@ final class NavigationTests: XCTestCase {
         XCTAssertFalse(nav.sectionAtRoot)
     }
 
-    /// The second page this section pushes: the searchable directory of every named list. It is a
-    /// frame, so "the directory is showing" and "a task is selected" cannot both be true, and picking
-    /// a list closes it by landing back on the list underneath.
-    func testTheTaskListDirectoryIsASecondPageOnTheSameStack() {
-        var nav = NavState(section: .tasks)
-        nav.push(.taskListsDirectory)
-
-        XCTAssertTrue(nav.taskListsDirectoryOnTop)
-        XCTAssertNil(nav.taskDetailOnTop, "the directory is not a task's detail")
-        XCTAssertFalse(nav.sectionAtRoot, "a pushed page still owns the screen edge")
-
-        nav.pop()
-
-        XCTAssertFalse(nav.taskListsDirectoryOnTop, "picking a list lands on the list")
-        XCTAssertTrue(nav.sectionAtRoot)
-        XCTAssertEqual(nav, NavState(section: .tasks), "an emptied stack leaves nothing behind")
-    }
-
     /// A coordinator conversation and its project's page, back and forth on a phone: the title pushes
     /// the project over the conversation, and the project's way back to that conversation is a pop.
     /// Putting the conversation on top again (the old `replaceTop`) left the same conversation twice,
@@ -537,13 +519,13 @@ final class NavigationTests: XCTestCase {
     /// Projects stack becomes the pair the project's rows push — whatever that stack held before.
     func testARoutedTaskMovesOverItsProjectsPage() {
         var nav = NavState(section: .tasks, stacks: [
-            .tasks: [.taskListsDirectory, .taskDetail(taskID: "34DynS2HpGYT6T1Nf6h3U")],
+            .tasks: [.taskDetail(taskID: "t0"), .taskDetail(taskID: "34DynS2HpGYT6T1Nf6h3U")],
             .projects: [.projectDetail(projectID: "p-other")],
         ])
         // The route may name the task in either spelling.
         nav.moveTaskOverProject("01a03f47-4af6-753d-9109-a4440b1a71c4", project: "p1")
 
-        XCTAssertEqual(nav.stacks[.tasks], [.taskListsDirectory], "only the task comes off the Tasks stack")
+        XCTAssertEqual(nav.stacks[.tasks], [.taskDetail(taskID: "t0")], "only the task comes off the Tasks stack")
         XCTAssertEqual(nav.stacks[.projects], [.projectDetail(projectID: "p1"),
                                                .taskDetail(taskID: "01a03f47-4af6-753d-9109-a4440b1a71c4")])
         XCTAssertEqual(nav.section, .tasks, "switching sections is the caller's, whose setter syncs the store")
@@ -560,23 +542,6 @@ final class NavigationTests: XCTestCase {
         var other = NavState(section: .tasks, stacks: [.tasks: [.taskDetail(taskID: "t2")]])
         other.moveTaskOverProject("t1", project: "p1")
         XCTAssertEqual(other.stacks[.tasks], [.taskDetail(taskID: "t2")])
-    }
-
-    /// Leaving the section and coming back. The directory used to be the one push that did *not*
-    /// survive this — `selectedSection`'s `didSet` dropped it by hand, because a boolean cannot ride
-    /// a view being rebuilt the way a frame on a stack can. Now Tasks lands where you left it, like
-    /// every other section.
-    func testTheTaskListDirectorySurvivesLeavingTheSection() {
-        var nav = NavState(section: .tasks)
-        nav.push(.taskListsDirectory)
-
-        nav.section = .agents
-        XCTAssertTrue(nav.sectionAtRoot, "Agents shows its own root")
-
-        nav.section = .tasks
-
-        XCTAssertEqual(nav.path, [.taskListsDirectory], "coming back lands on the page you left")
-        XCTAssertFalse(nav.sectionAtRoot, "and the left edge still belongs to that page")
     }
 
     /// A runner's record pushes two pages of its own — an engine's, its name's — and they are still

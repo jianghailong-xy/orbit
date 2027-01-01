@@ -68,7 +68,6 @@ Usage:
   orbit engine-update               Update the coding-engine CLIs now (the periodic check, on demand)
   orbit resume [session-id]         Resume a session interactively in your terminal (lists sessions if omitted)
   orbit task <command>              Manage Orbit tasks
-  orbit task-list <command>         Manage Orbit task lists
   orbit project <command>           Manage an Orbit project's durable context
   orbit session <command>           Orchestrate agent sessions (when enabled)
   orbit agent <command>             Inspect, configure and delete agents (when enabled)
@@ -242,7 +241,6 @@ after startup and every 30 min. Unlike the loop's own pass it can't see live ses
 running it when the machine is idle. Disable the periodic check with ORBIT_NO_ENGINE_UPDATE.
 `,
 	"task":          taskHelp,
-	"task-list":     taskListHelp,
 	"project":       projectHelp,
 	"session":       sessionHelp,
 	"agent":         agentHelp,
@@ -284,7 +282,7 @@ ask for the part you need instead:
   --summary        One row per command: its id, intent, whether it writes, who must
                    approve, whether it runs here; and the commands this process is
                    not offered, grouped under why.
-  --family FAMILY  The commands of one family (task, task-list, project, session, ...)
+  --family FAMILY  The commands of one family (task, project, session, ...)
                    with the absolute argv, usage, approval, success evidence and a
                    minimal example of each.
   --id ID          One operation in full: its description, every leaf parameter, the
@@ -339,7 +337,6 @@ Options:
 // how `orbit provider list --help` shipped in 0.1.122 answering with the overview instead.
 var leafHelpFamilies = map[string]bool{
 	"task":      true,
-	"task-list": true,
 	"project":   true,
 	"watch":     true,
 	"wiki":      true,
@@ -506,8 +503,6 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		cmdResume(args[1:])
 	case "task":
 		return runCLICommand("orbit task", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdTaskCLI(args[1:], in, out) })
-	case "task-list":
-		return runCLICommand("orbit task-list", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdTaskListCLI(args[1:], in, out) })
 	case "project":
 		return runCLICommand("orbit project", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdProjectCLI(args[1:], in, out) })
 	case "session":

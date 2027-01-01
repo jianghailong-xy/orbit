@@ -1,6 +1,6 @@
 import type { JSX, ReactNode } from 'react';
 import { CardAnswer } from './accounts/WorkInCharge';
-import { Tooltip } from './ui/Tooltip';
+import { CardKeyMark, CardKeyTip, type CardKey } from './CardKey';
 
 /**
  * The action row and the action button every card that asks the reader for something renders.
@@ -64,6 +64,7 @@ export function CardActionButton({
   title,
   expanded,
   controls,
+  hotkey,
   onClick,
   children,
 }: {
@@ -74,6 +75,9 @@ export function CardActionButton({
    *  the id of what it opened. */
   expanded?: boolean;
   controls?: string;
+  /** The key that presses this button while its card holds the keys, and null while it does not.
+   *  Left out on a button no key ever presses. */
+  hotkey?: CardKey | null;
   onClick: () => void;
   children: ReactNode;
 }): JSX.Element {
@@ -87,13 +91,16 @@ export function CardActionButton({
       onClick={onClick}
     >
       {children}
+      {hotkey && <CardKeyMark hotkey={hotkey} />}
     </button>
   );
-  if (!title) return button;
+  if (!title) {
+    return hotkey === undefined ? button : <CardKeyTip label={children} hotkey={hotkey}>{button}</CardKeyTip>;
+  }
   // The span takes the pointer: a disabled button gets none, and the tip would never open on it.
   return (
-    <Tooltip content={title}>
+    <CardKeyTip label={children} hotkey={hotkey ?? null} note={title}>
       <span className="card-action-wrap">{button}</span>
-    </Tooltip>
+    </CardKeyTip>
   );
 }

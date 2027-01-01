@@ -1713,7 +1713,7 @@ func (t *Transport) pollApproval(ctx context.Context, sessionID, approvalID stri
 	return &r, nil
 }
 
-// ── Task/TaskList ops for the `orbit mcp` server ───────────────────────────
+// ── Task ops for the `orbit mcp` server ───────────────────────────
 // These hit the runner-token-authenticated endpoints under /runner; the server
 // scopes everything to the runner's owner. Creating work passes X-Orbit-Agent-Id
 // so the task/comment is attributed to the acting agent. Each returns the raw
@@ -1813,8 +1813,8 @@ func (t *Transport) sessionEvents(ctx context.Context, sessionID string, after, 
 // listTasks filters and caps server-side. Fetching every task to filter here means downloading
 // the owner's whole task history — descriptions included — on each call, which is slow enough to
 // time out mid-body on a large account and lands in an agent's context as tens of megabytes.
-func (t *Transport) listTasks(status, listID, projectID string, labels []string, limit int, minPriority *int) (json.RawMessage, error) {
-	q := taskListQuery(status, listID, projectID, labels, limit, "", minPriority)
+func (t *Transport) listTasks(status, projectID string, labels []string, limit int, minPriority *int) (json.RawMessage, error) {
+	q := taskListQuery(status, projectID, labels, limit, "", minPriority)
 	path := "/runner/tasks"
 	if len(q) > 0 {
 		path += "?" + q.Encode()
@@ -1827,17 +1827,9 @@ func (t *Transport) listTasks(status, listID, projectID string, labels []string,
 // labelSummary returns every label in scope with its own status breakdown, in one call. The
 // point of asking the server rather than listing tasks and tallying here is that the tally is
 // over every task carrying the label, not over the page the caller could afford to download.
-func (t *Transport) labelSummary(listID string) (json.RawMessage, error) {
-	q := url.Values{}
-	if listID != "" {
-		q.Set("listId", listID)
-	}
-	path := "/runner/tasks/labels"
-	if len(q) > 0 {
-		path += "?" + q.Encode()
-	}
+func (t *Transport) labelSummary() (json.RawMessage, error) {
 	var out json.RawMessage
-	err := t.do(nil, "GET", path, nil, &out, taskOpTimeout)
+	err := t.do(nil, "GET", "/runner/tasks/labels", nil, &out, taskOpTimeout)
 	return out, err
 }
 
@@ -2005,8 +1997,8 @@ func (t *Transport) rateSubagentRun(sessionID, runID string, body map[string]int
 // listTaskPage returns one page of tasks plus the cursor that continues it — an empty cursor
 // means this was the last page. listTasks above can only ever answer with the newest `limit`
 // rows, so this is what makes walking an entire account possible.
-func (t *Transport) listTaskPage(status, listID, projectID string, labels []string, limit int, cursor string, minPriority *int) (json.RawMessage, string, error) {
-	q := taskListQuery(status, listID, projectID, labels, limit, cursor, minPriority)
+func (t *Transport) listTaskPage(status, projectID string, labels []string, limit int, cursor string, minPriority *int) (json.RawMessage, string, error) {
+	q := taskListQuery(status, projectID, labels, limit, cursor, minPriority)
 	path := "/runner/tasks/page"
 	if len(q) > 0 {
 		path += "?" + q.Encode()
@@ -2035,13 +2027,10 @@ func (p taskPage) parts() (json.RawMessage, string) {
 
 // taskListQuery is the filters a task list asks with — one page or every page of a walk, through the
 // runner's routes or the person's.
-func taskListQuery(status, listID, projectID string, labels []string, limit int, cursor string, minPriority *int) url.Values {
+func taskListQuery(status, projectID string, labels []string, limit int, cursor string, minPriority *int) url.Values {
 	q := url.Values{}
 	if status != "" {
 		q.Set("status", status)
-	}
-	if listID != "" {
-		q.Set("listId", listID)
 	}
 	// Every filter has to ride every page, not just the first: a scope dropped after page one
 	// silently widens a walk to the whole account, which reads as "the project has 27k tasks".
@@ -3064,85 +3053,11 @@ func (t *Transport) answerOwnerConfirmationReview(id, agentID, sessionID, verb s
 	return out, err
 }
 
-func (t *Transport) listTaskLists() (json.RawMessage, error) {
-	var out json.RawMessage
-	err := t.do(nil, "GET", "/runner/task-lists", nil, &out, taskOpTimeout)
-	return out, err
-}
-
-func (t *Transport) createTaskList(title string) (json.RawMessage, error) {
-	var out json.RawMessage
-	err := t.do(nil, "POST", "/runner/task-lists", map[string]string{"title": title}, &out, taskOpTimeout)
-	return out, err
-}
-
-func (t *Transport) getTaskList(id string) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.do(nil, "GET", "/runner/task-lists/"+url.PathEscape(id), nil, &out, taskOpTimeout)
-	return out, err
-}
-
-// updateTaskList sends only the fields the caller set, so an agent adjusting one knob cannot
-// blank the rest.
-//
-// Both attribution headers, via taskCreateHeaders: the agent alone is not enough. A policy
-// revision records which run made it so a human reading the history months later can open that
-// run and see the reasoning; with only the agent id the entry says "wikova changed this" of a
-// workspace that has had thousands of sessions.
-func (t *Transport) updateTaskList(id, agentID, sessionID string, body map[string]interface{}) (json.RawMessage, error) {
-	var out json.RawMessage
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	err := t.doHeaders(nil, "PATCH", "/runner/task-lists/"+url.PathEscape(id), body, &out, taskOpTimeout,
-		taskCreateHeaders(agentID, sessionID))
-	return out, err
-}
-
 // batchPreview asks what a batch create would do. Writes nothing; it fills the approval card.
 func (t *Transport) batchPreview(agentID, sessionID string, body map[string]interface{}) (json.RawMessage, error) {
 	var out json.RawMessage
 	err := t.doHeaders(nil, "POST", "/runner/tasks/batch-preview", body, &out, taskOpTimeout,
 		taskCreateHeaders(agentID, sessionID))
-	return out, err
-}
-
-// dagPreview asks what a batch of dependency edits would do. Writes nothing; the answer is what
-// fills the approval card.
-func (t *Transport) dagPreview(id string, body map[string]interface{}) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.do(nil, "POST", "/runner/task-lists/"+url.PathEscape(id)+"/dag-preview", body, &out, taskOpTimeout)
-	return out, err
-}
-
-// dagApply commits that batch, after a human allowed it. The server re-validates rather than
-// trusting the preview: approval happens at human speed and the graph may have moved.
-//
-// The session is passed rather than re-read from the environment: the caller already holds the
-// identity it acts for (`orbit mcp` knows its session, the CLI resolves it once), and the server
-// reads this header as WHO is writing — the rule that a restructure from a session needs the
-// answered card hangs off it, so it must not depend on a second read that can disagree.
-func (t *Transport) dagApply(id string, body map[string]interface{}, sessionID string) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.doHeaders(nil, "POST", "/runner/task-lists/"+url.PathEscape(id)+"/dag-apply", body, &out, taskOpTimeout, sessionHeader(sessionID))
-	return out, err
-}
-
-func (t *Transport) deleteTaskList(id string) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.doHeaders(nil, "DELETE", "/runner/task-lists/"+url.PathEscape(id), nil, &out, taskOpTimeout, callingSessionHeader())
 	return out, err
 }
 

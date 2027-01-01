@@ -314,11 +314,11 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
     LaunchedEffect(resources.available()) { if (!resources.available()) file = null }
     val handler: (String) -> Unit = remember(resources, context, accounts) { { raw ->
         val server = resources.handle.account.server
-        val invite = TeamAccounts.inviteToken(raw)
+        val teamLink = TeamAccounts.link(raw)
         val teamPage = TeamAccounts.page(raw)?.takeIf { OrbitLinks.onServer(raw, server) }
         val route = OrbitLinks.parse(raw, server) ?: OrbitLinks.page(raw, server)
         when {
-            accounts != null && invite != null -> accounts.invite = invite
+            accounts != null && teamLink != null -> accounts.open(teamLink)
             accounts != null && teamPage != null -> accounts.openIn(teamPage.second) { it.isTeam && it.slug == teamPage.first }
             route != null -> latestOpen(route)
             // A Scheduled chat's Run now offer: the card under the answer is the press, the link itself does nothing.

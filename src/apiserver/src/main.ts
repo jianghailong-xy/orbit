@@ -16,6 +16,7 @@ import { PublicIdInterceptor } from './common/public-id.interceptor';
 import { apiserverLogger, requestIdContext } from './common/request-log';
 import { RunnerLinkErrorFilter } from './common/runner-link-error.filter';
 import { SlowRequestInterceptor } from './common/slow-request.interceptor';
+import { taskListsRemoved } from './common/task-lists-removed';
 import { TransientDbConflictFilter } from './common/transient-db-conflict.filter';
 import { WorkspaceAliasInterceptor } from './common/workspace-alias.interceptor';
 import { outsideThePoolGateway } from './providers/pool-gateway.controller';
@@ -70,6 +71,9 @@ async function bootstrap() {
   // The session-context headers carry public ids like every other id position. Before the guards,
   // so no guard can see the un-normalized spelling.
   app.use(publicIdHeaders);
+
+  // Released apps and runners still ask for task lists: none are left, and a write that names one is refused.
+  app.use(taskListsRemoved);
 
   // No answer is ever read as something other than what it says it is. The page policy lets any of this
   // origin's files run as a script (src/web/nginx.conf), and this is what holds an answer under /api/ to

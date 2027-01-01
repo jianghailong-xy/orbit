@@ -190,6 +190,9 @@ func TestKimiServerUnansweredPromptEndsTheTurnRetryable(t *testing.T) {
 	if !strings.Contains(got.Error, "did not answer this message") || !strings.Contains(got.Error, "Nothing ran") {
 		t.Errorf("error = %q, want it to say Kimi did not answer and nothing ran", got.Error)
 	}
+	if got.FailureCode != failureCodeEngineProtocol || got.NothingRan != nil {
+		t.Errorf("code %q, nothingRan %v, want ENGINE_PROTOCOL with its admission to decide the re-send", got.FailureCode, got.NothingRan)
+	}
 	h.evMu.Lock()
 	for _, ev := range h.events {
 		if ev.typ == evAssistant || ev.typ == "result" {

@@ -33,10 +33,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.teams.AccountInvite
 import io.orbitd.android.core.teams.AccountInviteSent
 import io.orbitd.android.core.teams.AccountMember
@@ -45,7 +45,9 @@ import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.core.teams.PushAsMeAnswer
 import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.core.teams.TeamAccounts.PushAsMeCopy
+import io.orbitd.android.core.teams.TeamPage
 import io.orbitd.android.core.teams.WorkVisibility
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.ui.OrbitDropdownMenu
 import java.time.Instant
@@ -147,6 +149,7 @@ private fun TeamMembers(team: AccountSummary, store: AccountsStore) {
     val accounts = LocalAccounts.current
     val people = accounts.members
     val manages = accounts.manages
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     // The invitation Orbit could not email: its link is shown once, for the inviter to send.
     var unsent by remember { mutableStateOf<AccountInviteSent?>(null) }
@@ -159,7 +162,22 @@ private fun TeamMembers(team: AccountSummary, store: AccountsStore) {
 
     if (manages) {
         key(team.name) { TeamNameField(team, store) }
-        InviteForm(team, store) { unsent = it }
+        TeamBlock(l10n.t(Settings.teamLink), l10n.t(Settings.teamLinkText)) { TeamLinkRow(store, manage = true) }
+        Button(onClick = { store.open(TeamPage.INVITE) }, Modifier.testTag("invite-people")) { Text(l10n.t(Settings.teamInviteAction)) }
+        if (accounts.joinRequests.isNotEmpty()) TeamBlock(l10n.t(Settings.teamAskSection)) {
+            TeamCard {
+                accounts.joinRequests.forEachIndexed { index, request ->
+                    if (index > 0) HorizontalDivider()
+                    key(request.id) {
+                        Column {
+                            Text(request.email, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(request.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        JoinRequestAnswer(request, store)
+                    }
+                }
+            }
+        }
     }
     unsent?.let { sent -> key(sent.link) { InviteLinkCard(sent) } }
     failure?.let { FailureLine(it) }
@@ -179,7 +197,18 @@ private fun TeamMembers(team: AccountSummary, store: AccountsStore) {
             TeamCard {
                 invites.forEachIndexed { index, invite ->
                     if (index > 0) HorizontalDivider()
-                    InviteRow(invite, withdraw = if (manages && TeamAccounts.manages(team.role, invite.role)) ({ act { store.revoke(invite) } }) else null, enabled = !busy)
+                    InviteRow(invite, changeable = manages && TeamAccounts.manages(team.role, invite.role), enabled = !busy,
+                        // The invitation there is, sent anew: its days start over.
+                        again = { act {
+                            when (val sent = store.invite(invite.email, invite.role)) {
+                                is TeamResult.Done -> {
+                                    unsent = sent.value.takeIf { !it.emailQueued }
+                                    if (sent.value.emailQueued) OrbitToasts.show(l10n.t(Settings.teamInviteSentAgain), subtitle = invite.email)
+                                    null
+                                }
+                                is TeamResult.Refused -> sent.message
+                            }
+                        } }, withdraw = { act { store.revoke(invite) } })
                 }
             }
         }
@@ -193,7 +222,7 @@ private fun TeamMembers(team: AccountSummary, store: AccountsStore) {
 }
 
 @Composable
-private fun Confirm(title: String, body: String, confirm: String, close: () -> Unit, act: () -> Unit) = AlertDialog(onDismissRequest = close,
+internal fun Confirm(title: String, body: String, confirm: String, close: () -> Unit, act: () -> Unit) = AlertDialog(onDismissRequest = close,
     title = { Text(title) }, text = { Text(body) },
     confirmButton = { TextButton(onClick = { close(); act() }) { Text(confirm, color = MaterialTheme.colorScheme.error) } },
     dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
@@ -234,14 +263,23 @@ private fun RoleItems(by: AccountRole, current: AccountRole, choose: (AccountRol
 }
 
 @Composable
-private fun InviteRow(invite: AccountInvite, withdraw: (() -> Unit)?, enabled: Boolean) {
+private fun InviteRow(invite: AccountInvite, changeable: Boolean, enabled: Boolean, again: () -> Unit, withdraw: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
             Text(invite.email, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${invite.role.label} · ${TeamAccounts.expiry(invite.expiresAt, Instant.now())}", style = MaterialTheme.typography.bodySmall,
+            Text("${invite.role.label} · ${TeamAccounts.expiry(invite.expiresAt, Instant.now(), l10n)}", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        withdraw?.let { OutlinedButton(onClick = it, enabled = enabled) { Text("Withdraw") } }
+        if (changeable) Box {
+            IconButton(onClick = { open = true }, enabled = enabled) { Icon(painterResource(R.drawable.ic_more_horiz), "Invitation of ${invite.email}", Modifier.size(20.dp)) }
+            OrbitDropdownMenu(open, { open = false }) {
+                DropdownMenuItem({ Text(l10n.t(Settings.teamInviteAgain)) }, { open = false; again() })
+                if (!TeamAccounts.expired(invite, Instant.now()))
+                    DropdownMenuItem({ Text("Withdraw", color = MaterialTheme.colorScheme.error) }, { open = false; withdraw() })
+            }
+        }
     }
 }
 
@@ -271,50 +309,6 @@ private fun TeamNameField(team: AccountSummary, store: AccountsStore) {
             OutlinedTextField(name, { name = it }, Modifier.weight(1f).semantics { contentDescription = "Team name" }, singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { rename() })
             OutlinedButton(onClick = ::rename, enabled = ready) { Text("Rename") }
-        }
-        failure?.let { FailureLine(it) }
-    }
-}
-
-/** [invited] is told the link to send by hand where Orbit could not email it; null once an invitation went out by email. */
-@Composable
-private fun InviteForm(team: AccountSummary, store: AccountsStore, invited: (AccountInviteSent?) -> Unit) {
-    var email by rememberSaveable { mutableStateOf("") }
-    var role by rememberSaveable { mutableStateOf(AccountRole.MEMBER) }
-    var choosing by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val address = email.trim()
-    fun invite() {
-        if (busy || address.isEmpty()) return
-        busy = true; failure = null
-        scope.launch {
-            when (val sent = store.invite(address, role)) {
-                is TeamResult.Done -> {
-                    email = ""
-                    if (sent.value.emailQueued) OrbitToasts.show("Invitation sent", subtitle = address)
-                    invited(sent.value.takeIf { !it.emailQueued })
-                }
-                is TeamResult.Refused -> failure = sent.message
-            }
-            busy = false
-        }
-    }
-    TeamBlock("Invite somebody", "They join with their own Orbit account. An invitation lasts 7 days.") {
-        OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth().testTag("invite-email"), label = { Text("Email") },
-            placeholder = { Text("name@company.com") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions { invite() })
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                TextButton(onClick = { choosing = true }, Modifier.semantics { contentDescription = "Role: ${role.label}" }) {
-                    Text(role.label); Spacer(Modifier.width(4.dp)); Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp))
-                }
-                OrbitDropdownMenu(choosing, { choosing = false }) { RoleItems(team.role, role) { choosing = false; role = it } }
-            }
-            Spacer(Modifier.weight(1f))
-            Button(onClick = ::invite, Modifier.testTag("invite-send"), enabled = !busy && address.isNotEmpty()) { BusyLabel(busy, "Invite") }
         }
         failure?.let { FailureLine(it) }
     }

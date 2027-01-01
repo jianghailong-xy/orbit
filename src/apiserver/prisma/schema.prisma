@@ -831,8 +831,8 @@ model BillingAccount {
   @@map("billing_account")
 }
 
-/// One period of a paid plan with the terms it was sold on (docs/account-balance-design.md §3), which limits and charges
-/// read and never the current price list. `billing_period_terms_chk` lives only in the migration.
+/// One period of a paid plan, or of Free for a person who has had a balance, with the terms it was sold on
+/// (docs/account-balance-design.md §3), which limits and charges read and never the current price list. `billing_period_terms_chk` lives only in the migration.
 model BillingPeriod {
   id                  String          @id @default(uuid(7)) @db.Uuid
   billingAccountId    String          @map("billing_account_id") @db.Uuid
@@ -853,6 +853,7 @@ model BillingPeriod {
   priceMicros         BigInt          @map("price_micros")
   coreHourPriceMicros BigInt          @map("core_hour_price_micros")
   // An administrator's period, which the renewal job follows with the next. False once it has, or once the plan was ended.
+  // Always false on FREE, which billing.ts#isFollowed says is followed.
   renews              Boolean
   // When its last charge was written, 72 hours after it ended (2501). Nothing is charged for it after that.
   closedAt            DateTime?       @map("closed_at") @db.Timestamptz(3)
@@ -5114,9 +5115,8 @@ model Project {
   /// against a stated condition. Migration 0229 removed the compatibility text column and its
   /// parser: `acceptanceCriterionDefinitions` is now the only representation.
   /// How this project's work is to be done, as opposed to which item is being done. The project
-  /// counterpart of `TaskList.instructions`, and — importantly for this phase — NOT wired into
-  /// any run prompt: nothing assembles it into a dispatch today. It is recorded so a coordinator
-  /// can be given it later, not so a task silently starts inheriting it now.
+  /// counterpart of `TaskList.instructions`, and spliced into every task run's prompt the same way
+  /// (tasks/task-execution-prompt.ts; docs/task-list-removal-design.md §3).
   instructions       String?
 
   status ProjectStatus @default(OPEN)

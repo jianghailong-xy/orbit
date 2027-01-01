@@ -157,5 +157,5 @@ Snapshot；「People signed in to this Orbit」；agent 通过 MCP 创建公开�
   - 回答里指向会话、机器、设置等的 `orbit:/` 链接只留文字。帮助文章只写标题，不链接：帮助中心要登录才能看。
 - **接口**：所有者 `GET|PUT|DELETE /help/ask/:id/share`；公开 `GET /shared/:token` 返回 `{kind: 'ASK', include, sharedAt, root: {title, working, messages}}`，图片走 `/shared/:token/attachments/:id`。
 - **跟随**：公开页在回答生成时每 3 秒拉一次，平时每 30 秒一次，都带 `preview=1`，不计访问次数。
-- **列表兼容**：和 §10 一样，`GET /share-links` 只在点名 `ASK` 时才列出。目前只有 web 点名。
+- **列表兼容**：和 §10 一样，`GET /share-links` 只在点名 `ASK` 时才列出。web 和 macOS、iOS、Android 都点名。
 - **入口**：助手面板页头的分享按钮，对话有内容时才出现。

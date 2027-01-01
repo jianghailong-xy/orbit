@@ -15,7 +15,7 @@ import { useLocale } from '../lib/locale';
 import type { OwnerRequest } from '../lib/ownerRequests';
 import { AnsweredBy, useAnswersToAnother } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { useDecisionCardKeys } from './CardHotkey';
 import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { Alert } from './ui/Alert';
 import { Segmented } from './ui/Segmented';
@@ -146,9 +146,8 @@ function LandingPolicyChangeBody({
         </div>
       ) : (
         <CardActions className="approval-actions">
-          <CardActionButton tone="primary" disabled={!answerable} onClick={() => apply.mutate()}>
+          <CardActionButton tone="primary" disabled={!answerable} hotkey={keys ? 'enter' : null} onClick={() => apply.mutate()}>
             {copy.PRIMARY}
-            {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
           {onChat ? (
             <CardActionButton disabled={!answerable} onClick={() => onChat(request)}>

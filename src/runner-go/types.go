@@ -2297,6 +2297,9 @@ type TurnCompleteRequest struct {
 	// Admission is sent on a FAILED turn only, false included: whether the turn ended before the engine
 	// produced any reply, tool call or billed token (§5.2). Nil on every other turn.
 	Admission *bool `json:"admission,omitempty"`
+	// NothingRan is the runner's word on whether the engine may have acted on a FAILED turn's message, where that is
+	// not what Admission measured (promptTaken). Only the control plane's re-send reads it; nil leaves it to Admission.
+	NothingRan *bool `json:"nothingRan,omitempty"`
 	// FailureCode is the code a FAILED turn's failure was decided with, when the runner decided one
 	// (failure_code.go, e.g. ENGINE_EXITED); "" otherwise. The server ignores a code it does not know.
 	FailureCode string `json:"failureCode,omitempty"`
@@ -2427,6 +2430,7 @@ type RunFinalizeRequest struct {
 	Error            string                 `json:"error,omitempty"`
 	Failure          *RunFailure            `json:"failure,omitempty"`   // the run's last FAILED turn's, on a FAILED end (§5.1)
 	Admission        *bool                  `json:"admission,omitempty"` // the same turn's (§5.2)
+	NothingRan       *bool                  `json:"nothingRan,omitempty"`  // the last FAILED turn's, else of an engine that did not start (runStartNothingRan)
 	FailureCode      string                 `json:"failureCode,omitempty"` // the run's last ERROR's code, on a FAILED end (failure_code.go)
 	ClaudeSessionID  string                 `json:"claudeSessionId,omitempty"`
 	RuntimeSessionID string                 `json:"runtimeSessionId,omitempty"`

@@ -81,13 +81,6 @@ final class TaskListLogicTests: XCTestCase {
         XCTAssertEqual(TaskListLogic.pill(running).kind, .running)
     }
 
-    func testScopeFiltering() {
-        let unlisted = task(#"{"id":"1","title":"a","status":"OPEN"}"#)
-        let listed = task(#"{"id":"2","title":"b","status":"OPEN","listId":"l1"}"#)
-        XCTAssertEqual(TaskListLogic.scoped([unlisted, listed], to: .unlisted).map(\.id), ["1"])
-        XCTAssertEqual(TaskListLogic.scoped([unlisted, listed], to: .list("l1")).map(\.id), ["2"])
-    }
-
     /// running outranks queued outranks any lifecycle status; a running DONE task still sorts
     /// above an OPEN one — the live overlay wins.
     func testStatusRankOrder() {

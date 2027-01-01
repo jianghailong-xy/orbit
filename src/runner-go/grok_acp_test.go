@@ -419,6 +419,13 @@ func TestGrokFakeCLIHelper(t *testing.T) {
 				"error": map[string]interface{}{"code": -32602, "message": "Invalid params", "data": "unsupported auth method"},
 			})
 		case "session/new":
+			if scenario == "signed_out" {
+				write(map[string]interface{}{
+					"jsonrpc": "2.0", "id": id,
+					"error": map[string]interface{}{"code": -32000, "message": "Authentication required"},
+				})
+				continue
+			}
 			write(map[string]interface{}{
 				"jsonrpc": "2.0", "id": id,
 				"result": map[string]interface{}{
@@ -488,6 +495,9 @@ func TestGrokFakeCLIHelper(t *testing.T) {
 			write(map[string]interface{}{"jsonrpc": "2.0", "id": id, "result": map[string]interface{}{}})
 		case "session/prompt":
 			prompts++
+			if scenario == "exit_on_prompt" {
+				os.Exit(3)
+			}
 			if scenario == "refused_call" && prompts > 1 {
 				// The agent reads the prompt that carried the turn on, and quotes it.
 				said := ""

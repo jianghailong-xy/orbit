@@ -59,7 +59,7 @@ class AssistantDeviceTest {
         tap("assistant-undo"); compose.waitUntil(10_000) { compose.onAllNodesWithText("Undone").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("/api/users/me/preferences", writes().last())
 
-        tap("assistant-new"); await("assistant-new-conversation")
+        tap("assistant-history-button"); tap("assistant-new"); await("assistant-new-conversation")
         ask("Why is build-box slow?")
         await("assistant-collect"); capture("6-checks-offered")
         tap("assistant-collect")
@@ -70,7 +70,7 @@ class AssistantDeviceTest {
         tap("assistant-check-send")
         await("assistant-check:sent"); await("assistant-no"); capture("9-checks-sent")
 
-        tap("assistant-new"); await("assistant-new-conversation")
+        tap("assistant-history-button"); tap("assistant-new"); await("assistant-new-conversation")
         ask("Report that recaps stop after a day")
         await("assistant-feedback-send"); capture("10-feedback")
         tap("assistant-no"); await("assistant-stuck-admin"); capture("11-still-stuck")
