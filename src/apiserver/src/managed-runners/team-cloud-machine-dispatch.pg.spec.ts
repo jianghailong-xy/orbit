@@ -38,6 +38,7 @@ import { call, type Reply } from '../auth/pat-test-apiserver';
 import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fixtures';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { OAUTH_USAGE_URL } from '../providers/plan-usage';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { LandingVerifierService } from '../projects/landing-verifier.service';
 import { ORBIT_MODELS_FLAG, ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
@@ -70,7 +71,13 @@ test('Team Cloud Machine: default placement, team-keys-only dispatch, no browser
   await sql.connect();
   const db: PrismaClient = prismaClientFor(url);
   let booted: DriveChatApp | undefined;
+  // Anthropic is not asked what this spec's made-up subscription token has used: it refuses the token, and a pool then
+  // starts nothing on it. Unanswered, the usage is unknown, which holds nothing back.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) =>
+    (String(input) === OAUTH_USAGE_URL ? Promise.resolve(new Response('', { status: 503 })) : realFetch(input, init));
   t.after(async () => {
+    globalThis.fetch = realFetch;
     await booted?.close();
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
