@@ -640,7 +640,11 @@ export class FeishuDirectService {
     await this.replyCard(app, message.messageId, 'workspace-picker', renderWorkspacePickerCard(workspaces, locale, eventId));
   }
 
-  /** `status`: the sessions waiting on the owner, or in a team on the member asking, the owner items in them, each with Open in Orbit. */
+  /**
+   * `status`: the sessions waiting on the owner, or in a team on the member asking, the owner items in them, each with
+   * Open in Orbit. A card that member answers in a session hidden from them is listed by itself, as its alert names it,
+   * and opens Orbit rather than the session.
+   */
   private async status(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage, locale: UiLanguage): Promise<void> {
     const viewer = feishuViewerOf(actor);
     const ids = await this.push.needsYouSessions(viewer);
@@ -657,6 +661,8 @@ export class FeishuDirectService {
           })).map((r) => [r.id, r]),
         )
       : new Map();
+    const listed = new Set(sessions.map((s) => s.id));
+    const unseen = await this.push.unseenCards(app.ownerId, actor.actorId, ids.filter((id) => !listed.has(id)), locale);
     const { t } = uiTranslator(locale);
     const entries = sessions.map((s) => ({
       title: s.title,
@@ -670,6 +676,7 @@ export class FeishuDirectService {
       ],
       url: orbitUrl({ sessionId: s.id }),
     }));
+    entries.push(...unseen.map(({ title, body }) => ({ title, ownerItems: [body], url: orbitUrl() })));
     await this.replyCard(app, message.messageId, 'status', renderStatusCard(entries, app.showOrbit, locale));
   }
 

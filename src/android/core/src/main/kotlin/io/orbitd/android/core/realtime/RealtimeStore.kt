@@ -48,15 +48,18 @@ import kotlinx.coroutines.withTimeoutOrNull
  * by identity with its captured AuthState handle. Neither background execution nor a live-only
  * event is needed to recover pending cards on the next foreground connection. [background] is where the cache records are
  * encoded and decoded and directory lists are decoded; the application's store runs on the main thread and passes a background
- * dispatcher. [witness] is told what the streams and pages brought in, for a measurement. */
+ * dispatcher. [witness] is told what the streams and pages brought in, for a measurement. [midRound] runs as each round
+ * of the directory loop begins, where the account stream can open on another thread: a test holds the round there. */
 class RealtimeStore(
     private val auth: AuthSession,
     scope: CoroutineScope,
     private val background: CoroutineContext = EmptyCoroutineContext,
     private val witness: RealtimeWitness? = null,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val midRound: suspend () -> Unit = {},
 ) : AutoCloseable {
     private data class Network(val available: Boolean = false, val identity: String? = null)
+    private data class Wanted(val lists: Set<DirectoryList>, val connects: Long)
     private data class Selection(val id: String?, val revision: Long, val handle: SessionHandle? = null)
     private class Resync : Exception()
     private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -324,9 +327,10 @@ class RealtimeStore(
     private suspend fun control(handle: SessionHandle, path: Network) = coroutineScope {
         val refresh = Channel<Unit>(Channel.CONFLATED)
         // The lists the next read brings besides an ask's: every one for a connect, which replays nothing, and for an account event
-        // only those it moved (R5). The loop below is the only reader, so no list is read twice at once.
-        val wanted = MutableStateFlow<Set<DirectoryList>>(emptySet())
-        fun want(lists: Set<DirectoryList>) { if (lists.isNotEmpty()) { wanted.update { it + lists }; refresh.trySend(Unit) } }
+        // only those it moved (R5). The loop below is the only reader, so no list is read twice at once. With them, the last connect
+        // that asked for its lists: a round takes the two together, so it knows whose read it makes.
+        val wanted = MutableStateFlow(Wanted(emptySet(), state.value.controlConnects))
+        fun want(lists: Set<DirectoryList>) { if (lists.isNotEmpty()) { wanted.update { it.copy(lists = it.lists + lists) }; refresh.trySend(Unit) } }
         // The account events of the window open now, by type: a burst is one read of what it moved, [EVENT_WINDOW_MS] after its first
         // event (R1), and one invalidation of what the pages read.
         val held = MutableStateFlow<Set<String>>(emptySet())
@@ -370,9 +374,10 @@ class RealtimeStore(
             var asked: Long? = null
             for (ignored in refresh) {
                 val revision = directoryRevision.value
-                val connects = state.value.controlConnects
+                midRound()
                 // An ask — Retry, or a write's re-read — reads every list; so does the first read of a connection.
-                val lists = wanted.getAndUpdate { emptySet() } + if (revision != asked) DirectoryList.ALL else emptySet()
+                val (taken, connects) = wanted.getAndUpdate { it.copy(lists = emptySet()) }
+                val lists = taken + if (revision != asked) DirectoryList.ALL else emptySet()
                 if (lists.isEmpty()) continue
                 // An account with work running is never quiet for as long as its lists take to read, so an event costs neither
                 // the read on the wire nor the rows on screen: the read lands and this loop reads again behind it. Only an ask
@@ -400,7 +405,7 @@ class RealtimeStore(
                     retry.healthy()
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
-                    wanted.update { it + lists }
+                    wanted.update { it.copy(lists = it.lists + lists) }
                     publish(handle) { it.copy(directoryRefreshing = false, directoryFresh = false,
                         directoryError = RealtimeError.from(error)) }
                     freshnessRound?.let { finishOpenListRound(handle, it, ok = false) }
@@ -423,7 +428,8 @@ class RealtimeStore(
                     held.value = emptySet()
                     touched.value = false
                     hinted = false
-                    want(DirectoryList.ALL)
+                    wanted.value = Wanted(DirectoryList.ALL, state.value.controlConnects)
+                    refresh.trySend(Unit)
                     invalidate(handle)
                     publish(handle) { it.copy(controlConnection = ConnectionState.CONNECTED, controlError = null) }
                 }, onFrame = { frame ->

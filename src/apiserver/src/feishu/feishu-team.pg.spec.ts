@@ -15,6 +15,8 @@
  *   (5) a session a member starts is asked for by them and answers to them, and their reply is theirs; another member's
  *       private session is not there for them, in a reply, a click or `status`, and is once it is shared;
  *  (5a) a session made private takes its content off the card another member was sent for it, without a click;
+ *  (5c) `status` tells a member of each card they answer in a session hidden from them, by what is asked and who asks, as
+ *       its alert does, with nothing of the session; once it is shared, by the session;
  *  (5b) the message held while a member chooses a default workspace starts as theirs, with its file, and only on their own
  *       click; a file they reply with and a thread they start on the bot's own message are turns of theirs; a thread does
  *       not go on with a session they no longer see;
@@ -35,6 +37,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { JwtService } from '@nestjs/jwt';
+import { uuidToBase62 } from '@orbit/shared';
 import { type AccountRole, type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -340,6 +343,65 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     await until('the card drawn again', () => drawn().length > 0);
     assert.doesNotMatch(drawn()[0]!, /Deploy the docs|Bash|"ls"|"button"|approval\.allow|\/sessions\//);
     assert.deepEqual(await decisionOf(asked.approvalId), PENDING);
+  });
+
+  await t.test('(5c) status tells a member of the cards they answer in a session hidden from them, and nothing of the session', async () => {
+    const TITLE = 'Buy the competitor';
+    const COMMAND = 'wire --all';
+    /** What `status` lists, each entry by its lines and where its button goes, and the heading over them. */
+    const status = async (who: Member) => {
+      const { replies: [card] } = await say(who.openId, 'status');
+      const entries: Array<{ lines: string[]; url: string }> = [];
+      let lines: string[] = [];
+      for (const element of card!.body.elements as Json[]) {
+        if (element.tag === 'button') entries.push({ lines: lines.splice(0), url: new URL(element.behaviors[0].default_url).pathname });
+        else lines.push(element.text.content);
+      }
+      assert.deepEqual(lines, entries.length > 0 ? [] : ['Orbit 中目前没有等待你处理的事项。']);
+      assert.equal(card!.header.title.content, entries.length > 0 ? `等待你处理 · ${entries.length}` : '暂无待办事项');
+      return { entries, all: JSON.stringify(card) };
+    };
+    const theirs = async (sessionId: string, turnId: string | null, toolName: string) =>
+      (await db.approval.create({ data: { sessionId, turnId, toolName, input: { command: COMMAND } }, select: { id: true } })).id;
+
+    const before = { adam: (await status(adam)).entries, mina: (await status(mina)).entries };
+    const { sessionId } = await asking(max);
+    await db.session.update({ where: { id: sessionId }, data: { title: TITLE } });
+    const turn = await db.conversationTurn.create({
+      data: { sessionId, seq: 1, clientTurnId: randomUUID(), content: 'go on', sentById: mina.id, status: 'IN_FLIGHT', deliveredAt: new Date(), leaseDeadlineAt: new Date(Date.now() + 3_600_000) },
+    });
+    const prompt = await theirs(sessionId, turn.id, 'Bash');
+    const resource = await theirs(sessionId, null, 'orbit_provider_create');
+    await db.ownerRequest.create({ data: {
+      ownerId: teamId, askedBySessionId: sessionId, kind: 'SECRET', title: 'The deploy key', why: 'the deploy needs it', secretSpec: { name: 'deploy key', runnerId, envVar: 'DEPLOY_KEY' },
+    } });
+    await db.scheduleChangeRequest.create({ data: {
+      ownerId: teamId, kind: 'CREATE', askedBy: 'SESSION', askedBySessionId: sessionId, proposed: { title: 'Nightly release' }, envelopeAsked: { accessLevel: 'LAND' },
+    } });
+
+    const added = async (who: Member, had: typeof before.adam) => {
+      const { entries, all } = await status(who);
+      for (const secret of [TITLE, COMMAND, sessionId, uuidToBase62(sessionId), 'the deploy needs it']) assert.ok(!all.includes(secret), `${secret} is on ${all}`);
+      assert.deepEqual(entries.slice(0, had.length), had, 'what they see is listed as before');
+      return entries.slice(had.length).sort((x, y) => x.lines[0]!.localeCompare(y.lines[0]!, 'en'));
+    };
+    assert.deepEqual(await added(mina, before.mina), [{ lines: ['审批 · max', '• 需要你回复 · Bash'], url: '/' }]);
+    assert.deepEqual(new Set((await added(adam, before.adam)).map((entry) => JSON.stringify(entry))), new Set([
+      { lines: ['审批 · max', '• 需要你回复 · orbit_provider_create'], url: '/' },
+      { lines: ['需要密钥 · max', '• The deploy key'], url: '/' },
+      { lines: ['Nightly release · max', '• 创建定时任务？'], url: '/' },
+    ].map((entry) => JSON.stringify(entry))));
+
+    await db.session.update({ where: { id: sessionId }, data: { visibility: 'TEAM' } });
+    const shared = new Set((await status(mina)).entries.map((entry) => JSON.stringify(entry)));
+    assert.deepEqual(shared, new Set([{ lines: [TITLE, '• The deploy key'], url: `/sessions/${uuidToBase62(sessionId)}` }, ...before.mina].map((entry) => JSON.stringify(entry))), 'shared, it is the session that waits, with what is asked in it');
+    await db.session.update({ where: { id: sessionId }, data: { visibility: 'PRIVATE' } });
+
+    await db.approval.updateMany({ where: { id: { in: [prompt, resource] } }, data: { status: 'ALLOWED', decidedAt: new Date() } });
+    assert.deepEqual(await added(mina, before.mina), [], 'answered');
+    await db.ownerRequest.deleteMany({ where: { askedBySessionId: sessionId } });
+    await db.scheduleChangeRequest.deleteMany({ where: { askedBySessionId: sessionId } });
+    assert.deepEqual(await added(adam, before.adam), []);
   });
 
   /** The files of a session, each with the account it is kept under and who sent the turn it goes with. */
