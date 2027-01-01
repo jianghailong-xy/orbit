@@ -9292,10 +9292,10 @@ export class RunnerApiController {
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
       // A failure of Orbit's own (a HARNESS code: the engine did not start, exited or broke its protocol, or gave no
       // reason) is re-sent once, 30 seconds later, and only when the runner measured that nothing had run in the turn
-      // (`nothingRan`, else `admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this completion records
-      // below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never re-sent. Where
-      // this rule decides, the ladder below does not: one retry, not five. Never an unconfirmed delivery, whatever was
-      // measured: its code says the engine exited, and the message may already have been acted on.
+      // (`nothingRan`, else `admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this
+      // completion records below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never
+      // re-sent. Where this rule decides, the ladder below does not: one retry, not five. Never an unconfirmed
+      // delivery, whatever was measured: its code says the engine exited, and the message may already have been acted on.
       const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed && !deliveryUnconfirmed
         ? failureCodeOf(dto, { otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null })
         : null;
@@ -12102,8 +12102,8 @@ export class RunnerApiController {
       });
       // A run that ended on a failure of Orbit's own (a HARNESS code: the engine did not come up) with no failed turn
       // reported is re-sent once, 30 seconds later, and only when the runner measured that nothing had run
-      // (`nothingRan`, else `admission`; absent, nothing is armed): sessions/harness-retry.ts. Never over an arm already standing or one
-      // decided above, never for an end somebody asked for, and never on a session filed away.
+      // (`nothingRan`, else `admission`; absent, nothing is armed): sessions/harness-retry.ts. Never over an arm already
+      // standing or one decided above, never for an end somebody asked for, and never on a session filed away.
       const harnessRetry = engineFailed && !filed && current.retryAt == null && !quotaRetryAt && !signInRetryAt
         ? harnessRetryAt(
             { code: releaseFailure.failureCode, nothingRan: dto.nothingRan ?? dto.admission, attempts: current.retryAttempts },
