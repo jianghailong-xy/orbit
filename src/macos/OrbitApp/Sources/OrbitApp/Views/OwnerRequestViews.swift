@@ -730,17 +730,17 @@ struct OwnerRequestCard: View {
                 }
                 .cardAction(.secondary).disabled(busy)
             } else {
+                let dead = busy || grant?.state == .removing
+                    || !OwnerRequests.canSubmit(request, draft: draft, option: chosen, text: text,
+                                                identity: GitIdentityCopy.body(name: gitName, email: gitEmail),
+                                                keyDrafts: keyDrafts)
                 Button { pressPrimary() } label: {
-                    Text(keys.map { OwnerRequests.provideKeys($0.count, l10n: l10n) }
-                         ?? OwnerRequests.primaryLabel(request.kind, l10n: l10n))
-                        .bold().approvalActionLabel()
+                    primaryLabel(keys.map { OwnerRequests.provideKeys($0.count, l10n: l10n) }
+                                 ?? OwnerRequests.primaryLabel(request.kind, l10n: l10n), dead: dead)
                 }
                 .cardAction(.primary)
                 .keyboardShortcut(.defaultAction)
-                .disabled(busy || grant?.state == .removing
-                          || !OwnerRequests.canSubmit(request, draft: draft, option: chosen, text: text,
-                                                     identity: GitIdentityCopy.body(name: gitName, email: gitEmail),
-                                                     keyDrafts: keyDrafts))
+                .disabled(dead)
                 .accessibilityIdentifier("owner-request-primary")
                 #if os(iOS)
                 if request.kind == .secret, keys == nil, draft.savedID == nil, let saved = model.savedSecrets.first {
@@ -784,6 +784,16 @@ struct OwnerRequestCard: View {
             .disabled(OwnerRequests.snoozeChoices(request).isEmpty)
     }
 
+    /// The words on the button Return presses, with the key's mark while it can be pressed.
+    private func primaryLabel(_ words: String, dead: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(words).bold().approvalActionLabel()
+            #if os(macOS)
+            if !dead { CardKeyMark() }
+            #endif
+        }
+    }
+
     private var wikiCreateActions: some View {
         actionRows {
             Button {
@@ -792,7 +802,7 @@ struct OwnerRequestCard: View {
                     await appModel.wiki?.loadSpaces()
                 }
             } label: {
-                Text(OwnerRequests.primaryLabel(request.kind, l10n: l10n)).bold().approvalActionLabel()
+                primaryLabel(OwnerRequests.primaryLabel(request.kind, l10n: l10n), dead: busy || closed)
             }
             .cardAction(.primary)
             .keyboardShortcut(.defaultAction)
@@ -839,7 +849,8 @@ struct OwnerRequestCard: View {
                         openURL(url)
                     }
                 } label: {
-                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestOpenBrowser)).bold().approvalActionLabel()
+                    primaryLabel(l10n.t(OrbitL10n.Sessions.ownerRequestOpenBrowser),
+                                 dead: busy || closed || request.browserRunnerId == nil)
                 }
                 .cardAction(.primary)
                 .keyboardShortcut(.defaultAction)

@@ -146,6 +146,22 @@ extension View {
     }
 }
 
+/// The key that presses a card's button, as a quiet mark after its words: Return, or ⌘Return with
+/// `chord`. The browser's cards draw the same mark (`CardKey.tsx`).
+struct CardKeyMark: View {
+    var chord = false
+
+    var body: some View {
+        HStack(spacing: 1) {
+            if chord { Text(verbatim: "⌘") }
+            Image(systemName: "return")
+        }
+        .font(.orbitMeta)
+        .opacity(0.7)
+        .accessibilityHidden(true)
+    }
+}
+
 /// A card's identity row: toned icon chip · what is being asked, in words · an optional trailing
 /// badge (the tool's name). The chip is the transcript's own tool-row language, so an approval reads
 /// as part of the conversation rather than as a dialog dropped into it.
@@ -5108,7 +5124,7 @@ struct StartProjectCard: View {
             HStack(spacing: 6) {
                 Text(StartProject.Words(l10n).action)
                 // The key hint is drawn on wider surfaces; a phone has no Return to point at.
-                if !compact { Image(systemName: "return").font(.orbitMeta) }
+                if !compact { CardKeyMark() }
             }
             .frame(maxWidth: compact ? .infinity : nil)
         }
@@ -7597,7 +7613,7 @@ struct PromotionReviewSheet: View {
                     #if os(macOS)
                     HStack(spacing: 6) {
                         Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n))
-                        Text("⌘⏎").font(.orbitCardFoot).opacity(0.8)
+                        CardKeyMark(chord: true)
                     }
                     #else
                     Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n))

@@ -77,7 +77,7 @@ struct ScheduleCardFoot: View {
                     Text(allow)
                     #if os(macOS)
                     // The key hint is drawn where there is a Return to point at.
-                    if returnAllows { Image(systemName: "return").font(.orbitMeta) }
+                    if returnAllows { CardKeyMark() }
                     #endif
                 }
                 .font(.orbitControl.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
