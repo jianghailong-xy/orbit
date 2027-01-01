@@ -10,8 +10,11 @@
  *  (3) 20 requests at once do not pass the monthly limit beyond what each used over its estimated input; a limit over the
  *      maximum is refused, as is paying without one. It counts again from the next period.
  *  (4) The free credit pays first, and once it is used up the balance is not touched while paying is off.
- *  (5) A Free account's grant pays for models and buys no extra compute.
+ *  (5) A Free account's grant pays for models and also buys extra compute beyond its 10 included core-hours.
  *  (6) With only one of the two switches on nothing is paid from a balance, and nothing that was used is left uncharged.
+ *  (7) Orbit's free model credit opens no FREE period and pays for no core-hours.
+ *  (8) Models and core-hours share a Free account's balance: each charge is taken once, and the model hold sees the balance
+ *      left after core-hours.
  */
 import 'reflect-metadata';
 
@@ -24,12 +27,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { ORBIT_MODEL_PRICES, ORBIT_MODELS_CREDIT_CNY, ORBIT_MODELS_CREDIT_USD, ORBIT_MODELS_MAX_MONTHLY_LIMIT } from '@orbit/shared';
+import { ORBIT_MODEL_PRICES, ORBIT_MODELS_CREDIT_CNY, ORBIT_MODELS_CREDIT_USD, ORBIT_MODELS_MAX_MONTHLY_LIMIT, PRICE_LIST } from '@orbit/shared';
 import { type BillingCurrency, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
-import { periodFrom } from '../accounts/billing';
-import { availableBalance, availableForModels, chargeNow, endBilling, eraseBilling } from '../accounts/billing-ledger';
+import { MILLICORE_MS_PER_CORE_HOUR, periodFrom } from '../accounts/billing';
+import { availableBalance, availableForModels, chargeNow, endBilling, eraseBilling, openFreePeriod } from '../accounts/billing-ledger';
+import { computeLimit } from '../accounts/billing-limits';
 import { BillingService } from '../accounts/billing.service';
 import { BILLING_ENABLED_ENV } from '../accounts/billing-switch';
 import { lockSandboxAccount } from '../managed-runners/managed-sandbox-capacity';
@@ -41,7 +45,7 @@ import { acceptOrbitModelsCredit } from './orbit-models-credit';
 import { OrbitModelsGatewayController } from './orbit-models-gateway.controller';
 import { OrbitModelsGatewayService } from './orbit-models-gateway.service';
 import { estimateOrbitModelsInput, orbitModelsRequest } from './orbit-models-request';
-import { tokensCostMicros, toStoredPrice } from './orbit-models-usage';
+import { maxOutputTokensThatFit, tokensCostMicros, toStoredPrice } from './orbit-models-usage';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const HOUR_MS = 60 * 60 * 1000;
@@ -73,6 +77,7 @@ test('Orbit models paid from the balance', { skip: !URL_, concurrency: 1, timeou
   process.env[BILLING_ENABLED_ENV] = 'true';
 
   let sent = 0;
+  let lastMaxTokens = 0;
   type Respond = (res: ServerResponse, maxTokens: number) => void | Promise<void>;
   const small: Respond = (res) => void res.end(answer(10, 3));
   let respond = small;
@@ -81,8 +86,9 @@ test('Orbit models paid from the balance', { skip: !URL_, concurrency: 1, timeou
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
       sent += 1;
+      lastMaxTokens = (JSON.parse(Buffer.concat(chunks).toString('utf8')) as { max_tokens: number }).max_tokens;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      void respond(res, (JSON.parse(Buffer.concat(chunks).toString('utf8')) as { max_tokens: number }).max_tokens);
+      void respond(res, lastMaxTokens);
     });
   });
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
@@ -362,7 +368,7 @@ test('Orbit models paid from the balance', { skip: !URL_, concurrency: 1, timeou
       assert.equal(await usedOf(mine), tokensCostMicros({ cachedInput: 0n, input: 10n, output: 3n }, price));
     });
 
-    await t.test(`(5) in ${currency} a Free account pays for models from a grant, and has no extra compute from it`, async () => {
+    await t.test(`(5) in ${currency} a Free account's grant pays for models and also buys extra compute beyond its 10 included core-hours`, async () => {
       const mine = await user();
       const { token } = await session(mine);
       await refused(token, 'ORBIT_MODELS_CREDIT_NONE');
@@ -372,9 +378,16 @@ test('Orbit models paid from the balance', { skip: !URL_, concurrency: 1, timeou
       assert.equal((await ask(token)).status, 200);
       await settled(mine);
       const has = await availableBalance(db, mine);
-      assert.deepEqual([has.usage, has.extraMillicoreMs, has.extraStopsAt], [null, 0n, null], 'no extra compute');
-      assert.equal(has.availableMicros, 5_000_000n - await usedOf(mine));
-      assert.equal(await db.billingPeriod.count({ where: { billingAccount: { accountId: mine } } }), 0, 'and still no plan');
+      const leftAfterModel = 5_000_000n - await usedOf(mine);
+      const expectedExtra = (leftAfterModel * BigInt(MILLICORE_MS_PER_CORE_HOUR)) / PRICE_LIST[currency].CORE_HOUR;
+      assert.deepEqual(
+        [has.usage?.extra, has.extraMillicoreMs, has.extraStopsAt],
+        [0n, expectedExtra, 'BALANCE'],
+        'Free balance also buys extra compute beyond the 10 included core-hours',
+      );
+      assert.equal(has.availableMicros, leftAfterModel);
+      const periods = await db.billingPeriod.findMany({ where: { billingAccount: { accountId: mine } }, select: { plan: true, renews: true, priceMicros: true } });
+      assert.deepEqual(periods, [{ plan: 'FREE', renews: false, priceMicros: 0n }], 'opens a FREE period and still no paid plan');
     });
 
     await t.test(`(6) in ${currency} with only one of the two switches on`, async () => {
@@ -403,6 +416,95 @@ test('Orbit models paid from the balance', { skip: !URL_, concurrency: 1, timeou
         process.env[BILLING_ENABLED_ENV] = 'true';
         process.env[ORBIT_MODELS_FLAG] = 'true';
       }
+    });
+
+    await t.test(`(7) in ${currency} Orbit's free model credit opens no FREE period and pays for no core-hours`, async () => {
+      const mine = await user();
+      await acceptOrbitModelsCredit(prisma, mine, new Date());
+      const { token } = await session(mine);
+      assert.equal((await ask(token)).status, 200);
+      await settled(mine);
+      assert.equal((await db.orbitModelUsage.findFirstOrThrow({ where: { accountId: mine } })).paidFrom, 'CREDIT');
+
+      // Use 14 core-hours (4 beyond Free's 10 included) in a 1-second sandbox run.
+      const runEnd = new Date();
+      const runStart = new Date(runEnd.getTime() - 1_000);
+      const cpu = 14 * 3_600_000;
+      await db.managedSandbox.create({
+        data: { accountId: mine, deploymentId: 'one', imageRef: 'postgres:17', pvcName: randomUUID(), cpu: 2000, memoryMiB: 1024, diskGiB: 4, runs: { create: { cpu, startedAt: runStart, endedAt: runEnd } } },
+      });
+      const tomorrow = new Date(Date.now() + DAY_MS + 2 * HOUR_MS);
+      await billing.renewDue(tomorrow);
+      await billing.chargeDue(tomorrow);
+      await db.$transaction((tx) => openFreePeriod(tx, mine, tomorrow));
+
+      assert.equal(await db.billingAccount.count({ where: { accountId: mine } }), 0, 'no billing account row');
+      assert.equal(await db.billingPeriod.count({ where: { billingAccount: { accountId: mine } } }), 0, 'no FREE period opened');
+      assert.equal(await db.billingEntry.count({ where: { billingAccount: { accountId: mine } } }), 0, 'no billing entries');
+      const has = await availableBalance(db, mine);
+      assert.deepEqual([has.availableMicros, has.extraMillicoreMs], [0n, 0n], 'no balance or extra compute');
+      const limit = await computeLimit(prisma, { accountId: mine, asked: 'LINUX', cpu: 1000, at: new Date() });
+      assert.equal(limit?.reason, 'CORE_HOURS', 'free model credit buys no core-hours');
+      assert.ok((limit?.leftMillicoreMs ?? 0n) <= 0n, 'nothing left after the 14 core-hours');
+    });
+
+    await t.test(`(8) in ${currency} models and core-hours share a Free balance, each is charged once, and the model hold sees core-hours`, async () => {
+      const mine = await user();
+      const coreHourMicros = PRICE_LIST[currency].CORE_HOUR;
+      const partialHold = tokensCostMicros({ cachedInput: 0n, input: BigInt(EST), output: 10_000n }, price);
+      const expectedMaxTokens = maxOutputTokensThatFit(partialHold, BigInt(EST), price, 32_000);
+      assert.ok(expectedMaxTokens < 32_000 && expectedMaxTokens >= 10_000, `partial hold caps output tokens: ${expectedMaxTokens}`);
+      const grantMicros = 11n * coreHourMicros + partialHold;
+      await billing.grant(mine, adminId, Number(grantMicros) / 1_000_000, currency, 'shared grant');
+      await pays(mine, 50);
+      const period = await db.billingPeriod.findFirstOrThrow({ where: { billingAccount: { accountId: mine } } });
+      assert.equal(period.plan, 'FREE');
+
+      // Wait just over a second so the sandbox run starts strictly after the FREE period opened.
+      await sleep(1_100);
+      const runEnd1 = new Date();
+      const runStart1 = new Date(runEnd1.getTime() - 1_000);
+      assert.ok(runStart1 >= period.startsAt, 'first run is inside the FREE period');
+      await db.managedSandbox.create({
+        data: {
+          accountId: mine, deploymentId: 'one', imageRef: 'postgres:17', pvcName: randomUUID(), cpu: 2000, memoryMiB: 1024, diskGiB: 4,
+          runs: { create: { cpu: 21 * 3_600_000, startedAt: runStart1, endedAt: runEnd1 } },
+        },
+      });
+      assert.equal((await availableForModels(db, mine, new Date()))!.availableMicros, partialHold, 'balance left after 11 extra core-hours');
+
+      const { token } = await session(mine);
+      lastMaxTokens = 0;
+      assert.equal((await ask(token)).status, 200);
+      assert.equal(lastMaxTokens, expectedMaxTokens, 'model hold saw the balance left after core-hours');
+      await settled(mine);
+      const modelCost = await usedOf(mine);
+      assert.ok(modelCost > 0n, 'model request settled with a non-zero cost');
+
+      // A second sandbox run uses 1 more extra core-hour, leaving less than the 4,000-token minimum hold.
+      const runEnd2 = new Date();
+      const runStart2 = new Date(runEnd2.getTime() - 1_000);
+      await db.managedSandbox.create({
+        data: {
+          accountId: mine, deploymentId: 'one', imageRef: 'postgres:17', pvcName: randomUUID(), cpu: 2000, memoryMiB: 1024, diskGiB: 4,
+          runs: { create: { cpu: 1 * 3_600_000, startedAt: runStart2, endedAt: runEnd2 } },
+        },
+      });
+      await refused(token, 'ORBIT_MODELS_BALANCE_EMPTY');
+
+      const tomorrow = new Date(Date.now() + DAY_MS + 2 * HOUR_MS);
+      const another = new BillingService(prisma);
+      await Promise.all([billing.chargeDue(tomorrow), another.chargeDue(tomorrow)]);
+      await billing.chargeDue(tomorrow);
+
+      const allEntries = await db.billingEntry.findMany({ where: { billingAccount: { accountId: mine } }, select: { kind: true, amountMicros: true } });
+      const sumKind = (kind: string) => allEntries.filter((e) => e.kind === kind).reduce((sum, e) => sum + e.amountMicros, 0n);
+      const totalExtraCompute = 12n * coreHourMicros;
+      assert.equal(sumKind('CHARGE'), -totalExtraCompute, 'core-hours charged once');
+      assert.equal(sumKind('MODEL'), -modelCost, 'model use charged once');
+      const balanceSum = allEntries.reduce((sum, e) => sum + e.amountMicros, 0n);
+      assert.equal(balanceSum, grantMicros - totalExtraCompute - modelCost, 'ledger equals grant minus each charge once');
+      assert.equal((await availableBalance(db, mine, tomorrow)).availableMicros, balanceSum, 'nothing deducted twice after charging');
     });
   }
 });

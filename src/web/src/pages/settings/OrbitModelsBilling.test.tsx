@@ -90,6 +90,7 @@ describe('Settings → Billing: Orbit models section', () => {
     await drawBilling();
     expect(text()).toContain('Your plan, cloud core-hours and balance. AI models are never billed here.');
     expect(text()).not.toContain('Kept for the next renewal');
+    expect(section('Balance')).toContain('All of it is for extra usage, about 375 core-hours');
     expect(sections()).toEqual(['Balance', 'Core-hours', 'History']);
     expect(asked()).not.toContain('/account/orbit-models');
     // Every section is a direct child of .settings-page (no wrapper div breaking section spacing).
@@ -97,17 +98,42 @@ describe('Settings → Billing: Orbit models section', () => {
     const directSections = [...page.children].filter((el) => el.classList.contains('settings-section'));
     expect(directSections).toHaveLength(3);
     expect(document.getElementById('billing-history')).toBeNull();
+
+    // Free account without and with balance also matches main verbatim when Orbit models is off.
+    await clear();
+    billingView = STATES.free.view;
+    entries = [];
+    await drawBilling();
+    expect(section('Balance')).toBe(
+      "Balance$0.00It pays for sandboxes and apps once the month's included core-hours are used, at $0.04 a core-hour."
+        + 'An administrator of this Orbit server can add to the balance.',
+    );
+    expect(section('Balance')).not.toContain('Orbit models');
+    expect(asked()).not.toContain('/account/orbit-models');
+
+    await clear();
+    billingView = STATES.freeBalance.view;
+    entries = STATES.freeBalance.entries;
+    await drawBilling();
+    expect(section('Balance')).toBe(
+      "Balance$5.00All of it is for extra usage, about 125 core-hoursIt pays for sandboxes and apps once the month's included core-hours are used, at $0.04 a core-hour."
+        + 'An administrator of this Orbit server can add to the balance.'
+        + 'Cap on extra usageNone. Extra usage stops when its money runs out. An administrator of this Orbit server sets it.',
+    );
+    expect(section('Balance')).not.toContain('Orbit models');
   });
 
-  it('Pro in yuan, paying on, with truthful renewal info row (no switch) and preserved core-hours legend', async () => {
+  it('Pro in yuan, paying on, with truthful renewal info row (no switch) and no duplicate renewal sentence', async () => {
     await drawBilling();
     expect(text()).toContain('Your plan, cloud core-hours and balance. Your own AI sign-ins and keys are never billed.');
     const bal = section('Balance');
-    expect(bal).toContain('about 777 core-hours');
-    expect(bal).toContain("¥99.00 kept for Pro on Feb 14 (Orbit models can't spend it)");
+    expect(bal).toContain('Up to about 777 core-hours of extra usage');
+    expect(bal).not.toContain('All of it is for extra usage');
+    expect(bal).toContain('¥99.00 kept for Pro on Feb 14');
     expect(bal).toContain('¥56.40 left for Orbit models');
     expect(bal).toContain('Kept for the next renewal');
     expect(bal).toContain("Orbit models can't spend this part of your balance. Extra cloud core-hours still can.");
+    expect(bal.match(/can't spend/g)).toHaveLength(1);
     expect(bal).not.toContain('Turn this off to let agents use the whole balance');
     expect(document.querySelector('[aria-label="Kept for the next renewal"]')).toBeNull();
     const models = section('Orbit models');
@@ -124,11 +150,8 @@ describe('Settings → Billing: Orbit models section', () => {
     expect(models).toContain('See usage');
   });
 
-  it('Free account on free use (paying off) uses board wording and hides See usage without MODEL History entries', async () => {
-    billingView = {
-      ...STATES.free.view,
-      money: { currency: 'USD', planPrice: null, coreHourPrice: null, extraCost: 0, available: 0, spendCap: null },
-    };
+  it('Free account on free use (paying off) names both uses of its balance and hides See usage without MODEL History entries', async () => {
+    billingView = STATES.free.view;
     entries = [];
     orbitView = {
       currency: null,
@@ -141,6 +164,7 @@ describe('Settings → Billing: Orbit models section', () => {
       freeCredit: { currency: 'USD', amount: 0.5, used: 0.18, endsAt: '2028-02-24T00:00:00.000Z' },
     };
     await drawBilling();
+    expect(section('Balance')).toContain("It pays for sandboxes and apps once the month's included core-hours are used, at $0.04 a core-hour, and for Orbit models.");
     const models = section('Orbit models');
     expect(models).toContain('Free use ends on Feb 24');
     expect(models).toContain('$0.18 of $0.50 free use');
@@ -214,10 +238,10 @@ describe('Settings → Billing: Orbit models section', () => {
     expect(paySwitch.getAttribute('aria-checked')).toBe('true');
   });
 
-  it('Free account paying with daily Orbit models lines in History', async () => {
+  it('Free account paying names both uses of its balance and shows daily Orbit models lines in History', async () => {
     billingView = {
-      ...STATES.free.view,
-      money: { currency: 'USD', planPrice: null, coreHourPrice: null, extraCost: 0, available: 16.58, spendCap: null },
+      ...STATES.freeBalance.view,
+      money: { ...STATES.freeBalance.view.money!, available: 16.58 },
     };
     entries = [
       { id: 'm1', kind: 'MODEL', at: '2027-01-27T23:59:59.999Z', currency: 'USD', amount: -1.31, coreHours: null, sessions: 9, reason: null },
@@ -237,6 +261,9 @@ describe('Settings → Billing: Orbit models section', () => {
       freeCredit: null,
     };
     await drawBilling();
+    const bal = section('Balance');
+    expect(bal).toContain('For extra usage, about 414 core-hours, and Orbit models');
+    expect(bal).toContain("It pays for sandboxes and apps once the month's included core-hours are used, at $0.04 a core-hour, and for Orbit models.");
     expect(section('Orbit models')).toContain('$3.42 of $20.00 used');
     expect(history()).toEqual([
       ['Jan 27', 'Orbit models9 sessions', '−$1.31'],

@@ -1167,9 +1167,14 @@ export interface MessageParams {
   "settings.billingFreeLine": { hours: string };
   "settings.billingBalance": undefined;
   "settings.billingBalanceFree": { price: string };
+  "settings.billingBalanceFreeOrbitModels": { price: string };
   "settings.billingBalanceHours": { hours: string };
+  "settings.billingBalanceHoursKept": { hours: string };
+  "settings.billingBalanceHoursOrbitModels": { hours: string };
   "settings.billingBalanceNone": undefined;
+  "settings.billingBalanceNoneOrbitModels": undefined;
   "settings.billingBalanceUnused": undefined;
+  "settings.billingBalanceUnusedOrbitModels": undefined;
   "settings.billingCap": undefined;
   "settings.billingCapNone": undefined;
   "settings.billingCapAmount": { cap: string; used: string };

@@ -297,12 +297,15 @@ the owner are refused. Each change is in the account's audit log.
 
 ### 6.3 Free accounts can add money
 
-The balance design let only Pro and Team add money, because Free has no extra compute. The people who need Orbit models
-most are on Free, so **Free can add money too, and it pays for models only**. Extra compute still needs Pro. The page says
-this before payment.
+Under the owner's decision of 2027-01-01 ([account-balance-design.md §3.2](account-balance-design.md#32-free-with-a-balance)),
+a Free account's balance pays for both cloud compute beyond its 10 included core-hours a month (at the account's own
+core-hour price) and Orbit models once an owner turns paying on. This supersedes the earlier 2026-12-30 rule that a Free
+account's balance paid for Orbit models only.
 
-**As built.** Without a plan the balance pays for models, and the allowance of compute stays as it is: no grant adds a
-core-hour.
+**As built.** A Free account's first positive balance opens a `FREE` `billing_period` row with the included core-hours
+still left in the UTC month, and its balance pays for extra compute and (once turned on) Orbit models from the same
+ledger. Orbit's one-time free model credit (§6.1) is not a balance entry: it never opens a `FREE` period and never pays
+for core-hours.
 
 ### 6.4 Records
 
@@ -409,7 +412,7 @@ They do not decide whether paying is built. After step 4, watch the share of use
 - Paying from the balance is in scope.
 - No fee, and no peak price: one price at all hours (§4). Read as DeepSeek's off-peak price.
 - The free credit is $0.50 or ¥3.50 a person, and at most $50 a day for the server.
-- Free accounts can add money, for models only (§6.3).
+- Free accounts can add money (originally for models only; superseded by the 2027-01-01 decision below, §6.3).
 - OpenCode is the first engine (§5.4).
 
 - The free use is shown as money (board 01, A1).
@@ -419,6 +422,12 @@ They do not decide whether paying is built. After step 4, watch the share of use
 
 **Decided by the owner, 2026-12-31:** the yuan prices are DeepSeek's own off-peak yuan prices, one price at all hours and no fee
 (§4). What DeepSeek charged is stored at its own price, twice as much at peak hours.
+
+**Decided by the owner, 2027-01-01:** a Free account's balance also pays for cloud compute beyond its 10 included
+core-hours a month, at the account's own price for an extra core-hour, sharing the same balance as Orbit models
+([account-balance-design.md §3.2, §11](account-balance-design.md#32-free-with-a-balance)). This supersedes the 2026-12-30
+limit of Free balances to models only; the one-time free model credit (§6.1) still never opens a `FREE` period or pays for
+core-hours.
 
 **Open:** nothing about prices. V4 Pro has no yuan price here yet, and is not offered yet.
 
