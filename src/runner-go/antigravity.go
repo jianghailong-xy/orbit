@@ -963,9 +963,10 @@ func (d *agyDriver) breakGate(problem string) {
 		". Without it nothing would ask before agy acts, so this session cannot go on."
 	logln("antigravity:", d.job.SessionID+":", d.gateBroken)
 	if d.turn != nil {
+		d.failureCode = failureCodeApprovalGateLost
 		d.failTurn(d.gateBroken)
 	} else {
-		d.emit(evError, map[string]interface{}{"message": d.gateBroken})
+		d.emit(evError, errorEvent(d.gateBroken, failureCodeApprovalGateLost))
 	}
 	if p := d.proc; p != nil && !p.retiring {
 		p.retiring = true
@@ -1212,7 +1213,7 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 	}, d.job))
 	usage := turn.usage
 	liveFiles, livePatches := liveDiff(d.job.WT)
-	if err := d.completeTurn(TurnCompleteRequest{
+	request := TurnCompleteRequest{
 		TurnID:           turn.turnID,
 		Status:           status,
 		Result:           resultText,
@@ -1229,7 +1230,11 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 		BranchSha:        effectiveBranchSha(d.job.WT), BranchCommits: branchCommits(d.job.WT),
 		BranchMerged:   branchMergedInto(d.job.WT),
 		WorktreeBranch: currentBranch(d.job.WT),
-	}.withFailure(turn.failure, turn.admission()).withFailureCode(d.failureCode)); err != nil {
+	}.withFailure(turn.failure, turn.admission()).withFailureCode(d.failureCode)
+	if d.failureCode == failureCodeApprovalGateLost {
+		request = request.promptTaken()
+	}
+	if err := d.completeTurn(request); err != nil {
 		logln("turn-complete failed for", d.job.SessionID+":", err)
 	}
 	d.failureCode = ""
@@ -1299,6 +1304,7 @@ func (d *agyDriver) processExited() {
 	case end == agyAuthEndNetwork:
 		logln("antigravity: agy for", d.job.SessionID, "could not check this runner's Google sign-in (a network error); the next turn tries again")
 	case d.turn != nil:
+		d.failureCode = failureCodeEngineExited
 		d.finishTurn(nil, p.exitDetail())
 	case !p.retiring:
 		logln("antigravity: agy for", d.job.SessionID, "stopped between turns ("+p.exitDetail()+"); the next turn resumes the conversation")

@@ -2566,6 +2566,7 @@ func (d *kimiServerDriver) finishTurnClassified(ended *kimiServerTurnEnd, direct
 			} else if ended.endReason == "filtered" || ended.endReason == "blocked" {
 				status, subtype = stFailed, "refusal"
 				errorText = kimiRefused + " (" + ended.endReason + ")"
+				classified = engineFailure{Kind: failureRequestRefused, Scope: failureScopeRequest}
 			}
 		}
 	}
@@ -2669,7 +2670,7 @@ func (d *kimiServerDriver) interrupt(resp *RunInboxResponse) {
 func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Transport, job *ClaimedSession, leaseGeneration, execDir, scratchDir string, emit emitFn, emitFor emitTurnFn, setTurn func(string), _ bool, bg *bgTailer, completeTurn turnCompleter, waitTurnPermit turnPermitWaiter, onLeaseLost leaseLossHandler) (string, bool, bool) {
 	setTurn("")
 	if err := guardKimiProjectMCP(execDir); err != nil {
-		emit(evError, map[string]interface{}{"message": err.Error()})
+		emit(evError, errorEvent(err.Error(), failureCodeWorkDirUnusable))
 		return stFailed, true, false
 	}
 	if msg := kimiToolPolicyError(job.Agent); msg != "" {
@@ -2678,11 +2679,11 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 	}
 	realHome, err := effectiveKimiHome(envWithAgent(job.Agent.Env), execDir)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to resolve the Kimi home directory: " + err.Error()})
+		emit(evError, errorEvent("failed to resolve the Kimi home directory: "+err.Error(), failureCodeEngineStateUnusable))
 		return stFailed, true, false
 	}
 	if err := ensureKimiHomeStores(realHome); err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to prepare the Kimi home: " + err.Error()})
+		emit(evError, errorEvent("failed to prepare the Kimi home: "+err.Error(), errorCode(err)))
 		return stFailed, true, false
 	}
 	handoff := newSessionHandoff(ctx, t, job, emit)
@@ -2696,24 +2697,24 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 			recorded = meta.KimiCodeHome
 		}
 		if _, err := carryKimiConversation(realHome, job.RuntimeSessionID, recorded); err != nil {
-			emit(evError, map[string]interface{}{"message": "failed to bring this session's Kimi conversation to the account it now runs on: " + err.Error()})
+			emit(evError, errorEvent("failed to bring this session's Kimi conversation to the account it now runs on: "+err.Error(), failureCodeConversationNotResumable))
 			return stFailed, true, false
 		}
 	}
 	kimiHome, err := prepareKimiHomeOverlay(scratchDir, realHome, kimiHomeWithout(job)...)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to prepare the private Kimi home: " + err.Error()})
+		emit(evError, errorEvent("failed to prepare the private Kimi home: "+err.Error(), failureCodeEngineStateUnusable))
 		return stFailed, true, false
 	}
 	defer func() { _ = removeKimiHomeOverlay(kimiHome) }()
 	if err := writeKimiHomeMCPConfig(kimiHome, kimiServerMCPConfigRecord(job.Agent, orbitCLIExecutable())); err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to write the Kimi MCP configuration: " + err.Error()})
+		emit(evError, errorEvent("failed to write the Kimi MCP configuration: "+err.Error(), failureCodeEngineStateUnusable))
 		return stFailed, true, false
 	}
 
 	client, err := startKimiServer(ctx, job, execDir, kimiHome, emit)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to spawn kimi server: " + err.Error()})
+		emit(evError, errorEvent("failed to spawn kimi server: "+err.Error(), failureCodeEngineStartFailed))
 		return stFailed, true, false
 	}
 	// Closes the process the run ends with: a resume that restarts Kimi (resumeMissingConversation) replaces it.
@@ -2934,7 +2935,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 				} else if perr.unanswered && !d.turn.startedClosed {
 					logln("kimi prompt timed out after", kimiServerPromptBudget, "for", job.SessionID+", turn", perr.orbitTurnID+": no answer and no sign of its turn; stopping kimi server:", perr.err)
 					d.turn.unanswered = true
-					d.finishTurn(nil, fmt.Sprintf("Kimi Code did not answer this message for %s and showed no sign of running it, so Orbit stopped Kimi Code. Nothing ran for this message.", kimiServerPromptBudget))
+					d.finishTurnCoded(nil, fmt.Sprintf("Kimi Code did not answer this message for %s and showed no sign of running it, so Orbit stopped Kimi Code. Nothing ran for this message.", kimiServerPromptBudget), failureCodeEngineProtocol)
 					return stFailed, false, false // the deferred client.close stops the process
 				} else if perr.unanswered {
 					// Its turn opened just as the last wait ran out: Kimi took the prompt, and the turn goes on.

@@ -2169,6 +2169,9 @@ func (d *agyACPDriver) processExited() {
 	d.client = nil
 	d.sessionID = ""
 	if d.turn != nil {
+		if antigravityTurnFailureOf(nil, detail, time.Now()).Kind == "" {
+			d.failureCode = failureCodeEngineExited
+		}
 		d.finishTurn(nil, detail)
 	} else {
 		d.compaction.clearIfActive()

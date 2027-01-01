@@ -199,7 +199,7 @@ var grokMCPServerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 func grokMCPServers(job *ClaimedSession) ([]interface{}, error) {
 	command, args := grokOrbitMCPCommand()
 	if !filepath.IsAbs(command) {
-		return nil, errors.New("GROK_MCP_UNAVAILABLE: cannot resolve the orbit executable for the Orbit MCP server")
+		return nil, withErrorCode(failureCodeEngineStateUnusable, errors.New("GROK_MCP_UNAVAILABLE: cannot resolve the orbit executable for the Orbit MCP server"))
 	}
 	servers := []interface{}{map[string]interface{}{
 		"name":    "orbit",
@@ -408,7 +408,7 @@ func (a *grokACPClient) readLoop(r io.Reader) {
 		}
 		var msg grokRPCMessage
 		if err := json.Unmarshal(line, &msg); err != nil || msg.JSONRPC != "2.0" {
-			a.fail(errors.New("Grok Build wrote a line that is not JSON-RPC"))
+			a.fail(withErrorCode(failureCodeEngineProtocol, errors.New("Grok Build wrote a line that is not JSON-RPC")))
 			return
 		}
 		switch {
@@ -439,7 +439,7 @@ func (a *grokACPClient) readLoop(r io.Reader) {
 
 func (a *grokACPClient) deliver(msg grokRPCMessage) {
 	if msg.ID == nil || (msg.Error == nil && len(msg.Result) == 0) || (msg.Error != nil && len(msg.Result) > 0) {
-		a.fail(errors.New("Grok Build wrote an invalid ACP response"))
+		a.fail(withErrorCode(failureCodeEngineProtocol, errors.New("Grok Build wrote an invalid ACP response")))
 		return
 	}
 	key := rpcIDKey(msg.ID)
@@ -700,7 +700,7 @@ func (a *grokACPClient) initialize(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	if toInt(result["protocolVersion"]) != 1 {
-		return nil, errors.New("Grok Build speaks an unsupported ACP protocol version")
+		return nil, withErrorCode(failureCodeEngineProtocol, errors.New("Grok Build speaks an unsupported ACP protocol version"))
 	}
 	a.images = mapValue(mapValue(result["agentCapabilities"])["promptCapabilities"])["image"] == true
 	meta := mapValue(result["_meta"])
@@ -1105,16 +1105,17 @@ func writeGrokSessionMeta(scratchDir string, job *ClaimedSession, execDir string
 
 func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	p.setTurn("")
-	fail := func(message string) (string, bool, bool) {
-		p.emit(evError, map[string]interface{}{"message": message})
+	failCoded := func(message, code string) (string, bool, bool) {
+		p.emit(evError, errorEvent(message, code))
 		return stFailed, true, false
 	}
+	fail := func(message string) (string, bool, bool) { return failCoded(message, "") }
 
 	launch := p.grokLaunchSpec
 	if launch == nil {
 		exe, ok := lookEngine(providerGrok)
 		if !ok {
-			return fail(engineMissingMessage(providerGrok))
+			return failCoded(engineMissingMessage(providerGrok), failureCodeEngineNotInstalled)
 		}
 		spec, err := prepareGrokLaunch(p.job, p.execDir, exe)
 		if err != nil {
@@ -1125,15 +1126,15 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 
 	servers, err := grokMCPServers(p.job)
 	if err != nil {
-		return fail(err.Error())
+		return failCoded(err.Error(), errorCode(err))
 	}
 	stateDir, err := grokSessionDir(p.job.SessionID)
 	if err != nil {
-		return fail(err.Error())
+		return failCoded(err.Error(), failureCodeEngineStateUnusable)
 	}
 	ledger, err := loadCursorTurnLedger(stateDir)
 	if err != nil {
-		return fail(strings.ReplaceAll(err.Error(), "CURSOR_", "GROK_"))
+		return failCoded(strings.ReplaceAll(err.Error(), "CURSOR_", "GROK_"), failureCodeEngineStateUnusable)
 	}
 
 	var resetNoteMu sync.Mutex
@@ -1183,7 +1184,7 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 
 	app, err := startGrokACP(p.ctx, *launch, mapper, bridge, p.emit)
 	if err != nil {
-		return fail("failed to start Grok Build: " + err.Error())
+		return failCoded("failed to start Grok Build: "+err.Error(), failureCodeEngineStartFailed)
 	}
 	defer app.dispose()
 	defer func() { bridge.close(); bridge.wait() }()
@@ -1192,7 +1193,7 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	defer initCancel()
 	initCommands, err := app.initialize(initCtx)
 	if err != nil {
-		return fail("Grok Build did not start its ACP server: " + err.Error())
+		return failCoded("Grok Build did not start its ACP server: "+err.Error(), handshakeErrorCode(err))
 	}
 	if len(initCommands) > 0 {
 		slashReg.learnFor(providerGrok, initCommands, nil)
@@ -1322,7 +1323,7 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		if err != nil {
 			var rpcErr *grokCallError
 			if !errors.As(err, &rpcErr) {
-				err = errors.New(app.redact(err.Error()))
+				err = withErrorCode(errorCode(err), errors.New(app.redact(err.Error())))
 			}
 		}
 		req, ok := mapper.settle(done.turnID, result, err)

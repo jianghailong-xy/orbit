@@ -30,7 +30,9 @@ type codexTurnResult struct {
 	// started an item that is neither text nor reasoning (a command, an edit, a tool call).
 	failureSaid string
 	failureCode string
-	sawWork     bool
+	// orbitCode is the code the runner decided the failure with (failure_code.go).
+	orbitCode string
+	sawWork   bool
 	// admission is a SubAgent child's §5.2 measurement, taken where its end is merged (mergeCodexChildResult).
 	admission *bool
 }
@@ -257,7 +259,7 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 			emit(evTurnEnd, codexTurnEndPayload(result, numTurns, 0, job))
 			liveFiles, livePatches := liveDiff(job.WT)
 			liveBaseSha := job.WT.baseSha()
-			if err := completeTurn(TurnCompleteRequest{
+			request := TurnCompleteRequest{
 				TurnID:           resp.TurnID,
 				Status:           result.Status,
 				Result:           result.Result,
@@ -276,7 +278,12 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 				BranchMerged:   branchMergedInto(job.WT),
 				WorktreeBranch: currentBranch(job.WT),
 				// `codex exec` reports no item kinds this loop tracks, so the turn carries no admission.
-			}.withFailure(codexTurnFailureOf(result), nil)); err != nil {
+			}.withFailure(codexTurnFailureOf(result), nil).withFailureCode(result.orbitCode).promptTaken()
+			if result.orbitCode == failureCodeEngineStartFailed {
+				nothingRan := true // no codex process was ever given the message
+				request.NothingRan = &nothingRan
+			}
+			if err := completeTurn(request); err != nil {
 				logln("turn-complete failed for", job.SessionID+":", err)
 			}
 			inbox.clearInflight(resp.TurnID)
@@ -680,7 +687,8 @@ func runCodexTurn(ctx context.Context, job *ClaimedSession, execDir, prompt stri
 		result.Subtype = "spawn_failed"
 		result.Error = err.Error()
 		result.Result = err.Error()
-		emit(evError, map[string]interface{}{"message": "failed to prepare codex stdout: " + err.Error()})
+		result.orbitCode = failureCodeEngineStartFailed
+		emit(evError, errorEvent("failed to prepare codex stdout: "+err.Error(), result.orbitCode))
 		return result
 	}
 	stderr, err := cmd.StderrPipe()
@@ -689,7 +697,8 @@ func runCodexTurn(ctx context.Context, job *ClaimedSession, execDir, prompt stri
 		result.Subtype = "spawn_failed"
 		result.Error = err.Error()
 		result.Result = err.Error()
-		emit(evError, map[string]interface{}{"message": "failed to prepare codex stderr: " + err.Error()})
+		result.orbitCode = failureCodeEngineStartFailed
+		emit(evError, errorEvent("failed to prepare codex stderr: "+err.Error(), result.orbitCode))
 		return result
 	}
 	if err := startSessionEngine(cmd, job.SessionID); err != nil {
@@ -697,7 +706,8 @@ func runCodexTurn(ctx context.Context, job *ClaimedSession, execDir, prompt stri
 		result.Subtype = "spawn_failed"
 		result.Error = err.Error()
 		result.Result = err.Error()
-		emit(evError, map[string]interface{}{"message": "failed to spawn codex: " + err.Error()})
+		result.orbitCode = failureCodeEngineStartFailed
+		emit(evError, errorEvent("failed to spawn codex: "+err.Error(), result.orbitCode))
 		return result
 	}
 
@@ -742,11 +752,13 @@ func runCodexTurn(ctx context.Context, job *ClaimedSession, execDir, prompt stri
 		result.Status = stFailed
 		result.Subtype = "stream_error"
 		result.Error = sc.Err().Error()
+		result.orbitCode = failureCodeEngineProtocol
 	}
 	if waitErr != nil && result.Status == stSucceeded {
 		result.Status = stFailed
 		result.Subtype = "process_error"
 		result.Error = waitErr.Error()
+		result.orbitCode = failureCodeEngineExited
 	}
 	if result.Result == "" {
 		result.Result = strings.TrimSpace(lastAssistant.String())

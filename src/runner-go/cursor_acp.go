@@ -222,7 +222,7 @@ func (a *cursorACPClient) readLoop(r io.Reader) {
 		}
 		var msg cursorRPCMessage
 		if err := json.Unmarshal(line, &msg); err != nil || msg.JSONRPC != "2.0" {
-			a.fail(errors.New("Cursor CLI wrote a line that is not JSON-RPC"))
+			a.fail(withErrorCode(failureCodeEngineProtocol, errors.New("Cursor CLI wrote a line that is not JSON-RPC")))
 			return
 		}
 		switch {
@@ -245,7 +245,7 @@ func (a *cursorACPClient) readLoop(r io.Reader) {
 
 func (a *cursorACPClient) deliver(msg cursorRPCMessage) {
 	if msg.ID == nil || (msg.Error == nil && len(msg.Result) == 0) || (msg.Error != nil && len(msg.Result) > 0) {
-		a.fail(errors.New("Cursor CLI wrote an invalid ACP response"))
+		a.fail(withErrorCode(failureCodeEngineProtocol, errors.New("Cursor CLI wrote an invalid ACP response")))
 		return
 	}
 	key := rpcIDKey(msg.ID)
@@ -487,7 +487,7 @@ func (a *cursorACPClient) initialize(ctx context.Context) error {
 		return err
 	}
 	if toInt(result["protocolVersion"]) != 1 {
-		return errors.New("Cursor CLI speaks another ACP protocol version")
+		return withErrorCode(failureCodeEngineProtocol, errors.New("Cursor CLI speaks another ACP protocol version"))
 	}
 	a.images = mapValue(mapValue(result["agentCapabilities"])["promptCapabilities"])["image"] == true
 	return nil
@@ -873,7 +873,7 @@ func cursorSettlementOutcome(end cursorTurnEnd) (map[string]interface{}, error) 
 	case end.stopped:
 		return map[string]interface{}{"stopReason": "cancelled"}, nil
 	case end.exit != "":
-		return nil, fmt.Errorf("Cursor CLI exited during this turn (%s) without answering it.%s", end.exit, notSentAgain)
+		return nil, withErrorCode(failureCodeEngineExited, fmt.Errorf("Cursor CLI exited during this turn (%s) without answering it.%s", end.exit, notSentAgain))
 	case end.closed:
 		return nil, fmt.Errorf("Cursor CLI's connection ended during this turn without an answer, while the process kept running (%v).%s", end.err, notSentAgain)
 	}
@@ -1107,10 +1107,11 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		noteCursorTurn(account, req)
 		return completeTurn(req, providerContexts...)
 	}
-	fail := func(message string) (string, bool, bool) {
-		p.emit(evError, map[string]interface{}{"message": message})
+	failCoded := func(message, code string) (string, bool, bool) {
+		p.emit(evError, errorEvent(message, code))
 		return stFailed, true, false
 	}
+	fail := func(message string) (string, bool, bool) { return failCoded(message, "") }
 	// A move by handoff explicitly starts a fresh conversation, even if an earlier attempt
 	// opened one before the handoff reached it. Only an ordinary resume holds to its native id.
 	handoff := newSessionHandoff(p.ctx, p.t, p.job, p.emit)
@@ -1152,10 +1153,12 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		servers, err = cursorMCPServers(p.job)
 	}
 	if err == nil && policy.Mode != "bypassPermissions" {
-		err = guardCursorUserConfig(*launch)
+		if err = guardCursorUserConfig(*launch); err != nil {
+			err = withErrorCode(failureCodeSettingsNotEnforceable, err)
+		}
 	}
 	if err != nil {
-		return fail(err.Error())
+		return failCoded(err.Error(), errorCode(err))
 	}
 	dir, err := cursorSessionDir(p.job.SessionID)
 	var ledger *cursorTurnLedger
@@ -1163,7 +1166,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		ledger, err = loadCursorTurnLedger(dir)
 	}
 	if err != nil {
-		return fail(err.Error())
+		return failCoded(err.Error(), failureCodeEngineStateUnusable)
 	}
 
 	var naming sync.WaitGroup
@@ -1210,7 +1213,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	bridge.prepareSandbox(p.ctx, p.job, runnerCursorSandboxInstaller, detectCursorSandbox, installCursorBubblewrap)
 	app, err := startCursorACP(p.ctx, *launch, mapper, bridge, p.emit)
 	if err != nil {
-		return fail("failed to start Cursor CLI: " + err.Error())
+		return failCoded("failed to start Cursor CLI: "+err.Error(), failureCodeEngineStartFailed)
 	}
 	defer app.dispose()
 	// Every card still open is withdrawn, and answered cancelled, before the process goes.
@@ -1218,7 +1221,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	initCtx, initCancel := context.WithTimeout(p.ctx, 60*time.Second)
 	defer initCancel()
 	if err := app.initialize(initCtx); err != nil {
-		return fail("Cursor CLI did not start its ACP server: " + err.Error())
+		return failCoded("Cursor CLI did not start its ACP server: "+err.Error(), handshakeErrorCode(err))
 	}
 	// A session that has talked continues its conversation, in this process, under the same id. One that
 	// has none opens one, and so does one whose conversation never had a prompt — its turns so far were
@@ -1338,7 +1341,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		}
 		result, err := cursorSettlementOutcome(end)
 		if err != nil {
-			err = errors.New(app.redact(err.Error()))
+			err = withErrorCode(errorCode(err), errors.New(app.redact(err.Error())))
 		}
 		req, ok := mapper.settle(done.turnID, result, err)
 		if leading {
