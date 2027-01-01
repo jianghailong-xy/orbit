@@ -648,6 +648,12 @@ func TestSessionProvablyUnwrittenTurnEmitsDeliveryFailed(t *testing.T) {
 	if len(settled) != 1 || settled[0].status != stFailed || settled[0].subtype != subtypeDeliveryFailed {
 		t.Fatalf("failUndeliveredTurn settled %+v, want status=%s subtype=%s", settled, stFailed, subtypeDeliveryFailed)
 	}
+	var sent TurnCompleteRequest
+	failUndeliveredTurn("turn-unwritten", errWriteQueueFull, &ClaimedSession{}, func(r TurnCompleteRequest, _ ...context.Context) error {
+		sent = r
+		return nil
+	})
+	assertFailureWire(t, "undeliveredMessage", sent)
 }
 
 func equalStrings(a, b []string) bool {

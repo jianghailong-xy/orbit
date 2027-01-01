@@ -9505,7 +9505,11 @@ export class RunnerApiController {
           : acceptanceUnavailable
             ? (dto.status === RunStatus.SUCCEEDED ? 'RUNNER_TOO_OLD' : 'CHECK_INTERRUPTED')
             : swallowed ? 'NO_ANSWER' : null,
-        otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,
+        // A message the engine never took off its input, which the runner names by its subtype alone: the engine's side
+        // of the protocol broke. Decided here and not in `harnessCode`, so its re-send stays on the ladder.
+        otherwise: dto.subtype === TURN_COMPLETE_DELIVERY_FAILED && !deliveryUnconfirmed
+          ? 'ENGINE_PROTOCOL'
+          : failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,
       };
       // Beside the status the ack wrote, in its transaction and only when it won, so a retried completion
       // records nothing twice. The session's copy rides on the park below, the one Session write (I3).

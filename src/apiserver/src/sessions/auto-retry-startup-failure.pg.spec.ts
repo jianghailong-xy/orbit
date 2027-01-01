@@ -914,6 +914,33 @@ test('a failure that produced nothing enters the auto-retry ladder', {
       `expected retryAt on BACKOFF_MS[0] (${BACKOFF_MS[0]}ms), got ${delay}ms`);
   });
 
+  await t.test('(12b) recorded as ENGINE_PROTOCOL, it keeps the whole ladder, not the one re-send of a HARNESS failure', async () => {
+    assert.deepEqual(BACKOFF_MS.map((ms) => ms / 60_000), [2, 5, 10, 20, 30]);
+    for (let attempts = 0; attempts <= BACKOFF_MS.length; attempts++) {
+      const f = await h.fixture('delivery-failed-ladder', { retryAttempts: attempts });
+      const before = Date.now();
+      await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+        turnId: f.turnId,
+        status: SharedRunStatus.FAILED,
+        subtype: 'delivery_failed',
+        numTurns: 0,
+        costUsd: 0,
+        result: 'message not delivered to the engine: claude stdin queue is full',
+      });
+      const after = Date.now();
+      const recorded = await h.db.session.findUniqueOrThrow({ where: { id: f.sessionId }, select: { failureCode: true } });
+      assert.equal(recorded.failureCode, 'ENGINE_PROTOCOL');
+      const { retryAt } = await h.armOf(f.sessionId);
+      const wait = BACKOFF_MS[attempts];
+      if (wait === undefined) {
+        assert.equal(retryAt, null, 'the ladder is spent');
+        continue;
+      }
+      assert.ok(retryAt && retryAt.getTime() >= before + wait && retryAt.getTime() <= after + wait,
+        `attempt ${attempts}: re-sent at ${retryAt?.toISOString()}, want ${wait / 60_000} minutes`);
+    }
+  });
+
   await t.test('(13) a Feishu reply the sweep re-sends still names the message it answers', async () => {
     const f = await h.fixture('quoted-sweep');
     await quoting(h, f);

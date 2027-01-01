@@ -179,18 +179,7 @@ func TestPoolAccountSignedOutIsARefusedCredential(t *testing.T) {
 			Replace(string(sentence[1]))
 		said := "unexpected status 403 Forbidden: " + notice + ", url: https://orbit.example.invalid/api/pool-gateway/v1/responses"
 
-		var mu sync.Mutex
-		active := &codexAppActiveTurn{orbitTurnID: "turn-1", result: codexTurnResult{Status: stSucceeded}}
-		var ended codexTurnResult
-		finalize := func(result codexTurnResult) { ended = result }
-		for _, msg := range []struct{ method, params string }{
-			{"error", `{"threadId":"thread-1","willRetry":false,"error":{"message":` + jsonString(t, said) + `,"codexErrorInfo":"other"}}`},
-			{"turn/completed", `{"threadId":"thread-1","turn":{"id":"t1","status":"failed","error":{"message":` + jsonString(t, said) + `,"codexErrorInfo":"other"}}}`},
-		} {
-			handleCodexAppNotification("thread-1", codexRPCMessage{Method: msg.method, Params: json.RawMessage(msg.params)},
-				func(string, map[string]interface{}) {}, &mu, &active, finalize, nil, nil, nil, nil)
-		}
-		report := TurnCompleteRequest{Status: ended.Status, Error: codexTurnError(ended)}.withFailure(codexTurnFailureOf(ended), nil)
+		report := codexTurnFailingWith(t, said)
 		if report.Failure == nil || report.Failure.Kind != failureCredentialRefused || report.Failure.Scope != failureScopeRequest {
 			t.Errorf("%q: failure = %+v, want %s scoped to the request", said, report.Failure, failureCredentialRefused)
 		}
@@ -198,6 +187,38 @@ func TestPoolAccountSignedOutIsARefusedCredential(t *testing.T) {
 			assertFailureWire(t, "poolAccountSignedOut", report)
 		}
 	}
+}
+
+// codexTurnFailingWith is what the runner sends for a turn Codex's app-server ended with said.
+func codexTurnFailingWith(t *testing.T, said string) TurnCompleteRequest {
+	t.Helper()
+	var mu sync.Mutex
+	active := &codexAppActiveTurn{orbitTurnID: "turn-1", result: codexTurnResult{Status: stSucceeded}}
+	var ended codexTurnResult
+	finalize := func(result codexTurnResult) { ended = result }
+	for _, msg := range []struct{ method, params string }{
+		{"error", `{"threadId":"thread-1","willRetry":false,"error":{"message":` + jsonString(t, said) + `,"codexErrorInfo":"other"}}`},
+		{"turn/completed", `{"threadId":"thread-1","turn":{"id":"t1","status":"failed","error":{"message":` + jsonString(t, said) + `,"codexErrorInfo":"other"}}}`},
+	} {
+		handleCodexAppNotification("thread-1", codexRPCMessage{Method: msg.method, Params: json.RawMessage(msg.params)},
+			func(string, map[string]interface{}) {}, &mu, &active, finalize, nil, nil, nil, nil)
+	}
+	return TurnCompleteRequest{Status: ended.Status, Error: codexTurnError(ended)}.withFailure(codexTurnFailureOf(ended), nil)
+}
+
+// The gateway's refusal on a pool that holds no account, its sentence read from the gateway's source too.
+func TestPoolWithoutAccountIsARefusedCredential(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "apiserver", "src", "providers", "codex-login-gateway.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sentence := regexp.MustCompile("return `([^`]*has no ChatGPT account signed in[^`]*)`").FindSubmatch(source)
+	if sentence == nil {
+		t.Fatal("loginMissingReason is not where this test reads it")
+	}
+	notice := strings.ReplaceAll(string(sentence[1]), "${poolLabel}", "Codex Pool")
+	assertFailureWire(t, "poolWithoutAccount", codexTurnFailingWith(t,
+		"unexpected status 403 Forbidden: "+notice+", url: https://orbit.example.invalid/api/pool-gateway/v1/responses"))
 }
 
 func jsonString(t *testing.T, s string) string {

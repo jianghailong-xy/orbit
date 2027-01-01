@@ -84,6 +84,8 @@ var codexFailureRules = []failureRule{
 	// to the request: the pool itself records the account signed out, and a block by account health would outlive the
 	// sign-in that fixes it. Not reworded as a sign-in: this machine's own login is not what failed.
 	{Prefix: "unexpected status 403 Forbidden: The ChatGPT account ", AndContains: "\" was signed out by OpenAI", Kind: failureCredentialRefused, Scope: failureScopeRequest},
+	// The same gateway on a pool that holds no account (loginMissingReason): a person signs one in on the pool's page.
+	{Prefix: "unexpected status 403 Forbidden: \"", AndContains: "\" has no ChatGPT account signed in", Kind: failureCredentialRefused, Scope: failureScopeRequest},
 }
 
 // unwrapOrbitGatewayError pulls the plain sentence and code out of Orbit's own pool-gateway JSON error

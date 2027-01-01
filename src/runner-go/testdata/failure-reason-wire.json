@@ -18,5 +18,19 @@
       "scope": "request",
       "said": "unexpected status 403 Forbidden: The ChatGPT account owner@example.invalid on \"Codex Pool\" was signed out by OpenAI — only you can sign in again, on the pool's page, url: https://orbit.example.invalid/api/pool-gateway/v1/responses"
     }
+  },
+  "poolWithoutAccount": {
+    "status": "FAILED",
+    "error": "unexpected status 403 Forbidden: \"Codex Pool\" has no ChatGPT account signed in — sign one in on the pool's page, url: https://orbit.example.invalid/api/pool-gateway/v1/responses",
+    "failure": {
+      "kind": "CREDENTIAL_REFUSED",
+      "scope": "request",
+      "said": "unexpected status 403 Forbidden: \"Codex Pool\" has no ChatGPT account signed in — sign one in on the pool's page, url: https://orbit.example.invalid/api/pool-gateway/v1/responses"
+    }
+  },
+  "undeliveredMessage": {
+    "status": "FAILED",
+    "subtype": "delivery_failed",
+    "result": "message not delivered to the engine: claude stdin queue is full"
   }
 }
