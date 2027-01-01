@@ -598,6 +598,56 @@ object Admin {
     const val userFeedbackNewReply = "admin.userFeedbackNewReply"
     const val userFeedbackSeen = "admin.userFeedbackSeen"
     const val userFeedbackNotSeen = "admin.userFeedbackNotSeen"
+    const val navBilling = "admin.navBilling"
+    const val billingDesc = "admin.billingDesc"
+    const val billingLoadError = "admin.billingLoadError"
+    const val billingSearchPlaceholder = "admin.billingSearchPlaceholder"
+    const val billingSearchAria = "admin.billingSearchAria"
+    const val billingEmpty = "admin.billingEmpty"
+    const val billingNoMatches = "admin.billingNoMatches"
+    const val billingColAccount = "admin.billingColAccount"
+    const val billingColPlan = "admin.billingColPlan"
+    const val billingColBalance = "admin.billingColBalance"
+    const val billingKindTeam = "admin.billingKindTeam"
+    const val billingPlanFree = "admin.billingPlanFree"
+    const val billingPlanPro = "admin.billingPlanPro"
+    const val billingPlanTeam = "admin.billingPlanTeam"
+    const val billingPlanNotStarted = "admin.billingPlanNotStarted"
+    const val billingAddBalance = "admin.billingAddBalance"
+    const val billingDialogTitle = "admin.billingDialogTitle"
+    const val billingAmountLabel = "admin.billingAmountLabel"
+    const val billingAmountOther = "admin.billingAmountOther"
+    const val billingAmountPlaceholder = "admin.billingAmountPlaceholder"
+    const val billingAmountInvalid = "admin.billingAmountInvalid"
+    const val billingCurrencyLabel = "admin.billingCurrencyLabel"
+    const val billingCurrencyUsd = "admin.billingCurrencyUsd"
+    const val billingCurrencyCny = "admin.billingCurrencyCny"
+    const val billingCurrencyFirstNotice = "admin.billingCurrencyFirstNotice"
+    const val billingReasonLabel = "admin.billingReasonLabel"
+    const val billingReasonPlaceholder = "admin.billingReasonPlaceholder"
+    const val billingReasonHint = "admin.billingReasonHint"
+    const val billingReasonRequired = "admin.billingReasonRequired"
+    const val billingSummary = "admin.billingSummary"
+    const val billingFreeFirstWarning = "admin.billingFreeFirstWarning"
+    const val billingTeamUnstartedWarning = "admin.billingTeamUnstartedWarning"
+    const val billingSubmit = "admin.billingSubmit"
+    const val billingCancel = "admin.billingCancel"
+    const val billingClose = "admin.billingClose"
+    const val billingAddedToast = "admin.billingAddedToast"
+    const val billingUnknownResultTitle = "admin.billingUnknownResultTitle"
+    const val billingUnknownResultBody = "admin.billingUnknownResultBody"
+    const val billingErrorCurrency = "admin.billingErrorCurrency"
+    const val billingErrorClosed = "admin.billingErrorClosed"
+    const val billingErrorDisabled = "admin.billingErrorDisabled"
+    const val billingErrorGeneric = "admin.billingErrorGeneric"
+    const val billingEntriesTitle = "admin.billingEntriesTitle"
+    const val billingEntriesEmpty = "admin.billingEntriesEmpty"
+    const val billingEntriesLoadError = "admin.billingEntriesLoadError"
+    const val billingEntryGrant = "admin.billingEntryGrant"
+    const val billingEntryAdjustment = "admin.billingEntryAdjustment"
+    const val billingEntryCharge = "admin.billingEntryCharge"
+    const val billingEntryCorrection = "admin.billingEntryCorrection"
+    const val billingEntryBy = "admin.billingEntryBy"
 }
 
 private fun putAdminEn0(m: MutableMap<String, List<Node>>) {
@@ -1210,15 +1260,69 @@ private fun putAdminEn5(m: MutableMap<String, List<Node>>) {
     m["admin.userFeedbackNewReply"] = listOf(Node.Text("New reply"))
     m["admin.userFeedbackSeen"] = listOf(Node.Arg("name"), Node.Text(" has read up to here"))
     m["admin.userFeedbackNotSeen"] = listOf(Node.Arg("name"), Node.Text(" hasn’t read it yet"))
+    m["admin.navBilling"] = listOf(Node.Text("Billing"))
+    m["admin.billingDesc"] = listOf(Node.Text("Available balances of open accounts. Add a free balance here; no payment is collected."))
+    m["admin.billingLoadError"] = listOf(Node.Text("Couldn’t load billing accounts: "), Node.Arg("error"))
+    m["admin.billingSearchPlaceholder"] = listOf(Node.Text("Search by name or email"))
+    m["admin.billingSearchAria"] = listOf(Node.Text("Search billing accounts"))
+    m["admin.billingEmpty"] = listOf(Node.Text("No open accounts."))
 }
 
-internal val adminEn: Map<String, List<Node>> = buildMap(594) {
+private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
+    m["admin.billingNoMatches"] = listOf(Node.Text("No accounts match “"), Node.Arg("query"), Node.Text("”."))
+    m["admin.billingColAccount"] = listOf(Node.Text("Account"))
+    m["admin.billingColPlan"] = listOf(Node.Text("Plan"))
+    m["admin.billingColBalance"] = listOf(Node.Text("Available balance"))
+    m["admin.billingKindTeam"] = listOf(Node.Text("Team"))
+    m["admin.billingPlanFree"] = listOf(Node.Text("Free"))
+    m["admin.billingPlanPro"] = listOf(Node.Text("Pro"))
+    m["admin.billingPlanTeam"] = listOf(Node.Text("Team"))
+    m["admin.billingPlanNotStarted"] = listOf(Node.Text("Plan not started"))
+    m["admin.billingAddBalance"] = listOf(Node.Text("Add balance"))
+    m["admin.billingDialogTitle"] = listOf(Node.Text("Add balance"))
+    m["admin.billingAmountLabel"] = listOf(Node.Text("Amount"))
+    m["admin.billingAmountOther"] = listOf(Node.Text("Other"))
+    m["admin.billingAmountPlaceholder"] = listOf(Node.Text("Enter amount"))
+    m["admin.billingAmountInvalid"] = listOf(Node.Text("Enter an amount between 0.01 and 1,000,000 with at most 2 decimals."))
+    m["admin.billingCurrencyLabel"] = listOf(Node.Text("Currency"))
+    m["admin.billingCurrencyUsd"] = listOf(Node.Text("USD (\$)"))
+    m["admin.billingCurrencyCny"] = listOf(Node.Text("CNY (¥)"))
+    m["admin.billingCurrencyFirstNotice"] = listOf(Node.Text("This account has no billing currency yet. Adding in "), Node.Arg("currency"), Node.Text(" sets "), Node.Arg("currency"), Node.Text(" as its billing currency."))
+    m["admin.billingReasonLabel"] = listOf(Node.Text("Reason"))
+    m["admin.billingReasonPlaceholder"] = listOf(Node.Text("Shown to the account owner in their History"))
+    m["admin.billingReasonHint"] = listOf(Node.Text("The account owner can read this reason in their History."))
+    m["admin.billingReasonRequired"] = listOf(Node.Text("Enter a reason."))
+    m["admin.billingSummary"] = listOf(Node.Text("This will add "), Node.Arg("amount"), Node.Text(" ("), Node.Arg("currency"), Node.Text(") as a free grant to "), Node.Arg("account"), Node.Text(". No payment is taken."))
+    m["admin.billingFreeFirstWarning"] = listOf(Node.Text("This person is on Free and has never had a balance. From now on, usage beyond the month’s 10 core-hours will be charged from this balance; nothing used before is charged."))
+    m["admin.billingTeamUnstartedWarning"] = listOf(Node.Text("This team’s plan has not started. The balance pays for nothing until a plan is started."))
+    m["admin.billingSubmit"] = listOf(Node.Text("Add balance"))
+    m["admin.billingCancel"] = listOf(Node.Text("Cancel"))
+    m["admin.billingClose"] = listOf(Node.Text("Close"))
+    m["admin.billingAddedToast"] = listOf(Node.Text("Added "), Node.Arg("amount"), Node.Text(" to "), Node.Arg("account"))
+    m["admin.billingUnknownResultTitle"] = listOf(Node.Text("It is not known whether the amount was added"))
+    m["admin.billingUnknownResultBody"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The balance and latest entries below have been refreshed so you can check before trying again."))
+    m["admin.billingErrorCurrency"] = listOf(Node.Text("This account’s balance is in another currency: "), Node.Arg("message"))
+    m["admin.billingErrorClosed"] = listOf(Node.Text("This account is closed and cannot receive a balance."))
+    m["admin.billingErrorDisabled"] = listOf(Node.Text("Billing is turned off on this server."))
+    m["admin.billingErrorGeneric"] = listOf(Node.Text("Couldn’t add balance: "), Node.Arg("message"))
+    m["admin.billingEntriesTitle"] = listOf(Node.Text("Latest balance entries"))
+    m["admin.billingEntriesEmpty"] = listOf(Node.Text("No balance entries yet."))
+    m["admin.billingEntriesLoadError"] = listOf(Node.Text("Couldn’t load balance entries: "), Node.Arg("error"))
+    m["admin.billingEntryGrant"] = listOf(Node.Text("Added by admin"))
+    m["admin.billingEntryAdjustment"] = listOf(Node.Text("Adjustment"))
+    m["admin.billingEntryCharge"] = listOf(Node.Text("Usage charge"))
+    m["admin.billingEntryCorrection"] = listOf(Node.Text("Usage correction"))
+    m["admin.billingEntryBy"] = listOf(Node.Text("by "), Node.Arg("actor"))
+}
+
+internal val adminEn: Map<String, List<Node>> = buildMap(644) {
     putAdminEn0(this)
     putAdminEn1(this)
     putAdminEn2(this)
     putAdminEn3(this)
     putAdminEn4(this)
     putAdminEn5(this)
+    putAdminEn6(this)
 }
 
 private fun putAdminZhHans0(m: MutableMap<String, List<Node>>) {
@@ -1831,13 +1935,67 @@ private fun putAdminZhHans5(m: MutableMap<String, List<Node>>) {
     m["admin.userFeedbackNewReply"] = listOf(Node.Text("新回复"))
     m["admin.userFeedbackSeen"] = listOf(Node.Arg("name"), Node.Text(" 看到这里"))
     m["admin.userFeedbackNotSeen"] = listOf(Node.Arg("name"), Node.Text(" 还没看"))
+    m["admin.navBilling"] = listOf(Node.Text("账单"))
+    m["admin.billingDesc"] = listOf(Node.Text("所有开放账号的可用余额。可在此添加免费余额；不会收取任何款项。"))
+    m["admin.billingLoadError"] = listOf(Node.Text("无法加载账单账号："), Node.Arg("error"))
+    m["admin.billingSearchPlaceholder"] = listOf(Node.Text("按名称或邮箱搜索"))
+    m["admin.billingSearchAria"] = listOf(Node.Text("搜索账单账号"))
+    m["admin.billingEmpty"] = listOf(Node.Text("没有开放账号。"))
 }
 
-internal val adminZhHans: Map<String, List<Node>> = buildMap(594) {
+private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
+    m["admin.billingNoMatches"] = listOf(Node.Text("没有匹配“"), Node.Arg("query"), Node.Text("”的账号。"))
+    m["admin.billingColAccount"] = listOf(Node.Text("账号"))
+    m["admin.billingColPlan"] = listOf(Node.Text("方案"))
+    m["admin.billingColBalance"] = listOf(Node.Text("可用余额"))
+    m["admin.billingKindTeam"] = listOf(Node.Text("团队"))
+    m["admin.billingPlanFree"] = listOf(Node.Text("Free"))
+    m["admin.billingPlanPro"] = listOf(Node.Text("Pro"))
+    m["admin.billingPlanTeam"] = listOf(Node.Text("Team"))
+    m["admin.billingPlanNotStarted"] = listOf(Node.Text("方案未开始"))
+    m["admin.billingAddBalance"] = listOf(Node.Text("添加余额"))
+    m["admin.billingDialogTitle"] = listOf(Node.Text("添加余额"))
+    m["admin.billingAmountLabel"] = listOf(Node.Text("金额"))
+    m["admin.billingAmountOther"] = listOf(Node.Text("其他"))
+    m["admin.billingAmountPlaceholder"] = listOf(Node.Text("输入金额"))
+    m["admin.billingAmountInvalid"] = listOf(Node.Text("请输入 0.01 到 1,000,000 之间的金额，最多两位小数。"))
+    m["admin.billingCurrencyLabel"] = listOf(Node.Text("币种"))
+    m["admin.billingCurrencyUsd"] = listOf(Node.Text("美元 (USD)"))
+    m["admin.billingCurrencyCny"] = listOf(Node.Text("人民币 (CNY)"))
+    m["admin.billingCurrencyFirstNotice"] = listOf(Node.Text("此账号尚未设置账单币种。以 "), Node.Arg("currency"), Node.Text(" 添加后，"), Node.Arg("currency"), Node.Text(" 将成为其账单币种。"))
+    m["admin.billingReasonLabel"] = listOf(Node.Text("原因"))
+    m["admin.billingReasonPlaceholder"] = listOf(Node.Text("账号所有者会在其账单记录中看到"))
+    m["admin.billingReasonHint"] = listOf(Node.Text("账号所有者可以在账单记录中看到此原因。"))
+    m["admin.billingReasonRequired"] = listOf(Node.Text("请输入原因。"))
+    m["admin.billingSummary"] = listOf(Node.Text("这将为 "), Node.Arg("account"), Node.Text(" 添加 "), Node.Arg("amount"), Node.Text("（"), Node.Arg("currency"), Node.Text("）的免费赠金，不会收取任何款项。"))
+    m["admin.billingFreeFirstWarning"] = listOf(Node.Text("该用户当前为 Free 方案且从未有过余额。从现在起，超出本月 10 核时的用量将从余额中扣除；此前已使用的部分不会计费。"))
+    m["admin.billingTeamUnstartedWarning"] = listOf(Node.Text("该团队的方案尚未开始。在方案开始前，此余额不会用于支付任何费用。"))
+    m["admin.billingSubmit"] = listOf(Node.Text("添加余额"))
+    m["admin.billingCancel"] = listOf(Node.Text("取消"))
+    m["admin.billingClose"] = listOf(Node.Text("关闭"))
+    m["admin.billingAddedToast"] = listOf(Node.Text("已为 "), Node.Arg("account"), Node.Text(" 添加 "), Node.Arg("amount"))
+    m["admin.billingUnknownResultTitle"] = listOf(Node.Text("无法确认余额是否已添加"))
+    m["admin.billingUnknownResultBody"] = listOf(Node.Text("在服务器响应前连接已断开或超时。下方的余额和最新记录已重新读取，请先核对再决定是否重试。"))
+    m["admin.billingErrorCurrency"] = listOf(Node.Text("此账号的余额使用其他币种："), Node.Arg("message"))
+    m["admin.billingErrorClosed"] = listOf(Node.Text("此账号已关闭，无法添加余额。"))
+    m["admin.billingErrorDisabled"] = listOf(Node.Text("此服务器未开启计费功能。"))
+    m["admin.billingErrorGeneric"] = listOf(Node.Text("无法添加余额："), Node.Arg("message"))
+    m["admin.billingEntriesTitle"] = listOf(Node.Text("最新余额记录"))
+    m["admin.billingEntriesEmpty"] = listOf(Node.Text("暂无余额记录。"))
+    m["admin.billingEntriesLoadError"] = listOf(Node.Text("无法加载余额记录："), Node.Arg("error"))
+    m["admin.billingEntryGrant"] = listOf(Node.Text("管理员添加"))
+    m["admin.billingEntryAdjustment"] = listOf(Node.Text("余额调整"))
+    m["admin.billingEntryCharge"] = listOf(Node.Text("用量扣费"))
+    m["admin.billingEntryCorrection"] = listOf(Node.Text("用量更正"))
+    m["admin.billingEntryBy"] = listOf(Node.Text("操作人："), Node.Arg("actor"))
+}
+
+internal val adminZhHans: Map<String, List<Node>> = buildMap(644) {
     putAdminZhHans0(this)
     putAdminZhHans1(this)
     putAdminZhHans2(this)
     putAdminZhHans3(this)
     putAdminZhHans4(this)
     putAdminZhHans5(this)
+    putAdminZhHans6(this)
 }

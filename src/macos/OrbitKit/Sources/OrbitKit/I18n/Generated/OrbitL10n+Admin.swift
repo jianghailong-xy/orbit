@@ -595,16 +595,67 @@ extension OrbitL10n {
         public static let userFeedbackNewReply = "admin.userFeedbackNewReply"
         public static let userFeedbackSeen = "admin.userFeedbackSeen"
         public static let userFeedbackNotSeen = "admin.userFeedbackNotSeen"
+        public static let navBilling = "admin.navBilling"
+        public static let billingDesc = "admin.billingDesc"
+        public static let billingLoadError = "admin.billingLoadError"
+        public static let billingSearchPlaceholder = "admin.billingSearchPlaceholder"
+        public static let billingSearchAria = "admin.billingSearchAria"
+        public static let billingEmpty = "admin.billingEmpty"
+        public static let billingNoMatches = "admin.billingNoMatches"
+        public static let billingColAccount = "admin.billingColAccount"
+        public static let billingColPlan = "admin.billingColPlan"
+        public static let billingColBalance = "admin.billingColBalance"
+        public static let billingKindTeam = "admin.billingKindTeam"
+        public static let billingPlanFree = "admin.billingPlanFree"
+        public static let billingPlanPro = "admin.billingPlanPro"
+        public static let billingPlanTeam = "admin.billingPlanTeam"
+        public static let billingPlanNotStarted = "admin.billingPlanNotStarted"
+        public static let billingAddBalance = "admin.billingAddBalance"
+        public static let billingDialogTitle = "admin.billingDialogTitle"
+        public static let billingAmountLabel = "admin.billingAmountLabel"
+        public static let billingAmountOther = "admin.billingAmountOther"
+        public static let billingAmountPlaceholder = "admin.billingAmountPlaceholder"
+        public static let billingAmountInvalid = "admin.billingAmountInvalid"
+        public static let billingCurrencyLabel = "admin.billingCurrencyLabel"
+        public static let billingCurrencyUsd = "admin.billingCurrencyUsd"
+        public static let billingCurrencyCny = "admin.billingCurrencyCny"
+        public static let billingCurrencyFirstNotice = "admin.billingCurrencyFirstNotice"
+        public static let billingReasonLabel = "admin.billingReasonLabel"
+        public static let billingReasonPlaceholder = "admin.billingReasonPlaceholder"
+        public static let billingReasonHint = "admin.billingReasonHint"
+        public static let billingReasonRequired = "admin.billingReasonRequired"
+        public static let billingSummary = "admin.billingSummary"
+        public static let billingFreeFirstWarning = "admin.billingFreeFirstWarning"
+        public static let billingTeamUnstartedWarning = "admin.billingTeamUnstartedWarning"
+        public static let billingSubmit = "admin.billingSubmit"
+        public static let billingCancel = "admin.billingCancel"
+        public static let billingClose = "admin.billingClose"
+        public static let billingAddedToast = "admin.billingAddedToast"
+        public static let billingUnknownResultTitle = "admin.billingUnknownResultTitle"
+        public static let billingUnknownResultBody = "admin.billingUnknownResultBody"
+        public static let billingErrorCurrency = "admin.billingErrorCurrency"
+        public static let billingErrorClosed = "admin.billingErrorClosed"
+        public static let billingErrorDisabled = "admin.billingErrorDisabled"
+        public static let billingErrorGeneric = "admin.billingErrorGeneric"
+        public static let billingEntriesTitle = "admin.billingEntriesTitle"
+        public static let billingEntriesEmpty = "admin.billingEntriesEmpty"
+        public static let billingEntriesLoadError = "admin.billingEntriesLoadError"
+        public static let billingEntryGrant = "admin.billingEntryGrant"
+        public static let billingEntryAdjustment = "admin.billingEntryAdjustment"
+        public static let billingEntryCharge = "admin.billingEntryCharge"
+        public static let billingEntryCorrection = "admin.billingEntryCorrection"
+        public static let billingEntryBy = "admin.billingEntryBy"
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 594)
+        var m = [String: [Node]](minimumCapacity: 644)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
         fillAdminEn3(&m)
         fillAdminEn4(&m)
         fillAdminEn5(&m)
+        fillAdminEn6(&m)
         return m
     }()
 
@@ -1218,16 +1269,70 @@ extension OrbitL10n {
         m["admin.userFeedbackNewReply"] = [.text("New reply")]
         m["admin.userFeedbackSeen"] = [.arg("name"), .text(" has read up to here")]
         m["admin.userFeedbackNotSeen"] = [.arg("name"), .text(" hasn’t read it yet")]
+        m["admin.navBilling"] = [.text("Billing")]
+        m["admin.billingDesc"] = [.text("Available balances of open accounts. Add a free balance here; no payment is collected.")]
+        m["admin.billingLoadError"] = [.text("Couldn’t load billing accounts: "), .arg("error")]
+        m["admin.billingSearchPlaceholder"] = [.text("Search by name or email")]
+        m["admin.billingSearchAria"] = [.text("Search billing accounts")]
+        m["admin.billingEmpty"] = [.text("No open accounts.")]
+    }
+
+    private static func fillAdminEn6(_ m: inout [String: [Node]]) {
+        m["admin.billingNoMatches"] = [.text("No accounts match “"), .arg("query"), .text("”.")]
+        m["admin.billingColAccount"] = [.text("Account")]
+        m["admin.billingColPlan"] = [.text("Plan")]
+        m["admin.billingColBalance"] = [.text("Available balance")]
+        m["admin.billingKindTeam"] = [.text("Team")]
+        m["admin.billingPlanFree"] = [.text("Free")]
+        m["admin.billingPlanPro"] = [.text("Pro")]
+        m["admin.billingPlanTeam"] = [.text("Team")]
+        m["admin.billingPlanNotStarted"] = [.text("Plan not started")]
+        m["admin.billingAddBalance"] = [.text("Add balance")]
+        m["admin.billingDialogTitle"] = [.text("Add balance")]
+        m["admin.billingAmountLabel"] = [.text("Amount")]
+        m["admin.billingAmountOther"] = [.text("Other")]
+        m["admin.billingAmountPlaceholder"] = [.text("Enter amount")]
+        m["admin.billingAmountInvalid"] = [.text("Enter an amount between 0.01 and 1,000,000 with at most 2 decimals.")]
+        m["admin.billingCurrencyLabel"] = [.text("Currency")]
+        m["admin.billingCurrencyUsd"] = [.text("USD ($)")]
+        m["admin.billingCurrencyCny"] = [.text("CNY (¥)")]
+        m["admin.billingCurrencyFirstNotice"] = [.text("This account has no billing currency yet. Adding in "), .arg("currency"), .text(" sets "), .arg("currency"), .text(" as its billing currency.")]
+        m["admin.billingReasonLabel"] = [.text("Reason")]
+        m["admin.billingReasonPlaceholder"] = [.text("Shown to the account owner in their History")]
+        m["admin.billingReasonHint"] = [.text("The account owner can read this reason in their History.")]
+        m["admin.billingReasonRequired"] = [.text("Enter a reason.")]
+        m["admin.billingSummary"] = [.text("This will add "), .arg("amount"), .text(" ("), .arg("currency"), .text(") as a free grant to "), .arg("account"), .text(". No payment is taken.")]
+        m["admin.billingFreeFirstWarning"] = [.text("This person is on Free and has never had a balance. From now on, usage beyond the month’s 10 core-hours will be charged from this balance; nothing used before is charged.")]
+        m["admin.billingTeamUnstartedWarning"] = [.text("This team’s plan has not started. The balance pays for nothing until a plan is started.")]
+        m["admin.billingSubmit"] = [.text("Add balance")]
+        m["admin.billingCancel"] = [.text("Cancel")]
+        m["admin.billingClose"] = [.text("Close")]
+        m["admin.billingAddedToast"] = [.text("Added "), .arg("amount"), .text(" to "), .arg("account")]
+        m["admin.billingUnknownResultTitle"] = [.text("It is not known whether the amount was added")]
+        m["admin.billingUnknownResultBody"] = [.text("The connection was lost or timed out before the server answered. The balance and latest entries below have been refreshed so you can check before trying again.")]
+        m["admin.billingErrorCurrency"] = [.text("This account’s balance is in another currency: "), .arg("message")]
+        m["admin.billingErrorClosed"] = [.text("This account is closed and cannot receive a balance.")]
+        m["admin.billingErrorDisabled"] = [.text("Billing is turned off on this server.")]
+        m["admin.billingErrorGeneric"] = [.text("Couldn’t add balance: "), .arg("message")]
+        m["admin.billingEntriesTitle"] = [.text("Latest balance entries")]
+        m["admin.billingEntriesEmpty"] = [.text("No balance entries yet.")]
+        m["admin.billingEntriesLoadError"] = [.text("Couldn’t load balance entries: "), .arg("error")]
+        m["admin.billingEntryGrant"] = [.text("Added by admin")]
+        m["admin.billingEntryAdjustment"] = [.text("Adjustment")]
+        m["admin.billingEntryCharge"] = [.text("Usage charge")]
+        m["admin.billingEntryCorrection"] = [.text("Usage correction")]
+        m["admin.billingEntryBy"] = [.text("by "), .arg("actor")]
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 594)
+        var m = [String: [Node]](minimumCapacity: 644)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
         fillAdminZhHans3(&m)
         fillAdminZhHans4(&m)
         fillAdminZhHans5(&m)
+        fillAdminZhHans6(&m)
         return m
     }()
 
@@ -1841,5 +1946,58 @@ extension OrbitL10n {
         m["admin.userFeedbackNewReply"] = [.text("新回复")]
         m["admin.userFeedbackSeen"] = [.arg("name"), .text(" 看到这里")]
         m["admin.userFeedbackNotSeen"] = [.arg("name"), .text(" 还没看")]
+        m["admin.navBilling"] = [.text("账单")]
+        m["admin.billingDesc"] = [.text("所有开放账号的可用余额。可在此添加免费余额；不会收取任何款项。")]
+        m["admin.billingLoadError"] = [.text("无法加载账单账号："), .arg("error")]
+        m["admin.billingSearchPlaceholder"] = [.text("按名称或邮箱搜索")]
+        m["admin.billingSearchAria"] = [.text("搜索账单账号")]
+        m["admin.billingEmpty"] = [.text("没有开放账号。")]
+    }
+
+    private static func fillAdminZhHans6(_ m: inout [String: [Node]]) {
+        m["admin.billingNoMatches"] = [.text("没有匹配“"), .arg("query"), .text("”的账号。")]
+        m["admin.billingColAccount"] = [.text("账号")]
+        m["admin.billingColPlan"] = [.text("方案")]
+        m["admin.billingColBalance"] = [.text("可用余额")]
+        m["admin.billingKindTeam"] = [.text("团队")]
+        m["admin.billingPlanFree"] = [.text("Free")]
+        m["admin.billingPlanPro"] = [.text("Pro")]
+        m["admin.billingPlanTeam"] = [.text("Team")]
+        m["admin.billingPlanNotStarted"] = [.text("方案未开始")]
+        m["admin.billingAddBalance"] = [.text("添加余额")]
+        m["admin.billingDialogTitle"] = [.text("添加余额")]
+        m["admin.billingAmountLabel"] = [.text("金额")]
+        m["admin.billingAmountOther"] = [.text("其他")]
+        m["admin.billingAmountPlaceholder"] = [.text("输入金额")]
+        m["admin.billingAmountInvalid"] = [.text("请输入 0.01 到 1,000,000 之间的金额，最多两位小数。")]
+        m["admin.billingCurrencyLabel"] = [.text("币种")]
+        m["admin.billingCurrencyUsd"] = [.text("美元 (USD)")]
+        m["admin.billingCurrencyCny"] = [.text("人民币 (CNY)")]
+        m["admin.billingCurrencyFirstNotice"] = [.text("此账号尚未设置账单币种。以 "), .arg("currency"), .text(" 添加后，"), .arg("currency"), .text(" 将成为其账单币种。")]
+        m["admin.billingReasonLabel"] = [.text("原因")]
+        m["admin.billingReasonPlaceholder"] = [.text("账号所有者会在其账单记录中看到")]
+        m["admin.billingReasonHint"] = [.text("账号所有者可以在账单记录中看到此原因。")]
+        m["admin.billingReasonRequired"] = [.text("请输入原因。")]
+        m["admin.billingSummary"] = [.text("这将为 "), .arg("account"), .text(" 添加 "), .arg("amount"), .text("（"), .arg("currency"), .text("）的免费赠金，不会收取任何款项。")]
+        m["admin.billingFreeFirstWarning"] = [.text("该用户当前为 Free 方案且从未有过余额。从现在起，超出本月 10 核时的用量将从余额中扣除；此前已使用的部分不会计费。")]
+        m["admin.billingTeamUnstartedWarning"] = [.text("该团队的方案尚未开始。在方案开始前，此余额不会用于支付任何费用。")]
+        m["admin.billingSubmit"] = [.text("添加余额")]
+        m["admin.billingCancel"] = [.text("取消")]
+        m["admin.billingClose"] = [.text("关闭")]
+        m["admin.billingAddedToast"] = [.text("已为 "), .arg("account"), .text(" 添加 "), .arg("amount")]
+        m["admin.billingUnknownResultTitle"] = [.text("无法确认余额是否已添加")]
+        m["admin.billingUnknownResultBody"] = [.text("在服务器响应前连接已断开或超时。下方的余额和最新记录已重新读取，请先核对再决定是否重试。")]
+        m["admin.billingErrorCurrency"] = [.text("此账号的余额使用其他币种："), .arg("message")]
+        m["admin.billingErrorClosed"] = [.text("此账号已关闭，无法添加余额。")]
+        m["admin.billingErrorDisabled"] = [.text("此服务器未开启计费功能。")]
+        m["admin.billingErrorGeneric"] = [.text("无法添加余额："), .arg("message")]
+        m["admin.billingEntriesTitle"] = [.text("最新余额记录")]
+        m["admin.billingEntriesEmpty"] = [.text("暂无余额记录。")]
+        m["admin.billingEntriesLoadError"] = [.text("无法加载余额记录："), .arg("error")]
+        m["admin.billingEntryGrant"] = [.text("管理员添加")]
+        m["admin.billingEntryAdjustment"] = [.text("余额调整")]
+        m["admin.billingEntryCharge"] = [.text("用量扣费")]
+        m["admin.billingEntryCorrection"] = [.text("用量更正")]
+        m["admin.billingEntryBy"] = [.text("操作人："), .arg("actor")]
     }
 }
