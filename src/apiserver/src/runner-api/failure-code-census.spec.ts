@@ -79,7 +79,12 @@ const SITES: Record<string, Record<string, Site>> = {
     },
     reasonMissing: {
       write: 'outcome: turnEnd.outcome,',
-      code: "otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,",
+      code: ": failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,",
+      within: 30,
+    },
+    undelivered: {
+      write: 'outcome: turnEnd.outcome,',
+      code: "? 'ENGINE_PROTOCOL'",
       within: 30,
     },
     releaseSession: {
@@ -196,6 +201,7 @@ const WRITERS: Record<string, Array<[file: string, site: string]>> = {
     ['runner-api/runner-api.controller.ts', 'sessionPark'],
     ['runner-api/runner-api.controller.ts', 'sessionCopyAlone'],
     ['runner-api/runner-api.controller.ts', 'reasonMissing'],
+    ['runner-api/runner-api.controller.ts', 'undelivered'],
   ],
   '2. the task\'s command returned the wrong code': [['runner-api/runner-api.controller.ts', 'checkMismatch']],
   '3. the command\'s result could not be compared': [['runner-api/runner-api.controller.ts', 'checkNotComparable']],

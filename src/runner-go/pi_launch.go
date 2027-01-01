@@ -178,6 +178,10 @@ func piNonce() (string, error) {
 
 // preparePiLaunch writes the session's agent directory, gate and prompt, and returns the process to start.
 func preparePiLaunch(in piLaunchInput) (piLaunchSpec, error) {
+	// unusable is a failure to prepare what Orbit keeps for Pi; the other errors here are not Orbit's files.
+	unusable := func(err error) (piLaunchSpec, error) {
+		return piLaunchSpec{}, withErrorCode(failureCodeEngineStateUnusable, err)
+	}
 	job := in.job
 	node, entry, err := piRuntime()
 	if err != nil {
@@ -185,29 +189,29 @@ func preparePiLaunch(in piLaunchInput) (piLaunchSpec, error) {
 	}
 	cwd, err := dshCanonicalDir(in.cwd)
 	if err != nil {
-		return piLaunchSpec{}, fmt.Errorf("PI_CONFIG_CONFLICT: the session's working directory cannot be resolved: %w", err)
+		return piLaunchSpec{}, withErrorCode(failureCodeWorkDirUnusable, fmt.Errorf("PI_CONFIG_CONFLICT: the session's working directory cannot be resolved: %w", err))
 	}
 	if err := ensurePrivateDir(in.root); err != nil {
-		return piLaunchSpec{}, err
+		return unusable(err)
 	}
 	root, err := dshCanonicalDir(in.root)
 	if err != nil {
-		return piLaunchSpec{}, err
+		return unusable(err)
 	}
 	if within(cwd, root) || within(root, cwd) {
 		return piLaunchSpec{}, errors.New("PI_CONFIG_CONFLICT: Pi's private directory must be outside the workspace")
 	}
 	spec := piLaunchSpec{Node: node, Entry: entry, Cwd: cwd, Root: root, AgentDir: filepath.Join(root, "agent"),
 		Builtin: strings.TrimSpace(job.Agent.Env[piModelsJSONVar]) == ""}
-	if err := preparePiAgentDir(job, spec.AgentDir); err != nil {
-		return piLaunchSpec{}, err
-	}
 	if !spec.Builtin {
 		_, keys, err := piByokModels(job.Agent.Env[piModelsJSONVar])
 		if err != nil {
 			return piLaunchSpec{}, err
 		}
 		spec.Secrets = keys
+	}
+	if err := preparePiAgentDir(job, spec.AgentDir); err != nil {
+		return unusable(err)
 	}
 	spec.Hidden = []string{root}
 	if local, err := filepath.EvalSymlinks(piLocalAgentDir()); err == nil {
@@ -220,10 +224,10 @@ func preparePiLaunch(in piLaunchInput) (piLaunchSpec, error) {
 	}
 	gateDir := filepath.Join(root, "gate")
 	if err := ensurePrivateDir(gateDir); err != nil {
-		return piLaunchSpec{}, err
+		return unusable(err)
 	}
 	if spec.Nonce, err = piNonce(); err != nil {
-		return piLaunchSpec{}, err
+		return unusable(err)
 	}
 	scrubKeys, scrubPrefixes := piGateScrub()
 	gate := piGateConfig{Protocol: piGateProtocol, Nonce: spec.Nonce, Hidden: spec.Hidden, ReadOnly: in.readOnly,
@@ -234,14 +238,14 @@ func preparePiLaunch(in piLaunchInput) (piLaunchSpec, error) {
 	}
 	gateData, err := json.Marshal(gate)
 	if err != nil {
-		return piLaunchSpec{}, err
+		return unusable(err)
 	}
 	gatePath, gateConfigPath := filepath.Join(gateDir, "orbit-gate.ts"), filepath.Join(gateDir, "config.json")
 	if err := writeFileAtomically(gatePath, piGateSource, 0o600); err != nil {
-		return piLaunchSpec{}, err
+		return unusable(err)
 	}
 	if err := writeFileAtomically(gateConfigPath, gateData, 0o600); err != nil {
-		return piLaunchSpec{}, err
+		return unusable(err)
 	}
 	args := []string{entry, "--mode", "rpc", "--no-extensions", "-na", "-nc", "-e", gatePath}
 	if in.mcp != nil {
@@ -256,13 +260,13 @@ func preparePiLaunch(in piLaunchInput) (piLaunchSpec, error) {
 		spec.SessionFile = filepath.Join(root, "session.jsonl")
 		args = append(args, "--session", spec.SessionFile)
 		if err := piRetargetSessionCwd(spec.SessionFile, cwd); err != nil {
-			return piLaunchSpec{}, fmt.Errorf("PI_CONFIG_CONFLICT: the session file cannot follow the workspace: %w", err)
+			return unusable(fmt.Errorf("PI_CONFIG_CONFLICT: the session file cannot follow the workspace: %w", err))
 		}
 	}
 	// Orbit's instructions go in a file: PI reads an existing path's contents, and an argument has a size limit.
 	promptPath := filepath.Join(gateDir, "system-prompt.md")
 	if err := writeFileAtomically(promptPath, []byte(piSessionInstructions(job)), 0o600); err != nil {
-		return piLaunchSpec{}, err
+		return unusable(err)
 	}
 	args = append(args, "--append-system-prompt", promptPath)
 	if model := strings.TrimSpace(job.Agent.Model); model != "" {

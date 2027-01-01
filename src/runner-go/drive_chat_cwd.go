@@ -218,7 +218,7 @@ func stopDriveTurn(turnID string, job *ClaimedSession, completeTurn turnComplete
 		Error:            driveNotMountedMessage,
 		RuntimeSessionID: currentRuntimeSessionID(job),
 		IsolationStatus:  job.IsolationStatus,
-	}); err != nil {
+	}.withFailureCode(failureCodeWorkDirUnusable)); err != nil {
 		logln("drive stop turn-complete failed for", job.SessionID+":", err)
 	}
 }

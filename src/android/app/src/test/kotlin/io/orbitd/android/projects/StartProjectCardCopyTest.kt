@@ -32,7 +32,7 @@ class StartProjectCardCopyTest {
     private val en = OrbitL10n(UiLanguage.EN)
     private val zh = OrbitL10n(UiLanguage.ZH_HANS)
 
-    /** A word both ends still declare as a literal (the two glyphs). */
+    /** A word both ends still declare as a literal (the glyph). */
     private fun assertDeclares(source: String, name: String, value: String) =
         assertTrue("$name drifted: the Swift no longer declares it as \"$value\"", source.contains("static let $name = \"$value\""))
 
@@ -73,7 +73,6 @@ class StartProjectCardCopyTest {
             "openGraphLabel" to StartProjectCopy.openGraphLabel,
         ).forEach { (name, value) -> assertWord(start, name, value) }
         assertDeclares(start, "openGraph", StartProjectCopy.openGraph)
-        assertDeclares(start, "enterHint", StartProjectCopy.enterHint)
         // Each merge into main is the one sentence said of the default branch.
         assertSentence(start, Projects.startEachMergeInto, StartProjectCopy.eachMergeIntoMain, mapOf("main" to "main"), "each merge into main")
         // How it runs, as the start card draws it.

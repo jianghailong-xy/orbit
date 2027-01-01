@@ -391,8 +391,13 @@ func lastN(lines []string, n int) []string {
 func failOpenCodeStartup(result openCodeTurnResult, failure openCodeStartupFailure, emit emitFn) openCodeTurnResult {
 	message := failure.message()
 	result.Status, result.Subtype, result.Error, result.Result = stFailed, openCodeStartupSubtype, message, message
-	payload := map[string]interface{}{"message": message}
-	if isOpenCodeFreeModelFailure(result.Model, message) {
+	freeModel := isOpenCodeFreeModelFailure(result.Model, message)
+	// An error OpenCode logged is why it was silent; the limit names the cause only when it logged none.
+	if failure.lastError == "" && !freeModel && openCodeTurnFailureOf(result).Kind == "" {
+		result.code = failureCodeEngineStartTimeout
+	}
+	payload := errorEvent(message, result.code)
+	if freeModel {
 		payload["code"], payload["model"] = freeModelUnavailableCode, result.Model
 	}
 	emit(evError, payload)

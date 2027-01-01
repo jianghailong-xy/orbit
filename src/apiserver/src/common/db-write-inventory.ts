@@ -5887,9 +5887,6 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'feishu/feishu-direct.service.ts#recordActivity', under: 'feishu/feishu-direct.service.ts#start, #switchTo and #openStart, and sessions/sessions.service.ts#createTurn (onTurnWritten)' },
   { at: 'feishu/feishu-direct.service.ts#recordActivityOnce', under: 'feishu/feishu-direct.service.ts#openStart (its first transaction, over a limit)' },
   { at: 'feishu/feishu-group.service.ts#registerTopic', under: 'feishu/feishu-group.service.ts#start, and sessions/sessions.service.ts#createTurn (onTurnWritten)' },
-  // One SELECT ... FOR SHARE of the group's feishu_chat_route row, and no write. A turn asks inside createTurn's or
-  // resume's transaction; a new session asks after it is made, on the plain client, so that lock ends with the statement.
-  { at: 'feishu/feishu-group.service.ts#switchedOff', under: 'sessions/sessions.service.ts#createTurn and #resume (onTurnWritten), from feishu/feishu-group.service.ts#sendTurn (#turn and #follow); and feishu/feishu-group.service.ts#start, outside any transaction' },
   { at: 'feishu/feishu-group.service.ts#reserve', under: 'feishu/feishu-group.service.ts#start (its first transaction)' },
   // A group using the open bot's settings (docs/feishu-bot-design.md §14.2, task O4): its feishu_chat_route row locked
   // FOR UPDATE when there is one, the slot held through feishu-open-limits.ts#reserveOpenSlot, then one INSERT … ON
@@ -5897,6 +5894,12 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // writes nothing; a replay finds its slot and the route already OPEN_ACCESS, and writes nothing more.
   { at: 'feishu/feishu-group.service.ts#reserveOpen', under: 'feishu/feishu-group.service.ts#start (its first transaction, for a group using the app\'s settings)' },
   { at: 'feishu/feishu-group.service.ts#setPower', under: 'feishu/feishu-group.service.ts#power' },
+  // Not a write: one SELECT … FOR SHARE of the group's feishu_chat_route row by (app_id, chat_id, owner_id), which waits for
+  // an `/off` holding it FOR UPDATE (#setPower). In a turn's transaction it is taken after the Session lock; #setPower locks
+  // no session, so the two cannot wait for each other. Every attempt reads it again, and a group switched off discards the
+  // turn (GroupSwitchedOff). #start also runs it alone, between its two transactions, and then stops the session it made.
+  // A conflict there fails the inbox attempt, and the inbox claims the event again.
+  { at: 'feishu/feishu-group.service.ts#switchedOff', under: 'sessions/sessions.service.ts#createTurn and #resume (onTurnWritten), and feishu/feishu-group.service.ts#start (between its two transactions, as a statement of its own)' },
   { at: 'feishu/feishu-group.service.ts#openReserved', under: 'feishu/feishu-group.service.ts#start (its second transaction)' },
   // The open bot's slots (docs/feishu-bot-design.md §14.4, migration 1140): the app row locked FOR UPDATE, and the
   // request's feishu_thread row reserved with open_access_open_id, then stamped once its session exists. Run inside the

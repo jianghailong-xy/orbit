@@ -102,21 +102,21 @@ type piPromptResult struct {
 func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	p.setTurn("")
 	job := p.job
-	fail := func(message string) (string, bool, bool) {
-		p.emit(evError, map[string]interface{}{"message": message})
+	fail := func(message, code string) (string, bool, bool) {
+		p.emit(evError, errorEvent(message, code))
 		return stFailed, true, false
 	}
 	root, err := piSessionRoot(job.SessionID)
 	if err != nil {
-		return fail(err.Error())
+		return fail(err.Error(), failureCodeEngineStateUnusable)
 	}
 	cwd, err := dshCanonicalDir(p.execDir)
 	if err != nil {
-		return fail("PI_CONFIG_CONFLICT: the session's workspace cannot be resolved: " + err.Error())
+		return fail("PI_CONFIG_CONFLICT: the session's workspace cannot be resolved: "+err.Error(), failureCodeWorkDirUnusable)
 	}
 	mcp, err := piMCPServers(job)
 	if err != nil {
-		return fail(err.Error())
+		return fail(err.Error(), errorCode(err))
 	}
 	// A claim that seeds from Orbit's record (a move to this runner by handoff) starts a new conversation file, and its
 	// first prompt carries the handoff (session_handoff.go). A file this runner kept from before the session left it is
@@ -124,7 +124,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	handoff := newSessionHandoff(p.ctx, p.t, job, p.emit)
 	if handoff != nil {
 		if err := piSetAsideConversation(root); err != nil {
-			return fail("PI_CONFIG_CONFLICT: the session's earlier conversation file cannot be set aside: " + err.Error())
+			return fail("PI_CONFIG_CONFLICT: the session's earlier conversation file cannot be set aside: "+err.Error(), failureCodeEngineStateUnusable)
 		}
 	}
 	in := piLaunchInput{job: job, cwd: cwd, root: root, mcp: mcp}
@@ -138,11 +138,11 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	}
 	spec, err := preparePiLaunch(in)
 	if err != nil {
-		return fail(err.Error())
+		return fail(err.Error(), errorCode(err))
 	}
 	ledger, err := loadPiTurnLedger(root)
 	if err != nil {
-		return fail(err.Error())
+		return fail(err.Error(), failureCodeEngineStateUnusable)
 	}
 	var mode atomic.Value
 	mode.Store(job.Agent.PermissionMode)
@@ -182,7 +182,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	var grants *autoGrantBroker
 	if spec.Auto != nil {
 		if grants, err = startAutoGrantBroker(spec.Auto.configPath); err != nil {
-			return fail("PI_SANDBOX_UNAVAILABLE: Auto's grant broker could not start: " + err.Error())
+			return fail("PI_SANDBOX_UNAVAILABLE: Auto's grant broker could not start: "+err.Error(), failureCodeSettingsNotEnforceable)
 		}
 		defer grants.close()
 		bridge.grants, bridge.sandboxInForce = grants, true
@@ -192,7 +192,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	client, err = startPiRPC(p.ctx, piProcess{node: spec.Node, args: spec.Args, env: spec.Env, cwd: spec.Cwd,
 		sessionID: job.SessionID, secrets: spec.Secrets}, func(ev map[string]interface{}) { mapper.handle(ev) }, bridge.request)
 	if err != nil {
-		return fail("failed to start Pi: " + err.Error())
+		return fail("failed to start Pi: "+err.Error(), failureCodeEngineStartFailed)
 	}
 	bridge.answer = client.answerDialog
 	defer client.dispose()
@@ -207,17 +207,17 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		p.emit(evSystem, piSandboxUnavailableNotice(notice))
 	}
 	if err := client.handshake(p.ctx, spec.Nonce); err != nil {
-		return fail(err.Error())
+		return fail(err.Error(), handshakeErrorCode(err))
 	}
 	stateCtx, stateCancel := context.WithTimeout(p.ctx, piCallTimeout)
 	state, err := client.call(stateCtx, map[string]interface{}{"type": "get_state"})
 	stateCancel()
 	if err != nil {
-		return fail("Pi did not report its session: " + err.Error())
+		return fail("Pi did not report its session: "+err.Error(), handshakeErrorCode(err))
 	}
 	sessionID := firstString(state, "sessionId")
 	if sessionID == "" {
-		return fail("Pi did not report its session id")
+		return fail("Pi did not report its session id", failureCodeEngineProtocol)
 	}
 	resumed := job.RuntimeSessionID != "" && job.RuntimeSessionID == sessionID
 	if job.RuntimeSessionID != "" && !resumed {
@@ -226,7 +226,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			"notice": "Pi's earlier conversation is not on this runner, so this session continues in a new Pi conversation."})
 	}
 	if err := ledger.update(func() { ledger.RuntimeSessionID = sessionID }); err != nil {
-		return fail("PI_CONFIG_CONFLICT: cannot persist the runtime session id: " + err.Error())
+		return fail("PI_CONFIG_CONFLICT: cannot persist the runtime session id: "+err.Error(), failureCodeEngineStateUnusable)
 	}
 	job.RuntimeSessionID = sessionID
 	mapper.mu.Lock()
