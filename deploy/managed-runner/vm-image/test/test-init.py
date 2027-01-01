@@ -15,6 +15,7 @@ checks inside the guest run as the runner itself: a small initramfs mounts the r
 `drive` needs a real Orbit server and runs only when named, from src/apiserver/src/drive/drive-mount-vm.pg.e2e.ts.
 Exit 0 only if every check passes.
 """
+import bisect
 import hashlib
 import os
 import re
@@ -133,6 +134,7 @@ class VM:
         for name in ("bin", "proc", "dev", "root"):
             (tree / name).mkdir(parents=True)
         shutil.copy(WORK / "busybox", tree / "bin/busybox")
+        shutil.copy(WORK / "tscclock", tree / "tscclock")
         (tree / "runner").write_text(script)
         (tree / "orbit").write_text("#!/bin/bash\n"
                                     '[ "$*" = "container run" ] && exec bash /mnt/runner\nexec /mnt/real/orbit "$@"\n')
@@ -143,7 +145,7 @@ until [ -e /dev/pmem0 ]; do sleep 0.1; done
 mount -t erofs -o ro,dax=always /dev/pmem0 /root
 mount -t tmpfs -o mode=0755 test /root/mnt
 mkdir /root/mnt/real && mount --bind /root/usr/local/bin /root/mnt/real
-cp /orbit /runner /root/mnt/ && chmod 0755 /root/mnt/orbit
+cp /orbit /runner /tscclock /root/mnt/ && chmod 0755 /root/mnt/orbit
 mount --bind /root/mnt/orbit /root/usr/local/bin/orbit
 umount /proc
 """ + before_init + "\nexec switch_root /root /usr/sbin/orbit-vm-init\n")
@@ -492,45 +494,70 @@ echo IDLE; exec sleep infinity""", args="orbit.format=1")
         vm.kill()
 
 
-CLOCK_READINGS = "exec {never}<> <(:); while :; do echo \"%s $EPOCHREALTIME\"; read -t 0.25 -u $never; done"
+def tsc_offset(vm):
+    """What KVM adds to the host's TSC to make the guest's. KVM names a VM's directory after the thread that made it."""
+    threads = {task.name for task in Path(f"/proc/{vm.vmm.pid}/task").iterdir()}
+    offsets = {int(path.read_text()) for path in Path("/sys/kernel/debug/kvm").glob("*-*/vcpu*/tsc-offset")
+               if path.parts[-3].split("-")[0] in threads}
+    assert len(offsets) == 1, f"the guest's CPUs have the TSC offsets {offsets}"
+    return offsets.pop()
 
 
-def clock_offsets(vm, mark):
-    """[(time, host minus guest in ms)], one for every 5 s of the script's 'MARK TIME' lines. A line takes some time to
-    reach the host, up to a second when the host is busy and never less than none, so the quickest of a window's twenty
-    is the closest. A clock that is really off stays off through a window: it is slewed by 0.5 ms a second."""
-    windows = {}
-    for came, line in vm.lines:
-        if re.fullmatch(mark + r" \d+\.\d+", line):
-            late = (came - float(line[2:])) * 1000
-            window = int(came // 5)
-            windows[window] = min(windows.get(window, late), late)
-    return [(window * 5, late) for window, late in sorted(windows.items())]
+def clock_offsets(vm, mark, host, tsc):
+    """[(time, host minus guest in ms)], one for each of the guest's 'MARK TSC TIME' lines: the host's time at that TSC,
+    between its own two nearest readings, less the guest's. When a line arrives does not count: a busy host delivers
+    lines seconds late, which once read as an offset of 723 ms in a guest that was 0.1 ms off."""
+    counters = [counter for counter, _ in host]
+    offsets = []
+    for _, line in vm.lines:
+        if found := re.fullmatch(mark + r" (\d+) (\d+)", line):
+            counter, guest = int(found[1]) - tsc, int(found[2])
+            after = bisect.bisect(counters, counter)
+            (c0, t0), (c1, t1) = host[after - 1], host[after]
+            at = t0 + (t1 - t0) * (counter - c0) // (c1 - c0)
+            offsets.append((at / 1e9, (at - guest) / 1e6))
+    return offsets
 
 
 def case_clock(case):
-    """The guest's clock against the host's: the runner prints its time, and the host notes when it came."""
+    """The guest's clock against the host's, four times a second: each reads its own beside the TSC they share."""
     case.make_volume(1024)
     case.config_disk()
-    vm = case.boot(script=CLOCK_READINGS % "C", args="orbit.format=1",
-                   before_init="chroot /root timeout 3 bash -c '" + CLOCK_READINGS % "B" + "'")
+    readings = case.work / "host-clock"
+    with open(readings, "w") as out:
+        host = subprocess.Popen([WORK / "tscclock", "H", "250"], stdout=out)
     try:
-        time.sleep(CLOCK_MINUTES * 60 + 20)
-        vm.press_power_button()
-        vm.end()
+        vm = case.boot(script="exec /mnt/tscclock C 250", args="orbit.format=1",
+                       before_init="chroot /root timeout 3 /mnt/tscclock B 250")
+        try:
+            vm.wait_for("clock: ")
+            tsc = tsc_offset(vm)
+            time.sleep(CLOCK_MINUTES * 60 + 20)
+            case.check("the guest's TSC kept its offset from the host's", tsc_offset(vm) == tsc)
+            vm.press_power_button()
+            vm.end()
+        finally:
+            vm.kill()
+        time.sleep(1)
     finally:
-        vm.kill()
-    before = min(late for _, late in clock_offsets(vm, "B"))
+        host.kill()
+        host.wait()
+    host = [tuple(map(int, line.split()[1:])) for line in readings.read_text().splitlines()]
+    before = min(late for _, late in clock_offsets(vm, "B", host, tsc))
     case.say(f"before init set the clock, the same reading says it was {before:.2f} ms behind the host's")
     for _, line in vm.lines:
         if "clock: " in line:
             case.say(line)
-    readings = clock_offsets(vm, "C")
-    minutes = (readings[-1][0] - readings[0][0]) / 60
-    offsets = [late for _, late in readings]
-    case.say(f"{len(offsets)} readings over {minutes:.1f} min, host minus guest in ms: " + " ".join(f"{late:.2f}" for late in offsets))
-    case.check(f"over {CLOCK_MINUTES} minutes the clock stayed within 10 ms of the host's (furthest {max(offsets, key=abs):.2f} ms)",
-               minutes >= CLOCK_MINUTES and len(offsets) >= 12 * CLOCK_MINUTES and max(map(abs, offsets)) < 10)
+    offsets = clock_offsets(vm, "C", host, tsc)
+    minutes = (offsets[-1][0] - offsets[0][0]) / 60
+    windows = {}
+    for at, late in offsets:
+        windows[at // 5] = max(windows.get(at // 5, 0), late, key=abs)
+    case.say(f"{len(offsets)} readings over {minutes:.1f} min, the furthest of each 5 s, host minus guest in ms: "
+             + " ".join(f"{late:.2f}" for late in windows.values()))
+    furthest = max((late for _, late in offsets), key=abs)
+    case.check(f"over {CLOCK_MINUTES} minutes the clock stayed within 10 ms of the host's (furthest {furthest:.2f} ms)",
+               minutes >= CLOCK_MINUTES and len(windows) >= 12 * CLOCK_MINUTES and abs(furthest) < 10)
 
 
 # The Drive case's guest side, as the runner: $D is the mount, SESSION the session its writes are made for. `conn` is the
@@ -667,9 +694,10 @@ def prepare():
     snapshot = f"http://snapshot.debian.org/archive/debian/{PINS['DEBIAN_SNAPSHOT']}/"
     sh("docker", "build", "-q", "-t", TOOLS, "-", input=f"""FROM {PINS['BUILDER_IMAGE']}
 RUN rm -f /etc/apt/sources.list.d/* && echo 'deb [check-valid-until=no] {snapshot} trixie main' > /etc/apt/sources.list \\
- && apt-get -qq update && apt-get -qq install -y --no-install-recommends busybox-static dosfstools mtools xfsprogs e2fsprogs fdisk
+ && apt-get -qq update && apt-get -qq install -y --no-install-recommends busybox-static dosfstools mtools xfsprogs e2fsprogs fdisk gcc libc6-dev
 """)
-    tools(WORK, "cp /bin/busybox .")
+    shutil.copy(HERE / "tscclock.c", WORK)
+    tools(WORK, "cp /bin/busybox .; gcc -static -O2 -o tscclock tscclock.c")
 
 
 def run(name):

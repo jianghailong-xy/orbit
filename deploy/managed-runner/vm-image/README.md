@@ -208,5 +208,6 @@ vm-image/
     ├── test-fsync-kill.sh       fsync-acknowledged data survives SIGKILL of the daemon
     ├── test-init.py             the guest init: volume, config disk, stop, idle reclaim, clock
     ├── test-launcher.py         the launcher in its Pod: daemon and passt killed, stop, secrets
-    └── daxcheck.c               statx DAX probe for the guest
+    ├── daxcheck.c               statx DAX probe for the guest
+    └── tscclock.c               the clock beside the TSC, for the guest and the host
 ```
