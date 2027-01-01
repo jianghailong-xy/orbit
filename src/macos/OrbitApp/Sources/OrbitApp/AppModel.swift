@@ -6332,6 +6332,10 @@ final class AppModel {
     func pushConsole(_ id: String) {
         let id = PublicID.toPublic(id)
         guard nav.focusedConsoleSessionID != id else { return }
+        if nav.returnToConsole(id) {
+            refreshUnlistedSession(id, adoptingAgent: false)
+            return
+        }
         push(.console(sessionID: id, origin: .conversation))
         refreshUnlistedSession(id, adoptingAgent: false)
     }
