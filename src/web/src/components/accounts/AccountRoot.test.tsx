@@ -87,6 +87,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root?.unmount());
   document.body.innerHTML = '';
+  document.documentElement.removeAttribute('data-boot');
   accountsLib.setAccounts(null);
   accountsLib.enterAccount(null);
   vi.unstubAllGlobals();
@@ -130,6 +131,31 @@ describe('the account in the address', () => {
     expect(asked.filter(({ path }) => path === '/sessions/s1')).toEqual([]);
   });
 
+  it('keeps the splash progress bar visible and stepped past 8% while finding which account holds a workspace link', async () => {
+    let releaseAccounts!: (value: Account[]) => void;
+    vi.mocked(api).mockImplementation(((path: string, options?: { headers?: Record<string, string> }) => {
+      if (path === '/accounts') return new Promise<Account[]>((resolve) => { releaseAccounts = resolve; });
+      if (path === '/workspaces/w1' && options?.headers?.['x-orbit-account'] === 'acme-id') return Promise.resolve({ id: 'w1' });
+      return Promise.reject(new Error('404'));
+    }) as never);
+
+    const splash = document.body.appendChild(document.createElement('div'));
+    splash.id = 'boot';
+    splash.innerHTML = '<div id="boot-fill" style="width: 8%"></div>';
+    window.history.replaceState(null, '', '/workspaces/w1');
+    host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+    await act(async () => root!.render(<AccountRoot>{() => <Page />}</AccountRoot>));
+
+    expect(document.documentElement.getAttribute('data-boot')).toBe('app');
+    expect(document.getElementById('boot-fill')?.style.width).toBe('16%');
+
+    await act(async () => releaseAccounts([own, acme, lab]));
+    await settle();
+    expect(window.location.pathname).toBe('/a/acme/workspaces/w1');
+    expect(page()).toBe('/workspaces/w1');
+  });
+
   it('asks nothing about accounts signed out', async () => {
     token = null;
     await open('/tasks/t1');
@@ -143,6 +169,8 @@ describe('the switcher', () => {
     await open('/projects', { idx: 0 });
     expect(row().textContent).toBe('Hailong');
     expect(row().hasAttribute('data-elsewhere')).toBe(true);
+    // Their own account has nobody else in it, so its pages carry no chip.
+    expect(host.querySelector('.account-chip')).toBeNull();
     await press(row());
     expect(menuRows().map((item) => item.textContent)).toEqual([
       'HHailongPersonal · only you', 'AAcmeTeam · 6 members · Admin3', 'LLabTeam · 3 members · Member',

@@ -125,7 +125,7 @@ describe('BootGate warms the first screen and then lets go', () => {
     client.clear();
   });
 
-  it.each(['/preview/open?host=p-3000-id.preview.invalid&state=signed', '/settings/general', '/added-tomorrow'])('reads nothing of the workspace for %s', async (path) => {
+  it('leaves bypass routes without a progress bar and reads nothing of the workspace', async () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -133,7 +133,7 @@ describe('BootGate warms the first screen and then lets go', () => {
     await act(async () => {
       root!.render(
         <QueryClientProvider client={client}>
-          <MemoryRouter initialEntries={[path]}>
+          <MemoryRouter initialEntries={['/preview/open?host=p-3000-id.preview.invalid&state=signed']}>
             <BootGate><div data-testid="app">app</div></BootGate>
           </MemoryRouter>
         </QueryClientProvider>,
@@ -143,6 +143,41 @@ describe('BootGate warms the first screen and then lets go', () => {
     expect(h.calls).toEqual([]);
     expect(document.documentElement.getAttribute('data-boot')).toBeNull();
   });
+
+  it.each(['/settings/general', '/infrastructure', '/added-tomorrow'])(
+    'shows the generic progress bar (`page`) without pre-warming workspace queries for %s',
+    async (path) => {
+      const splash = document.createElement('div');
+      splash.id = 'boot';
+      splash.innerHTML = '<div id="boot-fill"></div><div class="boot-cap"></div>';
+      document.body.appendChild(splash);
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root!.render(
+          <QueryClientProvider client={client}>
+            <MemoryRouter initialEntries={[path]}>
+              <BootGate><div data-testid="app">app</div></BootGate>
+            </MemoryRouter>
+          </QueryClientProvider>,
+        );
+      });
+      expect(container.querySelector('[data-testid="app"]')).not.toBeNull();
+      expect(h.calls).toEqual([]);
+      expect(document.documentElement.getAttribute('data-boot')).toBe('page');
+      expect(splash.querySelector('.boot-cap')?.textContent).toBe('Loading…');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(document.documentElement.getAttribute('data-boot')).toBeNull();
+      expect(splash.classList.contains('bar')).toBe(true);
+      expect(splash.classList.contains('hide')).toBe(true);
+      splash.remove();
+    },
+  );
 
   it('reads the scoped Open list once, for the splash, and not again when the lists are refreshed', async () => {
     const client = await boot();

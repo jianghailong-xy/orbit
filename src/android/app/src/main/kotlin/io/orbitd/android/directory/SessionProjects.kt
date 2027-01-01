@@ -755,13 +755,13 @@ object ProjectRowActions {
     const val fullSwipeFires = false
 
     /** The state change: Complete for a finished project in Open, Resume for a paused one, Pause for a started one that runs; none for
-     * a project nobody has started, which opens a card and spends money, so it stays in the conversation. Nor a Resume for a team's
-     * viewer ([mayWork] false), whom the server refuses it. */
+     * a project nobody has started, which opens a card and spends money, so it stays in the conversation. Nor a Pause or Resume for
+     * a team's viewer ([mayWork] false), whom the server refuses both. */
     fun stateAction(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true): ProjectRowAction? = when {
         row.offersComplete(view) -> ProjectRowAction.COMPLETE
         row.status != "OPEN" -> null
         row.pause.paused -> ProjectRowAction.RESUME.takeIf { mayWork }
-        row.started -> ProjectRowAction.PAUSE
+        row.started -> ProjectRowAction.PAUSE.takeIf { mayWork }
         else -> null
     }
     private fun pin(row: SessionProjectRow) = row.coordinator?.let { if (it.pinnedAt != null) ProjectRowAction.UNPIN else ProjectRowAction.PIN }

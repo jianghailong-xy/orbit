@@ -3,6 +3,7 @@ package io.orbitd.android.assistant
 import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import io.orbitd.android.MainActivity
 import io.orbitd.android.NavShell
 import io.orbitd.android.NavShellApplication
@@ -90,7 +91,7 @@ class AssistantShellTest {
         assertEquals("""POST help/ask {"content":"How do I add a second machine?","surface":"drawer"}""", AssistantFake.writes.single())
         compose.onNodeWithTag("assistant-question").assertExists()
         compose.onNodeWithText("Machines ›").assertExists()
-        compose.onNodeWithContentDescription("Source 1: Add a machine").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Source 1: Add a machine").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
         compose.waitForIdle()
         val sent = shadowOf(compose.activity).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, sent.action)
@@ -181,9 +182,15 @@ class AssistantShellTest {
         assertEquals(listOf("POST help/ask/q1/actions/a1/approve"), AssistantFake.writes.toList())
         assertFalse(exists("assistant-apply"))
         compose.onNodeWithText("✓ Changed").assertExists()
-        compose.onNodeWithTag("assistant-undo").performScrollTo().performClick()
+        // The links are on the "Approved by you" line, or go on from it, each on a full target.
+        compose.onNodeWithTag("assistant-undo").performScrollTo()
+        assertEquals(bounds(hasText("Approved by you", substring = true)).center.y, bounds(hasTestTag("assistant-undo")).center.y, 1f)
+        for (link in listOf("assistant-undo", "assistant-open-setting")) compose.onNodeWithTag(link).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithTag("assistant-undo").performClick()
         await { compose.onAllNodesWithText("Undone").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("""PATCH users/me/preferences {"recaps":false}""", AssistantFake.writes.last())
+        compose.onNodeWithTag("assistant-open-setting").performScrollTo().performClick()
+        await { !exists("assistant-sheet") }
     }
 
     @Test fun aDismissedChangeAndARefusedOneSaySo() {
@@ -243,7 +250,12 @@ class AssistantShellTest {
         await { exists("assistant-check:collected") }
         compose.onNodeWithText("Runner log · 2 lines").assertExists()
         compose.onNodeWithText("signed in: yes · version: 2.1.0").assertExists()
-        compose.onNodeWithTag("assistant-result-view:runner-log").performScrollTo().performClick()
+        // Where it was collected stands above the first result; View is on the result's first line.
+        compose.onNodeWithTag("assistant-result-view:runner-log").performScrollTo().assertHeightIsAtLeast(48.dp)
+        val name = bounds(hasText("Runner log · 2 lines"))
+        assertTrue(bounds(hasText("Collected from build-box", substring = true)).bottom < bounds(hasTestTag("assistant-result:runner-log")).top)
+        assertEquals(name.center.y, bounds(hasTestTag("assistant-result-view:runner-log")).center.y, 4f)
+        compose.onNodeWithTag("assistant-result-view:runner-log").performClick()
         compose.onNodeWithText("connected\nsession s1 started").assertExists()
         assertEquals("collected is not sent", 1, AssistantFake.writes.size)
         compose.onNodeWithTag("assistant-check-send").performScrollTo().performClick()
@@ -481,6 +493,7 @@ class AssistantShellTest {
 
     private fun app() = compose.activity.application as OrbitApplication
     private fun store() = AssistantStore.of(app(), (app().session.state.value as AuthState.SignedIn).handle)
+    private fun bounds(of: SemanticsMatcher) = compose.onNode(of).fetchSemanticsNode().boundsInRoot
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
     private fun await(condition: () -> Boolean) = compose.waitUntil(30_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); compose.waitForIdle(); condition() }
     private fun type(text: String) { compose.onNodeWithTag("assistant-input").performTextInput(text); compose.waitForIdle() }

@@ -149,4 +149,47 @@ class EvidenceReceiptCardTest {
         assertTrue("a long title wraps", title.lineCount > 1)
         assertFalse("and is not cut", title.isLineEllipsized(title.lineCount - 1))
     }
+
+    private fun record(n: Int, decision: String = "CONFIRM", by: String = "AGENT") = receiptCard(buildJsonObject {
+        put("taskId", JsonPrimitive("t$n"))
+        put("title", JsonPrimitive("Task number $n"))
+        put("evidenceRevision", JsonPrimitive("1"))
+        put("decision", JsonPrimitive(decision))
+        put("decidedAt", JsonPrimitive("2026-12-2${n}T05:02:00.000Z"))
+        put("decidedByType", JsonPrimitive(by))
+        put("note", JsonPrimitive("Note $n"))
+    })
+
+    @Test fun recordsInARowAreOneCardWhoseRowsOpenInPlace() {
+        val run = listOf(record(1), record(2), record(3, "SEND_BACK"))
+        assertEquals(listOf(run), DecisionRecords.runs(run))
+        show { DecisionRecordsCard(run) }
+
+        val card = "records:${run.first().key}"
+        assertTrue(shows(card, "An agent recorded 3 decisions"))
+        assertTrue(shows(card, " · 2 confirmed · 1 sent back", substring = true))
+        assertFalse(shows(card, "Note: Note 2"))
+        compose.onNodeWithTag(run[1].key, useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertTrue(shows(card, "Note: Note 2"))
+        assertFalse("only the row pressed opens", shows(card, "Note: Note 1"))
+    }
+
+    @Test fun aLongRunShowsItsLatestFourUntilAsked() {
+        val run = (1..6).map { record(it, if (it == 1) "SEND_BACK" else "CONFIRM") }
+        show { DecisionRecordsCard(run) }
+
+        val card = "records:${run.first().key}"
+        assertFalse(shows(card, "Task number 2"))
+        assertTrue(shows(card, "Task number 3"))
+        assertTrue("a send-back folded away is still named", shows(card, "Show 2 earlier · 1 sent back"))
+        compose.onNodeWithTag("$card:earlier", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertTrue(shows(card, "Task number 1"))
+    }
+
+    @Test fun aPersonsDecisionAndOneOnItsOwnKeepTheirOwnCards() {
+        val mixed = listOf(record(1), record(2), record(3, by = "USER"), record(4))
+        assertEquals(listOf(mixed.take(2), listOf(mixed[2]), listOf(mixed[3])), DecisionRecords.runs(mixed))
+    }
 }

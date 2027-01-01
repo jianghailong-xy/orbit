@@ -44,6 +44,14 @@ export const FEISHU_ALLOWED_ACTIONS: readonly FeishuAllowedAction[] = [
     condition: 'The owner’s new direct message, in the app’s default workspace, with no permissionMode: the account’s default applies;'
       + ' or a top-level mention of the bot by an allowed sender in a connected group, in the route’s workspace and permissionMode (§8.2).',
   },
+  // Stopping a group's work (§8.7): feishu/feishu-group.service.ts.
+  {
+    service: 'SessionsService',
+    method: 'stopWork',
+    access: 'WRITE',
+    condition: 'The owner’s `/off` in a group, in a team an ADMIN’s, or a session that was being started when it came: the sessions the'
+      + ' group started and the one it follows. None is deleted, and each goes on with its next message.',
+  },
   // Answering a tool approval on a card (§7.2, §7.4; F2-1, feishu-card-actions.ts).
   {
     service: 'SessionsService',
@@ -176,6 +184,11 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   {
     key: 'group-turn', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
     scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat; or the session the route of this appId follows. In a team, a session the sender sees.',
+  },
+  {
+    key: 'group-power', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#power', calls: ['SessionsService.stopWork'],
+    scope: 'The chat: the route row keyed (appId, chatId) of the app’s ownerId, by the bot’s owner or in a team an ADMIN; the sessions of this app’s'
+      + ' feishu_thread rows for it and the one it follows, stopped only as sessions of that ownerId.',
   },
   {
     key: 'bot-removed', route: 'BOT_REMOVED_FROM_CHAT', handler: 'feishu-chat-route.service.ts#botRemoved', calls: [],

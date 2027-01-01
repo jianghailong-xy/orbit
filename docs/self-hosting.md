@@ -1424,7 +1424,7 @@ your existing teams before you set `enforce`**: otherwise what they have running
 put to sleep, as above. The same happens to a team whose plan you end. With `record`, what such a team already has running
 goes on running.
 
-No page has these controls yet, so an administrator signed in to Orbit sends the requests:
+An administrator signed in to Orbit can open **Admin → Billing** (`/admin/billing`) to view open personal and team accounts, their plans, and their available balances (uncharged usage included), and to add a free balance (`Add balance`, recorded as `GRANT`, with the account's latest balance entries shown alongside). Starting or ending plans, changing seats, setting spend caps, and lowering or adjusting a balance still use the API requests below:
 
 | Request, under `/api` | What it does |
 | --- | --- |

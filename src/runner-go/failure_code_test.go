@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,7 +28,9 @@ func TestRunnerFailureCodesAreSharedRunnerCodes(t *testing.T) {
 	}
 	for _, code := range []string{
 		failureCodeEngineStartTimeout, failureCodeEngineExited, failureCodeEngineNotInstalled,
-		failureCodeRunnerTooOld, failureCodeWorkDirUnusable,
+		failureCodeRunnerTooOld, failureCodeWorkDirUnusable, failureCodeEngineProtocol, failureCodeEngineStartFailed,
+		failureCodeEngineStateUnusable, failureCodeApprovalGateLost, failureCodeEventsGivenUp, failureCodeRunnerLinkFailed,
+		failureCodeSettingsNotEnforceable, failureCodeConversationNotResumable,
 	} {
 		if !shared[code] {
 			t.Errorf("the runner's code %q is not in RUNNER_FAILURE_CODES", code)
@@ -91,5 +96,63 @@ func TestRunStartAdmission(t *testing.T) {
 		if got := engineProduced(eventType); got != want {
 			t.Errorf("engineProduced(%q) = %v, want %v", eventType, got, want)
 		}
+	}
+}
+
+// What a run that ended on an engine that did not start says of its message: nothing ran only when none had been handed
+// over, and any other end says nothing.
+func TestRunStartNothingRan(t *testing.T) {
+	for _, code := range []string{failureCodeEngineStartTimeout, failureCodeEngineStartFailed, failureCodeEngineStateUnusable} {
+		for _, handed := range []bool{false, true} {
+			if got := runStartNothingRan(code, handed); got == nil || *got == handed {
+				t.Errorf("%s, handed over %v = %v, want %v", code, handed, got, !handed)
+			}
+		}
+	}
+	for _, code := range []string{"", failureCodeEngineExited, failureCodeEngineProtocol, failureCodeEventsGivenUp, failureCodeRunnerLinkFailed,
+		failureCodeEngineNotInstalled, failureCodeSettingsNotEnforceable} {
+		if got := runStartNothingRan(code, false); got != nil {
+			t.Errorf("code %q says %v, want nothing", code, *got)
+		}
+	}
+}
+
+// A turn failed under a code after its prompt was handed over says that something may have run, whatever its admission;
+// one with no code, and one that counts no engine turn, are left as they were.
+func TestPromptTaken(t *testing.T) {
+	admission := true
+	req := TurnCompleteRequest{Status: stFailed, NumTurns: 1, Admission: &admission}
+	coded := req.withFailureCode(failureCodeEngineExited)
+	if got := coded.promptTaken(); got.NothingRan == nil || *got.NothingRan || got.Admission != &admission {
+		t.Errorf("a coded failure = %+v, want nothingRan false and its admission kept", got)
+	}
+	if got := req.promptTaken(); got.NothingRan != nil {
+		t.Errorf("a failure with no code says nothingRan %v", *got.NothingRan)
+	}
+	coded.NumTurns = 0
+	if got := coded.promptTaken(); got.NothingRan != nil {
+		t.Errorf("a failure that counts no engine turn says nothingRan %v", *got.NothingRan)
+	}
+}
+
+// A failed handshake is a start that ran out of time, or a broken protocol; what the engine said itself names no code.
+func TestHandshakeErrorCode(t *testing.T) {
+	refused := errors.New("initialize: authentication required")
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("initialize: %w", context.DeadlineExceeded), failureCodeEngineStartTimeout},
+		{fmt.Errorf("initialize: %w", withErrorCode(failureCodeEngineProtocol, errors.New("bad line"))), failureCodeEngineProtocol},
+		{withErrorCode(failureCodeEngineExited, errors.New("exited")), ""},
+		{context.Canceled, ""},
+		{refused, ""},
+	} {
+		if got := handshakeErrorCode(c.err); got != c.want {
+			t.Errorf("handshakeErrorCode(%v) = %q, want %q", c.err, got, c.want)
+		}
+	}
+	if coded := withErrorCode(failureCodeEngineProtocol, refused); coded.Error() != refused.Error() || !errors.Is(coded, refused) {
+		t.Errorf("a coded error reads %q, want the error's own words", coded)
 	}
 }

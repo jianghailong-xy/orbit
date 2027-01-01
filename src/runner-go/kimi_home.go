@@ -67,11 +67,11 @@ func ensureKimiHomeStores(realHome string) error {
 			return fmt.Errorf("this runner has no Kimi account at %s — sign it in again, or pick another account", realHome)
 		}
 	} else if err := os.MkdirAll(realHome, machineHomePerm); err != nil {
-		return err
+		return withErrorCode(failureCodeEngineStateUnusable, err)
 	}
 	for _, name := range kimiHomeStores {
 		if err := os.Mkdir(filepath.Join(realHome, name), machineHomePerm); err != nil && !errors.Is(err, os.ErrExist) {
-			return err
+			return withErrorCode(failureCodeEngineStateUnusable, err)
 		}
 	}
 	return nil

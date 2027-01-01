@@ -34,7 +34,10 @@ struct ScheduleRowActions {
         switch kind {
         case .schedule(let s):
             let held = s.state == "HELD"
-            let toggle = s.state == "PAUSED" || held
+            // The server refuses a team's viewer the pause and the resume.
+            let mayWork = model.accounts.mayWork
+            let toggle: RowSwipeAction? = !mayWork ? nil
+                : s.state == "PAUSED" || held
                 ? RowSwipeAction(title: l10n.t(SC.Actions.resume), systemImage: "play.fill", tint: .green) {
                     Task { await scheduled.resume(s.id) }
                 }
@@ -66,8 +69,9 @@ struct ScheduleRowActions {
                     model.openScheduleRun(sessionID: session)
                 }
             }
-            leading = [toggle] + [runNow].compactMap { $0 }
-            leadingFullSwipe = true
+            leading = [toggle, runNow].compactMap { $0 }
+            // The full swipe is Pause / Resume's alone: without it, it would reach Run now.
+            leadingFullSwipe = mayWork
             trailing = [delete, change]
             menu = [[runNow, toggle, rename, change, openLastRun].compactMap { $0 }, [delete]]
         case .run(let s, let run):

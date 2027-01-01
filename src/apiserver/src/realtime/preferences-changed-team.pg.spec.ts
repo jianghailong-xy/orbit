@@ -126,7 +126,6 @@ test("a person's settings change reaches their devices in every account they act
   await t.test("work stays on its account's streams", async () => {
     const work = async (who: CensusAccount) => {
       await newTag(who);
-      idOf(await api(who, 'POST', '/api/task-lists', { title: 'work' }), 'a task list');
       idOf(await api(who, 'POST', '/api/tasks', {
         title: 'work', completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0, autoRunWhenReady: false,
       }), 'a task');
