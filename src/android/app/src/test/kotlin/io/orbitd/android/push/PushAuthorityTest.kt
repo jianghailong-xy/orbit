@@ -572,6 +572,81 @@ class PushAuthorityTest {
             try { authority.check(push); fail("Retired account must not finish a check") } catch (_: SessionChanged) { }
         }
     }
+
+    /** Fault 1 (authority): a session that became hidden answers 404/403 on GET /sessions/:id, while GET /account/approvals
+     *  still lists the approval waiting on this member. */
+    @Test fun hiddenSessionApprovalStaysActiveWhileWaitingInAccountApprovals() = runBlocking {
+        authorityFixture { authority, server, _ ->
+            val push = message("approval", "sessionID" to sid)
+            var waiting = """[{"id":"$iid","sessionId":"$sid","sessionTitle":null,"status":"PENDING"}]"""
+            var sessionStatus = 404
+            server.respond = { request ->
+                when (request.path) {
+                    "/api/sessions/$sid" -> response("{}", sessionStatus)
+                    "/api/account/approvals" -> response(waiting)
+                    else -> response("{}", 404)
+                }
+            }
+            assertEquals("404 session with waiting approval stays active", PushCheck.ACTIVE, authority.check(push))
+            sessionStatus = 403
+            assertEquals("403 session with waiting approval stays active", PushCheck.ACTIVE, authority.check(push))
+            waiting = "[]"
+            assertEquals("answered approval restores 403 denial", PushCheck.FORBIDDEN, authority.check(push))
+            sessionStatus = 404
+            assertEquals("answered approval restores 404 missing", PushCheck.MISSING, authority.check(push))
+            server.respond = { request ->
+                when (request.path) {
+                    "/api/sessions/$sid" -> response("{}", 404)
+                    "/api/account/approvals" -> response("{}", 503)
+                    else -> response("{}", 404)
+                }
+            }
+            assertEquals("transient error on account/approvals stays unknown", PushCheck.UNKNOWN, authority.check(push))
+            // Visible session whose pending approval is no longer this member's to decide (decider.you == false).
+            server.respond = { request ->
+                when (request.path) {
+                    "/api/sessions/$sid" -> response("""{"id":"$sid","status":"RUNNING","lifecycleState":"OPEN"}""")
+                    "/api/sessions/$sid/approvals?status=PENDING" -> response("""[{"id":"$iid","status":"PENDING","decider":{"you":false}}]""")
+                    else -> response("{}", 404)
+                }
+            }
+            assertEquals("approval no longer decided by this member is stale", PushCheck.STALE, authority.check(push))
+        }
+    }
+
+    /** Fault 2 (parser & authority): a team alert for an already-hidden session carries approvalID and no sessionID. */
+    @Test fun alreadyHiddenSessionApprovalParsesChecksAccountApprovalsAndRoutesToWaiting() = runBlocking {
+        val data = fixtureData() + ("notificationKey" to "approval-$iid") + ("payload" to buildJsonObject {
+            put("title", "Mina asks · Lab")
+            put("body", "Needs your reply · Bash")
+            put("kind", "approval")
+            put("approvalID", iid)
+            put("accountID", pid)
+            put("accountName", "Lab")
+            put("badge", 1)
+        }.toString())
+        val push = PushMessage.parse(data)
+        assertNotNull("hidden-session approval with approvalID and no sessionID must parse", push)
+        push!!
+        assertEquals(PushType.ALERT, push.type)
+        assertNull(push.payload.sessionId)
+        assertTrue(push.payload.isReminder)
+        assertEquals("orbit://account/waiting", push.link)
+        // An approval alert with neither sessionID nor approvalID is still rejected.
+        assertNull(PushMessage.parse(fixtureData() + ("payload" to """{"title":"A","body":"B","kind":"approval"}""")))
+        authorityFixture { authority, server, _ ->
+            var waiting = """[{"id":"$iid","sessionId":"$sid","sessionTitle":null,"status":"PENDING"}]"""
+            server.respond = { request ->
+                assertEquals("/api/account/approvals", request.path)
+                response(waiting)
+            }
+            assertEquals(PushCheck.ACTIVE, authority.check(push))
+            waiting = "[]"
+            assertEquals(PushCheck.STALE, authority.check(push))
+            server.respond = { response("{}", 503) }
+            assertEquals(PushCheck.UNKNOWN, authority.check(push))
+        }
+    }
 }
 
 private val sid = "019a0000-0000-7000-8000-000000000002"

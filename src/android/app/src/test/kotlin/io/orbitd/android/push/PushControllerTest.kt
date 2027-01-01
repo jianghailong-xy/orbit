@@ -290,6 +290,57 @@ class PushControllerTest {
         assertEquals(1, fixture.active().size)
     }
 
+    /** Fault 1 (sync/reconcile): an active approval alert stays when its session becomes hidden (absent from Open and 404 on
+     *  GET /sessions/:id) while GET /account/approvals still lists the member's approval, and is removed once answered. */
+    @Test fun activeApprovalStaysOnSyncAndReconcileAfterSessionBecomesHiddenAndClearsOnceAnswered() = runBlocking {
+        fixture.signIn()
+        val lab = ObjectId.canonical("019a0000-0000-7000-8000-00000000000a")!!
+        fixture.session.switchAccount((fixture.session.state.value as AuthState.SignedIn).handle, lab)
+        fixture.push.registration.onAuthStateChanged()
+        assertTrue(fixture.push.receive(fixture.data(account = lab)))
+        assertEquals(1, fixture.active().size)
+        // Session is now hidden from this member, but its approval still waits on them.
+        fixture.leftOpen = true
+        fixture.sessionHidden = true
+        fixture.waitingApprovalsJson = """[{"id":"$aid","sessionId":"$sid","sessionTitle":null,"status":"PENDING"}]"""
+        assertTrue(fixture.push.receive(fixture.sync("sync-while-hidden")))
+        assertEquals("sync must keep active approval whose session became hidden", 1, fixture.active().size)
+        assertTrue(fixture.push.reconcile())
+        assertEquals("reconcile must keep active approval whose session became hidden", 1, fixture.active().size)
+        // Answered or no longer theirs: cleared on next sync.
+        fixture.waitingApprovalsJson = "[]"
+        assertTrue(fixture.push.receive(fixture.sync("sync-after-answered")))
+        assertTrue("sync must clear approval once answered", fixture.active().isEmpty())
+    }
+
+    /** Fault 2 (arrival & lifecycle): an alert for an already-hidden session (approvalID, no sessionID) is shown with only the
+     *  server's text, opens Waiting on you in that team, stays while waiting, and clears once answered without touching settled alerts. */
+    @Test fun alreadyHiddenSessionApprovalIsShownKeptOnSyncAndClearedOnceAnswered() = runBlocking {
+        fixture.signIn()
+        val lab = ObjectId.canonical("019a0000-0000-7000-8000-00000000000a")!!
+        fixture.waitingApprovalsJson = """[{"id":"$aid","sessionId":"$sid","sessionTitle":null,"status":"PENDING"}]"""
+        assertTrue(fixture.push.receive(fixture.data(kind = "finished", sessionId = settled)))
+        assertTrue(fixture.push.receive(fixture.hiddenApproval(aid, account = lab)))
+        val active = fixture.active()
+        assertEquals("both settled and hidden-session approval alerts should be active", 2, active.size)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val shown = manager.activeNotifications.single { it.tag.endsWith("approval-$aid") }.notification
+        assertEquals(PushNotifications.NEEDS_YOU, shown.channelId)
+        assertEquals("Mina asks · Lab", shown.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Needs your reply · Bash", shown.extras.getString(Notification.EXTRA_TEXT))
+        val intent = org.robolectric.Shadows.shadowOf(shown.contentIntent).savedIntent
+        assertEquals("orbit://account/waiting", intent.dataString)
+        assertEquals(lab, intent.getStringExtra(io.orbitd.android.EXTRA_ACCOUNT))
+        // Sync & reconcile while still waiting keep it.
+        assertTrue(fixture.push.receive(fixture.sync("sync-hidden-waiting")))
+        assertTrue(fixture.push.reconcile())
+        assertEquals(2, fixture.active().size)
+        // Answered: removed while finished alert stays.
+        fixture.waitingApprovalsJson = "[]"
+        assertTrue(fixture.push.receive(fixture.sync("sync-hidden-answered")))
+        assertEquals(listOf("finished"), fixture.active().map { it.payload.kind })
+    }
+
     private inner class Fixture {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val credentials = object : CredentialStore {
@@ -317,6 +368,10 @@ class PushControllerTest {
         var pending = true
         /** The Open list no longer holds the session (answered elsewhere), though its approval record still says PENDING. */
         var leftOpen = false
+        /** GET /sessions/$sid returns 404 (session became hidden from this member). */
+        var sessionHidden = false
+        /** Response body for GET /account/approvals. */
+        var waitingApprovalsJson = "[]"
         /** The owner request an `owner-request` push names, as its read says it stands. */
         var ownerRequestState = "PENDING"
         var unavailable = false
@@ -345,6 +400,14 @@ class PushControllerTest {
             put("kind", kind); put("title", "Controlled approval"); put("body", "Needs your reply · Bash"); put("sessionID", sessionId)
             account?.let { put("accountID", it); put("accountName", "Lab") }
         }, "$kind-$sessionId")
+        fun hiddenApproval(approvalId: String = aid, account: String? = null): Map<String, String> = envelope("alert", buildJsonObject {
+            put("kind", "approval")
+            put("title", if (account != null) "Mina asks · Lab" else "Mina asks")
+            put("body", "Needs your reply · Bash")
+            put("approvalID", approvalId)
+            put("badge", 1)
+            account?.let { put("accountID", it); put("accountName", "Lab") }
+        }, "approval-$approvalId")
         fun ownerRequest(): Map<String, String> = envelope("alert", buildJsonObject {
             put("kind", "owner-request"); put("title", "Key needed"); put("body", "Staging Stripe key"); put("sessionID", sid)
             put("ownerRequestID", ownerRequestId); put("ownerRequestKind", "SECRET"); put("category", "ORBIT_OWNER_REQUEST_SECRET")
@@ -363,8 +426,9 @@ class PushControllerTest {
                 unavailable -> return@HttpTransport ApiResponse(503, "{}".encodeToByteArray())
                 denied -> return@HttpTransport ApiResponse(403, "{}".encodeToByteArray())
                 path == listOf("sessions") -> if (pending && !leftOpen) """[{"id":"$sid","status":"RUNNING","lifecycleState":"OPEN","pendingApprovals":1}]""" else "[]"
-                path == listOf("sessions", sid, "approvals") -> if (pending) """[{"id":"1","status":"PENDING"}]""" else "[]"
-                path == listOf("sessions", sid) -> """{"id":"$sid","status":"RUNNING","lifecycleState":"OPEN"}"""
+                path == listOf("account", "approvals") -> waitingApprovalsJson
+                path == listOf("sessions", sid, "approvals") -> if (sessionHidden) return@HttpTransport ApiResponse(404, "{}".encodeToByteArray()) else if (pending) """[{"id":"1","status":"PENDING"}]""" else "[]"
+                path == listOf("sessions", sid) -> if (sessionHidden) return@HttpTransport ApiResponse(404, "{}".encodeToByteArray()) else """{"id":"$sid","status":"RUNNING","lifecycleState":"OPEN"}"""
                 path == listOf("sessions", settled) -> """{"id":"$settled","status":"SUCCEEDED","lifecycleState":"OPEN"}"""
                 path == listOf("users", "me") -> """{"id":"u1","preferences":{}}"""
                 path == listOf("owner-requests", ownerRequestId) -> """{"id":"$ownerRequestId","kind":"SECRET","state":"$ownerRequestState","title":"Staging Stripe key","createdAt":"2026-10-04T00:00:00.000Z"}"""
@@ -384,5 +448,6 @@ class PushControllerTest {
         private const val sid = "019a0000-0000-7000-8000-000000000002"
         private const val settled = "019a0000-0000-7000-8000-000000000003"
         private const val ownerRequestId = "019a0000-0000-7000-8000-000000000004"
+        private const val aid = "019a0000-0000-7000-8000-000000000005"
     }
 }

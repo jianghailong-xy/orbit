@@ -160,7 +160,7 @@ fun AccountSwitchRow(account: AccountSummary, modifier: Modifier = Modifier) {
     val store = LocalAccountsStore.current
     val waiting = LocalAccounts.current.calls
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { store?.switching = true }
+    Row(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { store?.openSwitcher() }
         .semantics(mergeDescendants = true) {
             contentDescription = "Account: ${account.name}, ${if (account.isTeam) "team" else "personal"}"
             if (waiting) stateDescription = "Something is waiting on you there"
@@ -189,8 +189,10 @@ private enum class SwitcherPage { ACCOUNTS, WAITING }
 /** Every account with what waits on the person in each, and the teams that invited them. Waiting on you opens in the same place. */
 @Composable
 private fun AccountSwitcher(store: AccountsStore) {
-    var page by rememberSaveable { mutableStateOf(SwitcherPage.ACCOUNTS) }
-    val close = { store.switching = false }
+    var page by rememberSaveable(store.switchingWaiting) {
+        mutableStateOf(if (store.switchingWaiting) SwitcherPage.WAITING else SwitcherPage.ACCOUNTS)
+    }
+    val close = { store.closeSwitcher() }
     LaunchedEffect(Unit) { store.load() }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background, modifier = Modifier.testTag("account-switcher")) {
