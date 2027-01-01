@@ -81,12 +81,38 @@ class TranscriptRenderingTest {
         assertEquals(StreamingParts("", "- a\n  - b\n    ```sh\n    ls", ""), streamingSplit("- a\n  - b\n    ```sh\n    ls"))
     }
     @Test fun streamingSplitDropsNoTextWhereverItIsCut() {
-        val source = "一段\n\n## 结构\n\n```text\nZadig\n\n├── AI\n```\n接着写\n~~~\n`x`\n~~~\n\n完"
+        val source = "一段\n\n## 结构\n\n```text\nZadig\n\n├── AI\n```\n接着写\n~~~\n`x`\n~~~\n\n| a | b |\n|---|---|\n| 1 | 2 |\n```\nx\n```\n| 完"
         for (length in 0..source.length) {
             val cut = source.take(length)
             val parts = streamingSplit(cut)
-            assertEquals(cut, parts.stable + parts.tail + parts.fence)
+            assertEquals(cut, parts.stable + parts.tail + parts.open + parts.undecided)
         }
+    }
+    @Test fun aStreamingTableIsDrawnAsOneFromItsSecondLine() {
+        // Its first line waits, undrawn, for the line that decides it.
+        assertEquals(StreamingParts("intro\n\n", "", "", "| a |"), streamingSplit("intro\n\n| a |"))
+        assertEquals(StreamingParts("", "", "", "| a |\n"), streamingSplit("| a |\n"))
+        assertEquals(StreamingParts("", "", "", "| a |\n|--"), streamingSplit("| a |\n|--"))
+        assertEquals(StreamingParts("", "", "| a |\n|---|\n"), streamingSplit("| a |\n|---|\n"))
+        assertEquals(StreamingParts("", "see:\n", "| a |\n|---|\n| 1"), streamingSplit("see:\n| a |\n|---|\n| 1"))
+        assertEquals(StreamingParts("| a |\n|---|\n| 1 |\n\n", "next", ""), streamingSplit("| a |\n|---|\n| 1 |\n\nnext"))
+        assertEquals(StreamingParts("| a |\n|---|\n", "", "```sh\nls"), streamingSplit("| a |\n|---|\n```sh\nls"))
+    }
+    @Test fun aStreamingLineWithBarsThatIsNoTableIsPlainText() {
+        assertEquals(StreamingParts("", "| a |\nprose", ""), streamingSplit("| a |\nprose"))
+        assertEquals(StreamingParts("", "a | b\nprose", ""), streamingSplit("a | b\nprose"))
+        assertEquals(StreamingParts("| a |\n\n", "prose", ""), streamingSplit("| a |\n\nprose"))
+    }
+    /** Every length a reveal can stop at: the table is one table, with nothing below it. */
+    @Test fun aStreamingTableCutAnywhereIsNeverDrawnWithItsBars() {
+        val table = "| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |\n"
+        for (length in 1..table.length) {
+            val parts = streamingSplit(table.take(length))
+            assertEquals("at $length", "", parts.tail)
+            val blocks = markdownParser.parse(parts.open).children()
+            assertTrue("at $length: $blocks", blocks.isEmpty() || blocks.size == 1 && blocks[0] is TableBlock)
+        }
+        assertEquals(StreamingParts("", "", "| a |\n|---|\n", "|"), streamingSplit("| a |\n|---|\n|"))
     }
     @Test fun commonMarkParsesGfmTableCodeAndTaskListWithChinese() {
         val source = "# 中文\n\n| A | B |\n| :- | -: |\n| **bold** | \\| |\n\n- [x] done\n\n~~~diff\n-old\n+new\n~~~\n\n![image](orbit-attachment:123)"

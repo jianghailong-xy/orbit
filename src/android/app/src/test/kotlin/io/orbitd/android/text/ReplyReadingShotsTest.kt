@@ -89,6 +89,22 @@ class ReplyReadingShotsTest {
         assertEquals(before, closed.bottom.value, writing.bottom.value, 0.5f)
     }
 
+    /** A table too, whatever stands above it. */
+    @Test fun aTableDoesNotJumpWhenItCompletes() {
+        for (before in listOf("## Before it\n\n", "Before it.\n\n", "Before it:\n", "")) {
+            val open = "$before| Step | State |\n|---|---|\n| Build | passed |"
+            show { StreamingText("$open\n|", open = {}) }
+            if (before.startsWith("#")) capture("streaming-table-open")
+            compose.onNodeWithText("|", substring = true).assertDoesNotExist()
+            val writing = compose.onNodeWithText("passed").getUnclippedBoundsInRoot()
+            show { StreamingText("$open\n\n", open = {}) }
+            if (before.startsWith("#")) capture("streaming-table-complete")
+            val complete = compose.onNodeWithText("passed").getUnclippedBoundsInRoot()
+            assertEquals(before, complete.top.value, writing.top.value, 0.5f)
+            assertEquals(before, complete.left.value, writing.left.value, 0.5f)
+        }
+    }
+
     private companion object {
         const val TASK = "orbit-task:34TqaiSUMbQfgTGgyTuNK"
         val SAMPLE = """

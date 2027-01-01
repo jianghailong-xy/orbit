@@ -20,6 +20,7 @@ export interface FeishuAllowedAction {
 export const FEISHU_ALLOWED_ACTIONS: readonly FeishuAllowedAction[] = [
   // "What needs me": the sessions waiting on the owner (§7.2, the read-only row).
   { service: 'PushService', method: 'needsYouSessions', access: 'READ', condition: 'Always: it reads the account’s own sessions, in a team those waiting on the member who asks.' },
+  { service: 'PushService', method: 'unseenCards', access: 'READ', condition: 'In a team: the cards the member who asks answers in sessions hidden from them, by what is asked and who asks.' },
   // Reply to a session (§7.2, §7.3 1, §8.2): feishu/feishu-direct.service.ts, feishu/feishu-group.service.ts.
   {
     service: 'SessionsService',
@@ -152,7 +153,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
     scope: 'The app’s defaultWorkspaceId (in a team, the member’s own), read only as a workspace of the app’s ownerId (not deleted); otherwise no default.',
   },
   {
-    key: 'direct-status', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['PushService.needsYouSessions'],
+    key: 'direct-status', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['PushService.needsYouSessions', 'PushService.unseenCards'],
     scope: 'Names nothing: the sessions waiting on the app’s ownerId, in a team on the member who asks.',
   },
   {

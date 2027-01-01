@@ -156,8 +156,9 @@ internal fun GuestConversationView(model: GuestConversation) {
         snapshotFlow { list.isScrollInProgress }.distinctUntilChanged()
             .collect { scrolling -> if (!scrolling) pinned = !list.canScrollForward }
     }
+    val revealed = rememberRevealedReply(model, view.textDrafts, rows, follows = pinned)
     val tail = rows.size + view.thinkingDrafts.size + view.textDrafts.size
-    LaunchedEffect(rows.lastOrNull()?.key, tail, view.textDrafts, view.thinkingDrafts) { if (pinned && tail > 0) list.scrollToItem(tail) }
+    LaunchedEffect(rows.lastOrNull()?.key, tail, view.textDrafts, revealed, view.thinkingDrafts) { if (pinned && tail > 0) list.scrollToItem(tail) }
     val full = remember(model) { FullEvents { model.full(it) } }
     val dismissKeyboard = rememberDismissKeyboard()
     Column(Modifier.fillMaxSize()) {
@@ -175,7 +176,8 @@ internal fun GuestConversationView(model: GuestConversation) {
                     val queued = view.queued[row.event.seq]
                     val held = view.held[row.event.seq]
                     val quote = guestReplyQuote(row.event)
-                    if (held != null) GuestHeldMessage(held, model)
+                    if (revealed != null && revealed.seq == row.event.seq) LiveMessage("Assistant", revealed.parent, revealed.text) {}
+                    else if (held != null) GuestHeldMessage(held, model)
                     // Someone else's message no runner has taken yet, drawn as its echo will be, with the queue's word under it.
                     else if (view.queuedFromOthers(row.event.seq)) Column(Modifier.fillMaxWidth().testTag("guest-others-queued"),
                         horizontalAlignment = Alignment.End) {
@@ -195,7 +197,7 @@ internal fun GuestConversationView(model: GuestConversation) {
                 }
                 // The reply as the stream types it out, drawn as the owner's reader draws its live drafts.
                 items(view.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { LiveMessage("Thinking", it.key, it.value, view.thinkingStartedTs[it.key]) {} }
-                items(view.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { LiveMessage("Assistant", it.key, it.value) {} }
+                items(view.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { LiveMessage("Assistant", it.key, revealed?.takeIf { r -> r.seq == null && r.parent == it.key }?.text ?: it.value) {} }
             }
         }
         GuestComposer(model, view)

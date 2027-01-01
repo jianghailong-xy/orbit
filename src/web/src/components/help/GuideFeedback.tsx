@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { GUIDE_FEEDBACK_KINDS, GUIDE_FEEDBACK_REPORT_CHARS, GUIDE_FEEDBACK_TITLE_CHARS, USER_FEEDBACK_NOTE_CHARS, type FeedbackUnreadList, type GuideFeedbackCard } from '@orbit/shared';
 import { feedbackUnreadQuery, helpAskQuery, readFeedbackUpdates, replyToFeedback, sendGuideFeedback } from '../../lib/help/helpAsk';
+import { useMayWork } from '../../lib/accounts';
 import { useLocale } from '../../lib/locale';
 import { AttachmentImage } from '../Transcript';
 import { clockTime } from './clockTime';
@@ -43,6 +44,7 @@ export function GuideFeedbackView({ askId, card, pageLabel, superseded }: {
 }) {
   const { t, resolved } = useLocale();
   const qc = useQueryClient();
+  const mayWork = useMayWork();
   const [draft, setDraft] = useState<Edits>(() => kept.get(card.id) ?? { feedback: card.feedback, title: card.title, report: card.report, includePage: true, leftOut: [], editing: false, closed: false, opened: false });
   const edit = (change: Partial<Edits>) => {
     const next = { ...draft, ...change };
@@ -98,7 +100,7 @@ export function GuideFeedbackView({ askId, card, pageLabel, superseded }: {
             })}
           </div>
         )}
-        {card.receivable && <ReplyBox askId={askId} feedbackId={card.id} />}
+        {card.receivable && mayWork && <ReplyBox askId={askId} feedbackId={card.id} />}
         <div className="guide-feedback-when">
           <span>{t('common.feedbackSentAt', { time: time(card.sentAt) })}</span>
           <button type="button" className="guide-card-link" aria-expanded={shown} onClick={() => setShown(!shown)}>

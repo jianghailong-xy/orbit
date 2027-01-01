@@ -63,7 +63,7 @@ export function renderWorkspaceChosenCard(name: string, localeOrStarting: UiLang
   ]);
 }
 
-/** One session waiting on the owner, with the owner items waiting in it. */
+/** One session waiting on the owner, with the owner items waiting in it; or one card of a session its reader does not see. */
 export interface StatusEntry {
   title: string;
   ownerItems: string[];

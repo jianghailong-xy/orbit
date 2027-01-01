@@ -163,7 +163,7 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
 
         let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let rowsList = try slice(console, from: "private var rowsList: some View {", to: ".listStyle(.plain)")
-        XCTAssertTrue(rowsList.contains("ZStack(alignment: .leading) {\n                    transcriptRow(row, folds: folded.folds)"),
+        XCTAssertTrue(rowsList.contains("ZStack(alignment: .leading) {\n                    transcriptRow(row, folds: folded.folds, records: folded.records)"),
                       "ConsoleView ForEach(rows) must wrap transcriptRow in a statically unary ZStack")
     }
 
