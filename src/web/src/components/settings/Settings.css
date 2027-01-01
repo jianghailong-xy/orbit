@@ -2306,6 +2306,16 @@ button.sandbox-chart-slot {
   flex-direction: column;
   gap: 12px;
 }
+.admin-billing-dialog-balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  font-variant-numeric: tabular-nums;
+}
 .admin-billing-amount-group {
   display: flex;
   flex-direction: column;

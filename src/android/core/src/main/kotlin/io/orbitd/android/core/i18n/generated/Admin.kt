@@ -615,6 +615,7 @@ object Admin {
     const val billingPlanNotStarted = "admin.billingPlanNotStarted"
     const val billingAddBalance = "admin.billingAddBalance"
     const val billingDialogTitle = "admin.billingDialogTitle"
+    const val billingDialogBalance = "admin.billingDialogBalance"
     const val billingAmountLabel = "admin.billingAmountLabel"
     const val billingAmountOther = "admin.billingAmountOther"
     const val billingAmountPlaceholder = "admin.billingAmountPlaceholder"
@@ -635,7 +636,9 @@ object Admin {
     const val billingClose = "admin.billingClose"
     const val billingAddedToast = "admin.billingAddedToast"
     const val billingUnknownResultTitle = "admin.billingUnknownResultTitle"
-    const val billingUnknownResultBody = "admin.billingUnknownResultBody"
+    const val billingUnknownResultRefreshing = "admin.billingUnknownResultRefreshing"
+    const val billingUnknownResultRefreshed = "admin.billingUnknownResultRefreshed"
+    const val billingUnknownResultRefreshFailed = "admin.billingUnknownResultRefreshFailed"
     const val billingErrorCurrency = "admin.billingErrorCurrency"
     const val billingErrorClosed = "admin.billingErrorClosed"
     const val billingErrorDisabled = "admin.billingErrorDisabled"
@@ -1280,6 +1283,7 @@ private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
     m["admin.billingPlanNotStarted"] = listOf(Node.Text("Plan not started"))
     m["admin.billingAddBalance"] = listOf(Node.Text("Add balance"))
     m["admin.billingDialogTitle"] = listOf(Node.Text("Add balance"))
+    m["admin.billingDialogBalance"] = listOf(Node.Text("Available balance"))
     m["admin.billingAmountLabel"] = listOf(Node.Text("Amount"))
     m["admin.billingAmountOther"] = listOf(Node.Text("Other"))
     m["admin.billingAmountPlaceholder"] = listOf(Node.Text("Enter amount"))
@@ -1300,7 +1304,9 @@ private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
     m["admin.billingClose"] = listOf(Node.Text("Close"))
     m["admin.billingAddedToast"] = listOf(Node.Text("Added "), Node.Arg("amount"), Node.Text(" to "), Node.Arg("account"))
     m["admin.billingUnknownResultTitle"] = listOf(Node.Text("It is not known whether the amount was added"))
-    m["admin.billingUnknownResultBody"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The balance and latest entries below have been refreshed so you can check before trying again."))
+    m["admin.billingUnknownResultRefreshing"] = listOf(Node.Text("The connection was lost or timed out before the server answered. Refreshing the balance and latest entries now so you can check before trying again."))
+    m["admin.billingUnknownResultRefreshed"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The balance and latest entries below have been refreshed so you can check before trying again."))
+    m["admin.billingUnknownResultRefreshFailed"] = listOf(Node.Text("The connection was lost or timed out before the server answered, and refreshing the balance and latest entries failed. Check the account before trying again."))
     m["admin.billingErrorCurrency"] = listOf(Node.Text("This account’s balance is in another currency: "), Node.Arg("message"))
     m["admin.billingErrorClosed"] = listOf(Node.Text("This account is closed and cannot receive a balance."))
     m["admin.billingErrorDisabled"] = listOf(Node.Text("Billing is turned off on this server."))
@@ -1315,7 +1321,7 @@ private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
     m["admin.billingEntryBy"] = listOf(Node.Text("by "), Node.Arg("actor"))
 }
 
-internal val adminEn: Map<String, List<Node>> = buildMap(644) {
+internal val adminEn: Map<String, List<Node>> = buildMap(647) {
     putAdminEn0(this)
     putAdminEn1(this)
     putAdminEn2(this)
@@ -1955,6 +1961,7 @@ private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
     m["admin.billingPlanNotStarted"] = listOf(Node.Text("方案未开始"))
     m["admin.billingAddBalance"] = listOf(Node.Text("添加余额"))
     m["admin.billingDialogTitle"] = listOf(Node.Text("添加余额"))
+    m["admin.billingDialogBalance"] = listOf(Node.Text("可用余额"))
     m["admin.billingAmountLabel"] = listOf(Node.Text("金额"))
     m["admin.billingAmountOther"] = listOf(Node.Text("其他"))
     m["admin.billingAmountPlaceholder"] = listOf(Node.Text("输入金额"))
@@ -1975,7 +1982,9 @@ private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
     m["admin.billingClose"] = listOf(Node.Text("关闭"))
     m["admin.billingAddedToast"] = listOf(Node.Text("已为 "), Node.Arg("account"), Node.Text(" 添加 "), Node.Arg("amount"))
     m["admin.billingUnknownResultTitle"] = listOf(Node.Text("无法确认余额是否已添加"))
-    m["admin.billingUnknownResultBody"] = listOf(Node.Text("在服务器响应前连接已断开或超时。下方的余额和最新记录已重新读取，请先核对再决定是否重试。"))
+    m["admin.billingUnknownResultRefreshing"] = listOf(Node.Text("在服务器响应前连接已断开或超时。正在重新读取余额和最新记录，请先核对再决定是否重试。"))
+    m["admin.billingUnknownResultRefreshed"] = listOf(Node.Text("在服务器响应前连接已断开或超时。下方的余额和最新记录已重新读取，请先核对再决定是否重试。"))
+    m["admin.billingUnknownResultRefreshFailed"] = listOf(Node.Text("在服务器响应前连接已断开或超时，且重新读取余额和最新记录失败。请先核对账号状态再决定是否重试。"))
     m["admin.billingErrorCurrency"] = listOf(Node.Text("此账号的余额使用其他币种："), Node.Arg("message"))
     m["admin.billingErrorClosed"] = listOf(Node.Text("此账号已关闭，无法添加余额。"))
     m["admin.billingErrorDisabled"] = listOf(Node.Text("此服务器未开启计费功能。"))
@@ -1990,7 +1999,7 @@ private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
     m["admin.billingEntryBy"] = listOf(Node.Text("操作人："), Node.Arg("actor"))
 }
 
-internal val adminZhHans: Map<String, List<Node>> = buildMap(644) {
+internal val adminZhHans: Map<String, List<Node>> = buildMap(647) {
     putAdminZhHans0(this)
     putAdminZhHans1(this)
     putAdminZhHans2(this)

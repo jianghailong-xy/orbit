@@ -612,6 +612,7 @@ extension OrbitL10n {
         public static let billingPlanNotStarted = "admin.billingPlanNotStarted"
         public static let billingAddBalance = "admin.billingAddBalance"
         public static let billingDialogTitle = "admin.billingDialogTitle"
+        public static let billingDialogBalance = "admin.billingDialogBalance"
         public static let billingAmountLabel = "admin.billingAmountLabel"
         public static let billingAmountOther = "admin.billingAmountOther"
         public static let billingAmountPlaceholder = "admin.billingAmountPlaceholder"
@@ -632,7 +633,9 @@ extension OrbitL10n {
         public static let billingClose = "admin.billingClose"
         public static let billingAddedToast = "admin.billingAddedToast"
         public static let billingUnknownResultTitle = "admin.billingUnknownResultTitle"
-        public static let billingUnknownResultBody = "admin.billingUnknownResultBody"
+        public static let billingUnknownResultRefreshing = "admin.billingUnknownResultRefreshing"
+        public static let billingUnknownResultRefreshed = "admin.billingUnknownResultRefreshed"
+        public static let billingUnknownResultRefreshFailed = "admin.billingUnknownResultRefreshFailed"
         public static let billingErrorCurrency = "admin.billingErrorCurrency"
         public static let billingErrorClosed = "admin.billingErrorClosed"
         public static let billingErrorDisabled = "admin.billingErrorDisabled"
@@ -648,7 +651,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 644)
+        var m = [String: [Node]](minimumCapacity: 647)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -1289,6 +1292,7 @@ extension OrbitL10n {
         m["admin.billingPlanNotStarted"] = [.text("Plan not started")]
         m["admin.billingAddBalance"] = [.text("Add balance")]
         m["admin.billingDialogTitle"] = [.text("Add balance")]
+        m["admin.billingDialogBalance"] = [.text("Available balance")]
         m["admin.billingAmountLabel"] = [.text("Amount")]
         m["admin.billingAmountOther"] = [.text("Other")]
         m["admin.billingAmountPlaceholder"] = [.text("Enter amount")]
@@ -1309,7 +1313,9 @@ extension OrbitL10n {
         m["admin.billingClose"] = [.text("Close")]
         m["admin.billingAddedToast"] = [.text("Added "), .arg("amount"), .text(" to "), .arg("account")]
         m["admin.billingUnknownResultTitle"] = [.text("It is not known whether the amount was added")]
-        m["admin.billingUnknownResultBody"] = [.text("The connection was lost or timed out before the server answered. The balance and latest entries below have been refreshed so you can check before trying again.")]
+        m["admin.billingUnknownResultRefreshing"] = [.text("The connection was lost or timed out before the server answered. Refreshing the balance and latest entries now so you can check before trying again.")]
+        m["admin.billingUnknownResultRefreshed"] = [.text("The connection was lost or timed out before the server answered. The balance and latest entries below have been refreshed so you can check before trying again.")]
+        m["admin.billingUnknownResultRefreshFailed"] = [.text("The connection was lost or timed out before the server answered, and refreshing the balance and latest entries failed. Check the account before trying again.")]
         m["admin.billingErrorCurrency"] = [.text("This account’s balance is in another currency: "), .arg("message")]
         m["admin.billingErrorClosed"] = [.text("This account is closed and cannot receive a balance.")]
         m["admin.billingErrorDisabled"] = [.text("Billing is turned off on this server.")]
@@ -1325,7 +1331,7 @@ extension OrbitL10n {
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 644)
+        var m = [String: [Node]](minimumCapacity: 647)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1966,6 +1972,7 @@ extension OrbitL10n {
         m["admin.billingPlanNotStarted"] = [.text("方案未开始")]
         m["admin.billingAddBalance"] = [.text("添加余额")]
         m["admin.billingDialogTitle"] = [.text("添加余额")]
+        m["admin.billingDialogBalance"] = [.text("可用余额")]
         m["admin.billingAmountLabel"] = [.text("金额")]
         m["admin.billingAmountOther"] = [.text("其他")]
         m["admin.billingAmountPlaceholder"] = [.text("输入金额")]
@@ -1986,7 +1993,9 @@ extension OrbitL10n {
         m["admin.billingClose"] = [.text("关闭")]
         m["admin.billingAddedToast"] = [.text("已为 "), .arg("account"), .text(" 添加 "), .arg("amount")]
         m["admin.billingUnknownResultTitle"] = [.text("无法确认余额是否已添加")]
-        m["admin.billingUnknownResultBody"] = [.text("在服务器响应前连接已断开或超时。下方的余额和最新记录已重新读取，请先核对再决定是否重试。")]
+        m["admin.billingUnknownResultRefreshing"] = [.text("在服务器响应前连接已断开或超时。正在重新读取余额和最新记录，请先核对再决定是否重试。")]
+        m["admin.billingUnknownResultRefreshed"] = [.text("在服务器响应前连接已断开或超时。下方的余额和最新记录已重新读取，请先核对再决定是否重试。")]
+        m["admin.billingUnknownResultRefreshFailed"] = [.text("在服务器响应前连接已断开或超时，且重新读取余额和最新记录失败。请先核对账号状态再决定是否重试。")]
         m["admin.billingErrorCurrency"] = [.text("此账号的余额使用其他币种："), .arg("message")]
         m["admin.billingErrorClosed"] = [.text("此账号已关闭，无法添加余额。")]
         m["admin.billingErrorDisabled"] = [.text("此服务器未开启计费功能。")]

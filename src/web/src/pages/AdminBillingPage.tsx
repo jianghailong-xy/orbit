@@ -48,7 +48,7 @@ export function parseGrantAmount(raw: string): number | null {
 
 function isLostAnswerError(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true;
-  return error.status === 0 || error.status === 408 || error.status === 502 || error.status === 504;
+  return error.status === 0 || error.status === 408 || error.status >= 500;
 }
 
 function planLabel(plan: AdminBillingAccountView['plan'], t: ReturnType<typeof useLocale>['t']): string {
@@ -75,7 +75,7 @@ export function AdminBillingPage() {
   );
   const selected = useMemo(() => all.find((a) => a.id === selectedId) ?? null, [all, selectedId]);
 
-  if (accountsQ.isError) {
+  if (accountsQ.isError && !accountsQ.data) {
     return (
       <div className="settings-page settings-page--wide admin-billing-page">
         <SettingsHeader title={t('admin.navBilling')} description={t('admin.billingDesc')} />
@@ -158,6 +158,7 @@ export function AdminBillingPage() {
         <AddBalanceDialog
           key={selected.id}
           account={selected}
+          refetchAccounts={() => accountsQ.refetch()}
           onClose={() => setSelectedId(null)}
         />
       )}
@@ -165,7 +166,17 @@ export function AdminBillingPage() {
   );
 }
 
-function AddBalanceDialog({ account, onClose }: { account: AdminBillingAccountView; onClose: () => void }) {
+type RefreshState = 'idle' | 'refreshing' | 'refreshed' | 'failed';
+
+function AddBalanceDialog({
+  account,
+  refetchAccounts,
+  onClose,
+}: {
+  account: AdminBillingAccountView;
+  refetchAccounts: () => Promise<{ isError: boolean }>;
+  onClose: () => void;
+}) {
   const { t, resolved: locale } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
@@ -179,6 +190,7 @@ function AddBalanceDialog({ account, onClose }: { account: AdminBillingAccountVi
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [unknownResult, setUnknownResult] = useState(false);
+  const [refreshState, setRefreshState] = useState<RefreshState>('idle');
   const inFlightRef = useRef(false);
 
   const entriesQ = useQuery(adminBillingEntriesQuery(account.id));
@@ -212,11 +224,14 @@ function AddBalanceDialog({ account, onClose }: { account: AdminBillingAccountVi
       if (!(error instanceof ApiError) || isLostAnswerError(error)) {
         setServerError(null);
         setUnknownResult(true);
-        void qc.invalidateQueries({ queryKey: adminBillingAccountsQuery().queryKey });
-        void entriesQ.refetch();
+        setRefreshState('refreshing');
+        void Promise.all([refetchAccounts(), entriesQ.refetch()]).then(([accRes, entRes]) => {
+          setRefreshState(!accRes.isError && !entRes.isError ? 'refreshed' : 'failed');
+        });
         return;
       }
       setUnknownResult(false);
+      setRefreshState('idle');
       if (error.code === 'BALANCE_CURRENCY') {
         setServerError(t('admin.billingErrorCurrency', { message: error.message }));
       } else if (error.status === 404 && error.code === 'BILLING_DISABLED') {
@@ -236,6 +251,7 @@ function AddBalanceDialog({ account, onClose }: { account: AdminBillingAccountVi
     if (amount === null || reasonTrimmed.length === 0) return;
     setServerError(null);
     setUnknownResult(false);
+    setRefreshState('idle');
     inFlightRef.current = true;
     grant.mutate({ amount, currency, reason: reasonTrimmed });
   };
@@ -270,11 +286,27 @@ function AddBalanceDialog({ account, onClose }: { account: AdminBillingAccountVi
       }
     >
       <form id="admin-billing-grant-form" className="admin-billing-dialog-body" onSubmit={handleSubmit} noValidate>
+        <div className="admin-billing-dialog-balance" data-testid="dialog-balance">
+          <span className="admin-billing-field-label">{t('admin.billingDialogBalance')}</span>
+          {account.available !== null && account.currency !== null ? (
+            <span className="admin-billing-balance" data-negative={account.available < 0 || undefined}>
+              {moneyText(account.available, account.currency, locale)}
+            </span>
+          ) : (
+            <span className="admin-billing-dash" aria-label="—">—</span>
+          )}
+        </div>
         {unknownResult && (
           <Alert
             type="warning"
             title={t('admin.billingUnknownResultTitle')}
-            description={t('admin.billingUnknownResultBody')}
+            description={
+              refreshState === 'refreshing'
+                ? t('admin.billingUnknownResultRefreshing')
+                : refreshState === 'failed'
+                  ? t('admin.billingUnknownResultRefreshFailed')
+                  : t('admin.billingUnknownResultRefreshed')
+            }
           />
         )}
         {serverError && (

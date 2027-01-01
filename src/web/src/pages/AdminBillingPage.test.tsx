@@ -159,6 +159,7 @@ describe('AdminBillingPage', () => {
     await click(bobRow.querySelector('button'));
 
     const d = dialog();
+    expect(d.querySelector('[data-testid="dialog-balance"]')?.textContent).toContain('$12.50');
     expect(d.querySelector('[data-testid="fixed-currency"]')?.textContent).toBe('USD');
     expect(d.textContent).toContain('Latest balance entries');
     expect(d.textContent).toContain('Added by admin');
@@ -290,7 +291,36 @@ describe('AdminBillingPage', () => {
 
     expect(grantCalls).toBe(1);
     expect(d.textContent).toContain('It is not known whether the amount was added');
+    expect(d.textContent).toContain('have been refreshed');
     expect(listReadsAfter).toBeGreaterThanOrEqual(1);
     expect(entriesReadsAfter).toBeGreaterThanOrEqual(1);
+  });
+
+  it('treats 5xx responses as unknown and keeps list and dialog open when re-reads also fail', async () => {
+    await open();
+    await click(container!.querySelector('tr[data-account-id="acc-pro-usd"] button'));
+    const d = dialog();
+    await setInput(d.querySelector<HTMLInputElement>('input[placeholder*="History"]'), 'Retry check');
+
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/pro-err/grants') throw new Error('unexpected');
+      if (path === '/admin/accounts/acc-pro-usd/grants' && opts?.method === 'POST') {
+        throw new ApiError('Internal Server Error', 500);
+      }
+      if (path === '/admin/accounts/billing') {
+        throw new TypeError('Network still down');
+      }
+      if (path === '/admin/accounts/acc-pro-usd/billing/entries') {
+        throw new TypeError('Network still down');
+      }
+      throw new Error(`Unexpected: ${path}`);
+    });
+
+    await click(d.querySelector<HTMLButtonElement>('button[type="submit"]'));
+
+    expect(container!.querySelector('.admin-billing-table')).not.toBeNull();
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(d.textContent).toContain('It is not known whether the amount was added');
+    expect(d.textContent).toContain('refreshing the balance and latest entries failed');
   });
 });

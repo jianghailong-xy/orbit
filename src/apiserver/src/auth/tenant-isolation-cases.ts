@@ -2089,7 +2089,7 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     + 'is the 404 of an id that names nobody (managed-runners/team-machines.ts:138); team-machines.pg.spec.ts sends a '
     + "stranger's and a former member's",
   'GET /account/billing/entries query before':
-    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts:80)',
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts:96)',
   'GET /admin/accounts/:id/billing/entries query before':
     'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts:110)',
   'GET /account/audit-log query before':

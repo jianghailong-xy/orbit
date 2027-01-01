@@ -14526,6 +14526,7 @@ export interface MessageParams {
   "admin.billingPlanNotStarted": undefined;
   "admin.billingAddBalance": undefined;
   "admin.billingDialogTitle": undefined;
+  "admin.billingDialogBalance": undefined;
   "admin.billingAmountLabel": undefined;
   "admin.billingAmountOther": undefined;
   "admin.billingAmountPlaceholder": undefined;
@@ -14546,7 +14547,9 @@ export interface MessageParams {
   "admin.billingClose": undefined;
   "admin.billingAddedToast": { amount: string; account: string };
   "admin.billingUnknownResultTitle": undefined;
-  "admin.billingUnknownResultBody": undefined;
+  "admin.billingUnknownResultRefreshing": undefined;
+  "admin.billingUnknownResultRefreshed": undefined;
+  "admin.billingUnknownResultRefreshFailed": undefined;
   "admin.billingErrorCurrency": { message: string };
   "admin.billingErrorClosed": undefined;
   "admin.billingErrorDisabled": undefined;
