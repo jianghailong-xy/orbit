@@ -997,6 +997,8 @@ TestSessionReportsARefusedInterruptInsteadOfMarkingIt | engines | fails on Windo
 TestSignInEngineKeepsDefaultFlowWithoutRemoteFlag | engines | fails on Windows: its fake engine is a #!/bin/sh script Windows does not run (lookups find engines by PATHEXT now; the fake has no .exe or .cmd) [doctor_test.go]
 TestSignInEngineUsesDeviceAuthWhenRemote | engines | fails on Windows: its fake engine is a #!/bin/sh script Windows does not run (lookups find engines by PATHEXT now; the fake has no .exe or .cmd) [doctor_test.go]
 TestSignedOutPreflightReprobesTheEngines | engines | fails on Windows: its fake engine is a #!/bin/sh script Windows does not run (lookups find engines by PATHEXT now; the fake has no .exe or .cmd) [engineinstall_test.go]
+TestSignedOutEngineFinalizesAsARefusedCredential | engines | fails on Windows: its fake engines are #!/bin/sh scripts put on PATH with a ":" separator [failure_reason_wire_test.go]
+TestEngineInstalledSignedOutFinalizesAsARefusedCredential | engines | fails on Windows: its fake engine is a #!/bin/sh script put on PATH with a ":" separator [failure_reason_wire_test.go]
 TestSpawnClaudeDrivesOneProcessAcrossTurns | engines | fails on Windows: its fake engine is a #!/bin/sh script Windows does not run (lookups find engines by PATHEXT now; the fake has no .exe or .cmd) [claude_spawn_test.go]
 TestSpawnClaudeExecsTheEngineWithNoShellInBetween | engines | fails on Windows: its fake engine is a #!/bin/sh script Windows does not run (lookups find engines by PATHEXT now; the fake has no .exe or .cmd) [claude_spawn_shell_safety_test.go]
 TestSpawnClaudeGivesStderrItsOwnPipe | engines | hangs on Windows: its fake engine is a shell script Windows does not run [claude_spawn_test.go]

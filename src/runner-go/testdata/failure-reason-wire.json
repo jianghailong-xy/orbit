@@ -1,0 +1,22 @@
+{
+  "unconfirmedDelivery": {
+    "status": "FAILED",
+    "subtype": "delivery_unconfirmed",
+    "result": "message not delivered to the engine: delivery unconfirmed: the engine exited without echoing this message back, so whether it acted on it is unknown",
+    "failureCode": "ENGINE_EXITED"
+  },
+  "engineSignedOut": {
+    "status": "FAILED",
+    "error": "Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.",
+    "failure": { "kind": "CREDENTIAL_REFUSED" }
+  },
+  "poolAccountSignedOut": {
+    "status": "FAILED",
+    "error": "unexpected status 403 Forbidden: The ChatGPT account owner@example.invalid on \"Codex Pool\" was signed out by OpenAI — only you can sign in again, on the pool's page, url: https://orbit.example.invalid/api/pool-gateway/v1/responses",
+    "failure": {
+      "kind": "CREDENTIAL_REFUSED",
+      "scope": "request",
+      "said": "unexpected status 403 Forbidden: The ChatGPT account owner@example.invalid on \"Codex Pool\" was signed out by OpenAI — only you can sign in again, on the pool's page, url: https://orbit.example.invalid/api/pool-gateway/v1/responses"
+    }
+  }
+}

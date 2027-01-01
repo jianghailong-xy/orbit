@@ -799,6 +799,34 @@ test('a failure that produced nothing enters the auto-retry ladder', {
     assert.equal(retryOffer.turnId, f.turnId);
   });
 
+  await t.test('(10b) delivery_unconfirmed recorded as ENGINE_EXITED is still never re-sent', async () => {
+    const errText = 'message not delivered to the engine: delivery unconfirmed: the engine exited without echoing this message back, so whether it acted on it is unknown';
+    // As the runner sends it, and with a measurement that nothing ran, which earns any other HARNESS failure its one re-send.
+    for (const admission of [undefined, true]) {
+      const f = await h.fixture('delivery-unconfirmed-coded');
+      await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+        turnId: f.turnId,
+        status: SharedRunStatus.FAILED,
+        subtype: 'delivery_unconfirmed',
+        result: errText,
+        failureCode: 'ENGINE_EXITED',
+        admission,
+      });
+      const recorded = await h.db.session.findUniqueOrThrow({ where: { id: f.sessionId }, select: { failureCode: true } });
+      assert.equal(recorded.failureCode, 'ENGINE_EXITED');
+      const armed = await h.armOf(f.sessionId);
+      assert.deepEqual({ status: armed.status, retryAt: armed.retryAt, attempts: armed.attempts },
+        { status: 'FAILED', retryAt: null, attempts: 0 }, `admission ${admission}: nothing is armed`);
+
+      const later = new Date(Date.now() + 60 * 60_000);
+      await h.heartbeatAt(f.runnerId, later);
+      await h.autoRetry.sweep(later);
+      assert.equal((await queuedTurns(h, f.sessionId)).length, 0, `admission ${admission}: the message was sent again`);
+      const turnRow = await h.db.conversationTurn.findUniqueOrThrow({ where: { id: f.turnId }, select: { status: true } });
+      assert.equal(turnRow.status, 'ANSWERED');
+    }
+  });
+
   await t.test('(11) legacy delivery_failed carrying delivery unconfirmed suppresses auto-retry even at swallowed budget', async () => {
     const f = await h.fixture('delivery-unconfirmed-legacy');
     const errText = 'message not delivered to the engine: delivery unconfirmed: channel closed';

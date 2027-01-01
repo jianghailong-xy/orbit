@@ -9293,8 +9293,9 @@ export class RunnerApiController {
       // reason) is re-sent once, 30 seconds later, and only when the runner measured that nothing had run in the turn
       // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this completion records
       // below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never re-sent. Where
-      // this rule decides, the ladder below does not: one retry, not five.
-      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed
+      // this rule decides, the ladder below does not: one retry, not five. Never an unconfirmed delivery, whatever was
+      // measured: its code says the engine exited, and the message may already have been acted on.
+      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed && !deliveryUnconfirmed
         ? failureCodeOf(dto, { otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null })
         : null;
       const harnessDecides = harnessRetryDecides(harnessCode);

@@ -79,6 +79,11 @@ var codexFailureRules = []failureRule{
 	{Code: "orbit_pool_model_not_in_plan", Kind: failureAccessDenied, Scope: failureScopeModel},
 	{Prefix: "The '", AndContains: "' model is not supported when using Codex with a ChatGPT account", Kind: failureAccessDenied, Scope: failureScopeModel},
 	{Prefix: "unexpected status 401 Unauthorized", Kind: failureCredentialRefused, Text: asAuthError},
+	// Orbit's pool gateway on an account OpenAI signed out (loginSignedOutNotice, codex-login-gateway.ts). Codex reports
+	// a 403 as this text and drops the body's code (orbit_pool_login_signed_out), so the sentence is all there is. Scoped
+	// to the request: the pool itself records the account signed out, and a block by account health would outlive the
+	// sign-in that fixes it. Not reworded as a sign-in: this machine's own login is not what failed.
+	{Prefix: "unexpected status 403 Forbidden: The ChatGPT account ", AndContains: "\" was signed out by OpenAI", Kind: failureCredentialRefused, Scope: failureScopeRequest},
 }
 
 // unwrapOrbitGatewayError pulls the plain sentence and code out of Orbit's own pool-gateway JSON error

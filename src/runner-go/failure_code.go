@@ -8,7 +8,8 @@ package main
 const (
 	// The engine did not come up in time: the Codex app-server handshake ran out of time.
 	failureCodeEngineStartTimeout = "ENGINE_START_TIMEOUT"
-	// The engine process exited under a turn: the Kimi server went away.
+	// The engine process exited under a turn: the Kimi server went away, or a Claude process ended without echoing a
+	// message it had been handed.
 	failureCodeEngineExited = "ENGINE_EXITED"
 	// The engine CLI is not installed and could not be installed.
 	failureCodeEngineNotInstalled = "ENGINE_NOT_INSTALLED"
@@ -22,6 +23,15 @@ const (
 // failureCodeKey is where an ERROR event carries the code it was decided with. The session loop keeps the last ERROR's
 // code beside its message, and finalize sends both.
 const failureCodeKey = "failureCode"
+
+// failureKindKey is where an ERROR event carries the failure kind (engine_failure.go) of a run refused before any turn:
+// no failed turn carries it, so finalize sends this one.
+const failureKindKey = "failureKind"
+
+// signedOutEvent is the ERROR event's payload of a run refused because its engine has no credential to run on.
+func signedOutEvent(message string) map[string]interface{} {
+	return map[string]interface{}{"message": message, failureKindKey: failureCredentialRefused}
+}
 
 // errorEvent is an ERROR event's payload: the message, and the code the failure was decided with when there is one.
 func errorEvent(message, code string) map[string]interface{} {

@@ -1050,6 +1050,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// The code the last ERROR was decided with (failure_code.go), "" when it named none: finalize sends it beside the
 	// message. Under lastErrMu.
 	lastFailureCode := ""
+	// The failure kind the last ERROR was decided with (failureKindKey), "" when it named none. Under lastErrMu.
+	lastErrorKind := ""
 	// What the run's last FAILED turn failed with, as its adapter classified it, and its admission (§5.1):
 	// finalize carries both on a FAILED end. Under lastErrMu.
 	var lastTurnFailure *RunFailure
@@ -1090,8 +1092,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		if eventType == evError {
 			if msg, ok := payload["message"].(string); ok && strings.TrimSpace(msg) != "" {
 				code, _ := payload[failureCodeKey].(string)
+				kind, _ := payload[failureKindKey].(string)
 				lastErrMu.Lock()
-				lastErrorMessage, lastFailureCode = msg, code
+				lastErrorMessage, lastFailureCode, lastErrorKind = msg, code, kind
 				lastErrMu.Unlock()
 			}
 		}
@@ -1989,7 +1992,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		lastErrMu.Lock()
 		lastErrorMessage = (*givenUp).Error()
 		// The run ends on the runner's reason, not the engine's: no turn's classification describes it.
-		lastTurnFailure, lastTurnAdmission, lastFailureCode = nil, nil, ""
+		lastTurnFailure, lastTurnAdmission, lastFailureCode, lastErrorKind = nil, nil, "", ""
 		lastErrMu.Unlock()
 	}
 	// Stop and join runner-owned background work before the final event drain and
@@ -2090,6 +2093,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		finalizeRequest.Error = lastErrorMessage
 		finalizeRequest.FailureCode = lastFailureCode
 		finalizeRequest.Failure, finalizeRequest.Admission = lastTurnFailure, lastTurnAdmission
+		if finalizeRequest.Failure == nil && lastErrorKind != "" {
+			finalizeRequest.Failure = &RunFailure{Kind: lastErrorKind}
+		}
 		if finalizeRequest.Admission == nil {
 			finalizeRequest.Admission = runStartAdmission(lastFailureCode, producedSinceTurnEnd)
 		}
@@ -2279,7 +2285,11 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 	if msg := ensureEngine(ctx, provider, func(note string) {
 		emit(evAssistant, map[string]interface{}{"text": note})
 	}); msg != "" {
-		emit(evError, errorEvent(msg, failureCodeEngineNotInstalled))
+		if msg == engineSignedOutMessage(provider) { // installed just now, and nobody has signed it in
+			emit(evError, signedOutEvent(msg))
+		} else {
+			emit(evError, errorEvent(msg, failureCodeEngineNotInstalled))
+		}
 		return stFailed, true, false
 	}
 	// Signed out is the other way a session can't run, and the engine's own report of it
@@ -2306,7 +2316,7 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 		preflightEnv = codexSessionAccountEnv(job.Agent.Env, scratchDir)
 	}
 	if msg := engineAuthPreflight(provider, preflightEnv); msg != "" {
-		emit(evError, map[string]interface{}{"message": msg})
+		emit(evError, signedOutEvent(msg))
 		// The engine probe the Providers page reads can be minutes old and still say Signed in. Re-probe
 		// and beat now (noteEngineSignedOut), as for an Antigravity sign-in agy refuses, rather than leave
 		// the page contradicting this refusal until the next refresh.
