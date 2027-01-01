@@ -168,7 +168,7 @@ export function AdminBillingPage() {
 
 type RefreshState = 'idle' | 'refreshing' | 'refreshed' | 'failed';
 
-function AddBalanceDialog({
+export function AddBalanceDialog({
   account,
   refetchAccounts,
   onClose,
