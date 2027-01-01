@@ -26,6 +26,7 @@ func selfFixRig(t *testing.T, mode string, second string, next *RunInboxResponse
 		if req.TurnID == "turn-1" && next != nil {
 			rig.inbox = append(rig.inbox, *next)
 		}
+		rig.inbox, rig.behind = append(rig.inbox, rig.behind...), nil
 		queued := len(rig.inbox) > 0
 		rig.mu.Unlock()
 		// As the control plane answers: RUNNING while a turn is queued behind the one that ended.
@@ -35,6 +36,8 @@ func selfFixRig(t *testing.T, mode string, second string, next *RunInboxResponse
 		return stAwaitingInput
 	})
 	job := claudeSpawnJob(t)
+	// A short home: the session's socket path has to fit a unix socket's (bgSocketPathCap).
+	t.Setenv("ORBIT_HOME", shortSocketDir(t))
 	job.Agent.Env = anthropicKey()
 	job.Agent.PermissionMode = mode
 	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
@@ -61,13 +64,14 @@ func selfFixRig(t *testing.T, mode string, second string, next *RunInboxResponse
 	return rig, outside, copy
 }
 
-// queueTheFix answers a reply-file wake as the control plane does: the turn is queued, once per reply.
+// queueTheFix answers a reply-file wake as the control plane does: the turn is queued, once per reply, behind the
+// turn in flight, and is not handed out until that turn is complete.
 func (r *regionRig) queueTheFix() *[]string {
 	var messages []string
 	r.mu.Lock()
 	r.fileWake = func(turnID, message string) replyFileWakeReceipt {
 		messages = append(messages, message)
-		r.inbox = append(r.inbox, RunInboxResponse{TurnID: "fix-of-" + turnID, Kind: "message", Content: message})
+		r.behind = append(r.behind, RunInboxResponse{TurnID: "fix-of-" + turnID, Kind: "message", Content: message})
 		return replyFileWakeReceipt{Outcome: replyFileWakeQueued, TurnID: "fix-of-" + turnID}
 	}
 	r.mu.Unlock()

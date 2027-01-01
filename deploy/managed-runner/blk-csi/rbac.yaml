@@ -1,0 +1,150 @@
+# Two identities (docs/cloud-runner-microvm-contract.md §3):
+#   - the plugin reads the runner namespace's Pods and claims, PVs and Nodes, and writes ConfigMaps in orbit-blk-system
+#     alone. admission-policy.yaml narrows that to the records of its own node;
+#   - the manager reads those ConfigMaps and writes none of them. It also lists the runner namespace's events, where the
+#     kubelet says why a VM Pod's volume does not mount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: orbit-blk-csi
+  namespace: orbit-blk-system
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orbit-blk-csi-records
+  namespace: orbit-blk-system
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orbit-blk-csi-records
+  namespace: orbit-blk-system
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orbit-blk-csi-records
+subjects:
+  - kind: ServiceAccount
+    name: orbit-blk-csi
+    namespace: orbit-blk-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orbit-blk-csi-runners
+  namespace: __MANAGED_RUNNER_NAMESPACE__
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+rules:
+  - apiGroups: [""]
+    resources: [pods, persistentvolumeclaims]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orbit-blk-csi-runners
+  namespace: __MANAGED_RUNNER_NAMESPACE__
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orbit-blk-csi-runners
+subjects:
+  - kind: ServiceAccount
+    name: orbit-blk-csi
+    namespace: orbit-blk-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: orbit-blk-csi
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumes, nodes]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: orbit-blk-csi
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: orbit-blk-csi
+subjects:
+  - kind: ServiceAccount
+    name: orbit-blk-csi
+    namespace: orbit-blk-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orbit-runner-manager-daemon-records
+  namespace: orbit-blk-system
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orbit-runner-manager-daemon-records
+  namespace: orbit-blk-system
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orbit-runner-manager-daemon-records
+subjects:
+  - kind: ServiceAccount
+    name: __MANAGER_SERVICE_ACCOUNT__
+    namespace: __MANAGER_SERVICE_ACCOUNT_NAMESPACE__
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orbit-runner-manager-events
+  namespace: __MANAGED_RUNNER_NAMESPACE__
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+rules:
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orbit-runner-manager-events
+  namespace: __MANAGED_RUNNER_NAMESPACE__
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orbit-runner-manager-events
+subjects:
+  - kind: ServiceAccount
+    name: __MANAGER_SERVICE_ACCOUNT__
+    namespace: __MANAGER_SERVICE_ACCOUNT_NAMESPACE__

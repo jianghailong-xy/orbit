@@ -18,6 +18,7 @@ import { MANAGED_RUNNER_GATE, ManagedRunnerEnabledGuard } from './managed-runner
 import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME } from './managed-runner-runtime';
 import { MANAGED_RUNNER_SIZE_ACTIVITY, ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
+import { ManagedRunnerService } from './managed-runner.service';
 
 /**
  * A Cloud Runner's size on PostgreSQL (migration 2282): the CHECK holds the four size columns together, and the
@@ -120,6 +121,8 @@ test('an administrator\'s PUT and DELETE round-trip through managed_runner, and 
       { provide: PrismaService, useValue: db },
       { provide: MANAGED_RUNNER_GATE, useValue: { enabled: true, problem: null } },
       { provide: MANAGED_RUNNER_RUNTIME, useValue: { available: true, profile, worker: { kick: () => undefined } } },
+      // Only the VM shape route asks it anything, and no request here reaches that route.
+      { provide: ManagedRunnerService, useValue: {} },
     ],
   })
   class SizeModule {}

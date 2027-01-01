@@ -388,6 +388,7 @@ afterEach(async () => {
   vi.mocked(api).mockReset();
   vi.mocked(authedFetch).mockReset();
   vi.mocked(getSession).mockReset();
+  vi.useRealTimers();
 });
 
 // ── the tests ──────────────────────────────────────────────────────────────────────────────────
@@ -1272,6 +1273,8 @@ describe('Trash', () => {
   });
 
   it('lists Trash one row per deletion under day headings; several items open under a chevron and restore one by one', async () => {
+    // A day heading adds the year to a date outside the current one: read Trash a few days after AT, in the same year.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-25T12:00:00.000Z') });
     const actor = { kind: 'AGENT', sessionId: null, runnerId: null };
     groups = [
       {

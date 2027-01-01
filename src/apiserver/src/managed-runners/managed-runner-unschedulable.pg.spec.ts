@@ -31,6 +31,7 @@ import type { Pod } from './kube-client';
 import type { ReconcileOutcome } from './managed-runner-manager';
 import { managedPodName } from './managed-runner-resources';
 import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
+import { ManagedRunnerService } from './managed-runner.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 /** The size an administrator sets: 4 cores / 8 GiB. */
@@ -83,7 +84,7 @@ test('a Cloud Runner size the cluster cannot fit waits for capacity, said in Eng
   async function views(w: ManagedRunnerWorld, ownerId: string) {
     const status = await w.service.status(ownerId);
     const display = managedRunnerDisplay(status)!;
-    const admin = await new ManagedRunnerSizeAdminController(w.prisma, w.runtime).read(ownerId);
+    const admin = await new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime)).read(ownerId);
     return { status, display, admin };
   }
 

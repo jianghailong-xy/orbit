@@ -54,6 +54,7 @@ import type { ManagedRunnerSignIn } from './managed-runner-sign-in';
 import { SIGNED_IN_PAGE, SIGNED_IN_PASS_SECONDS, SignedInPassTimer, signedInWithoutMapping } from './managed-runner-signed-in';
 import { managedRunnerWork, recordManagedDemand } from './managed-runner-work';
 import { pendingResize } from './managed-runner-size';
+import { selectsVm } from './managed-runner-profile';
 import { freshInstanceReport, managedRunnerResizeHold, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { DEFAULT_HEARTBEAT_FRESH_MS, managedRunnerStatus, managedRunnerUnavailableReason, ownerUpdatePending } from './managed-runner-status';
 import { ownerModels } from '../free-model-trial/free-model-trial';
@@ -371,7 +372,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
         attempt: 0,
         nextAttemptAt: null,
         startupDeadlineAt: null,
-        volumeInitializedAt: null,
+        ...(selectsVm(runtime.profile, mapping) ? {} : { volumeInitializedAt: null }),
         lastError: Prisma.DbNull,
         lastRequestKey: idempotencyKey,
         revision: { increment: 1 },
@@ -689,10 +690,24 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     return mapping;
   }
 
+  /**
+   * An administrator's VM runner for an account that has no mapping yet (ManagedRunnerSizeAdminController.setVmShape):
+   * the mapping a sign-in would make, with `vmShape` set before the manager first admits it, so its first start is a VM
+   * start. Held to what a sign-in is: an enabled environment, an account not disabled, the eligibility rule. The manager
+   * is woken to start it now. Answers the mapping made, or the one a concurrent sign-in made first, whatever its shape.
+   */
+  async createVmMapping(ownerId: string): Promise<ManagedRunner> {
+    const runtime = this.operable();
+    await this.refuseDisabledOwner(ownerId);
+    const mapping = await this.createEligibleMapping(ownerId, `admin-vm-shape:${randomUUID()}`, runtime, ownerId, true);
+    runtime.worker.kick();
+    return mapping;
+  }
+
   /** An explicit ensure's new mapping, after the decision that the owner may have one. */
-  private async createEligibleMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime, actorId: string): Promise<ManagedRunner> {
+  private async createEligibleMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime, actorId: string, vmShape = false): Promise<ManagedRunner> {
     if (!(await this.eligibility.eligible(ownerId))) throw new ForbiddenException(managedRunnerNotEligibleReason());
-    return this.createMapping(ownerId, idempotencyKey, runtime, actorId);
+    return this.createMapping(ownerId, idempotencyKey, runtime, actorId, vmShape);
   }
 
   private revisionConflict(mapping: Pick<ManagedRunner, 'revision'>): ConflictException {
@@ -713,7 +728,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * concurrent request that loses the owner's unique key reads the winner. A member's of a team is made
    * with the team locked, for a seat that has none, and is theirs (team-machines.ts `takeSeat`).
    */
-  private async createMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime, actorId = ownerId): Promise<ManagedRunner> {
+  private async createMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime, actorId = ownerId, vmShape = false): Promise<ManagedRunner> {
     const { profile } = runtime;
     const placed = await placeNewMapping(this.prisma, runtime);
     if (!placed) {
@@ -754,6 +769,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
               pvcName: backend.names(runner.id).volume,
               resourceProfileId: profile.resourceProfileId,
               lastRequestKey: idempotencyKey,
+              ...(vmShape ? { vmShape: true } : {}),
             },
           });
         },

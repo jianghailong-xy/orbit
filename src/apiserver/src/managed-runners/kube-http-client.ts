@@ -28,6 +28,7 @@ import {
   type VolumeAttachment,
 } from './kube-client';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { BLK_NAMESPACE } from './managed-runner-resources';
 
 // `ws` carries no types of its own here; this is the part of its client the exec transport uses.
 interface WsClient {
@@ -165,6 +166,7 @@ export class KubeHttpClient implements ManagedKubeClient {
   readonly driveSecrets?: Pick<KubeResource<Secret>, 'get' | 'create' | 'delete'>;
   readonly pods: KubePods;
   readonly configMaps: Pick<KubeResource<ConfigMap>, 'get'>;
+  readonly daemonRecords: Pick<KubeResource<ConfigMap>, 'get'>;
   private readonly server: URL;
   private readonly transport: KubeTransport;
 
@@ -188,6 +190,8 @@ export class KubeHttpClient implements ManagedKubeClient {
     // Read only: the manager can be shown a fencing receipt, and cannot write one.
     const configMaps = this.resource<ConfigMap>('configmaps');
     this.configMaps = { get: configMaps.get };
+    // Read only as well: the node plugin alone writes its daemon records.
+    this.daemonRecords = { get: this.resource<ConfigMap>('configmaps', BLK_NAMESPACE).get };
   }
 
   async getNode(name: string): Promise<SandboxNode | null> {

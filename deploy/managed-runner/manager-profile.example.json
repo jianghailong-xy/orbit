@@ -19,6 +19,16 @@
     "namespace": "orbit-drive-system"
   },
   "runner": {
+    "vm": {
+      "enabled": false,
+      "image": "REPLACE_ME@sha256:REPLACE_ME",
+      "nodeSelector": { "orbit.dev/vm-runner": "true" },
+      "tolerations": [{ "key": "orbit.dev/vm-runner", "operator": "Equal", "value": "true", "effect": "NoSchedule" }],
+      "kvmResourceName": "devices.kubevirt.io/kvm",
+      "kvmGid": 105,
+      "guestMemoryExtra": "1Gi",
+      "podMemoryExtra": "512Mi"
+    },
     "image": "REPLACE_ME@sha256:REPLACE_ME",
     "serverUrl": "https://REPLACE_ME",
     "maxConcurrent": null,
@@ -44,7 +54,8 @@
       "memory": "REPLACE_ME",
       "ephemeralStorage": "REPLACE_ME",
       "pods": null,
-      "attachments": null
+      "attachments": null,
+      "kvmSlots": 0
     },
     "storage": {
       "usable": "REPLACE_ME",

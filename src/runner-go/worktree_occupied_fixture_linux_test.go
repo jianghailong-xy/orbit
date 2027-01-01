@@ -15,6 +15,35 @@ import (
 // unreadable through procDir, and sleep(1) as a process that stays put. The Windows twin is
 // worktree_occupied_fixture_windows_test.go.
 
+// suiteProcDir is the process table isolateProcessTable made.
+var suiteProcDir string
+
+// isolateProcessTable has the sweeps and the lock checks read, at dir, a process table of this process alone and of
+// what showProcess adds, each entry the kernel's own. The machine's whole table is every open file of every process
+// on it: half a minute a walk on a busy runner host (3.5 million files, 2026-12-29), where one sweep test walks it
+// many times and the volume check's tests give it ten seconds.
+func isolateProcessTable(dir string) {
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		panic(err)
+	}
+	for _, name := range []string{"self", strconv.Itoa(os.Getpid())} {
+		if err := os.Symlink(filepath.Join("/proc", name), filepath.Join(dir, name)); err != nil {
+			panic(err)
+		}
+	}
+	suiteProcDir, procDir = dir, dir
+}
+
+// showProcess puts a process a test started in the suite's process table until the test ends.
+func showProcess(t *testing.T, pid int) {
+	t.Helper()
+	entry := filepath.Join(suiteProcDir, strconv.Itoa(pid))
+	if err := os.Symlink(filepath.Join("/proc", strconv.Itoa(pid)), entry); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(entry) })
+}
+
 // standOnFakeProcessTable has the sweep read a process table with no processes, and these mount points.
 func standOnFakeProcessTable(t *testing.T, mounts ...string) {
 	t.Helper()

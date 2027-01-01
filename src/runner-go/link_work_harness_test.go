@@ -635,7 +635,7 @@ type linkWorkRig struct {
 func newLinkWorkRig(t *testing.T) *linkWorkRig {
 	t.Helper()
 	// What the link's event streams still hold when it closes goes to the spool under ORBIT_HOME.
-	if os.Getenv("ORBIT_HOME") == "" || !strings.HasPrefix(os.Getenv("ORBIT_HOME"), os.TempDir()) {
+	if home := os.Getenv("ORBIT_HOME"); home == "" || home == suiteOrbitHome || !strings.HasPrefix(home, os.TempDir()) {
 		t.Setenv("ORBIT_HOME", t.TempDir())
 	}
 	g := newFakeWorkGateway(t)

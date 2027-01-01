@@ -71,7 +71,7 @@ func dshModelProbeFixture(t *testing.T, mode string) (string, string) {
 	dir := t.TempDir()
 	capture := filepath.Join(dir, "capture.json")
 	executable := filepath.Join(dir, "fake-dsh")
-	script := "#!/bin/sh\nexec " + shellQuote(self) + " -test.run='^TestDshModelProbeHelper$' -- dsh-model-probe " + shellQuote(mode) + " " + shellQuote(capture) + " \"$@\"\n"
+	script := "#!/bin/sh\nexport " + suiteSessionClearedEnv + "=1\nexec " + shellQuote(self) + " -test.run='^TestDshModelProbeHelper$' -- dsh-model-probe " + shellQuote(mode) + " " + shellQuote(capture) + " \"$@\"\n"
 	if err := os.WriteFile(executable, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}

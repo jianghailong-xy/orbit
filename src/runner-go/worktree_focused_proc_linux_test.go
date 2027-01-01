@@ -20,7 +20,7 @@ type focusedProcessTable struct {
 // standOnFocusedProcessTable installs a focused process table for the rest of the test.
 func standOnFocusedProcessTable(t *testing.T) *focusedProcessTable {
 	t.Helper()
-	if procDir != "/proc" {
+	if procDir != "/proc" && procDir != suiteProcDir {
 		return nil
 	}
 	f := &focusedProcessTable{dir: t.TempDir()}

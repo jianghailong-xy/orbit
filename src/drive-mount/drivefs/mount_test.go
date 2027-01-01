@@ -229,22 +229,27 @@ func TestAnAllZeroChunkIsOneBlob(t *testing.T) {
 	}
 }
 
-func TestAWriteInsideAnExistingFileIsRefused(t *testing.T) {
-	f, mnt, rep := mountFake(t, Options{})
-	// Go's SIGURG preemption signal can interrupt the caller's FUSE request and cancel its door call.
-	// Block it on the syscall caller for this stress test. The FUSE server still runs normally.
+// blockPreemption keeps Go's SIGURG preemption signal, which can interrupt the caller's FUSE request and cancel its
+// door call, off the calling goroutine's thread until the function it answers runs. The FUSE server still runs normally.
+func blockPreemption(t *testing.T) func() {
+	t.Helper()
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	var blocked, previous unix.Sigset_t
 	blocked.Val[0] = 1 << (unix.SIGURG - 1)
 	if err := unix.PthreadSigmask(unix.SIG_BLOCK, &blocked, &previous); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	return func() {
 		if err := unix.PthreadSigmask(unix.SIG_SETMASK, &previous, nil); err != nil {
 			t.Error(err)
 		}
-	}()
+		runtime.UnlockOSThread()
+	}
+}
+
+func TestAWriteInsideAnExistingFileIsRefused(t *testing.T) {
+	f, mnt, rep := mountFake(t, Options{})
+	defer blockPreemption(t)()
 	p := filepath.Join(mnt, "h.txt")
 	if err := os.WriteFile(p, []byte("hello\n"), 0o644); err != nil {
 		t.Fatalf("create and write: %v, errors.log: %v", err, rep.Lines())
@@ -728,8 +733,16 @@ func TestALongOpenWriteRidesOutAServerStall(t *testing.T) {
 	}
 	f.mu.Unlock()
 	until.Store(time.Now().Add(3 * time.Second).UnixNano())
+	// Watched beside the writes: one that starts just after the mount goes offline returns only once it is back.
+	var wentOffline atomic.Bool
+	go func() {
+		for t.Context().Err() == nil && !wentOffline.Load() {
+			wentOffline.Store(!rep.CurrentStatus().Connected)
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
 	// Writes go on through the stall until the mount is offline: nothing is answered, not even the probe.
-	for deadline := time.Now().Add(5 * time.Second); rep.CurrentStatus().Connected; {
+	for deadline := time.Now().Add(5 * time.Second); !wentOffline.Load(); {
 		if time.Now().After(deadline) {
 			t.Fatal("the stall never put the mount offline")
 		}
@@ -866,6 +879,7 @@ func (s oneSession) Session(uint32) (string, string) { return string(s), "" }
 // file EEXIST (the owner is asked; the daemon does not wait for the answer), a change past the turn's 200th EDQUOT.
 func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 	f, mnt, rep := mountFake(t, Options{Attributor: oneSession("s-chat")})
+	defer blockPreemption(t)()
 	for _, name := range []string{"a.txt", "b.txt"} {
 		if err := os.WriteFile(filepath.Join(mnt, name), []byte(name), 0o644); err != nil {
 			t.Fatal(err)
@@ -874,6 +888,7 @@ func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 	const noOverwrite = `Not moved: /b.txt is already there, and a Drive chat never replaces a file. Moving: /a.txt (5 B). Already there: /b.txt (5 B).`
 	const held = `Held for the owner, not done: this turn has already made 200 changes in their Drive.`
 	writers := map[string][]string{}
+	f.mu.Lock()
 	f.refuseWrite = func(route string, body map[string]interface{}) (int, string, string) {
 		session := ""
 		if w, ok := body["writer"].(map[string]interface{}); ok {
@@ -888,6 +903,7 @@ func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 		}
 		return 0, "", ""
 	}
+	f.mu.Unlock()
 	if err := os.Rename(filepath.Join(mnt, "a.txt"), filepath.Join(mnt, "b.txt")); !errors.Is(err, syscall.EEXIST) {
 		t.Fatalf("mv onto a live file: %v", err)
 	}
@@ -919,6 +935,10 @@ func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 	if err := os.Remove(filepath.Join(mnt, "sorted")); err != nil {
 		t.Fatal(err)
 	}
+	// The server's goroutines fill writers under f.mu: with the hook taken off under it, nothing writes it any more.
+	f.mu.Lock()
+	f.refuseWrite = nil
+	f.mu.Unlock()
 	for _, route := range []string{"/mkdir", "/rename", "/delete"} {
 		if len(writers[route]) == 0 {
 			t.Fatalf("no %s", route)

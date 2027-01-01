@@ -103,9 +103,28 @@
       "dependsOn": ["mac-netfilter", "deploy-files-vm-init-tests-read"]
     },
     {
+      "id": "blk-csi",
+      "note": "Standalone Go module for the VM runner's block-volume CSI node plugin; outside its own tree its tests read only scripts/microvm-spike/host/qsd-librbd.conf, a global invalidator.",
+      "match": ["src/blk-csi/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "vm-launcher",
+      "note": "Standalone Go module for the VM runner Pod's launcher; its tests read no other tree.",
+      "match": ["src/vm-launcher/**"],
+      "dependsOn": []
+    },
+    {
+      "id": "vm-runner-init",
+      "note": "Standalone Go module for the VM runner's guest init; its tests read no other tree.",
+      "match": ["src/vm-runner-init/**"],
+      "dependsOn": []
+    },
+    {
       "id": "deploy",
+      "note": "The manual manifest, launcher and guest tests under deploy/managed-runner read or build the three VM runner modules.",
       "match": ["deploy/**"],
-      "dependsOn": ["docs"]
+      "dependsOn": ["docs", "blk-csi", "vm-launcher", "vm-runner-init"]
     },
     {
       "id": "web",

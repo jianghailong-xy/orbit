@@ -14,9 +14,7 @@ func TestMeasureOccupiedCheckoutsOnWholeHostProcessTable(t *testing.T) {
 	if os.Getenv("ORBIT_MEASURE_OCCUPIED") == "" {
 		t.Skip("ORBIT_MEASURE_OCCUPIED not set")
 	}
-	if procDir != "/proc" {
-		t.Skip("whole-host measurement needs /proc")
-	}
+	standOnFocusedProcessTable(t).useWholeHost(t)
 	root := t.TempDir()
 	start := time.Now()
 	_, err := occupiedCheckouts(root)

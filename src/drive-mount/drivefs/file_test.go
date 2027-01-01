@@ -77,3 +77,33 @@ func TestAReopenBeforeReleaseCannotWriteInPlace(t *testing.T) {
 		t.Fatalf("after pathname truncate: %q, %d versions", data, versions)
 	}
 }
+
+// A file written here and then forgotten by the kernel is looked up again as it was committed, not as its folder's
+// listing remembers it from its create, with no bytes: it would read as empty.
+func TestAFileTheKernelForgotIsNotTheEmptyOneItsCreateListed(t *testing.T) {
+	f := newFakeDoor()
+	t.Cleanup(f.srv.Close)
+	fs, err := New(door.New(door.Config{BaseURL: f.srv.URL, Token: "t"}), Options{SpoolDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fs.Stop)
+	var made fuse.CreateOut
+	in := &fuse.CreateIn{Flags: syscall.O_WRONLY}
+	in.NodeId = rootIno
+	if st := fs.Create(nil, in, "b.txt", &made); st != fuse.OK {
+		t.Fatalf("create: %v", st)
+	}
+	if _, st := fs.Write(nil, &fuse.WriteIn{Fh: made.Fh}, []byte("b.txt")); st != fuse.OK {
+		t.Fatalf("write: %v", st)
+	}
+	if st := fs.Flush(nil, &fuse.FlushIn{Fh: made.Fh}); st != fuse.OK {
+		t.Fatalf("close: %v", st)
+	}
+	fs.Release(nil, &fuse.ReleaseIn{Fh: made.Fh})
+	fs.Forget(made.NodeId, 1)
+	var out fuse.EntryOut
+	if st := fs.Lookup(nil, &fuse.InHeader{NodeId: rootIno}, "b.txt", &out); st != fuse.OK || out.Attr.Size != 5 {
+		t.Fatalf("looked up again: %v, %d bytes, not 5", st, out.Attr.Size)
+	}
+}

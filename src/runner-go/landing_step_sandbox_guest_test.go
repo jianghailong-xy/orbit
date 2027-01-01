@@ -101,7 +101,7 @@ func TestLandingStepShellRunsOnMacosAndWindows(t *testing.T) {
 				t.Fatalf("baseline = %+v, want exit 0", b)
 			}
 		})
-		t.Run(kind+": a changed tracked file is CHECK_MUTATED_TREE", func(t *testing.T) {
+		t.Run(kind+": a changed tracked file fails the tree check", func(t *testing.T) {
 			t.Parallel()
 			res, _ := run(t, kind, `echo changed > hello.txt`)
 			if res.State != "ERROR" || res.ErrorCode != checkMutatedTreeCode || !strings.Contains(res.ErrorDetail["dirty"].(string), "pkg/hello.txt") {

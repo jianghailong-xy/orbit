@@ -29,8 +29,9 @@ Publish from workstation (.3) itself, as root. The checkpoint only restores on t
 captured with.
 
 1. Install the node profiles once, and again after any passt, containerd or kernel upgrade (§9):
-   `deploy/managed-runner/windows-sandbox-image/node/node-profiles.sh install`. It refuses on kernels that restrict
-   unprivileged user namespaces, because the profile has no qualified `userns` rule for them.
+   `deploy/managed-runner/windows-sandbox-image/node/node-profiles.sh install`. Where the kernel's AppArmor
+   mediates user namespaces (Debian 13's 6.12, not .3's 6.1) it adds the `userns,` rule passt then needs. It refuses on
+   kernels that also restrict them for unconfined processes, which were not qualified.
 2. Run the publisher off-hours, or while Android is idle:
 
    ```sh

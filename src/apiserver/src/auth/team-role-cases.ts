@@ -614,6 +614,7 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
       'DELETE /admin/users/:id/access-tokens/:tokenId',
       'DELETE /admin/users/:id/cloud-runner-size',
       'PUT /admin/users/:id/cloud-runner-size',
+      'PUT /admin/users/:id/cloud-runner-vm-shape',
       'POST /admin/user-feedback/:id/updates',
       'DELETE /admin/user-feedback/:id/updates/:updateId',
       'POST /admin/user-feedback/:id/updates/:updateId/read',

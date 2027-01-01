@@ -120,6 +120,7 @@ afterEach(async () => {
   await unmountNow();
   rightSlot.closeAll();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 async function settle(): Promise<void> {
@@ -393,6 +394,8 @@ describe('the panel (board 04 ④)', () => {
   });
 
   it('◷ lists past conversations over the current one and continues the one picked; a hand-off closes the list', async () => {
+    // The list adds the year to a date outside the current one: read it a few days after AT, in the same year.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-29T12:00:00.000Z') });
     const row = { id: 's-ask', title: 'Why is build-box offline?', origin: 'Machines', outcome: 'answered' as const, createdAt: AT, sentTo: null };
     list = { questions: [row, { ...row, id: 's-two', title: 'Merge is broken', outcome: 'with-admin' }] };
     // A row says the year once it is not this one, so "Nov 26" holds only while today is in AT's year.

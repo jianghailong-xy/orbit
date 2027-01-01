@@ -137,7 +137,7 @@ func dshSnapshot(t *testing.T, root string) string {
 
 func runDshFixture(spec DshLaunchSpec) (string, error) {
 	cmd := exec.Command(spec.Executable, append([]string{"-test.run=^TestDshEnvironmentChildProcess$", "--"}, spec.Args...)...)
-	cmd.Env = append(spec.Env, "ORBIT_DSH_TEST_CHILD=1")
+	cmd.Env = append(spec.Env, "ORBIT_DSH_TEST_CHILD=1", suiteSessionClearedEnv+"=1")
 	cmd.Dir = spec.Cwd
 	data, err := cmd.CombinedOutput()
 	return string(data), err

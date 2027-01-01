@@ -1,0 +1,15 @@
+# blk.orbit.dev: node only, inline (ephemeral) volumes only, with the Pod's name, namespace and UID passed to
+# NodePublishVolume so the plugin can check them (docs/cloud-runner-microvm-contract.md §2).
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata:
+  name: blk.orbit.dev
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+spec:
+  attachRequired: false
+  podInfoOnMount: true
+  volumeLifecycleModes: [Ephemeral]
+  fsGroupPolicy: None
+  requiresRepublish: false
+  storageCapacity: false

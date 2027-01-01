@@ -489,7 +489,7 @@ test('the template: every Pod create and update in the managed namespace, failur
     apiGroups: [''],
     apiVersions: ['v1'],
     operations: ['CREATE', 'UPDATE'],
-    resources: ['pods', 'pods/ephemeralcontainers'],
+    resources: ['pods', 'pods/ephemeralcontainers', 'pods/resize'],
     scope: 'Namespaced',
   }]);
   const route = `/api/${Reflect.getMetadata(PATH_METADATA, ManagedRunnerAdmissionController)}`;

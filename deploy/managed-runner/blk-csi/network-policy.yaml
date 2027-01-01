@@ -1,0 +1,34 @@
+# Traffic of orbit-blk-system: out to the Kubernetes API server, the Ceph monitors and the OSDs, nothing else, and
+# nothing in but the kubelet's probe, which no policy stops. The storage daemons are units of the node, so this does not
+# cover them: their units deny every address but the same monitors and OSDs. The runners' own policy is
+# ../network/runner-egress.template.json.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orbit-blk-system
+  namespace: orbit-blk-system
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    # The address behind the `kubernetes` Service: the policy is judged after the Service's DNAT.
+    - to:
+        - ipBlock: {cidr: __KUBE_APISERVER_ADDRESS__/32}
+      ports:
+        - protocol: TCP
+          port: __KUBE_APISERVER_PORT__
+    - to:
+        - ipBlock: {cidr: __CEPH_MONITOR__/32}
+      ports:
+        - protocol: TCP
+          port: 3300
+        - protocol: TCP
+          port: 6789
+    - to:
+        - ipBlock: {cidr: __CEPH_OSD__/32}
+      ports:
+        - protocol: TCP
+          port: 6800
+          endPort: 7568

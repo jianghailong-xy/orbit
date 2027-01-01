@@ -241,7 +241,7 @@ func TestLandingStepShellRunsInItsSandbox(t *testing.T) {
 		}
 	})
 
-	t.Run("a changed tracked file is CHECK_MUTATED_TREE; build output is not", func(t *testing.T) {
+	t.Run("a changed tracked file fails the tree check; build output is not", func(t *testing.T) {
 		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
 		res := runIntegrationJob(job("mutate", IntegrationShellStepSpec{Command: "mkdir -p dist && echo x > dist/out && echo changed > pkg/hello.txt"}, sb), silent)
 		if res.State != "ERROR" || res.ErrorCode != checkMutatedTreeCode || !strings.Contains(res.ErrorDetail["dirty"].(string), "pkg/hello.txt") {
@@ -334,7 +334,7 @@ func TestLandingStepShellRunsInItsSandbox(t *testing.T) {
 		}
 	})
 
-	t.Run("mount: a changed tracked file is CHECK_MUTATED_TREE, read on the runner", func(t *testing.T) {
+	t.Run("mount: a changed tracked file fails the tree check, read on the runner", func(t *testing.T) {
 		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
 		res := runIntegrationJob(mountJob("mount-mutate", IntegrationShellStepSpec{Command: "echo changed > pkg/hello.txt"}, sb), silent)
 		if res.State != "ERROR" || res.ErrorCode != checkMutatedTreeCode || !strings.Contains(res.ErrorDetail["dirty"].(string), "pkg/hello.txt") {
@@ -515,7 +515,7 @@ func TestLandingStepSandboxSparseSeeding(t *testing.T) {
 		}
 	})
 
-	t.Run("CHECK_MUTATED_TREE still catches tracked edits on sparse seed", func(t *testing.T) {
+	t.Run("the tree check still catches tracked edits on sparse seed", func(t *testing.T) {
 		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
 		res := runIntegrationJob(job("sparse-mutate", baseSha, IntegrationShellStepSpec{
 			Command: `echo tampered >> docs/mocks/touched.html`,

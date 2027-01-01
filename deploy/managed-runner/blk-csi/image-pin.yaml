@@ -1,0 +1,58 @@
+# Keeps the VM image on every VM runner node. The kubelet deletes an image that no container uses once the disk passes
+# its threshold, and when every runner sleeps nothing uses this one: the next wake would pull it again (finding 10 of
+# docs/cloud-runner-microvm-spike.md). It starts no VM and holds no KVM slot. A new image is pulled by the surge Pod
+# before the old Pod goes, so applying it here first is also the pre-pull.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: orbit-vm-image-pin
+  namespace: orbit-blk-system
+  labels:
+    app.kubernetes.io/name: orbit-vm-image-pin
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orbit-vm-image-pin
+  updateStrategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orbit-vm-image-pin
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # An evicted pin protects nothing, and disk pressure is what evicts.
+      priorityClassName: system-node-critical
+      terminationGracePeriodSeconds: 1
+      nodeSelector:
+        orbit.dev/vm-runner: "true"
+      tolerations:
+        - key: orbit.dev/vm-runner
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pin
+          image: __VM_IMAGE__
+          imagePullPolicy: IfNotPresent
+          command: [sleep, infinity]
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

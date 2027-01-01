@@ -14,6 +14,11 @@
 //
 // is drive.orbit.dev, the CSI node plugin that runs the privileged parent of every runner Pod's drive on its node
 // (package csi; deploy/managed-runner/drive-csi).
+//
+//	orbit-drive-mount guest --server URL --generation N --pod-uid UID
+//
+// is the same parent inside a VM runner's guest (docs/cloud-runner-microvm-contract.md §8), run as root by the guest's
+// init with the guest's fixed paths: the credential from the config disk, the spool and unsent/ on the scratch disk.
 package main
 
 import (
@@ -51,6 +56,8 @@ func main() {
 		os.Exit(mount(os.Args[2:]))
 	case "csi":
 		os.Exit(csiPlugin(os.Args[2:]))
+	case "guest":
+		os.Exit(guest(os.Args[2:]))
 	default:
 		usage()
 	}
@@ -68,7 +75,7 @@ func mountTokenFromEnv() string {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: orbit-drive-mount mount|serve|csi [flags]")
+	fmt.Fprintln(os.Stderr, "usage: orbit-drive-mount mount|serve|csi|guest [flags]")
 	os.Exit(2)
 }
 

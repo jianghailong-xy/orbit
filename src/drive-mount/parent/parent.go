@@ -3,7 +3,8 @@
 // Package parent is the privileged parent of one runner's mount daemon (docs/drive-technical-design.md
 // §5.1, §5.7, §5.8): it opens /dev/fuse, mounts fuse.orbit-drive at <root>/drive, and starts the daemon with the FUSE
 // descriptor inherited, as an unprivileged user with no capabilities, which serves it through go-fuse's /dev/fd/N
-// mountpoint. It is what the CSI plugin (Kubernetes) or the Docker mounter runs per runner.
+// mountpoint. It is what the CSI plugin (Kubernetes) or the Docker mounter runs per runner, and what a VM runner's
+// guest init runs inside the guest (the guest subcommand).
 //
 //   - A daemon that dies is replaced: the dead mount is lazily unmounted and mounted again, and the parent-directory
 //     layout lets the running runner see the new mount (row 53).
@@ -39,6 +40,12 @@ import (
 // ExitFenced is the daemon's exit status when its instance may no longer use the drive.
 const ExitFenced = 3
 
+// EveryProcess, as Config.PodUID, attributes every process the parent sees by its ORBIT_SESSION_ID. It is the rule of a
+// runner that is not a Pod (Docker), and of a VM runner's guest (docs/cloud-runner-microvm-contract.md §8): the parent
+// runs in the guest's own pid namespace, where every process is this runner's, its init's or its drive's, so there is
+// no other Pod's process to keep out and no Pod cgroup to look for.
+const EveryProcess = "-"
+
 // Config is one runner's mount.
 type Config struct {
 	// Root is the plain per-runner directory the runner receives as /run/orbit-drive; the drive is mounted at
@@ -53,8 +60,8 @@ type Config struct {
 	Token string
 	// UID and GID are the daemon's (65532).
 	UID, GID int
-	// PodUID, when set, is the runner Pod's UID: only a process whose cgroup names it is attributed (§5.8). "-" checks
-	// nothing (a runner that is not a Pod).
+	// PodUID, when set, is the runner Pod's UID: only a process whose cgroup names it is attributed (§5.8), as on the
+	// runc shape, where the node's other Pods share the host pid namespace. EveryProcess checks nothing.
 	PodUID string
 	// Watchdog is how often the mount is checked (10 s); WatchdogDeadline how long an answer may take (5 s).
 	Watchdog         time.Duration
@@ -421,7 +428,7 @@ type whois struct {
 }
 
 func newWhois(podUID string) *whois {
-	if podUID == "-" {
+	if podUID == EveryProcess {
 		podUID = ""
 	}
 	return &whois{podUID: podUID, cache: map[string]string{}}

@@ -62,7 +62,7 @@ func dshMockLaunchSpec(t *testing.T, mode string) (DshLaunchSpec, string) {
 		Args:       []string{"-test.run=^TestDshACPHelperProcess$"},
 		Env: []string{
 			"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "DSH_HOME=" + home,
-			"DSH_TEST_MODE=" + mode, "DSH_TEST_RECORD=" + record,
+			"DSH_TEST_MODE=" + mode, "DSH_TEST_RECORD=" + record, suiteSessionClearedEnv + "=1",
 		},
 		Cwd: cwd, DshHome: home, Version: "0.2.0-rc.2", ConfigHash: "synthetic-config-hash",
 	}, record

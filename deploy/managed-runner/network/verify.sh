@@ -19,6 +19,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: verify.sh --namespace NS --image IMAGE@sha256:DIGEST --refused IP:PORT[,IP:PORT...]
                  [--reached IP:PORT[,IP:PORT...] --reach-image IMAGE] [--dns IP]
+                 [--node NODE]
 
   --namespace    the namespace whose policy is checked
   --image        the sandbox base image (orbit-sandbox-base), by digest: it holds the canary
@@ -27,6 +28,8 @@ usage: verify.sh --namespace NS --image IMAGE@sha256:DIGEST --refused IP:PORT[,I
   --reached      private targets the policy lets through (the deployment's internal address)
   --reach-image  an image with bash and timeout, for --reached
   --dns          the cluster DNS Service's address (default: the kube-dns Service's)
+  --node         run on this node: each node enforces the policy for its own Pods, and a tainted
+                 one gets no Pod otherwise
 EOF
   exit 2
 }
@@ -34,7 +37,7 @@ EOF
 fail() { echo "verify.sh: $1" >&2; exit "${2:-2}"; }
 
 read -r -a kubectl <<<"${KUBECTL:-kubectl}"
-namespace='' image='' refused='' reached='' reach_image='' dns=''
+namespace='' image='' refused='' reached='' reach_image='' dns='' node=''
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || usage
   case "$1" in
@@ -44,6 +47,7 @@ while [ $# -gt 0 ]; do
     --reached) reached=$2 ;;
     --reach-image) reach_image=$2 ;;
     --dns) dns=$2 ;;
+    --node) node=$2 ;;
     *) usage ;;
   esac
   shift 2
@@ -53,6 +57,7 @@ done
 ipv4='([0-9]{1,3}\.){3}[0-9]{1,3}'
 image_ref='^[A-Za-z0-9][A-Za-z0-9._:/-]*(@sha256:[0-9a-f]{64})?$'
 [[ $namespace =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || fail "--namespace: $namespace is not a namespace name"
+[[ $node =~ ^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$ ]] || fail "--node: $node is not a node name"
 [[ $image =~ $image_ref && $image == *@sha256:* ]] || fail "--image: name the image by digest (name@sha256:...)"
 [[ $refused =~ ^$ipv4:[0-9]{1,5}(,$ipv4:[0-9]{1,5})*$ ]] || fail "--refused: a comma-separated list of IP:PORT"
 if [ -n "$reached" ]; then
@@ -90,6 +95,7 @@ pod() {
     "labels": { "app.kubernetes.io/name": "orbit-egress-canary" }
   },
   "spec": {
+    ${node:+"\"nodeName\": \"$node\","}
     "restartPolicy": "Never",
     "activeDeadlineSeconds": 120,
     "terminationGracePeriodSeconds": 1,

@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 54 |
 | `user` | 748 |
-| `admin` | 79 |
+| `admin` | 80 |
 | `runner` | 316 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1201** |
+| **Total** | **1202** |
 
 ## Public routes
 
@@ -979,6 +979,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/admin/users/:id/cloud-runner-size` | path `id` | `ManagedRunnerSizeAdminController.clear` |
 | `GET` | `/api/admin/users/:id/cloud-runner-size` | path `id` | `ManagedRunnerSizeAdminController.read` |
 | `PUT` | `/api/admin/users/:id/cloud-runner-size` | body `ManagedRunnerSizeDto`; path `id` | `ManagedRunnerSizeAdminController.set` |
+| `PUT` | `/api/admin/users/:id/cloud-runner-vm-shape` | body `ManagedRunnerVmShapeDto`; path `id` | `ManagedRunnerSizeAdminController.setVmShape` |
 | `DELETE` | `/api/admin/users/:id/dingtalk` | path `id` | `DingTalkAdminController.removeApp` |
 | `PATCH` | `/api/admin/users/:id/disabled` | body `SetDisabledDto`; path `id` | `AdminController.setDisabled` |
 | `PATCH` | `/api/admin/users/:id/drive-quota` | body `SetDriveQuotaDto`; path `id` | `AdminController.setDriveQuota` |

@@ -66,8 +66,10 @@ func newProviderBgFixture(t *testing.T, executable, id string) *providerBgFixtur
 	// two empty ones, which is a legible failure rather than a missing file that
 	// could equally mean the fake never ran. Written aside and renamed into place,
 	// so the test never reads it half written: Windows CI caught it between the lines.
+	// OpenCode's `--version` probe starts the fake too, outside the spawn's environment: with no capture
+	// file named, a write would land as `.tmp` in the package directory.
 	writeFakeBin(t, binDir, executable,
-		`printf '%s\n%s\n' "$ORBIT_BG_SOCKET" "$ORBIT_BG_TOKEN" > "$ORBIT_TEST_CAPTURE_FILE.tmp" && mv -f "$ORBIT_TEST_CAPTURE_FILE.tmp" "$ORBIT_TEST_CAPTURE_FILE"`)
+		`[ -n "$ORBIT_TEST_CAPTURE_FILE" ] || exit 1; printf '%s\n%s\n' "$ORBIT_BG_SOCKET" "$ORBIT_BG_TOKEN" > "$ORBIT_TEST_CAPTURE_FILE.tmp" && mv -f "$ORBIT_TEST_CAPTURE_FILE.tmp" "$ORBIT_TEST_CAPTURE_FILE"`)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	job := &ClaimedSession{

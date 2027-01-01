@@ -392,6 +392,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /admin/users/:id/access-tokens',
       'GET /admin/users/:id/cloud-runner-size',
       'PUT /admin/users/:id/cloud-runner-size',
+      'PUT /admin/users/:id/cloud-runner-vm-shape',
       'DELETE /admin/users/:id/cloud-runner-size',
       'GET /admin/wiki/users/:id/spaces',
       'GET /admin/sandboxes',

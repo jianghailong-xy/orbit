@@ -1,0 +1,3 @@
+module orbit/vm-launcher
+
+go 1.26.0

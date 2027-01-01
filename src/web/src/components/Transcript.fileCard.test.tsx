@@ -100,6 +100,8 @@ describe('a file sent with a message', () => {
   });
 
   it('says it expired on its second line once its bytes have gone', async () => {
+    // The page adds the year to a date outside the current one: read this in the year of the date it sets.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-06T12:00:00.000Z') });
     read.mockRejectedValue(new ExpiredAttachmentError('2026-09-14T12:00:00.000Z'));
     await draw([sent([{ id: 'zip', mime: 'application/zip', name: 'logs-bundle.zip' }])]);
     await act(async () => cards()[0].click());
