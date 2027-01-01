@@ -124,7 +124,7 @@ export function AdminBillingPage() {
                   <td>
                     <div className="admin-billing-account-name">
                       <span>{account.name}</span>
-                      {account.kind === 'TEAM' && <Badge tone="neutral">{t('admin.billingKindTeam')}</Badge>}
+                      {account.kind === 'TEAM' && <Badge tone="default">{t('admin.billingKindTeam')}</Badge>}
                     </div>
                     {account.email && <div className="admin-billing-account-sub">{account.email}</div>}
                   </td>
@@ -209,7 +209,7 @@ function AddBalanceDialog({ account, onClose }: { account: AdminBillingAccountVi
     },
     onError: (error) => {
       inFlightRef.current = false;
-      if (isLostAnswerError(error)) {
+      if (!(error instanceof ApiError) || isLostAnswerError(error)) {
         setServerError(null);
         setUnknownResult(true);
         void qc.invalidateQueries({ queryKey: adminBillingAccountsQuery().queryKey });
@@ -333,7 +333,7 @@ function AddBalanceDialog({ account, onClose }: { account: AdminBillingAccountVi
         </div>
 
         {firstCurrency && (
-          <Alert type="info" description={t('admin.billingCurrencyFirstNotice', { currency })} />
+          <Alert type="info" title={t('admin.billingCurrencyFirstNotice', { currency })} />
         )}
 
         <Field
@@ -366,10 +366,10 @@ function AddBalanceDialog({ account, onClose }: { account: AdminBillingAccountVi
         )}
 
         {firstFreeBalance && (
-          <Alert type="info" description={t('admin.billingFreeFirstWarning')} />
+          <Alert type="info" title={t('admin.billingFreeFirstWarning')} />
         )}
         {teamUnstarted && (
-          <Alert type="warning" description={t('admin.billingTeamUnstartedWarning')} />
+          <Alert type="warning" title={t('admin.billingTeamUnstartedWarning')} />
         )}
 
         <div className="admin-billing-entries">
