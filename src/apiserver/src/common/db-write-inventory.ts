@@ -5862,6 +5862,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'dingtalk/dingtalk-direct.service.ts#planStart', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
   { at: 'dingtalk/dingtalk-group.service.ts#plan', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
   { at: 'dingtalk/dingtalk-group.service.ts#planSwitch', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
+  { at: 'dingtalk/dingtalk-group.service.ts#planPower', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
   { at: 'dingtalk/dingtalk-group.service.ts#openNew', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
   { at: 'dingtalk/dingtalk-group.service.ts#open', under: 'dingtalk/dingtalk-direct.service.ts#decide, and dingtalk/dingtalk-group.service.ts#make' },
   { at: 'dingtalk/dingtalk-group.service.ts#issueTicket', under: 'dingtalk/dingtalk-direct.service.ts#decide' },
