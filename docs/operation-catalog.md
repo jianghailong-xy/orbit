@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.15.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `6bd4a9ec7674081a9b527fb075a99c30aea98c6d89bc2f93cb37a0c9c6910c01`.
+> Content hash: `d36c08107b3f826629130a6ef3fce81889b9491d0651ae9894af3b09efaf694d`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -14,7 +14,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `task-create` | R1.1 | `task_list`? → `task_create` → `task_get`? | Record one piece of work the user wants kept, followed up or done later. |
 | `task-batch` | R1.2 | `task_create_batch`? → `task_create_batch` → `task_list`? | Keep a plan that is already worked out: several tasks with their order and parts, in one call. |
 | `project-create` | R1.3, R1.12 | `project_create` → `task_create_batch`? → `project_update`? → `project_request_start`? | Record a whole body of work with its own goal and acceptance, coordinated from this conversation. |
-| `landing` | — | `project_get` → `project_request_start`? → `landing_policy_propose_change`? → `landing_submit_candidate`? → `project_landing_get`? | Verify and land a project's finished work by its landing policy (Agent-First Landing). |
+| `landing` | — | `project_get` → `project_request_start`? → `landing_policy_propose_change`? → `landing_submit_candidate`? → `landing_hold_request`? → `project_landing_get`? | Verify and land a project's finished work by its landing policy (Agent-First Landing). |
 | `task-start` | R1.4, R1.5 | `task_start` → `task_create`? → `task_await`? | Run work now: recorded work on its assignee, or new work created and started on one card. |
 | `task-schedule` | R1.6 | `task_create` → `task_update`? | Have the server start work once, at a set time. |
 | `delegate` | R1.7 | `session_create` → `session_await`? | Hand work that should run now to another agent as its own conversation. |

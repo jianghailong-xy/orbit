@@ -111,6 +111,7 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
     val accounts = LocalAccounts.current
     // Every list opens on Mine.
     var workScope by rememberSaveable { mutableStateOf(WorkScope.MINE) }
+    OpensShared { workScope = WorkScope.TEAM }
     val query = TaskQuery(filter, search, labels, workScope = workScope)
     data.query = query
     DisposableEffect(data) { data.attached = true; onDispose { data.attached = false } }
