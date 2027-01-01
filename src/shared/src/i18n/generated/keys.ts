@@ -3197,12 +3197,6 @@ export interface MessageParams {
   "settings.teamJoinRefuseExpiredText": undefined;
   "settings.teamJoinRefuseNotFoundTitle": undefined;
   "settings.teamJoinRefuseNotFoundText": undefined;
-  "settings.teamInviteSheetTitle": undefined;
-  "settings.teamInviteSheetBody": undefined;
-  "settings.teamInviteSheetSignedIn": { email: string };
-  "settings.teamInviteSheetJoin": undefined;
-  "settings.teamInviteSheetSignIn": undefined;
-  "settings.teamInviteSheetJoined": { team: string };
   "settings.teamLink": undefined;
   "settings.teamLinkText": undefined;
   "settings.teamLinkFailed": undefined;

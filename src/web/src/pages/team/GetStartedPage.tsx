@@ -17,12 +17,12 @@ export function GetStartedPage() {
   const setup = useTeamSetup();
   const invites = useQuery({ ...teamMembersQuery(), enabled: !!setup }).data?.invites ?? [];
   if (!setup) return <Navigate to="/" replace />;
-  const { team, people, workspace, shared, unfinished } = setup;
+  const { team, people, workspace, shared } = setup;
   const waiting = invites.filter((invite) => Date.parse(invite.expiresAt) > Date.now()).length;
   return (
     <div className="team-page">
       <h1>{t('settings.teamStartTitle', { team: team.name })}</h1>
-      <p className="team-page-lead">{t(workspace ? (unfinished ? 'settings.teamStartLeadReady' : 'settings.teamStartLeadDone') : 'settings.teamStartLead')}</p>
+      <p className="team-page-lead">{t(workspace ? (people && shared ? 'settings.teamStartLeadDone' : 'settings.teamStartLeadReady') : 'settings.teamStartLead')}</p>
       <ol className="team-lines">
         <Line
           done={people}

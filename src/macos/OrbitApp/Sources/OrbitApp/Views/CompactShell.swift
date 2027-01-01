@@ -807,6 +807,7 @@ struct NavigationDrawer: View {
                 // second ForEach under it is the shape the source list's reload aborted on.
                 ForEach(DrawerWorkLogic.rows(
                     AppSection.workSections,
+                    getStarted: model.teamProgress?.unfinished == true,
                     wiki: model.wiki?.shown == true,
                     // Scheduled (board 01 ①): account-wide, here and nowhere in a workspace's list; away while
                     // the server predates scheduled tasks.
@@ -814,6 +815,7 @@ struct NavigationDrawer: View {
                     // Documents under the Wiki, no count (documents board 01-ios ①), only while the server has it on.
                     drive: model.drive?.shown == true)) { row in
                     switch row {
+                    case .getStarted:     getStartedRow
                     case .projects:       projectsRow
                     case .wiki:           wikiRow
                     case .scheduled:      scheduledRow
@@ -938,7 +940,7 @@ struct NavigationDrawer: View {
         HStack(spacing: 10) {
             HStack(spacing: 0) {
                 drawerTitle.fixedSize().padding(.leading, DrawerMetrics.padH)
-                if model.accounts.several { AccountSwitchRow() } else { Spacer() }
+                if model.accounts.several || !model.accounts.myInvites.isEmpty { AccountSwitchRow() } else { Spacer() }
             }
             searchButton {
                 DrawerCircleGlyph(systemName: "magnifyingglass")
@@ -1126,6 +1128,26 @@ struct NavigationDrawer: View {
         }
         .buttonStyle(.plain)
         .drawerRow()
+    }
+
+    /// What the team still needs, until all of it is there. Its page covers the app, so the row is never the selected one.
+    private var getStartedRow: some View {
+        Button {
+            close()
+            model.open(.getStarted)
+        } label: {
+            pill(selected: false) {
+                HStack(spacing: 12) {
+                    Image(systemName: "flag").frame(width: 24)
+                    Text(l10n.t(OrbitL10n.Settings.teamStartNav))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.primary)
+            }
+        }
+        .buttonStyle(.plain)
+        .drawerRow()
+        .accessibilityIdentifier("drawer-get-started")
     }
 
     // MARK: Projects

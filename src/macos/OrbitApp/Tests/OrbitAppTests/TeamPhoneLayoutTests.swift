@@ -63,16 +63,37 @@ final class TeamPhoneLayoutTests: XCTestCase {
 
     func testSomebodyInNoTeamCreatesOneFromSettings() async throws {
         let app = try await app(accounts: [Self.own])
-        try await show(NavigationStack { SettingsHomeView() }, in: app)
+        try await show(NavigationStack { SettingsHomeView() }.teamPages(app), in: app)
         try await pump(1)
         try picture("settings-create-team-row")
         try press("Create a team")
         try await pump(1.5)
         XCTAssertTrue(labels().contains { $0.text == "Create team" }, "\(labels().map(\.text))")
-        try picture("settings-create-team-form")
+        try picture("create-team")
         try press("Cancel")
         try await pump(1.5)
         XCTAssertFalse(labels().contains { $0.text == "Create team" })
+    }
+
+    func testANewTeamIsSetUpAndPeopleAreInvited() async throws {
+        let app = try await app(accounts: [Self.own, Self.acme])
+        app.switchAccount(to: try XCTUnwrap(app.accounts.all.first { $0.name == "Acme" }))
+        try await show(Color.clear.teamPages(app), in: app)
+        app.teamPages = [.getStarted]
+        try await pump(2)
+        XCTAssertTrue(labels().contains { $0.text == "Get Acme started" }, "\(labels().map(\.text))")
+        try picture("get-started")
+        try press("Invite by email")
+        try await pump(1.5)
+        XCTAssertTrue(labels().contains { $0.text == "Invite people to Acme" }, "\(labels().map(\.text))")
+        try picture("invite-people")
+        try press("Back")
+        try await pump(1)
+        XCTAssertEqual(app.teamPages, [.getStarted], "back where it was opened")
+        app.teamPages = [.welcome]
+        try await pump(2)
+        XCTAssertTrue(labels().contains { $0.text == "Welcome to Acme" }, "\(labels().map(\.text))")
+        try picture("welcome")
     }
 
     func testWhyATaskCannotRunIsReadWhole() async throws {
@@ -89,18 +110,19 @@ final class TeamPhoneLayoutTests: XCTestCase {
     func testAnInvitationForAnotherAddressLeadsToTheSignInAndIsKept() async throws {
         let app = try await app(accounts: [Self.own])
         try await show(Gate(), in: app)
-        app.teamInvite = TeamInviteLink(token: "abc-1")
+        app.open(.invitation(token: "abc-1"))
         try await pump(1.5)
-        try press("Join the team")
+        try picture("invitation")
+        try press("Join Acme")
         try await pump(1.5)
         XCTAssertTrue(labels().contains { $0.text == "This invitation is for another address" }, "\(labels().map(\.text))")
-        try picture("invite-other-address")
+        try picture("invitation-other-address")
         try press("Use another account")
         try await pump(2.5)
         XCTAssertFalse(app.signedIn)
-        XCTAssertEqual(app.teamInvite?.token, "abc-1", "kept for whoever signs in next")
-        XCTAssertTrue(labels().contains { $0.text == "Sign in to join the team" }, "\(labels().map(\.text))")
-        try picture("invite-sign-in")
+        XCTAssertEqual(app.teamLink, .invitation(token: "abc-1"), "kept for whoever signs in next")
+        XCTAssertFalse(app.showsTeamPages, "the sign-in is on screen")
+        try picture("invitation-sign-in")
     }
 
     /// The sheet over Settings, through what the page under it reads: the team when it opens, and the machine every 15s.
@@ -159,17 +181,44 @@ final class TeamPhoneLayoutTests: XCTestCase {
     private static let cloudMachine = #"[{"id":"r1","name":"cloud-1","displayName":"Cloud Machine 1","online":true,"managed":true,"status":"ONLINE","maxConcurrent":4,"activeSessions":0,"assignedTo":{"id":"0190a000-0000-7000-8000-000000000002","name":"Mei"},"memberLogins":[],"engines":[{"engine":"claude","installed":true,"auth":"no"}]}]"#
     private static let members = #"{"members":[{"userId":"0190a000-0000-7000-8000-000000000001","name":"Hailong","role":"ADMIN"},{"userId":"0190a000-0000-7000-8000-000000000002","name":"Mei","role":"MEMBER"},{"userId":"0190a000-0000-7000-8000-000000000003","name":"Jun","role":"MEMBER"}],"invites":[]}"#
 
-    /// The app's own gate (`OrbitiOSApp.RootView`), with nothing behind the sheet.
+    func testAnInvitationIsReadBeforeAnySignIn() async throws {
+        let app = try await app(accounts: [Self.own])
+        app.signedIn = false
+        try await show(Gate(), in: app)
+        app.open(.invitation(token: "abc-1"))
+        try await pump(1.5)
+        XCTAssertTrue(labels().contains { $0.text == "Join Acme on Orbit" }, "\(labels().map(\.text))")
+        try picture("invitation-signed-out")
+        try press("Sign in to join")
+        try await pump(1.5)
+        XCTAssertFalse(app.showsTeamPages)
+        XCTAssertEqual(app.teamLink, .invitation(token: "abc-1"))
+    }
+
+    func testSomebodyAsksToJoinByTheTeamsLink() async throws {
+        for (name, standing, says) in [("ask", #"{"account":null,"request":null}"#, "Ask to join Acme"),
+                                       ("asked", #"{"account":null,"request":{"id":"q1","state":"PENDING","teamName":"Acme"}}"#, "You asked to join Acme"),
+                                       ("declined", #"{"account":null,"request":{"id":"q1","state":"DECLINED","teamName":"Acme"}}"#, "Acme declined your request")] {
+            let app = try await app(accounts: [Self.own], standing: standing)
+            try await show(Gate(), in: app)
+            app.open(.join(token: "link-1"))
+            try await pump(1.5)
+            XCTAssertTrue(labels().contains { $0.text == says }, "\(name): \(labels().map(\.text))")
+            try picture("team-link-\(name)")
+        }
+    }
+
+    /// The app's own gate (`OrbitiOSApp.RootView`), with nothing behind the pages.
     private struct Gate: View {
         @Environment(AppModel.self) private var model
         var body: some View {
-            if model.signedIn { Color.clear.accountSheets(model) } else { LoginView() }
+            Group { if model.signedIn { Color.clear } else { LoginView() } }.teamPages(model)
         }
     }
 
     // MARK: the app
 
-    private func app(accounts: [String], more: [String: Data] = [:]) async throws -> AppModel {
+    private func app(accounts: [String], standing: String = "{}", more: [String: Data] = [:]) async throws -> AppModel {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "The phone's pages.")
         stub?.stop()
         let now = ISO8601DateFormatter().string(from: Date())
@@ -178,12 +227,19 @@ final class TeamPhoneLayoutTests: XCTestCase {
             "/api/sessions": Data("[]".utf8),
             "/api/accounts": Data("[\(accounts.joined(separator: ","))]".utf8),
             "/api/tasks/t1": Data(#"{"id":"t1","title":"Rename the export button","status":"OPEN","description":"Call it Download.","createdAt":"\#(now)","updatedAt":"\#(now)"}"#.utf8),
+            "/api/auth/methods": Data(#"{"password":true,"google":true,"googleSignup":true,"apple":true,"appleSignup":true}"#.utf8),
+            "/api/account/join-link": Data(#"{"link":"https://orbit.acme.test/join#link-1"}"#.utf8),
+            "POST /api/accounts/invites/view": Data(#"{"teamName":"Acme","invitedBy":"Mei","role":"MEMBER","email":"hai@acme.test"}"#.utf8),
+            "POST /api/accounts/join/view": Data(#"{"teamName":"Acme","invitedBy":"Mei"}"#.utf8),
+            "POST /api/accounts/join/mine": Data(standing.utf8),
         ].merging(more) { $1 }, refused: [
             "POST /api/accounts/invites/accept": Data(#"{"code":"TEAM_INVITE_OTHER_EMAIL","message":"It was sent to a different email."}"#.utf8),
         ])
         self.stub = stub
         let app = AppModel()
-        app.configureForShots(try await stub.start())
+        let url = try await stub.start()
+        app.configureForShots(url)
+        app.instanceField = url.absoluteString   // signed out, a link is read from the server the sign-in would go to
         app.user = try JSONDecoder().decode(User.self, from: Data(#"{"id":"0190a000-0000-7000-8000-000000000001","email":"hailong@acme.test","name":"Hailong"}"#.utf8))
         app.signedIn = true
         await app.accounts.load()

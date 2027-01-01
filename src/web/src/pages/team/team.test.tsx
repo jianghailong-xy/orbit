@@ -106,6 +106,14 @@ describe('Get started', () => {
     expect(address()).toMatch(/^\/workspaces\/\w+\/new\?visibility=team$/);
   });
 
+  it('is not done while the shared work is still being read', async () => {
+    reads['/workspaces'] = [{ id: W1, name: 'web', runnerId: 'r1', createdAt: '2026-12-01' }];
+    reads['/sessions?view=all&limit=1&scope=team'] = new Promise(() => {});
+    await draw(<GetStartedPage />, team('ADMIN', 2));
+    expect(lines().map(([, state]) => state)).toEqual(['Done', 'Done', 'To do']);
+    expect(text()).not.toContain('All done.');
+  });
+
   it('counts a shared task, and says the invitations that wait', async () => {
     reads['/tasks/page?limit=1&scope=team'] = { items: [{ id: 't1' }] };
     const invite = (id: string, days: number) => ({ id, email: `${id}@acme.test`, role: 'MEMBER', createdAt: '', expiresAt: new Date(Date.now() + days * 86_400_000).toISOString() });

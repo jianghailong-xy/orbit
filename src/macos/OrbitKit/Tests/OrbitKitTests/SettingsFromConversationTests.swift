@@ -301,7 +301,7 @@ final class SettingsFromConversationTests: XCTestCase {
     /// The text view answers its own taps, so a team's invitation or page it did not know went to Safari.
     func testTeamLinksInTextOpenThroughTheAppsDoor() throws {
         let known = try slice(try appSource("OrbitLinkCards.swift"), from: "func isTeamLink(_ url: URL)", to: "\n    }\n")
-        XCTAssertTrue(known.contains("TeamAccounts.inviteToken(url) != nil"))
+        XCTAssertTrue(known.contains("TeamAccounts.link(url) != nil"))
         XCTAssertTrue(known.contains("TeamAccounts.page(of: url) != nil && url.host == baseURL?.host"))
 
         let selectable = try appSource("Views/Console/SelectableText.swift")

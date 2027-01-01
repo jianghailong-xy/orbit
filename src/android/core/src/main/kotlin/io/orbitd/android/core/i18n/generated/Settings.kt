@@ -2717,12 +2717,6 @@ object Settings {
     const val teamJoinRefuseExpiredText = "settings.teamJoinRefuseExpiredText"
     const val teamJoinRefuseNotFoundTitle = "settings.teamJoinRefuseNotFoundTitle"
     const val teamJoinRefuseNotFoundText = "settings.teamJoinRefuseNotFoundText"
-    const val teamInviteSheetTitle = "settings.teamInviteSheetTitle"
-    const val teamInviteSheetBody = "settings.teamInviteSheetBody"
-    const val teamInviteSheetSignedIn = "settings.teamInviteSheetSignedIn"
-    const val teamInviteSheetJoin = "settings.teamInviteSheetJoin"
-    const val teamInviteSheetSignIn = "settings.teamInviteSheetSignIn"
-    const val teamInviteSheetJoined = "settings.teamInviteSheetJoined"
     const val teamLink = "settings.teamLink"
     const val teamLinkText = "settings.teamLinkText"
     const val teamLinkFailed = "settings.teamLinkFailed"
@@ -5561,12 +5555,6 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinRefuseExpiredText"] = listOf(Node.Text("Invitations last 7 days. Ask an owner or admin of the team for a new one."))
     m["settings.teamJoinRefuseNotFoundTitle"] = listOf(Node.Text("This invitation is no longer valid"))
     m["settings.teamJoinRefuseNotFoundText"] = listOf(Node.Text("It was used or withdrawn. Ask an owner or admin of the team for a new one."))
-    m["settings.teamInviteSheetTitle"] = listOf(Node.Text("Join a team on Orbit"))
-    m["settings.teamInviteSheetBody"] = listOf(Node.Text("Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it."))
-    m["settings.teamInviteSheetSignedIn"] = listOf(Node.Text("You are signed in as "), Node.Arg("email"), Node.Text("."))
-    m["settings.teamInviteSheetJoin"] = listOf(Node.Text("Join the team"))
-    m["settings.teamInviteSheetSignIn"] = listOf(Node.Text("Sign in to join the team"))
-    m["settings.teamInviteSheetJoined"] = listOf(Node.Text("Joined "), Node.Arg("team"))
     m["settings.teamLink"] = listOf(Node.Text("The team's link"))
     m["settings.teamLinkText"] = listOf(Node.Text("Send this link to your group. Whoever opens it can ask to join, and you let each person in."))
     m["settings.teamLinkFailed"] = listOf(Node.Text("Couldn't change the link"))
@@ -5610,7 +5598,7 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("Couldn't open the link"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2760) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2754) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -8436,12 +8424,6 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinRefuseExpiredText"] = listOf(Node.Text("邀请 7 天内有效。请向团队的所有者或管理员索取新的邀请。"))
     m["settings.teamJoinRefuseNotFoundTitle"] = listOf(Node.Text("这个邀请已失效"))
     m["settings.teamJoinRefuseNotFoundText"] = listOf(Node.Text("它已被使用或撤回。请向团队的所有者或管理员索取新的邀请。"))
-    m["settings.teamInviteSheetTitle"] = listOf(Node.Text("在 Orbit 上加入团队"))
-    m["settings.teamInviteSheetBody"] = listOf(Node.Text("加入后，团队会出现在你的账号旁边。你自己的工作仍归你所有，团队里的人都看不到。"))
-    m["settings.teamInviteSheetSignedIn"] = listOf(Node.Text("你当前登录的账号是 "), Node.Arg("email"), Node.Text("。"))
-    m["settings.teamInviteSheetJoin"] = listOf(Node.Text("加入团队"))
-    m["settings.teamInviteSheetSignIn"] = listOf(Node.Text("登录后加入团队"))
-    m["settings.teamInviteSheetJoined"] = listOf(Node.Text("已加入 "), Node.Arg("team"))
     m["settings.teamLink"] = listOf(Node.Text("团队链接"))
     m["settings.teamLinkText"] = listOf(Node.Text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。"))
     m["settings.teamLinkFailed"] = listOf(Node.Text("无法更改链接"))
@@ -8485,7 +8467,7 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("无法打开链接"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2760) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2754) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
