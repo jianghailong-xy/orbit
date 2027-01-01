@@ -1195,6 +1195,25 @@ function useRevealAnchor(hash: string, key: string): void {
   }, [hash, key]);
 }
 
+/** Whether the page's large title has scrolled wholly behind the pinned bar, which then shows it small. */
+function useTitleBehindBar(title: HTMLElement | null): boolean {
+  const [behind, setBehind] = useState(false);
+  useEffect(() => {
+    if (!title || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => setBehind(!entries[entries.length - 1]!.isIntersecting),
+      // The bar's height (`.project-detail-topbar`), off the top of the page's own scroller.
+      { root: title.closest('.app-view--doc'), rootMargin: '-46px 0px 0px 0px' },
+    );
+    observer.observe(title);
+    return () => {
+      observer.disconnect();
+      setBehind(false);
+    };
+  }, [title]);
+  return behind;
+}
+
 /** Detail for one project: what it's for, how anyone would know it got there, and where its tasks
  *  stand — down to a row per top-level task, and from there down to whichever levels the reader
  *  opens. Every row stays read-only; the writes on the page are the project's own — its status,
@@ -1218,6 +1237,8 @@ export function ProjectDetailPage() {
     enabled: Boolean(id),
   });
   const p = project.data;
+  const [titleEl, setTitleEl] = useState<HTMLHeadingElement | null>(null);
+  const titleBehindBar = useTitleBehindBar(titleEl);
   // The header's Ready to close is the coordinator's live DONE_REQUEST, read off the open-items
   // entry the Open items card polls — not the unified done read every OPEN project carries.
   const doneRequest = useOpenDoneRequest(id);
@@ -1274,7 +1295,15 @@ export function ProjectDetailPage() {
     {/* 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
         and the ranking bars in the left one stop being readable at half of 900. */}
     <div style={{ maxWidth: 1040, margin: '0 auto' }}>
-      <Link to={projectDetailBackPath(location.state)}>{t('projects.projectBack')}</Link>
+      <div className="project-detail-topbar">
+        <Link to={projectDetailBackPath(location.state)}>{t('projects.projectBack')}</Link>
+        {/* The heading below is the one a screen reader reads; this repeats it for the eye only. */}
+        {p ? (
+          <span className={`project-detail-topbar-title${titleBehindBar ? ' is-shown' : ''}`} aria-hidden="true">
+            {p.title}
+          </span>
+        ) : null}
+      </div>
 
       {!id ? (
         // Nothing was asked for, so there is nothing to retry — only a way back. A malformed but
@@ -1309,7 +1338,7 @@ export function ProjectDetailPage() {
               act on it, followed by the stable goal they are working toward. */}
           {p.status === 'DONE' || p.status === 'CANCELLED' ? <ProjectReopenRow projectId={id!} /> : null}
           <header className="project-detail-identity" data-project-block="header">
-            <h2 className="page-title orbit-typography">
+            <h2 ref={setTitleEl} className="page-title orbit-typography">
               {p.title}
             </h2>
             <PageAccountChip />

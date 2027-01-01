@@ -25720,6 +25720,61 @@ a.evidence-decision-receipt-title:hover {
   white-space: nowrap;
 }
 
+/* The project page's way back, pinned while the page scrolls; the project's name joins it once the large title is
+   behind it. A sticky offset counts from inside the scroller's padding, so reaching the scroller's edge takes
+   minus that padding. The margins give back the bar's own padding: at the top nothing sits lower than without it. */
+.project-detail-topbar {
+  position: sticky;
+  top: -24px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 46px;
+  margin: -12px 0;
+  background: var(--bg-base);
+}
+.project-detail-topbar::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 10px;
+  background: linear-gradient(var(--bg-base), transparent);
+  pointer-events: none;
+}
+.project-detail-topbar > a {
+  flex: none;
+}
+.project-detail-topbar-title {
+  min-width: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border);
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s, visibility 0.15s;
+}
+.project-detail-topbar-title.is-shown {
+  opacity: 1;
+  visibility: visible;
+}
+/* Every jump on the page (its details links, a linked row, Tab) stops clear of the bar. */
+.app-view--doc:has(.project-detail-topbar) {
+  scroll-padding-top: 46px;
+}
+@media (max-width: 960px) {
+  .project-detail-topbar {
+    top: -16px;
+  }
+}
+
 /* Project identity stays visually quiet; the command centre and then the goal beneath it own the
    live numbers, actions and purpose. This avoids both the old repeated status tags and the large
    blank rectangle created when a 90px title block shared a row with a 250px coordinator card. */
