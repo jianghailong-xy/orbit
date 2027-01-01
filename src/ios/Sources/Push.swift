@@ -98,8 +98,9 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
             completionHandler(.noData)
             return
         }
-        let sessions = Set(ids)
-        NotificationManager.removeDeliveredApprovals { session, _ in sessions.contains(session) }
+        NotificationManager.removeDeliveredApprovals { notes in
+            Notifications.approvalIdentifiersToClear(delivered: notes, clearIDs: ids)
+        }
         completionHandler(.newData)
     }
 }

@@ -30,11 +30,25 @@ final class AccountsModel {
     private(set) var myInvites: [TeamInvitation] = []
     /// The switch sheet (a phone and an iPad); the Mac's is in the menu at the sidebar's foot.
     var switching = false
+    /// Waiting on you presented directly (e.g. tapping an approval alert for a hidden team session).
+    var showingWaiting = false
     /// Whose sessions the workspaces' lists show, in a team. Every list opens on Mine.
     var sessionScope = WorkScope.mine
 
     @ObservationIgnored private var api: APIClient?
     @ObservationIgnored private var readNotBefore = Date.distantPast
+    /// Fired when a fresh `GET /account/approvals` read returns in a team, so iOS can reconcile
+    /// delivered approval alerts (including hidden-session ones) without waiting for another snapshot.
+    @ObservationIgnored var onWaitingApprovalsUpdated: (([WaitingApproval]) -> Void)?
+
+    func openWaiting() {
+        switching = false
+        showingWaiting = true
+    }
+
+    func adoptWaitingApprovals(_ cards: [WaitingApproval]) {
+        if cards != waiting { waiting = cards }
+    }
 
     var current: AccountSummary? { TeamAccounts.current(all, acting: actingID) }
     /// The team the app is in, or nil in the person's own account.
@@ -71,6 +85,7 @@ final class AccountsModel {
     func enter(_ api: APIClient) {
         self.api = api
         actingID = api.account
+        showingWaiting = false
         forgetTeam()
         readNotBefore = .distantPast
     }
@@ -81,6 +96,7 @@ final class AccountsModel {
         myInvites = []
         actingID = nil
         switching = false
+        showingWaiting = false
         forgetTeam()
         api = nil
     }
@@ -143,7 +159,10 @@ final class AccountsModel {
         if let asking, asking != joinRequests { joinRequests = asking }
         if let moves, moves != moveRequests { moveRequests = moves }
         if let push, push != pushAsMe { pushAsMe = push }
-        if let cards, cards != waiting { waiting = cards }
+        if let cards {
+            if cards != waiting { waiting = cards }
+            onWaitingApprovalsUpdated?(cards)
+        }
     }
 
     func loadJoinLink() async {

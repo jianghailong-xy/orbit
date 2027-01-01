@@ -125,21 +125,30 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     }
     #endif
 
-    /// Remove delivered *approval* banners whose session (thread id) matches `predicate`, so an
-    /// approval handled on another device also leaves Notification Center. The silent badge-sync
-    /// push passes the resolved sessions; the foreground reconcile passes "no longer needs you".
-    /// The second value is the account the banner is of, where it names one.
+    /// Remove delivered *approval* banners chosen by `selecting`, so an approval handled on another
+    /// device — including one in a hidden team session identified by `approvalID` — leaves Notification
+    /// Center. The silent badge-sync push passes `Notifications.approvalIdentifiersToClear`; the
+    /// foreground reconcile passes `Notifications.staleApprovalIdentifiers`.
     /// `nonisolated` so the background push delegate can call it directly. See
     /// docs/cross-platform-badge-sync.md.
-    nonisolated static func removeDeliveredApprovals(where predicate: @escaping @Sendable (String, String?) -> Bool) {
+    nonisolated static func removeDeliveredApprovals(
+        selecting: @escaping @Sendable ([Notifications.DeliveredNotification]) -> [String]
+    ) {
         guard Bundle.main.bundleIdentifier != nil else { return }
         UNUserNotificationCenter.current().getDeliveredNotifications { notes in
-            let ids = notes
-                .filter { $0.request.content.categoryIdentifier == Notifications.approvalCategory
-                          && predicate($0.request.content.threadIdentifier,
-                                       ($0.request.content.userInfo[Notifications.keyAccount] as? String)
-                                           .map(PublicID.storageKey)) }
-                .map(\.request.identifier)
+            let delivered = notes.map { note in
+                let content = note.request.content
+                let strings = Dictionary(uniqueKeysWithValues: content.userInfo.compactMap { key, value -> (String, String)? in
+                    guard let k = key as? String, let v = value as? String else { return nil }
+                    return (k, v)
+                })
+                return Notifications.DeliveredNotification(
+                    identifier: note.request.identifier,
+                    categoryIdentifier: content.categoryIdentifier,
+                    threadIdentifier: content.threadIdentifier,
+                    userInfo: strings)
+            }
+            let ids = selecting(delivered)
             if !ids.isEmpty {
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
             }
@@ -221,14 +230,21 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     ) {
         let content = notification.request.content
         let session = content.userInfo[Notifications.keySession] as? String
-        let categoryIdentifier = content.categoryIdentifier
+        let strings = Dictionary(uniqueKeysWithValues: content.userInfo.compactMap { key, value -> (String, String)? in
+            guard let k = key as? String, let v = value as? String else { return nil }
+            return (k, v)
+        })
+        let delivered = Notifications.DeliveredNotification(
+            identifier: notification.request.identifier,
+            categoryIdentifier: content.categoryIdentifier,
+            threadIdentifier: content.threadIdentifier,
+            userInfo: strings)
         Self.runOnMain {
             let focused = self.focusedSessionID
             // The push spells its session as the stored UUID, the console on screen as the lists' public
             // id (`AppModel.route(to:)`), so the two are compared as ids rather than as strings.
             #if os(iOS)
-            if let session, PublicID.storageKey(session) != focused.map(PublicID.storageKey),
-               categoryIdentifier == Notifications.approvalCategory {
+            if Notifications.shouldSoundInForeground(delivered, focusedSessionID: focused) {
                 // The sound stays, alone of the banner's parts: it's the one that still reaches you
                 // with the app open on a desk you aren't looking at, and being audio it can't collide
                 // with anything on screen. Nothing else is loud enough to warrant it — a settled run
