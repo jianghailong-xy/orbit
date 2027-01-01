@@ -5140,6 +5140,10 @@ export interface TurnCompleteRequest {
   /** On a FAILED turn: true when it ended before the engine produced any reply, tool call or billed token (§5.2).
    *  Absent on other turns and from older runners. */
   admission?: boolean;
+  /** On a FAILED turn: whether the engine cannot have acted on the message, where that is not what `admission`
+   *  measured (an engine that went away under a message it had taken: false). Read only by the one re-send of a
+   *  HARNESS failure (apiserver sessions/harness-retry.ts), which reads `admission` when this is absent. */
+  nothingRan?: boolean;
   /** On a FAILED turn: the code the runner decided the failure with (RUNNER_FAILURE_CODES, e.g. ENGINE_EXITED), when
    *  it decided one. A code this server does not know, or one only the server decides, is ignored: the failure is then
    *  recorded as the server decides it, else UNCLASSIFIED. Absent from older runners. */
@@ -5356,6 +5360,9 @@ export interface RunFinalizeRequest extends SessionMoveReport {
   failure?: RunFailure;
   /** On a FAILED run: its last failed turn's admission flag (§5.2). Absent on other ends and from older runners. */
   admission?: boolean;
+  /** On a FAILED run that ended on an engine that did not start: whether no message had been handed to one since the
+   *  last turn ended, as TurnCompleteRequest.nothingRan. */
+  nothingRan?: boolean;
   /** On a FAILED run: the code the runner decided its end with (RUNNER_FAILURE_CODES, e.g. ENGINE_START_TIMEOUT,
    *  ENGINE_NOT_INSTALLED), as TurnCompleteRequest.failureCode. Absent from older runners. */
   failureCode?: string;

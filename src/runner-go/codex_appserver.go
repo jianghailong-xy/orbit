@@ -296,7 +296,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	meta := readSessionMeta(filepath.Join(scratchDir, "meta.json"))
 	state, err := codexStateFor(scratchDir, job, meta, processEnv, execDir)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to prepare codex state: " + err.Error()})
+		emit(evError, errorEvent("failed to prepare codex state: "+err.Error(), failureCodeEngineStateUnusable))
 		return stFailed, true, false
 	}
 	if state.CodexHome != "" {
@@ -308,7 +308,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	}
 	if job.Agent.ConditionRun {
 		if refusal := codexConditionRunRulesRefusalFor(processEnv, execDir); refusal != "" {
-			emit(evError, map[string]interface{}{"message": refusal})
+			emit(evError, errorEvent(refusal, failureCodeSettingsNotEnforceable))
 			return stFailed, true, false
 		}
 	}
@@ -327,7 +327,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			if ctx.Err() != nil || shutdownCtx.Err() != nil {
 				return stCancelled, true, false
 			}
-			emit(evError, map[string]interface{}{"message": "failed to initialize shared codex state: " + err.Error()})
+			emit(evError, errorEvent("failed to initialize shared codex state: "+err.Error(), failureCodeEngineStateUnusable))
 			return stFailed, true, false
 		}
 	}
@@ -356,6 +356,8 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 		// The handshake ran out of time (codexConnectionInitTimeout, retried once): the engine did not come up.
 		if errors.Is(err, context.DeadlineExceeded) {
 			failure[failureCodeKey] = failureCodeEngineStartTimeout
+		} else if code := errorCode(err); code != "" {
+			failure[failureCodeKey] = code
 		}
 		emit(evError, failure)
 		return stFailed, true, false
@@ -398,7 +400,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	requestedThread := job.RuntimeSessionID
 	threadID, replaced, err := app.startOrResumeThread(ctx, job, execDir, upDir)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to start codex thread: " + err.Error()})
+		emit(evError, errorEvent("failed to start codex thread: "+err.Error(), errorCode(err)))
 		return stFailed, true, false
 	}
 	if replaced {
@@ -559,7 +561,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 			BranchMerged:   branchMergedInto(job.WT),
 			WorktreeBranch: currentBranch(job.WT),
-		}.withFailure(codexTurnFailureOf(result), codexTurnAdmission(result, snapshot)), workerCtx); err != nil {
+		}.withFailure(codexTurnFailureOf(result), codexTurnAdmission(result, snapshot)).withFailureCode(result.orbitCode).promptTaken(), workerCtx); err != nil {
 			logln("turn-complete failed for", job.SessionID+":", err)
 		}
 		finishCodexAppTurnFinalize(&activeMu, &active, a)
@@ -776,12 +778,13 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 				finalizeActive(codexTurnResult{Status: stInterrupted, Subtype: "interrupted"})
 				return
 			}
-			emit(evError, map[string]interface{}{"message": "failed to start codex turn: " + err.Error()})
+			emit(evError, errorEvent("failed to start codex turn: "+err.Error(), errorCode(err)))
 			finalizeActive(codexTurnResult{
-				Status:  stFailed,
-				Subtype: "turn_start_failed",
-				Error:   err.Error(),
-				Result:  err.Error(),
+				Status:    stFailed,
+				Subtype:   "turn_start_failed",
+				Error:     err.Error(),
+				Result:    err.Error(),
+				orbitCode: errorCode(err),
 			})
 			return
 		}
@@ -1407,7 +1410,7 @@ func startReadyCodexAppServer(ctx context.Context, sessionID string, state codex
 		}
 		unlock()
 		if spawnErr != nil {
-			return nil, timing, fmt.Errorf("failed to spawn codex app-server: %w", spawnErr)
+			return nil, timing, withErrorCode(failureCodeEngineStartFailed, fmt.Errorf("failed to spawn codex app-server: %w", spawnErr))
 		}
 		if err == nil {
 			return app, timing, nil
@@ -2032,7 +2035,7 @@ func (a *codexAppServer) closedError() error {
 	if err != nil {
 		return fmt.Errorf("codex app-server stdout: %w", err)
 	}
-	return fmt.Errorf("codex app-server closed")
+	return withErrorCode(failureCodeEngineExited, fmt.Errorf("codex app-server closed"))
 }
 
 func (a *codexAppServer) recordStdoutError(err error) {

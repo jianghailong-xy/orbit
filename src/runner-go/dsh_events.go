@@ -285,6 +285,7 @@ func (m *dshEventMapper) settle(turnID string, result map[string]interface{}, er
 	stop := firstString(result, "stopReason")
 	if err != nil {
 		request.Status, request.Subtype, request.Error = stFailed, "error", dshTurnError(err)
+		request.FailureCode = errorCode(err)
 	} else {
 		switch stop {
 		case "end_turn":
@@ -294,8 +295,10 @@ func (m *dshEventMapper) settle(turnID string, result map[string]interface{}, er
 			request.Status, request.Subtype, request.Error = stFailed, "max_tokens", "dsh prompt reached the output token limit"
 		case "refusal":
 			request.Status, request.Subtype, request.Error = stFailed, "refusal", "dsh prompt refused"
+			request.Failure = &RunFailure{Kind: failureRequestRefused, Scope: failureScopeRequest}
 		default:
 			request.Status, request.Subtype, request.Error = stFailed, "error", fmt.Sprintf("dsh prompt returned unsupported stopReason %q", stop)
+			request.FailureCode = stopReasonCode(stop)
 		}
 	}
 	for _, id := range a.toolOrder {
@@ -304,6 +307,7 @@ func (m *dshEventMapper) settle(turnID string, result map[string]interface{}, er
 		}
 		if request.Status == stSucceeded {
 			request.Status, request.Subtype, request.Error = stFailed, "error", "dsh prompt ended with unfinished tool calls"
+			request.FailureCode = failureCodeEngineProtocol
 		}
 		m.emit(turnID, evToolResult, map[string]interface{}{
 			"toolUseId": id, "toolCallId": id, "status": "failed", "isError": true,
@@ -312,7 +316,7 @@ func (m *dshEventMapper) settle(turnID string, result map[string]interface{}, er
 	}
 	m.compaction.clearIfActive()
 	if request.Error != "" {
-		m.emit(turnID, evError, map[string]interface{}{"message": request.Error})
+		m.emit(turnID, evError, errorEvent(request.Error, request.FailureCode))
 	}
 	end := m.context(map[string]interface{}{"subtype": request.Subtype, "numTurns": 1})
 	if stop != "" {
@@ -328,5 +332,5 @@ func (m *dshEventMapper) settle(turnID string, result map[string]interface{}, er
 	m.active = nil
 	m.activeTurn.Store("")
 	m.settled[turnID] = true
-	return request, true
+	return request.promptTaken(), true
 }

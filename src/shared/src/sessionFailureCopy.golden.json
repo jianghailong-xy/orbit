@@ -124,12 +124,16 @@
       "code": "ENGINE_START_TIMEOUT"
     },
     {
+      "error": "failed to initialize codex app-server: codex app-server closed",
+      "code": "ENGINE_EXITED"
+    },
+    {
       "error": "failed to initialize codex app-server: {reason}",
       "code": null
     },
     {
       "error": "failed to spawn codex app-server: {reason}",
-      "code": null
+      "code": "ENGINE_START_FAILED"
     }
   ],
   "cards": [

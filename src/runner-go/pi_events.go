@@ -293,6 +293,7 @@ func (m *piEventMapper) settle(turnID string, stopped bool, err error) (TurnComp
 	case err != nil:
 		failure := piTurnFailureOf(err)
 		req.Status, req.Subtype, req.Error, req.Failure = stFailed, "error", failure.Text, failure.wire()
+		req.FailureCode = errorCode(err)
 	case turn.stop == "error":
 		req.Status, req.Subtype, req.Error = stFailed, "error", firstNonEmpty(turn.errorText, "Pi's model call failed")
 	case turn.stop == "length":
@@ -307,7 +308,7 @@ func (m *piEventMapper) settle(turnID string, stopped bool, err error) (TurnComp
 	}
 	if req.Status == stFailed {
 		req.Admission = turnAdmission(turn.produced, &usage, turn.cost)
-		m.emit(turnID, evError, map[string]interface{}{"message": req.Error})
+		m.emit(turnID, evError, errorEvent(req.Error, req.FailureCode))
 	}
 	end := map[string]interface{}{"subtype": req.Subtype, "numTurns": 1, "costUsd": turn.cost, "contextTokens": m.contextTokens}
 	if m.contextWindow > 0 {
@@ -320,7 +321,7 @@ func (m *piEventMapper) settle(turnID string, stopped bool, err error) (TurnComp
 		end["reasoningTokens"] = turn.reasoning
 	}
 	m.emit(turnID, evTurnEnd, end)
-	return req, true
+	return req.promptTaken(), true
 }
 
 // piTurnError is a prompt that PI refused or that never reached it.

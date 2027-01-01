@@ -483,6 +483,9 @@ func TestCursorACPSettlement(t *testing.T) {
 			!strings.Contains(turn[0].Error, "not sent again") {
 			t.Fatalf("completions = %+v, want the turn failed once on the exit", run.completions)
 		}
+		if got := turn[0]; got.FailureCode != "ENGINE_EXITED" || got.NothingRan == nil || *got.NothingRan {
+			t.Errorf("completion = %+v, want ENGINE_EXITED and not that nothing ran", got)
+		}
 		if run.status != stFailed || !run.ended || run.reload {
 			t.Fatalf("run = (%s, ended=%v, reload=%v)", run.status, run.ended, run.reload)
 		}

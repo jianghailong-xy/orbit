@@ -305,7 +305,7 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
   const managed = useManagedRunner(listed && !first);
   const cloud = managed.managed;
   const team = useTeam();
-  const guideLanding = guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
+  const guideLanding = !team && guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
     && workspaces.isSuccess && workspaces.data.length === 0 && !location.state?.skipSetup;
   if (first) return <Navigate to={`/workspaces/${encodeId(first.id)}`} replace />;
   if (!listed || !managed.settled) {
@@ -537,7 +537,7 @@ export function App() {
             {/* A team's beginnings (docs/team-onboarding-design.md): making one, what it still needs, inviting, and a
                 new member's first page. */}
             <Route path="teams/new" element={<DocView><CreateTeamPage /></DocView>} />
-            <Route path="get-started" element={<DocView><GetStartedPage /></DocView>} />
+            <Route path="get-started" element={<BareView><GetStartedPage /></BareView>} />
             <Route path="invite" element={<DocView><InvitePage /></DocView>} />
             <Route path="welcome" element={<DocView><WelcomePage /></DocView>} />
             {/* One element for both, so the list is one instance across them (TaskRoute). */}

@@ -2314,6 +2314,29 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     });
   });
 
+  describe.each([['MEMBER', ['Pause']], ['VIEWER', []]] as const)('a running project, to a %s of the team', (role, pause) => {
+    const open = async () => {
+      setAccounts([OWN, acme(role)]);
+      enterAccount(acme(role));
+      projects = [project({ startedAt: '2026-10-01T00:00:00Z' } as never)];
+      await mount();
+    };
+
+    it(`offers ${pause[0] ?? 'no Pause'} in the row’s swipe`, async () => {
+      mobile = true;
+      await open();
+      expect([...projectRow().querySelectorAll('.session-swipe-actions.leading button')].map((b) => b.getAttribute('aria-label')))
+        .toEqual([...pause, 'Pin']);
+    });
+
+    it(`offers ${pause[0] ?? 'no Pause'} in the row’s menu`, async () => {
+      await open();
+      await hoverProjectMenu();
+      await until(() => expect(menuItems().map((item) => item.textContent?.trim()))
+        .toEqual(['Open Session', 'Sessions', 'Open Project', ...pause, 'Pin', 'Move…']));
+    });
+  });
+
   it('gives a plain session row keyboard focus, Enter and a right-click menu, as a project row has', async () => {
     await mount(undefined, `/sessions/${TASK.id}`);
     for (const entry of [memberRow(LOOSE.title)!, projectRow()]) {

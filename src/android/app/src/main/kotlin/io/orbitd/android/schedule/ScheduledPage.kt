@@ -314,7 +314,8 @@ private fun ColumnScope.ScheduleRowMenu(s: ScheduleView, lastSession: String?, m
     val resumes = s.state == "PAUSED" || s.state == "HELD"
     // A held schedule's Run now is refused until it is resumed (SCHEDULE_HELD).
     if (s.state != "HELD") MenuItem(SC.Actions.runNow, R.drawable.ic_bolt, "schedule-menu-run-now") { pick { menu.runNow(s) } }
-    MenuItem(if (resumes) SC.Actions.resume else SC.Actions.pause, if (resumes) R.drawable.ic_play else R.drawable.ic_pause,
+    // The server refuses a team's viewer the pause and the resume.
+    if (LocalAccounts.current.mayWork) MenuItem(if (resumes) SC.Actions.resume else SC.Actions.pause, if (resumes) R.drawable.ic_play else R.drawable.ic_pause,
         "schedule-menu-toggle") { pick { menu.toggle(s) } }
     MenuItem(SC.Actions.rename, R.drawable.ic_edit, "schedule-menu-rename") { pick { menu.rename(s) } }
     MenuItem(SC.Actions.change, R.drawable.ic_sessions, "schedule-menu-change") { pick { menu.change(s) } }
@@ -662,7 +663,9 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
             fun door(press: suspend () -> Unit) { busy = true; scope.launch { press(); busy = false } }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DoorButton(l10n.t(SC.Actions.runNow), Modifier.weight(1f), prominent = true, enabled = !busy) { door { store.runNow(s.id) } }
-                if (s.state == "PAUSED" || s.state == "HELD") DoorButton(l10n.t(SC.Actions.resume), Modifier.weight(1f), enabled = !busy) { door { store.resume(s.id) } }
+                // The server refuses a team's viewer the pause and the resume.
+                if (!LocalAccounts.current.mayWork) Unit
+                else if (s.state == "PAUSED" || s.state == "HELD") DoorButton(l10n.t(SC.Actions.resume), Modifier.weight(1f), enabled = !busy) { door { store.resume(s.id) } }
                 else DoorButton(l10n.t(SC.Actions.pause), Modifier.weight(1f), enabled = !busy) { door { store.pause(s.id) } }
                 DoorButton(l10n.t(SC.Actions.change), Modifier.weight(1f), enabled = !busy) { change(s) }
             }

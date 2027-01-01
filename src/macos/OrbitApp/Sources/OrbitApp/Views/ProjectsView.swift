@@ -2542,7 +2542,7 @@ struct ProjectDetailView: View {
                               folderNotGit: Bool = false, now: Date) -> some View {
         let paused = document.pausedAt != nil
         return VStack(alignment: .leading, spacing: 4) {
-            if !paused || model.accounts.mayWork {
+            if model.accounts.mayWork {
                 Button(paused ? RunSettings.resume : RunSettings.pause) {
                     Task { notice = await store.setPaused(!paused) }
                 }

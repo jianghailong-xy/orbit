@@ -12,7 +12,7 @@ import { PushService } from '../push/push.service';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
-import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
+import { POWER_COMMAND, SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import {
   DEFAULT_WORKSPACE_ACTION,
@@ -46,6 +46,8 @@ export function feishuDirectReplies(locale: UiLanguage = 'en') {
     nonText: t('server.feishuDirectNonText'),
     unsupported: t('server.feishuDirectNonText'),
     help: t('server.feishuDirectHelp'),
+    /** `/off` and `/on`, which are a group's (§8.7). */
+    power: t('server.feishuDirectPower'),
     notLinked: t('server.feishuDirectNotLinked'),
     noWorkspace: t('server.feishuDirectNoWorkspace'),
     started: (title: string) => t('server.feishuDirectStarted', { title }),
@@ -217,6 +219,10 @@ export class FeishuDirectService {
     // In a reply the bare word may be meant for the session; with its slash it is not.
     if (command === 'help' && (!isReply || message.text.trim().startsWith('/'))) {
       await this.owner.replyTo(app, message.messageId, replies.help);
+      return;
+    }
+    if (POWER_COMMAND.test(message.text.trim())) {
+      await this.owner.replyTo(app, message.messageId, replies.power);
       return;
     }
     if (isReply) {

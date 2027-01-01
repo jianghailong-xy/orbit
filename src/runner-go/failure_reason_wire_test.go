@@ -15,7 +15,7 @@ import (
 )
 
 // failureWireFields are the fields of a failed report the control plane reads a failure's class from.
-var failureWireFields = []string{"status", "subtype", "result", "error", "failure", "failureCode", "admission"}
+var failureWireFields = []string{"status", "subtype", "result", "error", "failure", "failureCode", "admission", "nothingRan"}
 
 // assertFailureWire holds a report this runner sends to its entry in testdata/failure-reason-wire.json. The server's
 // spec (runner-api/failure-code.pg.spec.ts) posts the same entries and reads the failure's class back.

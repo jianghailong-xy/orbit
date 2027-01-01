@@ -437,11 +437,16 @@ export function sessionFailureAlert(input: SessionFailureCopyInput, t: Translate
 
 /**
  * What the runner writes when Codex's app-server does not start (src/runner-go/codex_appserver.go,
- * startReadyCodexAppServer), and the code it records. Only the timeout, reached after its one longer retry, is known to
- * be Orbit's; the other two carry the process's own words and stay unclassified. `{reason}` is those words.
+ * startReadyCodexAppServer), and the code it records. The timeout, reached after its one longer retry, the process's
+ * exit and a process that could not be started are known to be Orbit's; anything else the handshake failed with is the
+ * process's own words and stays unclassified. `{reason}` is those words.
  */
-export const CODEX_STARTUP_FAILURES: ReadonlyArray<{ error: string; code: 'ENGINE_START_TIMEOUT' | null }> = [
+export const CODEX_STARTUP_FAILURES: ReadonlyArray<{
+  error: string;
+  code: 'ENGINE_START_TIMEOUT' | 'ENGINE_EXITED' | 'ENGINE_START_FAILED' | null;
+}> = [
   { error: 'failed to initialize codex app-server: context deadline exceeded', code: 'ENGINE_START_TIMEOUT' },
+  { error: 'failed to initialize codex app-server: codex app-server closed', code: 'ENGINE_EXITED' },
   { error: 'failed to initialize codex app-server: {reason}', code: null },
-  { error: 'failed to spawn codex app-server: {reason}', code: null },
+  { error: 'failed to spawn codex app-server: {reason}', code: 'ENGINE_START_FAILED' },
 ];

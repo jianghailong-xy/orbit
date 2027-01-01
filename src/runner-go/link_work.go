@@ -648,9 +648,10 @@ func (w *linkWork) pinger(conn *linkWorkConn) {
 			return
 		}
 		// A ping that could not even be written in time (another write holds the connection) proves nothing yet, and a
-		// connection that ended is the read loop's to report.
+		// connection that ended is the read loop's to report. A slow upload is many writes with instants between them,
+		// so one that blocked since the ping counts too, not only one in flight at this instant (blocking).
 		if err == nil || !errors.Is(err, context.DeadlineExceeded) || time.Since(sent) < w.pingTimeout ||
-			conn.sock.read.Load() != read || conn.sock.writing.Load() > 0 {
+			conn.sock.read.Load() != read || conn.sock.blocking() {
 			continue
 		}
 		conn.fail("no answer to a ping within " + w.pingTimeout.String() + ", and nothing else read from the gateway since")

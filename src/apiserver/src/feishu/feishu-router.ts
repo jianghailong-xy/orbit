@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { UiLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { POWER_COMMAND } from '../sessions/switch-command';
 import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { directMessageOf, FeishuDirectService } from './feishu-direct.service';
 import { FeishuGroupService } from './feishu-group.service';
@@ -98,6 +99,9 @@ export function chatIdOf(payload: unknown): string | undefined {
   const event = obj(obj(payload).event);
   return str(obj(event.message).chat_id) ?? str(event.chat_id);
 }
+
+/** When Feishu made the event, in milliseconds; 0 when it does not say. */
+const sentAtOf = (payload: unknown): number => Number(str(obj(obj(payload).header).create_time)) || 0;
 
 /**
  * The text of a message event, with where it was sent and by whom; null for anything that is not a text message. In a
@@ -256,8 +260,15 @@ export class FeishuRouter {
       if (route === 'GROUP_MENTION' && messageId && openId && chatId) {
         const content = messageContentOf(event.payload);
         const mention = { eventId: event.eventId, chatId, messageId, openId, text: content?.text ?? '' };
+        const rootId = directMessageOf(event.payload)?.rootId;
+        // Before the group's route is looked at: `/on` has to reach one that is off (§8.7).
+        const power = POWER_COMMAND.exec(mention.text.trim());
+        if (power) {
+          await this.group.power(app, actor, { ...mention, rootId }, sentAtOf(event.payload), power[1]!.toLowerCase() === 'on', locale);
+          return { route, actor };
+        }
         const connected = await this.chats.handleGroupMessage(app, actor, mention, locale);
-        if (connected) await this.group.handleMention(app, actor, connected, { ...mention, files: content?.files ?? [], rootId: directMessageOf(event.payload)?.rootId }, locale);
+        if (connected) await this.group.handleMention(app, actor, connected, { ...mention, files: content?.files ?? [], rootId }, locale);
       }
     }
     if (route === 'BOT_REMOVED_FROM_CHAT') await this.chats.botRemoved(event.appId, chatIdOf(event.payload) ?? '');

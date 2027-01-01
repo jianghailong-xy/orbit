@@ -3221,7 +3221,7 @@ struct NewSessionView: View {
         .toolbar {
             if workspaceTitleInBar {
                 ToolbarItem(placement: .principal) { WorkspaceTitle(name: agent.name) }
-                if app.accounts.several {
+                if app.accounts.team != nil {
                     ToolbarItem(placement: .topBarTrailing) { PageAccountChip(maxWidth: 92) }
                 }
             }
