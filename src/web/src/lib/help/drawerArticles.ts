@@ -76,6 +76,7 @@ const PAGE_TITLE_KEYS = {
   '': 'common.helpNavHome',
   admin: 'common.navAdmin',
   'admin/apps': 'admin.navServices',
+  'admin/billing': 'admin.navBilling',
   'admin/email': 'admin.navEmail',
   'admin/help-feedback': 'admin.navHelpFeedback',
   'admin/integrations': 'admin.navGroupIntegrations',

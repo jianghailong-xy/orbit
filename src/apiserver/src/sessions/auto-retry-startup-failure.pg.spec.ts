@@ -799,6 +799,34 @@ test('a failure that produced nothing enters the auto-retry ladder', {
     assert.equal(retryOffer.turnId, f.turnId);
   });
 
+  await t.test('(10b) delivery_unconfirmed recorded as ENGINE_EXITED is still never re-sent', async () => {
+    const errText = 'message not delivered to the engine: delivery unconfirmed: the engine exited without echoing this message back, so whether it acted on it is unknown';
+    // As the runner sends it, and with a measurement that nothing ran, which earns any other HARNESS failure its one re-send.
+    for (const admission of [undefined, true]) {
+      const f = await h.fixture('delivery-unconfirmed-coded');
+      await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+        turnId: f.turnId,
+        status: SharedRunStatus.FAILED,
+        subtype: 'delivery_unconfirmed',
+        result: errText,
+        failureCode: 'ENGINE_EXITED',
+        admission,
+      });
+      const recorded = await h.db.session.findUniqueOrThrow({ where: { id: f.sessionId }, select: { failureCode: true } });
+      assert.equal(recorded.failureCode, 'ENGINE_EXITED');
+      const armed = await h.armOf(f.sessionId);
+      assert.deepEqual({ status: armed.status, retryAt: armed.retryAt, attempts: armed.attempts },
+        { status: 'FAILED', retryAt: null, attempts: 0 }, `admission ${admission}: nothing is armed`);
+
+      const later = new Date(Date.now() + 60 * 60_000);
+      await h.heartbeatAt(f.runnerId, later);
+      await h.autoRetry.sweep(later);
+      assert.equal((await queuedTurns(h, f.sessionId)).length, 0, `admission ${admission}: the message was sent again`);
+      const turnRow = await h.db.conversationTurn.findUniqueOrThrow({ where: { id: f.turnId }, select: { status: true } });
+      assert.equal(turnRow.status, 'ANSWERED');
+    }
+  });
+
   await t.test('(11) legacy delivery_failed carrying delivery unconfirmed suppresses auto-retry even at swallowed budget', async () => {
     const f = await h.fixture('delivery-unconfirmed-legacy');
     const errText = 'message not delivered to the engine: delivery unconfirmed: channel closed';
@@ -884,6 +912,33 @@ test('a failure that produced nothing enters the auto-retry ladder', {
     const delay = armed.retryAt.getTime() - before;
     assert.ok(delay >= BACKOFF_MS[0] - 1_000 && armed.retryAt.getTime() <= after + BACKOFF_MS[0] + 1_000,
       `expected retryAt on BACKOFF_MS[0] (${BACKOFF_MS[0]}ms), got ${delay}ms`);
+  });
+
+  await t.test('(12b) recorded as ENGINE_PROTOCOL, it keeps the whole ladder, not the one re-send of a HARNESS failure', async () => {
+    assert.deepEqual(BACKOFF_MS.map((ms) => ms / 60_000), [2, 5, 10, 20, 30]);
+    for (let attempts = 0; attempts <= BACKOFF_MS.length; attempts++) {
+      const f = await h.fixture('delivery-failed-ladder', { retryAttempts: attempts });
+      const before = Date.now();
+      await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+        turnId: f.turnId,
+        status: SharedRunStatus.FAILED,
+        subtype: 'delivery_failed',
+        numTurns: 0,
+        costUsd: 0,
+        result: 'message not delivered to the engine: claude stdin queue is full',
+      });
+      const after = Date.now();
+      const recorded = await h.db.session.findUniqueOrThrow({ where: { id: f.sessionId }, select: { failureCode: true } });
+      assert.equal(recorded.failureCode, 'ENGINE_PROTOCOL');
+      const { retryAt } = await h.armOf(f.sessionId);
+      const wait = BACKOFF_MS[attempts];
+      if (wait === undefined) {
+        assert.equal(retryAt, null, 'the ladder is spent');
+        continue;
+      }
+      assert.ok(retryAt && retryAt.getTime() >= before + wait && retryAt.getTime() <= after + wait,
+        `attempt ${attempts}: re-sent at ${retryAt?.toISOString()}, want ${wait / 60_000} minutes`);
+    }
   });
 
   await t.test('(13) a Feishu reply the sweep re-sends still names the message it answers', async () => {

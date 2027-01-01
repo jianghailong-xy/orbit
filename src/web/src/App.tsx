@@ -54,6 +54,7 @@ import { AdminUserFeedbackPage } from './pages/AdminUserFeedbackPage';
 import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { AdminServicesPage } from './pages/AdminServicesPage';
+import { AdminBillingPage } from './pages/AdminBillingPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { TeamMachineSetup } from './components/accounts/TeamAdminOnly';
@@ -460,6 +461,7 @@ export function App() {
             {/* The largest sandbox (docs/sandbox-design.md §5): not found on a server without sandboxes. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
             <Route path="apps" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
+            <Route path="billing" element={<BillingGate notFound={notFound}><AdminBillingPage /></BillingGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="user-feedback/:id?" element={<AdminUserFeedbackPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />

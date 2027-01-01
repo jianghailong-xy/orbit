@@ -251,7 +251,12 @@ func TestEveryRuleTextKeepsTodaysServerMarkers(t *testing.T) {
 					t.Errorf("%s %s: %q no longer reads as a spent quota", engine, sample.where, got.Text)
 				}
 			case failureCredentialRefused:
-				if !auth || !strings.HasPrefix(got.Text, "Failed to authenticate") {
+				if got.Scope == failureScopeRequest {
+					// The pool gateway's account, not this machine's login: it never read as a sign-in, and must not start to.
+					if usage || auth {
+						t.Errorf("%s %s: %q now reads as a quota or a sign-in", engine, sample.where, got.Text)
+					}
+				} else if !auth || !strings.HasPrefix(got.Text, "Failed to authenticate") {
 					t.Errorf("%s %s: %q no longer reads as a sign-in failure", engine, sample.where, got.Text)
 				}
 			case failureCapacity:

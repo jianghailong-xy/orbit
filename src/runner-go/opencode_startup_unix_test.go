@@ -167,6 +167,19 @@ func (r openCodeStartupRun) assertStartupFailure(t *testing.T, want ...string) {
 	r.assertNoProcessLeft(t)
 }
 
+// assertCode checks the code the turn and its error event were sent with.
+func (r openCodeStartupRun) assertCode(t *testing.T, want string) {
+	t.Helper()
+	if r.complete.FailureCode != want || r.complete.Admission == nil || !*r.complete.Admission {
+		t.Errorf("turn sent with code %q and admission %v, want %q and true", r.complete.FailureCode, r.complete.Admission, want)
+	}
+	for _, ev := range r.events {
+		if code, _ := ev.payload[failureCodeKey].(string); ev.kind == evError && code != want {
+			t.Errorf("error event code = %q, want %q", code, want)
+		}
+	}
+}
+
 // assertNoProcessLeft checks every OpenCode the turn started, and the fake's children, are gone.
 func (r openCodeStartupRun) assertNoProcessLeft(t *testing.T) {
 	t.Helper()
@@ -212,6 +225,7 @@ func writeFakeOpenCode2(t *testing.T) func(string) {
 func TestOpenCode2SilentTurnFailsAtFirstOutputLimit(t *testing.T) {
 	r := runSilentOpenCode2(t, 2*time.Second, "silent")
 	r.assertStartupFailure(t, "OpenCode started but gave no output for "+r.limitSaid+", so Orbit stopped it.", "Its last log lines:")
+	r.assertCode(t, failureCodeEngineStartTimeout)
 	id := r.assertInitReportedEarly(t)
 	if !strings.Contains(r.complete.Result, "--session="+id) {
 		t.Errorf("log lines lack the turn's own run:\n%s", r.complete.Result)
@@ -242,6 +256,7 @@ func TestOpenCode2StderrOnlyTurnFailsWithItsErrorOutput(t *testing.T) {
 func TestOpenCode2QuotaErrorThenHangFailsWithTheLoggedError(t *testing.T) {
 	r := runSilentOpenCode2(t, 2*time.Second, "quota_hang")
 	r.assertStartupFailure(t, "gave no output for "+r.limitSaid, "Last error it logged: AI_APICallError: Free usage limit reached", "[redacted]")
+	r.assertCode(t, "") // the error it logged is the cause, not the limit
 	r.assertInitReportedEarly(t)
 	for _, ev := range r.events {
 		if ev.kind == evError && ev.payload["code"] != freeModelUnavailableCode {
@@ -254,6 +269,7 @@ func TestOpenCode2QuotaErrorThenHangFailsWithTheLoggedError(t *testing.T) {
 func TestOpenCode2SessionCreateHangFailsAtIDLimit(t *testing.T) {
 	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_SESSION_CREATE_MODE": "hang"})
 	r.assertStartupFailure(t, "OpenCode did not create its session within 2 seconds, so Orbit stopped it.")
+	r.assertCode(t, failureCodeEngineStartTimeout)
 	if runs := readFakeRunRecords(t, r.stateDir); len(runs) != 0 {
 		t.Errorf("run invocations = %d, want none", len(runs))
 	}

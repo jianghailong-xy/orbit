@@ -499,6 +499,7 @@ func (m *cursorEventMapper) settle(turnID string, result map[string]interface{},
 	switch {
 	case err != nil:
 		request.Status, request.Subtype, request.Error = stFailed, "error", err.Error()
+		request.FailureCode = errorCode(err)
 	case stop == "end_turn" && failure != "":
 		request.Status, request.Subtype, request.Error = stFailed, "error", failure
 		request.Failure = classified.wire()
@@ -508,6 +509,7 @@ func (m *cursorEventMapper) settle(turnID string, result map[string]interface{},
 	default:
 		request.Status, request.Subtype = stFailed, "error"
 		request.Error = fmt.Sprintf("Cursor CLI ended the turn with a stop reason Orbit does not know: %q", stop)
+		request.FailureCode = stopReasonCode(stop)
 	}
 	for _, id := range turn.order {
 		tool := turn.tools[id]
@@ -533,7 +535,7 @@ func (m *cursorEventMapper) settle(turnID string, result map[string]interface{},
 		request.Admission = turnAdmission(turn.produced || len(turn.order) > 0 || turn.plans > 0 || len(turn.spawned) > 0, nil, 0)
 	}
 	if request.Error != "" {
-		m.emitFor(turnID, evError, map[string]interface{}{"message": request.Error})
+		m.emitFor(turnID, evError, errorEvent(request.Error, request.FailureCode))
 	}
 	end := map[string]interface{}{"subtype": request.Subtype, "numTurns": 1}
 	if stop != "" && err == nil {
@@ -544,7 +546,7 @@ func (m *cursorEventMapper) settle(turnID string, result map[string]interface{},
 	m.activeTurn.Store("")
 	m.settled[turnID] = true
 	m.subagents = map[string]string{}
-	return request, true
+	return request.promptTaken(), true
 }
 
 // abandon lets the running turn go unsettled: its session's lease has gone to another owner, which settles

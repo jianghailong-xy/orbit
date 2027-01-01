@@ -58,6 +58,17 @@ var codexFailureSamples = []failureSample{
 		kind: failureCredentialRefused, text: "Failed to authenticate: " + realCodex401,
 	},
 	{
+		// session 35O4QoXXUdGVjgjinBCMU, its account and host replaced.
+		where: "session 35O4QoXXUdGVjgjinBCMU (orbit_pool_login_signed_out)",
+		said:  `unexpected status 403 Forbidden: The ChatGPT account owner@example.invalid on "Codex Pool" was signed out by OpenAI — only you can sign in again, on the pool's page, url: https://orbit.example.invalid/api/pool-gateway/v1/responses`,
+		kind:  failureCredentialRefused, scope: failureScopeRequest,
+	},
+	{
+		where: "pool-login-gateway.service.ts (orbit_pool_login_missing)",
+		said:  `unexpected status 403 Forbidden: "Codex Pool" has no ChatGPT account signed in — sign one in on the pool's page, url: https://orbit.example.invalid/api/pool-gateway/v1/responses`,
+		kind:  failureCredentialRefused, scope: failureScopeRequest,
+	},
+	{
 		// Recorded, and deliberately unmapped: a rate limit Codex gave up retrying is AutoRetryService's to re-send.
 		where: "codex-fixture/rate-limit-timeline-codex-0.161.0.txt rateLimit",
 		said:  "exceeded retry limit, last status: 429 Too Many Requests", code: "responseTooManyFailedAttempts", kind: "",

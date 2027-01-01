@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 54 |
 | `user` | 748 |
-| `admin` | 77 |
+| `admin` | 79 |
 | `runner` | 316 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1199** |
+| **Total** | **1201** |
 
 ## Public routes
 
@@ -911,10 +911,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Method | Path | Request | Handler |
 | --- | --- | --- | --- |
 | `POST` | `/api/admin/accounts/:id/adjustments` | body `AdjustBalanceDto`; path `id` | `AdminBillingController.adjust` |
+| `GET` | `/api/admin/accounts/:id/billing/entries` | path `id`; query `before` | `AdminBillingController.entries` |
 | `POST` | `/api/admin/accounts/:id/grants` | body `GrantAmountDto`; path `id` | `AdminBillingController.grant` |
 | `DELETE` | `/api/admin/accounts/:id/plan` | path `id` | `AdminBillingController.end` |
 | `POST` | `/api/admin/accounts/:id/plan` | body `StartPlanDto`; path `id` | `AdminBillingController.start` |
 | `PUT` | `/api/admin/accounts/:id/spend-cap` | body `SetAdminSpendCapDto`; path `id` | `AdminBillingController.setSpendCap` |
+| `GET` | `/api/admin/accounts/billing` | — | `AdminBillingController.listBilling` |
 | `GET` | `/api/admin/dispatch-pause` | — | `DispatchPauseController.read` |
 | `PUT` | `/api/admin/dispatch-pause` | body `SetDispatchPauseDto` | `DispatchPauseController.set` |
 | `GET` | `/api/admin/email` | — | `AdminEmailController.get` |

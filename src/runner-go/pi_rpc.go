@@ -143,7 +143,8 @@ func (c *piClient) readLoop(r io.Reader) {
 		}
 		if err != nil {
 			if err == io.EOF {
-				err = errPiClosed
+				// Pi speaks to nobody but Orbit here: it closes its output by exiting.
+				err = withErrorCode(failureCodeEngineExited, errPiClosed)
 			}
 			c.fail(err)
 			return
@@ -393,6 +394,9 @@ func (c *piClient) handshake(ctx context.Context, nonce string) error {
 		if tail := c.stderrTail(); tail != "" {
 			err = fmt.Errorf("%w: %s", err, clipRunes(tail, 600))
 		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = withErrorCode(failureCodeEngineStartTimeout, err)
+		}
 		c.fail(err)
 		return err
 	}
@@ -403,7 +407,7 @@ func (c *piClient) handshake(ctx context.Context, nonce string) error {
 			Nonce    string `json:"nonce"`
 		}
 		if json.Unmarshal([]byte(text), &status) != nil || status.Protocol != piGateProtocol {
-			return unverified("orbit-gate reported an unknown protocol")
+			return withErrorCode(failureCodeEngineProtocol, unverified("orbit-gate reported an unknown protocol"))
 		}
 		// The nonce is what proves the gate read this launch's configuration.
 		if status.Nonce != nonce {

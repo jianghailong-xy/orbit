@@ -221,8 +221,8 @@ func TestAntigravityACPGuardsTheRespawnAfterAgyExits(t *testing.T) {
 	_, done := h.start(h.job("s-guard-exit", "auto", ""))
 
 	h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t1", Content: "hi"}
-	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t1" || c.Status != stFailed || c.FailureCode != "" {
-		t.Fatalf("turn agy exited in = %+v, want t1 failed with no code", c)
+	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t1" || c.Status != stFailed || c.FailureCode != failureCodeEngineExited || c.NothingRan != nil {
+		t.Fatalf("turn agy exited in = %+v, want t1 failed as an exit, its admission to decide the re-send", c)
 	}
 	writeAgentsHooks(t, h.execDir)
 
