@@ -454,6 +454,29 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 
 	// sendTurn sends the active turn's turn/start; assigned below, once what it calls exists.
 	var sendTurn func(orbitTurnID string, prepared codexPreparedTurn)
+	// turnStart is closed once sendTurn is done with the turn/start it sent last, its failure reported included.
+	// Guarded by activeMu.
+	var turnStart chan struct{}
+	// An engine that exits with a turn/start unanswered fails that turn. sendTurn reports it, unless workerCtx is
+	// cancelled, which is how it knows a detach, whose turn is handed out again. So the report goes first here, ahead
+	// of the cleanup above that cancels workerCtx: whichever of the two saw the exit first used to decide whether the
+	// turn failed or its message was sent to the engine a second time.
+	defer func() {
+		select {
+		case <-app.done:
+		default:
+			return
+		}
+		if ctx.Err() != nil || shutdownCtx.Err() != nil {
+			return
+		}
+		activeMu.Lock()
+		sent := turnStart
+		activeMu.Unlock()
+		if sent != nil {
+			<-sent
+		}
+	}()
 
 	// retryAtCapacity replays a turn that failed "at capacity", or whose auto review did,
 	// instead of finalizing it, after a backoff an interrupt cuts short. Every Codex turn of the
@@ -760,6 +783,11 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			return
 		}
 
+		sent := make(chan struct{})
+		defer close(sent)
+		activeMu.Lock()
+		turnStart = sent
+		activeMu.Unlock()
 		codexTurnID, err := app.startTurn(workerCtx, threadID, job, execDir, upDir, orbitTurnID, prepared.Prompt, prepared.ImagePaths)
 		if err != nil {
 			// Cleanup cancellation is a resumable detach, not a failed turn. In
