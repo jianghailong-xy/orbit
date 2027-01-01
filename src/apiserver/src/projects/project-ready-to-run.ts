@@ -11,35 +11,26 @@ import { manualRunnableTaskSql } from '../tasks/manual-runnable-task-sql';
 import { dependenciesSatisfiedSql, everyPrerequisiteTailDoneSql } from '../tasks/task-dependencies';
 import { BLOCKING_MAX_UNFINISHED_TASKS } from './project-panorama-blocking';
 
-export type ProjectReadyToRunState = 'READY' | 'QUEUED' | 'RUNNING' | 'PAUSED';
-
-export interface ProjectReadyToRunPausedList {
-  id: string;
-  title: string;
-  /** Tasks in this list that would become manually runnable if the list were resumed now. */
-  readyCount: number;
-  /** The subset above configured to start automatically once released. */
-  autoRunReadyCount: number;
-}
+export type ProjectReadyToRunState = 'READY' | 'QUEUED' | 'RUNNING';
 
 /** One executable or executing task, ranked by activity and downstream impact. */
 export interface ProjectReadyToRunItem {
   taskId: string;
   title: string;
   status: string;
-  /** READY can be started; QUEUED/RUNNING are active; PAUSED first needs its list resumed. */
+  /** READY can be started; QUEUED/RUNNING are active. */
   runState: ProjectReadyToRunState;
   /** The active work Session to open for QUEUED/RUNNING rows. */
   sessionId: string | null;
   /**
    * Why a QUEUED/RUNNING row is active (sessions/task-work-carrier.ts): a turn, a background job
-   * it is waiting on, or a wake-up it is waiting for. Null on READY and PAUSED rows.
+   * it is waiting on, or a wake-up it is waiting for. Null on READY rows.
    */
   runReason: TaskRunReason | null;
   /** A RUNNING row held only by background jobs that have stopped producing output. */
   runStalled: boolean;
-  /** Present only for PAUSED rows, so the UI can offer a truthful resume-list action. */
-  pausedList: ProjectReadyToRunPausedList | null;
+  /** Always null: a list once held rows here, and installed apps still read the field. */
+  pausedList: null;
   /** Null only when the project is too large to compute its transitive closure safely. */
   downstreamBlocked: number | null;
 }
@@ -53,8 +44,8 @@ export interface ProjectReadyToRun {
   queuedCount: number;
   /** Work Sessions running a turn, or parked waiting for something that will wake them. */
   runningCount: number;
-  /** Otherwise-runnable tasks currently held by a paused task list. */
-  pausedCount: number;
+  /** Always 0, for the same installed apps. */
+  pausedCount: 0;
   /**
    * Tasks held up by NOTHING but a landing: everything else about them is runnable, and a
    * prerequisite of theirs is finished but not yet on the project's integration line (§2.5 J9).
@@ -65,7 +56,7 @@ export interface ProjectReadyToRun {
    * it they simply vanish from the queue, which reads as "the project has nothing left to run".
    */
   waitingForLanding: number;
-  /** Active tasks first, then ready tasks, then candidates whose list can be resumed. */
+  /** Active tasks first, then ready tasks. */
   items: ProjectReadyToRunItem[];
   /** The ready list remains usable when impact ranking is skipped. */
   impactTruncated: { reason: 'TOO_MANY_UNFINISHED_TASKS'; maxTasks: number } | null;
@@ -78,7 +69,6 @@ interface ReadyTotals {
   manualReadyTitle: string | null;
   queuedCount: number;
   runningCount: number;
-  pausedCount: number;
   waitingForLanding: number;
   impactTruncated: boolean;
 }
@@ -94,16 +84,11 @@ type ReadyRow = ReadyTotals & {
   runReason: TaskRunReason | null;
   runningBgJobs: string[] | null;
   runningBgJobActivity: unknown;
-  pausedListId: string | null;
-  pausedListTitle: string | null;
-  pausedListReadyCount: number | null;
-  pausedListAutoRunReadyCount: number | null;
   downstreamBlocked: number | null;
 };
 
 /**
- * Tasks the user can start right now, the work they just started, and the next tasks that need
- * one explicit list-resume action first.
+ * Tasks the user can start right now, and the work they just started.
  *
  * Readiness uses the exact predicate behind the global Ready tab. The impact walk uses the same
  * unfinished subgraph as the blocking leaderboard, but starts from every runnable row and LEFT
@@ -118,9 +103,6 @@ type ReadyRow = ReadyTotals & {
  * "Occupied" is the one predicate the runnable check refuses on (`sessionCarriesTaskSql`), so a
  * session parked at AWAITING_INPUT while something will wake it — a background job, a watch, a
  * scheduled wake-up — is a RUNNING row here and never also a READY one.
- * A held row is included only when every other manual-run gate passes and its owning list is
- * genuinely paused. It never receives a Run state: the execute endpoint intentionally refuses a
- * held task, so the client can only offer the explicit, scope-labelled list resume action.
  *
  * Projects above the closure safety cap still get a ready list. Their impact values are null and
  * the stable title/id order takes over, so an expensive ranking never removes the Run controls.
@@ -193,26 +175,6 @@ export async function readProjectReadyToRun(
            AND t.owner_id = ${ownerId}::uuid
            AND ${Prisma.raw(manualRunnableTaskSql('t'))}
       ),
-      paused AS (
-        SELECT t.id,
-               t.title,
-               t.status::text AS status,
-               l.id AS "pausedListId",
-               l.title AS "pausedListTitle",
-               count(*) OVER (PARTITION BY l.id)::int AS "pausedListReadyCount",
-               (count(*) FILTER (WHERE t.auto_run_when_ready) OVER (PARTITION BY l.id))::int
-                 AS "pausedListAutoRunReadyCount"
-          FROM task t
-          JOIN dependency_candidate candidate ON candidate.id = t.id
-          JOIN task_list l
-            ON l.id = t.list_id
-           AND l.owner_id = t.owner_id
-           AND l.paused = true
-         WHERE t.project_id = ${projectId}::uuid
-           AND t.owner_id = ${ownerId}::uuid
-           AND t.dispatch_hold = true
-           AND ${Prisma.raw(manualRunnableTaskSql('t', { requireUnheld: false }))}
-      ),
       active AS (
         SELECT DISTINCT ON (t.id)
                t.id,
@@ -250,9 +212,6 @@ export async function readProjectReadyToRun(
          ORDER BY title, id
          LIMIT 1
       ),
-      paused_size AS (
-        SELECT count(*)::int AS count FROM paused
-      ),
       -- Held up by a landing and by nothing else: the dependency predicate refuses it, and the
       -- same predicate with the landing clause lifted would not. Subtracting the two is what makes
       -- this "waiting for a prerequisite to land" rather than "blocked", which every task with an
@@ -288,11 +247,7 @@ export async function readProjectReadyToRun(
                ready.status,
                'READY'::text AS "runState",
                NULL::timestamptz AS "activeSince",
-               NULL::uuid AS "sessionId",
-               NULL::uuid AS "pausedListId",
-               NULL::text AS "pausedListTitle",
-               NULL::int AS "pausedListReadyCount",
-               NULL::int AS "pausedListAutoRunReadyCount"
+               NULL::uuid AS "sessionId"
           FROM ready
         UNION ALL
         SELECT active.id,
@@ -300,24 +255,8 @@ export async function readProjectReadyToRun(
                active.status,
                active."runState",
                active."activeSince",
-               active."sessionId",
-               NULL::uuid AS "pausedListId",
-               NULL::text AS "pausedListTitle",
-               NULL::int AS "pausedListReadyCount",
-               NULL::int AS "pausedListAutoRunReadyCount"
+               active."sessionId"
           FROM active
-        UNION ALL
-        SELECT paused.id,
-               paused.title,
-               paused.status,
-               'PAUSED'::text AS "runState",
-               NULL::timestamptz AS "activeSince",
-               NULL::uuid AS "sessionId",
-               paused."pausedListId",
-               paused."pausedListTitle",
-               paused."pausedListReadyCount",
-               paused."pausedListAutoRunReadyCount"
-          FROM paused
       )
     SELECT ready_size.count AS "readyCount",
            manual_ready.count AS "manualReadyCount",
@@ -325,7 +264,6 @@ export async function readProjectReadyToRun(
            manual_ready.title AS "manualReadyTitle",
            active_size.queued AS "queuedCount",
            active_size.running AS "runningCount",
-           paused_size.count AS "pausedCount",
            waiting_for_landing.count AS "waitingForLanding",
            unfinished_size.truncated AS "impactTruncated",
            ranked."taskId",
@@ -338,17 +276,12 @@ export async function readProjectReadyToRun(
            (${Prisma.raw(sessionRunReasonSql('run_session'))})::text AS "runReason",
            run_session.running_bg_jobs AS "runningBgJobs",
            run_session.running_bg_job_activity AS "runningBgJobActivity",
-           ranked."pausedListId",
-           ranked."pausedListTitle",
-           ranked."pausedListReadyCount",
-           ranked."pausedListAutoRunReadyCount",
            CASE
              WHEN unfinished_size.truncated THEN NULL
              ELSE ranked."downstreamBlocked"
            END AS "downstreamBlocked"
       FROM ready_size
       CROSS JOIN active_size
-      CROSS JOIN paused_size
       CROSS JOIN waiting_for_landing
       CROSS JOIN unfinished_size
       LEFT JOIN manual_ready ON true
@@ -359,10 +292,6 @@ export async function readProjectReadyToRun(
                candidate."runState",
                candidate."activeSince",
                candidate."sessionId",
-               candidate."pausedListId",
-               candidate."pausedListTitle",
-               candidate."pausedListReadyCount",
-               candidate."pausedListAutoRunReadyCount",
                count(DISTINCT reach.node)::int AS "downstreamBlocked"
           FROM candidates candidate
           LEFT JOIN reach ON reach.root = candidate.id
@@ -371,11 +300,7 @@ export async function readProjectReadyToRun(
                   candidate.status,
                   candidate."runState",
                   candidate."activeSince",
-                  candidate."sessionId",
-                  candidate."pausedListId",
-                  candidate."pausedListTitle",
-                  candidate."pausedListReadyCount",
-                  candidate."pausedListAutoRunReadyCount"
+                  candidate."sessionId"
          ORDER BY CASE
                     WHEN candidate."runState" IN ('RUNNING', 'QUEUED') THEN 0
                     WHEN candidate."runState" = 'READY' THEN 1
@@ -411,24 +336,7 @@ export async function readProjectReadyToRun(
       runState,
       sessionId,
       downstreamBlocked,
-      pausedListId,
-      pausedListTitle,
-      pausedListReadyCount,
-      pausedListAutoRunReadyCount,
     } = row;
-    const pausedList =
-      runState === 'PAUSED' &&
-      pausedListId !== null &&
-      pausedListTitle !== null &&
-      pausedListReadyCount !== null &&
-      pausedListAutoRunReadyCount !== null
-        ? {
-            id: pausedListId,
-            title: pausedListTitle,
-            readyCount: pausedListReadyCount,
-            autoRunReadyCount: pausedListAutoRunReadyCount,
-          }
-        : null;
     const runReason = runState === 'RUNNING' || runState === 'QUEUED' ? row.runReason : null;
     items.push({
       taskId,
@@ -438,7 +346,7 @@ export async function readProjectReadyToRun(
       sessionId,
       runReason,
       runStalled: runStalled({ ...row, runReason }, now),
-      pausedList,
+      pausedList: null,
       downstreamBlocked,
     });
   }
@@ -451,7 +359,7 @@ export async function readProjectReadyToRun(
       : null,
     queuedCount: first?.queuedCount ?? 0,
     runningCount: first?.runningCount ?? 0,
-    pausedCount: first?.pausedCount ?? 0,
+    pausedCount: 0,
     waitingForLanding: first?.waitingForLanding ?? 0,
     items,
     impactTruncated: first?.impactTruncated

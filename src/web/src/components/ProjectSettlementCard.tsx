@@ -7,7 +7,8 @@ import {
   readAcceptanceConfirmation,
   type StandardSetConfirmationStanding,
 } from '../lib/acceptanceConfirmation';
-import { ENTER_HINT, SHORTCUT_HINT, useCardKeyClaim } from './CardHotkey';
+import { useCardKeyClaim } from './CardHotkey';
+import { CardKeyMark, CardKeyTip } from './CardKey';
 import {
   confirmationLine,
   criteriaPhrase,
@@ -558,25 +559,29 @@ export function ProjectSettlementCard({
       {settled ? null : (
         <div className="approval-actions project-settlement-actions">
           {offersConfirmation ? (
-            <button
-              type="button"
-              className="card-action card-action--primary"
-              disabled={busy || !confirmable}
-              onClick={onConfirm}
-            >
-              {t('projects.settleConfirmAction')}
-              {/* Each key follows the button it presses rather than the card: this press may be
-                  dark — one in flight, or a set nobody has stood behind — while the other answer is
-                  still the way out. */}
-              {keys && !busy && confirmable && <span className="approval-kbd">{ENTER_HINT}</span>}
-            </button>
+            <CardKeyTip label={t('projects.settleConfirmAction')} hotkey={keys && !busy && confirmable ? 'enter' : null}>
+              <button
+                type="button"
+                className="card-action card-action--primary"
+                disabled={busy || !confirmable}
+                onClick={onConfirm}
+              >
+                {t('projects.settleConfirmAction')}
+                {/* Each key follows the button it presses rather than the card: this press may be
+                    dark — one in flight, or a set nobody has stood behind — while the other answer is
+                    still the way out. */}
+                {keys && !busy && confirmable ? <CardKeyMark hotkey="enter" /> : null}
+              </button>
+            </CardKeyTip>
           ) : null}
           {/* Wears the slot `Chat about this` wore — the same delivery, one step shorter — so the
               chord it carried comes with it. */}
-          <button type="button" className="card-action card-action--secondary" onClick={onDelegate}>
-            {t('projects.doneWhyAskCoordinator')}
-            {keys && <span className="approval-kbd">{SHORTCUT_HINT}</span>}
-          </button>
+          <CardKeyTip label={t('projects.doneWhyAskCoordinator')} hotkey={keys ? 'chord' : null}>
+            <button type="button" className="card-action card-action--secondary" onClick={onDelegate}>
+              {t('projects.doneWhyAskCoordinator')}
+              {keys ? <CardKeyMark hotkey="chord" /> : null}
+            </button>
+          </CardKeyTip>
           <span className="project-settlement-hint">{t('projects.settleDelegateHint')}</span>
         </div>
       )}
@@ -1401,20 +1406,24 @@ export function ProjectDoneCard({
                   {t('common.cancel')}
                 </button>
               ) : null}
-              <button
-                type="button"
-                className={`card-action ${isOverride ? 'card-action--override' : 'card-action--primary'}`}
-                disabled={!canRecord}
-                onClick={onRecordDone}
-              >
-                {recordLabel}
-                {keys && canRecord && !isOverride ? <span className="approval-kbd">{ENTER_HINT}</span> : null}
-              </button>
-              {canNotYet ? (
-                <button type="button" className="card-action card-action--secondary" disabled={busy || notYetBusy} onClick={() => setNotYetOpen(true)}>
-                  {t('projects.doneCardNotYet')}
-                  {keys ? <span className="approval-kbd">{SHORTCUT_HINT}</span> : null}
+              <CardKeyTip label={recordLabel} hotkey={keys && canRecord && !isOverride ? 'enter' : null}>
+                <button
+                  type="button"
+                  className={`card-action ${isOverride ? 'card-action--override' : 'card-action--primary'}`}
+                  disabled={!canRecord}
+                  onClick={onRecordDone}
+                >
+                  {recordLabel}
+                  {keys && canRecord && !isOverride ? <CardKeyMark hotkey="enter" /> : null}
                 </button>
+              </CardKeyTip>
+              {canNotYet ? (
+                <CardKeyTip label={t('projects.doneCardNotYet')} hotkey={keys ? 'chord' : null}>
+                  <button type="button" className="card-action card-action--secondary" disabled={busy || notYetBusy} onClick={() => setNotYetOpen(true)}>
+                    {t('projects.doneCardNotYet')}
+                    {keys ? <CardKeyMark hotkey="chord" /> : null}
+                  </button>
+                </CardKeyTip>
               ) : null}
             </>
           )}

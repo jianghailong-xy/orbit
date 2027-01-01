@@ -3,13 +3,13 @@ import OrbitKit
 
 #if os(iOS)
 /// The iPhone Tasks list's parts: the header rows above the tasks (progress, the line about the
-/// tasks on project pages, the status chips, the scope's tokens), the section headers, the batch
-/// rows, and the two sheets the header opens. The page itself — its toolbar, its selection and its
+/// tasks on project pages, the status chips, the scope's tokens), the section headers,
+/// and the labels sheet. The page itself — its toolbar, its selection and its
 /// rows — is `TasksListView`.
 ///
 /// The arrangement is the web page's, block for block (title, progress, scope note, tabs, search,
-/// Happening now, rows); the controls are the sibling pages': the title switcher and the one
-/// trailing menu are the Sessions list's, the search field held under the bar is Sessions' and
+/// Happening now, rows); the controls are the sibling pages': the one
+/// trailing menu is the Sessions list's, the search field held under the bar is Sessions' and
 /// Projects', and a section header is the Projects list's.
 
 // MARK: - Header rows
@@ -151,37 +151,12 @@ struct TaskScopeToken: View {
     }
 }
 
-/// A list's own entry to the conversation it is steered from — the web's button beside the title.
-struct TaskSteeringSessionButton: View {
-    @Environment(\.l10n) private var l10n
-    let opening: Bool
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 6) {
-                if opening { SpinnerGlyph(color: .accentColor) }
-                else { Image(systemName: "bubble.left") }
-                Text(l10n.taskList.steeringSession)
-            }
-            .font(.orbitSubtext.weight(.semibold))
-            .foregroundStyle(Color.accentColor)
-            .padding(.horizontal, 13)
-            .frame(minHeight: 32)
-            .background(Color.accentColor.opacity(0.12), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(opening)
-    }
-}
-
 /// A section header written as the section's first row, not as a `Section` header: iOS 26 pins a
 /// plain list's section header without a background, so it would draw over the rows scrolling
 /// under it. The Projects list's weight — bold title, grey count.
 struct TaskListSectionHeader: View {
     let title: String
     var count: Int?
-    var hint: String?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -190,47 +165,9 @@ struct TaskListSectionHeader: View {
                 Text(count.formatted()).font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.secondary)
             }
             Spacer(minLength: 0)
-            if let hint {
-                Text(hint).font(.orbitLabel).foregroundStyle(Color.secondary)
-            }
         }
         .padding(.top, 10)
         .accessibilityAddTraits(.isHeader)
-    }
-}
-
-// MARK: - Batches
-
-/// One label's progress — the web's Batches table row as two lines: the label and how many are
-/// done, then a bar and how many are left. Tapping it lists that batch.
-struct TaskBatchRow: View {
-    @Environment(\.l10n) private var l10n
-    let row: TaskLabelRow
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(row.label).font(.body.weight(.medium)).lineLimit(1)
-                Spacer(minLength: 8)
-                Text("\(row.done.formatted()) / \(row.total.formatted())")
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                Image(systemName: "chevron.right")
-                    .font(.orbitMeta.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            HStack(spacing: 10) {
-                ProgressView(value: Double(row.done), total: Double(max(row.total, 1)))
-                    .tint(.green)
-                    .frame(maxWidth: 150)
-                Text(l10n.taskList.left(max(row.total - row.done, 0)))
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 2)
-        .contentShape(Rectangle())
     }
 }
 

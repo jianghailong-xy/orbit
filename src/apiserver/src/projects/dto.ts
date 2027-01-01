@@ -69,12 +69,12 @@ const PROJECT_STATUSES = Object.values(ProjectStatus);
 /**
  * Bounds on a project's prose fields.
  *
- * Same reasoning as `MAX_TASK_LIST_INSTRUCTIONS_CHARS`, and the same number for `instructions`:
- * these are meant to be spliced into a prompt eventually, and an oversized value accepted here
- * would fail far from the edit that caused it. `goal` and `acceptanceCriteria` are capped lower
+ * `instructions` are spliced into every run's prompt, which holds 50,000 characters in all: an
+ * oversized value accepted here would fail far from the edit that caused it. 20,000 leaves room for
+ * a project that took over the instructions of several task lists. `goal` and `acceptanceCriteria` are capped lower
  * because a goal that needs four thousand characters is not a goal — it is the project.
  */
-export const MAX_PROJECT_INSTRUCTIONS_CHARS = 10_000;
+export const MAX_PROJECT_INSTRUCTIONS_CHARS = 20_000;
 export const MAX_PROJECT_BRIEF_CHARS = 10_000;
 export const MAX_PROJECT_GOAL_CHARS = 4_000;
 export const MAX_PROJECT_ACCEPTANCE_CRITERIA_CHARS = 4_000;

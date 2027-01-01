@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { ManagedSandboxState, type PrismaClient } from '@prisma/client';
 
+import { NO_STORAGE_LIMIT_BYTES } from '../managed-runners/managed-runner-capacity';
 import type { ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import {
@@ -65,7 +66,7 @@ const NOTHING: CapacitySources = { pools: null, sandboxes: false };
 const QUEUE_NOW = 'queue now';
 
 /** A database that answers each of the six reads by the table it names (or fails), counting them. */
-function database(options: { fail?: boolean; delayMs?: number; sandboxRow?: unknown; endedRow?: unknown; queueRow?: () => unknown } = {}) {
+function database(options: { pool?: unknown; fail?: boolean; delayMs?: number; sandboxRow?: unknown; endedRow?: unknown; queueRow?: () => unknown } = {}) {
   const db = {
     reads: [] as string[],
     statements: [] as Array<{ text: string; values: readonly unknown[] }>,
@@ -79,7 +80,7 @@ function database(options: { fail?: boolean; delayMs?: number; sandboxRow?: unkn
       db.reads.push(table ?? text);
       if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
       if (db.fail) throw new Error('the database is down');
-      if (table === 'managed_runner_capacity') return [POOL_ROW];
+      if (table === 'managed_runner_capacity') return [options.pool ?? POOL_ROW];
       if (table === 'managed_sandbox') return [options.sandboxRow ?? SANDBOX_ROW];
       if (table === QUEUE_NOW) return [options.queueRow?.() ?? options.sandboxRow ?? SANDBOX_ROW];
       if (table === 'managed_sandbox_event') return [options.endedRow ?? QUEUE_ENDED_ROW];
@@ -144,6 +145,16 @@ test('the runner storage pool: usable, headroom, reserved, volumes, and its rati
   assert.ok(body.includes(`\norbit_managed_runner_storage_reserved_bytes ${400 * GIB}\n`));
   assert.match(body, /^orbit_managed_runner_storage_volumes 12$/m);
   assert.ok(body.includes(`\norbit_managed_runner_pool_fullest_ratio{resource="storage"} ${400 / 450}\n`));
+});
+
+test('a pool with no storage limit: what is reserved and its volumes, and no limit or ratio to read', async () => {
+  resetCapacityGauges();
+  const unlimited = { ...POOL_ROW, storage_usable_bytes: NO_STORAGE_LIMIT_BYTES, storage_headroom_bytes: 0 };
+  const body = await renderCapacityMetrics(asReader(database({ pool: unlimited })), EVERYTHING);
+  assert.doesNotMatch(body, /^orbit_managed_runner_storage_(usable|headroom)_bytes /m);
+  assert.doesNotMatch(body, /^orbit_managed_runner_pool_fullest_ratio\{resource="storage"\}/m);
+  assert.match(body, /^orbit_managed_runner_pool_fullest_ratio\{resource="cpu"\} /m);
+  assert.ok(body.includes(`\norbit_managed_runner_storage_reserved_bytes ${400 * GIB}\n`));
 });
 
 test('sandboxes: every state of the schema, what they hold in base units, and the per-account limits', async () => {

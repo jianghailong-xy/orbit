@@ -70,7 +70,7 @@ final class ControlEventRouteTests: XCTestCase {
         XCTAssertEqual(ControlEventRoute.of(event("approval.requested")), .approvalRow)
         XCTAssertEqual(ControlEventRoute.of(event("approval.resolved")), .approvalRow)
         XCTAssertEqual(ControlEventRoute.of(event("task.changed")), .tasks)
-        XCTAssertEqual(ControlEventRoute.of(event("task.list.changed")), .taskLists)
+        XCTAssertEqual(ControlEventRoute.of(event("task.list.changed")), .tasks)
         XCTAssertEqual(ControlEventRoute.of(event("agent.changed")), .agents)
         XCTAssertEqual(ControlEventRoute.of(event("provider.changed")), .providers)
         XCTAssertEqual(ControlEventRoute.of(event("project.changed")), .projects)

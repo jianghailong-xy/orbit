@@ -9,6 +9,7 @@
  *       core-hours and no amount, on this route and on `GET /account/usage`; a person who is not in the team reads nothing;
  *   (3) the history is an owner's alone, a page at a time, with each charge on the day it is for;
  *   (4) a person reads the amounts of their own account, and their agent does not;
+ *   (4b) on Free, what was used before there was a balance has no cost, and what is used after it has the list's price;
  *   (5) what is left: 30 minutes or less, and nothing, said only while limits are enforced;
  *   (6) with billing off none of the routes is there.
  */
@@ -205,11 +206,52 @@ test("who reads what of an account's billing", { skip: !URL_, concurrency: 1, ti
     const pat = await account('pat', 'MEMBER');
     const free = await read(pat);
     assert.deepEqual([free.plan, free.period?.includedCoreHours, free.renews, free.money], ['FREE', 10, true, null]);
+    assert.equal(await db.billingAccount.count({ where: { accountId: pat.userId } }), 0, 'reading it writes nothing');
     await starts(pat.userId, 'PRO', null, 'USD');
     assert.deepEqual((await read(pat)).money, { currency: 'USD', planPrice: 15, coreHourPrice: 0.04, extraCost: 0, available: 0, spendCap: null });
     const told = ok(await agent('/api/runner/billing', runnerTokenOf(await runner(pat.userId, 'own'), RUN)), 'their agent’s');
     assert.equal(told.json.plan, 'PRO');
     assert.doesNotMatch(told.text, AMOUNTS);
+  });
+
+  await t.test('(4b) a person on Free, before and after a first balance', async () => {
+    for (const [currency, price] of [['USD', 0.04], ['CNY', 0.2]] as const) {
+      const fay = await account(`fay-${currency.toLowerCase()}`, 'MEMBER');
+      /** One second that ended a moment ago, or is to end, of whatever size used `hours` core-hours. */
+      const uses = async (hours: number) => {
+        const endedAt = new Date();
+        await sandbox(fay.userId, 'LINUX', 'PURGED', [{ cpu: hours * 3_600_000, startedAt: new Date(endedAt.getTime() - 1000), endedAt }]);
+      };
+      const sees = async () => {
+        const { plan, period, usedCoreHours, extraCoreHours, unchargedCoreHours, money, limit } = await read(fay);
+        return { plan, period, used: usedCoreHours, extra: extraCoreHours, uncharged: unchargedCoreHours, money, limit };
+      };
+      await uses(40);
+      const now = new Date();
+      const month = { startsAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(), endsAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(), includedCoreHours: 10 };
+      const before = { plan: 'FREE', period: month, used: 40, extra: 0, uncharged: 30, limit: null };
+      assert.deepEqual(await sees(), { ...before, money: null });
+
+      ok(await api(admin, 'POST', `/api/admin/accounts/${fay.userId}/grants`, { amount: 5, currency, reason: 'A trial' }), 'a grant');
+      const money = { currency, planPrice: null, coreHourPrice: price, extraCost: 0, available: 5, spendCap: null };
+      assert.deepEqual(await sees(), { ...before, money }, 'all of the amount is there');
+      await new Promise((resolve) => { setTimeout(resolve, 1_100); });
+      await uses(20);
+      assert.deepEqual(await sees(), { ...before, used: 60, extra: 20, money: { ...money, extraCost: 20 * price, available: 5 - 20 * price } });
+      const usage = ok(await api(fay, 'GET', '/api/account/usage'), 'usage').json;
+      assert.deepEqual([usage.billing.plan, usage.billing.period], ['FREE', month], 'the same month, and not what was left of it');
+      const told = ok(await agent('/api/runner/billing', runnerTokenOf(await runner(fay.userId, `own-${currency}`), RUN)), 'their agent’s');
+      assert.deepEqual([told.json.extraCoreHours, told.json.unchargedCoreHours], [20, 30]);
+      assert.doesNotMatch(told.text, AMOUNTS);
+      try {
+        process.env[BILLING_LIMITS_ENV] = 'enforce';
+        assert.equal((await sees()).limit, null);
+        await uses(500);
+        assert.deepEqual((await sees()).limit, { state: 'EMPTY', minutes: null, reason: 'BALANCE_EMPTY', remedy: 'BALANCE' });
+      } finally {
+        delete process.env[BILLING_LIMITS_ENV];
+      }
+    }
   });
 
   await t.test('(5) what is left', async () => {
@@ -233,7 +275,7 @@ test("who reads what of an account's billing", { skip: !URL_, concurrency: 1, ti
       await uses(kim.userId, 10);
       const day = new Date().getUTCDate();
       // The run was a day ago, which on the first of a month was in the last one.
-      if (day > 2) assert.deepEqual((await read(kim)).limit, { state: 'EMPTY', minutes: null, reason: 'CORE_HOURS', remedy: null }, 'Free is sold no more');
+      if (day > 2) assert.deepEqual((await read(kim)).limit, { state: 'EMPTY', minutes: null, reason: 'CORE_HOURS', remedy: 'BALANCE' }, 'a balance would pay for more');
       delete process.env[BILLING_LIMITS_ENV];
       assert.equal((await read(lee)).limit, null);
     } finally {

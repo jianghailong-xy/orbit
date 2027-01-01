@@ -22,8 +22,8 @@ const (
 const taskHelp = `orbit task — manage Orbit tasks
 
 Usage:
-  orbit task list [--status STATUS] [--list-id ID] [--project-id ID] [--label L] [--min-priority N] [--limit N | --all [--cursor C]] [--json]
-  orbit task labels [--list-id ID] [--json]
+  orbit task list [--status STATUS] [--project-id ID] [--label L] [--min-priority N] [--limit N | --all [--cursor C]] [--json]
+  orbit task labels [--json]
   orbit task get [task-id] [--json]
   orbit task evidence-list [task-id] [--json]
   orbit task evidence-submit [task-id] (--evidence JSON | --evidence-file -) [--source-session-id ID] [--idempotency-key KEY] [--json]
@@ -31,7 +31,7 @@ Usage:
   orbit task attribution [task-id] [--json]
   orbit task create --title TITLE [options]
   orbit task create-batch (--tasks JSON | --tasks-file -) [--dry-run] [--json]
-  orbit task batch-pin (--task-id ID | --project ID | --list-id ID | --label L) (--engine E | --clear-engine) (--provider P | --clear-provider) (--model M | --clear-model) [--json]
+  orbit task batch-pin (--task-id ID | --project ID | --label L) (--engine E | --clear-engine) (--provider P | --clear-provider) (--model M | --clear-model) [--json]
   orbit task update [task-id] [options]
   orbit task reopen [task-id] [--json]
   orbit task delete [task-id] [--json]
@@ -54,17 +54,6 @@ REST API with your personal access token and print what they print as the runner
 The ones that act for an Orbit session, or have no user route, are refused rather
 than sent with the runner's credential: 'orbit api' calls any user route, and
 'orbit capabilities --json' marks which commands run as you.
-`
-
-const taskListHelp = `orbit task-list — manage Orbit task lists
-
-Usage:
-  orbit task-list list [--json]
-  orbit task-list create --title TITLE [--json]
-  orbit task-list get LIST_ID [--json]
-  orbit task-list update LIST_ID [options]
-  orbit task-list propose-dag LIST_ID (--add A:B | --remove C:D)... [--apply] [--json]
-  orbit task-list delete LIST_ID [--json]
 `
 
 // taskEnginePinProse is how a task's engine and provider pins combine (docs/provider-engine-contract.md
@@ -119,19 +108,19 @@ ORBIT_TASK_ID; --depends-on is required.
 	"list": `orbit task list — list tasks
 
 Usage:
-  orbit task list [--status OPEN|IN_PROGRESS|DONE|CANCELLED|FAILED] [--list-id ID] [--project-id ID] [--label L] [--min-priority N] [--limit N | --all] [--cursor C] [--summary] [--json]
+  orbit task list [--status OPEN|IN_PROGRESS|DONE|CANCELLED|FAILED] [--project-id ID] [--label L] [--min-priority N] [--limit N | --all] [--cursor C] [--summary] [--json]
 
 Returns the newest tasks first, without their descriptions (use ` + "`orbit task get`" + ` for one
 task in full). --limit defaults to 100 and may not exceed 200.
 
 --summary prints what the task_list tool answers by default: one compact row per task (id, title,
-status, projectId, parentTaskId, assigneeId, listId, labels, priority, updatedAt) under 20,000
+status, projectId, parentTaskId, assigneeId, labels, priority, updatedAt) under 20,000
 characters, 50 rows unless --limit says otherwise, after a first line naming the cursor of the next
 page. Continue with --summary --cursor CURSOR and the same filters. Not with --all.
 
 --min-priority keeps only the tasks whose priority is at least N: 1 is "the ones somebody raised"
-with ` + "`orbit task update --priority`" + `, so --list-id L --status OPEN --min-priority 1 is the
-list's raised queue in one request instead of an --all walk of the whole list. Every row carries
+with ` + "`orbit task update --priority`" + `, so --project-id P --status OPEN --min-priority 1 is the
+project's raised queue in one request instead of an --all walk of the whole project. Every row carries
 its priority either way. A negative floor reaches the tasks somebody lowered, and 0 includes
 everything nobody touched.
 
@@ -148,7 +137,7 @@ Filters combine: --project-id with --status OPEN answers "what is still open in 
 
 --all returns every matching task instead of the newest page, walking the list one page at a
 time — what you need to enumerate a list of thousands (to diff it against something else, say),
-which no --limit can do. It can be a lot of output: scope it with --status/--list-id/--project-id,
+which no --limit can do. It can be a lot of output: scope it with --status/--project-id,
 and send it to a file or a pipe rather than into a conversation.
 
 With --all the successful output is line-delimited JSON — one compact task per line. Without
@@ -160,7 +149,7 @@ resume from is printed to stderr. Continue with --cursor CURSOR and the same fil
 	"labels": `orbit task labels — per-label progress across every task
 
 Usage:
-  orbit task labels [--list-id ID] [--json]
+  orbit task labels [--json]
 
 Reports each label in use with its own status breakdown (total/open/inProgress/done/failed/
 cancelled), counted over every task carrying it — not over a page. This is the read that
@@ -250,8 +239,7 @@ Options:
   --description-file -        Read the description from stdin; filesystem paths are rejected
   --assignee-id ID            Defaults to ORBIT_AGENT_ID inside an agent session
   --unassigned                Explicitly leave the task unassigned
-  --list-id ID
-  --project-id ID             File the task under this project, orthogonal to --list-id
+  --project-id ID             File the task under this project
   --fixes-open-item-id ID     Attach it as a concrete fix for an OPEN integration/TASK_FAILED item
   --handoff-reason TEXT       Declare that this create crosses into the --project-id it names, and
                               say why. Passing it IS the declaration; it needs a --project-id
@@ -319,7 +307,7 @@ Options:
                               already held until that task's check PASSES
   --attachment-id ID[,ID...]  Repeatable ids of uploaded attachments you own; copy them as task
                               inputs while keeping the original attachments
-  --label L[,L...]            Repeatable grouping label, orthogonal to --list-id
+  --label L[,L...]            Repeatable grouping label
   --auto-run-when-ready[=BOOL]
                               Start it without a manual start once it is ready; on by default.
                               Never starts a task in no project with no prerequisites (see below)
@@ -348,10 +336,8 @@ measures whether work lands from its commits. Declaring it here needs no reason;
 --codeless-reason TEXT', which is refused for a task that already has commits of its own.
 
 --project-id files the new task under a project you own — what a coordinator wants when the
-work it is creating belongs to the goal it was given. It is orthogonal to --list-id: the
-project says what the work is FOR, the list decides how it is dispatched, and a task can have
-one of each, either, or neither. The id is the one in the web UI URL (/projects/<id>); a raw
-UUID works too. Unlike ` + "`orbit task list --project-id`" + `, which narrows a read and answers empty
+work it is creating belongs to the goal it was given. The id is the one in
+the web UI URL (/projects/<id>); a raw UUID works too. Unlike ` + "`orbit task list --project-id`" + `, which narrows a read and answers empty
 for an id nobody owns, this writes — an unknown project, or one belonging to somebody else, is
 rejected by the server rather than silently filed nowhere.
 
@@ -471,7 +457,7 @@ Usage:
   orbit task create-batch (--tasks JSON | --tasks-file -) [--dry-run] [--json]
 
 JSON is an array of task objects (or {"tasks": [...]}), each taking the same fields
-as 'orbit task create': title (required), description, assigneeId, listId, projectId, fixesOpenItemId, handoff,
+as 'orbit task create': title (required), description, assigneeId, projectId, fixesOpenItemId, handoff,
 parentTaskId, verifiesTaskId, acceptanceCriteria, codeless, completionCriterion,
 completionCriterionOverrideReason, ownerConfirmationReason, ownerConfirmationReasonNote, acceptanceCommand,
 acceptanceExpectedExitCode, dueDate, runAt, startWhen, engine, provider, model, modelHint, modelHintReason, dependsOnTaskIds, attachmentIds,
@@ -616,7 +602,7 @@ task-id defaults to ORBIT_TASK_ID.
 	"batch-pin": `orbit task batch-pin — re-pin many tasks in one request
 
 Usage:
-  orbit task batch-pin (--task-id ID | --project ID | --list-id ID | --label L)
+  orbit task batch-pin (--task-id ID | --project ID | --label L)
                        (--engine ENGINE | --clear-engine) (--provider SLUG | --clear-provider)
                        (--model MODEL | --clear-model) [--json]
 
@@ -625,7 +611,7 @@ model of every task in this project": 'orbit task update --model' can only spell
 per task, which for a project of a hundred thousand is a hundred thousand round trips and as many
 non-HOT rewrites — of the rows whose model did not change included.
 
---task-id, --project, --list-id and --label all narrow rather than exclude: naming more than one
+--task-id, --project and --label all narrow rather than exclude: naming more than one
 re-pins the intersection. At least one is required; without one the request would mean every task
 this owner has, and that is refused rather than guessed at. --label matches tasks carrying ALL of
 the labels given, exactly, case included ('orbit task labels' reports how each is spelled).
@@ -662,7 +648,6 @@ Options:
   --status OPEN|IN_PROGRESS|DONE|CANCELLED|FAILED
                               DONE is never a direct write; use the declared criterion instead
   --assignee-id ID | --clear-assignee
-  --list-id ID | --clear-list
   --project PROJECT_ID        Re-file this task under that project. The ACCOUNT OWNER writes it
                               directly; a session acting under a project scope is refused
                               PROJECT_SCOPE_MISMATCH unless it asks for the move with
@@ -755,8 +740,8 @@ Options:
                               Whether it starts without a manual start once it is ready. Never
                               a task in no project with no prerequisites (see below)
   --priority N | --clear-priority
-                              Where this task stands in its list's queue: when the list has more
-                              ready tasks than free slots, higher is dispatched first. 0 is the
+                              Where this task stands in its project's queue: when the project has
+                              more ready tasks than free slots, higher is dispatched first. 0 is the
                               default, and --clear-priority returns the task to it
   --completion-policy MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED
                               How this task's completion is decided once it has subtasks
@@ -821,12 +806,12 @@ without a manual start. A task in no project that has no prerequisites is never 
 flag, however ready it looks: start it with task_start, or give it a runAt. At a terminal those are
 'orbit task start' and --run-at.
 
---priority orders this task within its list's queue. When the list has more ready tasks than free
+--priority orders this task within its project's queue. When the project has more ready tasks than free
 slots (its max concurrency), the server's automatic dispatch — the once-a-minute scan, and the
 start that follows a prerequisite finishing — gives the next slot to the highest priority. Equal
 priorities keep the order they already had, so a task nobody raises is dispatched as it always
 was, and a negative value goes after everything left at 0. It starts nothing by itself and gets
-past no gate: a paused list, unfinished prerequisites, a future --run-at and the list's cap all
+past no gate: a paused project, unfinished prerequisites, a future --run-at and the project's cap all
 still apply, and 'orbit task start' ignores it. --clear-priority returns the task to 0.
 
 --acceptance-criteria records what would settle that this task is done: the observable,
@@ -914,76 +899,6 @@ flight, no wake-up it asked for — over the report that turn ends on, so declar
 work is still coming asks nothing yet. Requires ORBIT_SESSION_ID and a turn in flight: the
 declaration is taken only from the task's own execution session. Calling it twice in one turn
 is one declaration. Confirming or sending back stays the owner's own act in the app.
-`,
-}
-
-var taskListActionHelp = map[string]string{
-	"propose-dag": `orbit task-list propose-dag — preview or apply dependency changes
-
-Usage:
-  orbit task-list propose-dag LIST_ID (--add TASK_ID:DEPENDS_ON_ID | --remove TASK_ID:DEPENDS_ON_ID)... [--note TEXT] [--apply] [--json]
-
-Judges a batch of dependency edits as one change and, with --apply, writes it. Inside a
-session --apply asks on the same approval card as the MCP tool and writes nothing before
-the answer. The runner's machine credential has no card-free form of this write, so --apply
-from a process in no session is refused (TASK_WRITE_NEEDS_OWNER_CARD); at a person's own
-terminal, change edges one at a time with orbit task dependency-add / dependency-remove.
-Without --apply it answers with what would be written and, more usefully, which tasks
-change dependency state as a result.
-
-Options:
-  --add TASK_ID:DEPENDS_ON_ID       add an edge (repeatable)
-  --remove TASK_ID:DEPENDS_ON_ID    remove an edge (repeatable)
-  --note TEXT                       why — recorded with the change
-  --apply                           write it instead of only previewing
-  --json                            emit compact JSON
-`,
-	"list": `orbit task-list list — list task lists
-
-Usage:
-  orbit task-list list [--json]
-`,
-	"get": `orbit task-list get — one task list's dispatch policy and progress
-
-Usage:
-  orbit task-list get LIST_ID [--json]
-`,
-	"update": `orbit task-list update — change a task list's dispatch policy
-
-Usage:
-  orbit task-list update LIST_ID [options]
-
-Options:
-  --title TEXT                    rename the list (not recorded as a policy revision)
-  --instructions TEXT             standing instructions spliced into every task run in this list
-  --instructions-file -           read those instructions from stdin
-  --paused true|false             hold or resume dispatch; runs already in flight are untouched
-  --verify-on-done true|false     file a verification run when a task here reports DONE
-  --max-concurrent N              cap this list's concurrently running tasks
-  --clear-max-concurrent          remove that cap
-  --foreman-workspace-id ID       workspace that runs this list's coordination when it stalls
-  --foreman-stall-minutes N       minutes of no activity before a foreman is filed
-  --clear-foreman                 stop filing a foreman for this list
-  --note TEXT                     why — recorded on the revision this change creates
-  --json                          emit compact JSON
-
-Every policy change is recorded as a restorable revision. Only the flags you pass are
-sent, so a partial edit never blanks the rest of the policy.
-`,
-	"create": `orbit task-list create — create a task list
-
-Usage:
-  orbit task-list create --title TITLE [--json]
-`,
-	"delete": `orbit task-list delete — delete a task list
-
-Usage:
-  orbit task-list delete LIST_ID [--json]
-
-The list's tasks are not deleted: they are detached and become listless, keeping their
-assignees, dependencies and sessions. What goes is the grouping, its standing
-instructions, and its policy revisions — and that cannot be undone. To stop dispatch
-without discarding any of it, use ` + "`orbit task-list update LIST_ID --paused true`" + `.
 `,
 }
 
@@ -1152,50 +1067,6 @@ func cliTaskDependencyRemove(args []string, out io.Writer) error {
 		return fmt.Errorf("remove task dependency: %w", err)
 	}
 	return writeCLIRawJSON(out, raw, *jsonOut)
-}
-
-func cmdTaskListCLI(args []string, in io.Reader, out io.Writer) error {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		_, err := fmt.Fprint(out, taskListHelp)
-		return err
-	}
-	if args[0] == "help" {
-		if len(args) == 1 {
-			_, err := fmt.Fprint(out, taskListHelp)
-			return err
-		}
-		h, ok := taskListActionHelp[args[1]]
-		if !ok {
-			return fmt.Errorf("unknown command %q", args[1])
-		}
-		_, err := fmt.Fprint(out, h)
-		return err
-	}
-	action := args[0]
-	if wantsHelp(args[1:]) {
-		h, ok := taskListActionHelp[action]
-		if !ok {
-			return fmt.Errorf("unknown command %q", action)
-		}
-		_, err := fmt.Fprint(out, h)
-		return err
-	}
-	switch action {
-	case "list":
-		return cliTaskListList(args[1:], out)
-	case "create":
-		return cliTaskListCreate(args[1:], out)
-	case "get":
-		return cliTaskListGet(args[1:], out)
-	case "update":
-		return cliTaskListUpdate(args[1:], in, out)
-	case "delete":
-		return cliTaskListDelete(args[1:], out)
-	case "propose-dag":
-		return cliTaskListProposeDag(args[1:], out)
-	default:
-		return fmt.Errorf("unknown command %q\n\n%s", action, taskListHelp)
-	}
 }
 
 // cliTransport is the machine's credential, which a session and a service token ride on too. It is
@@ -1423,13 +1294,13 @@ const (
 	taskListRetryInitialWait = 2 * time.Second
 )
 
-func listTaskPageWithRetry(t taskTransport, status, listID, projectID string, labels []string, cursor string, minPriority *int) (json.RawMessage, string, error) {
+func listTaskPageWithRetry(t taskTransport, status, projectID string, labels []string, cursor string, minPriority *int) (json.RawMessage, string, error) {
 	wait := taskListRetryInitialWait
 	var err error
 	for attempt := 1; ; attempt++ {
 		var page json.RawMessage
 		var next string
-		page, next, err = t.listTaskPage(status, listID, projectID, labels, maxTaskListLimit, cursor, minPriority)
+		page, next, err = t.listTaskPage(status, projectID, labels, maxTaskListLimit, cursor, minPriority)
 		if err == nil {
 			return page, next, nil
 		}
@@ -1450,10 +1321,10 @@ func listTaskPageWithRetry(t taskTransport, status, listID, projectID string, la
 // `jq -s` puts them back into an array for anyone who wants one.
 //
 // Returns the cursor the walk died on, so the caller can tell the user where to resume.
-func streamAllTasks(t taskTransport, status, listID, projectID string, labels []string, cursor string, minPriority *int, out io.Writer) (written int, failedAt string, err error) {
+func streamAllTasks(t taskTransport, status, projectID string, labels []string, cursor string, minPriority *int, out io.Writer) (written int, failedAt string, err error) {
 	encoder := json.NewEncoder(out)
 	for {
-		page, next, pageErr := listTaskPageWithRetry(t, status, listID, projectID, labels, cursor, minPriority)
+		page, next, pageErr := listTaskPageWithRetry(t, status, projectID, labels, cursor, minPriority)
 		if pageErr != nil {
 			return written, cursor, pageErr
 		}
@@ -1478,7 +1349,6 @@ func streamAllTasks(t taskTransport, status, listID, projectID string, labels []
 func cliTaskList(args []string, out io.Writer) error {
 	fs := newCLIFlagSet("orbit task list")
 	status := fs.String("status", "", "task status")
-	listID := fs.String("list-id", "", "task list id")
 	projectID := fs.String("project-id", "", "only tasks filed under this project")
 	var labels csvFlag
 	fs.Var(&labels, "label", "only tasks carrying ALL of these labels (comma-separated, repeatable)")
@@ -1534,7 +1404,7 @@ func cliTaskList(args []string, out io.Writer) error {
 			n = defaultTaskSummaryLimit
 		}
 		text, err := boundedTaskSummary(func(n int) (json.RawMessage, string, error) {
-			return t.listTaskPage(*status, *listID, *projectID, labels, n, *cursor, minPriority)
+			return t.listTaskPage(*status, *projectID, labels, n, *cursor, minPriority)
 		}, n)
 		if err != nil {
 			return fmt.Errorf("list tasks: %w", err)
@@ -1543,7 +1413,7 @@ func cliTaskList(args []string, out io.Writer) error {
 		return err
 	}
 	if *all {
-		written, failedAt, err := streamAllTasks(t, *status, *listID, *projectID, labels, *cursor, minPriority, out)
+		written, failedAt, err := streamAllTasks(t, *status, *projectID, labels, *cursor, minPriority, out)
 		if err != nil {
 			// Whatever was already printed is on stdout and stays valid; stderr carries the one
 			// thing needed to continue rather than start over.
@@ -1556,14 +1426,14 @@ func cliTaskList(args []string, out io.Writer) error {
 		}
 		return nil
 	}
-	raw, err := t.listTasks(*status, *listID, *projectID, labels, *limit, minPriority)
+	raw, err := t.listTasks(*status, *projectID, labels, *limit, minPriority)
 	if err != nil {
 		return fmt.Errorf("list tasks: %w", err)
 	}
 	// A full page is the one case where the answer is silently partial, and stdout has to stay
 	// parseable — so say so on stderr instead.
 	if countJSONArray(raw) >= *limit {
-		fmt.Fprintf(os.Stderr, "orbit task list: showing the newest %d tasks; narrow with --status/--list-id/--project-id/--label/--min-priority, raise --limit, or pass --all for every match\n", *limit)
+		fmt.Fprintf(os.Stderr, "orbit task list: showing the newest %d tasks; narrow with --status/--project-id/--label/--min-priority, raise --limit, or pass --all for every match\n", *limit)
 	}
 	return writeCLIRawJSON(out, raw, *jsonOut)
 }
@@ -1573,7 +1443,6 @@ func cliTaskList(args []string, out io.Writer) error {
 // carrying the label, not over whatever page a client could afford to download.
 func cliTaskLabels(args []string, out io.Writer) error {
 	fs := newCLIFlagSet("orbit task labels")
-	listID := fs.String("list-id", "", "only labels used by tasks in this list")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -1585,7 +1454,7 @@ func cliTaskLabels(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	raw, err := t.labelSummary(*listID)
+	raw, err := t.labelSummary()
 	if err != nil {
 		return fmt.Errorf("task labels: %w", err)
 	}
@@ -1781,8 +1650,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	descriptionFile := fs.String("description-file", "", "read description from stdin (-)")
 	assigneeID := fs.String("assignee-id", "", "assignee agent id")
 	unassigned := fs.Bool("unassigned", false, "leave task unassigned")
-	listID := fs.String("list-id", "", "task list id")
-	projectID := fs.String("project-id", "", "file the task under this project, orthogonal to --list-id")
+	projectID := fs.String("project-id", "", "file the task under this project")
 	fixesOpenItemID := fs.String("fixes-open-item-id", "", "attach this task as a concrete fix for an OPEN integration or TASK_FAILED item")
 	handoffReason := fs.String("handoff-reason", "", "declare that this create crosses into the --project-id it names, and say why")
 	parentTaskID := fs.String("parent-task-id", "", "make the new task a subtask of this existing task")
@@ -1819,7 +1687,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	var attachmentIDs csvFlag
 	fs.Var(&attachmentIDs, "attachment-id", "uploaded attachment ids to copy as task inputs (comma-separated, repeatable)")
 	var labels csvFlag
-	fs.Var(&labels, "label", "grouping label, orthogonal to --list-id (comma-separated, repeatable)")
+	fs.Var(&labels, "label", "grouping label (comma-separated, repeatable)")
 	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunCreateStandalone)
 	completionPolicy := fs.String("completion-policy", "", "how this task's completion is decided (MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED)")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
@@ -1903,15 +1771,8 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	} else if agentID := strings.TrimSpace(os.Getenv("ORBIT_AGENT_ID")); agentID != "" {
 		body["assigneeId"] = agentID
 	}
-	if flagWasSet(fs, "list-id") {
-		if strings.TrimSpace(*listID) == "" {
-			return fmt.Errorf("--list-id cannot be empty")
-		}
-		body["listId"] = *listID
-	}
-	// Orthogonal to listId: the project states what the work is for, the list decides how it is
-	// dispatched. Only sent when asked for, so a create that names no project is byte-for-byte the
-	// request it was before this flag existed.
+	// Only sent when asked for, so a create that names no project is byte-for-byte the request it was
+	// before this flag existed.
 	if flagWasSet(fs, "project-id") {
 		if strings.TrimSpace(*projectID) == "" {
 			return fmt.Errorf("--project-id cannot be empty")
@@ -2244,7 +2105,6 @@ func cliTaskBatchPin(args []string, out io.Writer) error {
 	var taskIDs csvFlag
 	fs.Var(&taskIDs, "task-id", "re-pin only these tasks (comma-separated, repeatable)")
 	projectID := fs.String("project", "", "re-pin every task filed under this project")
-	listID := fs.String("list-id", "", "re-pin every task filed in this list")
 	var labels csvFlag
 	fs.Var(&labels, "label", "re-pin every task carrying ALL of these labels (comma-separated, repeatable)")
 	engine := fs.String("engine", "", "run these tasks on this engine (the CLI) instead of the assignee's")
@@ -2272,9 +2132,8 @@ func cliTaskBatchPin(args []string, out io.Writer) error {
 	// Both refusals are the server's own, repeated here for the same reason `--model cannot be
 	// empty` is: at a terminal the mistake is a missing or mis-typed flag, and naming it beats
 	// returning a request the caller has to decode. Neither is a substitute for the server's check.
-	if !flagWasSet(fs, "task-id") && !flagWasSet(fs, "project") && !flagWasSet(fs, "list-id") &&
-		!flagWasSet(fs, "label") {
-		return fmt.Errorf("name at least one of --task-id, --project, --list-id or --label; a " +
+	if !flagWasSet(fs, "task-id") && !flagWasSet(fs, "project") && !flagWasSet(fs, "label") {
+		return fmt.Errorf("name at least one of --task-id, --project or --label; a " +
 			"batch pin with no selector would mean every task this owner has")
 	}
 	if !*clearEngine && !flagWasSet(fs, "engine") && !*clearProvider && !flagWasSet(fs, "provider") &&
@@ -2290,12 +2149,6 @@ func cliTaskBatchPin(args []string, out io.Writer) error {
 			return fmt.Errorf("--project cannot be empty")
 		}
 		body["projectId"] = strings.TrimSpace(*projectID)
-	}
-	if flagWasSet(fs, "list-id") {
-		if strings.TrimSpace(*listID) == "" {
-			return fmt.Errorf("--list-id cannot be empty")
-		}
-		body["listId"] = strings.TrimSpace(*listID)
 	}
 	if found := uniqueStrings(labels); len(found) > 0 {
 		body["labels"] = found
@@ -2550,8 +2403,6 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 	status := fs.String("status", "", "task status")
 	assigneeID := fs.String("assignee-id", "", "assignee agent id")
 	clearAssignee := fs.Bool("clear-assignee", false, "clear assignee")
-	listID := fs.String("list-id", "", "task list id")
-	clearList := fs.Bool("clear-list", false, "clear task list")
 	projectID := fs.String("project", "", "re-file this task under that project (the account owner's to make; a session acting under a project scope asks for the move with --handoff-reason)")
 	noProject := fs.Bool("no-project", false, "take this task out of every project (the account owner's to make)")
 	fixesOpenItemID := fs.String("fixes-open-item-id", "", "attach this task as a concrete fix for an OPEN integration or TASK_FAILED item")
@@ -2598,7 +2449,7 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 	fs.Var(&labels, "label", "replace all labels (comma-separated, repeatable)")
 	clearLabels := fs.Bool("clear-labels", false, "clear all labels")
 	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunCreateStandalone)
-	priority := fs.Int("priority", 0, "where this task stands in its list's queue: higher is dispatched first")
+	priority := fs.Int("priority", 0, "where this task stands in its project's queue: higher is dispatched first")
 	clearPriority := fs.Bool("clear-priority", false, "return this task's priority to the default, 0")
 	completionPolicy := fs.String("completion-policy", "", "how this task's completion is decided (MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED)")
 	verdict := fs.String("verdict", "", "this verification task's conclusion (PASS|FAIL|INCONCLUSIVE)")
@@ -2623,9 +2474,6 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 	}
 	if *clearAssignee && flagWasSet(fs, "assignee-id") {
 		return fmt.Errorf("--clear-assignee and --assignee-id cannot be used together")
-	}
-	if *clearList && flagWasSet(fs, "list-id") {
-		return fmt.Errorf("--clear-list and --list-id cannot be used together")
 	}
 	if *noProject && flagWasSet(fs, "project") {
 		return fmt.Errorf("--no-project and --project cannot be used together")
@@ -2757,14 +2605,6 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 			return fmt.Errorf("--assignee-id cannot be empty; use --clear-assignee")
 		}
 		body["assigneeId"] = *assigneeID
-	}
-	if *clearList {
-		body["listId"] = nil
-	} else if flagWasSet(fs, "list-id") {
-		if strings.TrimSpace(*listID) == "" {
-			return fmt.Errorf("--list-id cannot be empty; use --clear-list")
-		}
-		body["listId"] = *listID
 	}
 	// Three-state like the id flags around it, and the only one of them whose value half crosses a
 	// line somebody else guards: taking the task OUT of a project is always the caller's to do, but
@@ -3150,167 +2990,6 @@ func cliTaskComment(args []string, in io.Reader, out io.Writer) error {
 	return writeCLIRawJSON(out, raw, *jsonOut)
 }
 
-func cliTaskListList(args []string, out io.Writer) error {
-	fs := newCLIFlagSet("orbit task-list list")
-	jsonOut := fs.Bool("json", false, "emit compact JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := rejectTrailing(fs); err != nil {
-		return err
-	}
-	t, err := cliTransport()
-	if err != nil {
-		return err
-	}
-	raw, err := t.listTaskLists()
-	if err != nil {
-		return fmt.Errorf("list task lists: %w", err)
-	}
-	return writeCLIRawJSON(out, raw, *jsonOut)
-}
-
-func cliTaskListGet(args []string, out io.Writer) error {
-	id, rest := peelLeadingID(args)
-	fs := newCLIFlagSet("orbit task-list get")
-	jsonOut := fs.Bool("json", false, "emit compact JSON")
-	if err := fs.Parse(rest); err != nil {
-		return err
-	}
-	if err := rejectTrailing(fs); err != nil {
-		return err
-	}
-	if id == "" {
-		return fmt.Errorf("list id is required")
-	}
-	t, err := cliTransport()
-	if err != nil {
-		return err
-	}
-	raw, err := t.getTaskList(id)
-	if err != nil {
-		return fmt.Errorf("get task list: %w", err)
-	}
-	return writeCLIRawJSON(out, raw, *jsonOut)
-}
-
-func cliTaskListUpdate(args []string, in io.Reader, out io.Writer) error {
-	id, rest := peelLeadingID(args)
-	fs := newCLIFlagSet("orbit task-list update")
-	title := fs.String("title", "", "task list title")
-	instructions := fs.String("instructions", "", "standing instructions for every task in the list")
-	instructionsFile := fs.String("instructions-file", "", "read instructions from a file, or - for stdin")
-	paused := fs.String("paused", "", "true|false — hold or resume dispatch for the whole list")
-	verifyOnDone := fs.String("verify-on-done", "", "true|false — file a verification run when a task here reports DONE")
-	maxConcurrent := fs.Int("max-concurrent", 0, "cap the list's concurrently running tasks")
-	clearMaxConcurrent := fs.Bool("clear-max-concurrent", false, "remove the concurrency cap")
-	foremanWorkspace := fs.String("foreman-workspace-id", "", "workspace that runs this list's coordination")
-	clearForeman := fs.Bool("clear-foreman", false, "stop filing a foreman for this list")
-	foremanStall := fs.Int("foreman-stall-minutes", 0, "minutes of no activity before a foreman is filed")
-	note := fs.String("note", "", "why this change is being made; recorded on the revision")
-	jsonOut := fs.Bool("json", false, "emit compact JSON")
-	if err := fs.Parse(rest); err != nil {
-		return err
-	}
-	if err := rejectTrailing(fs); err != nil {
-		return err
-	}
-	if id == "" {
-		return fmt.Errorf("list id is required")
-	}
-	body := map[string]interface{}{}
-	// Only flags the caller actually passed are sent: a partial edit must never blank the rest of
-	// the policy, and "absent" has to stay distinguishable from "cleared".
-	if flagWasSet(fs, "title") {
-		body["title"] = *title
-	}
-	text, textSet, err := readCLIText(in, *instructions, flagWasSet(fs, "instructions"),
-		*instructionsFile, flagWasSet(fs, "instructions-file"), "instructions")
-	if err != nil {
-		return err
-	}
-	if textSet {
-		body["instructions"] = text
-	}
-	if flagWasSet(fs, "paused") {
-		switch *paused {
-		case "true":
-			body["paused"] = true
-		case "false":
-			body["paused"] = false
-		default:
-			return fmt.Errorf("--paused must be true or false")
-		}
-	}
-	if flagWasSet(fs, "verify-on-done") {
-		switch *verifyOnDone {
-		case "true":
-			body["verifyOnDone"] = true
-		case "false":
-			body["verifyOnDone"] = false
-		default:
-			return fmt.Errorf("--verify-on-done must be true or false")
-		}
-	}
-	if *clearMaxConcurrent {
-		body["maxConcurrent"] = nil
-	} else if flagWasSet(fs, "max-concurrent") {
-		body["maxConcurrent"] = *maxConcurrent
-	}
-	if *clearForeman {
-		body["foremanWorkspaceId"] = nil
-		body["foremanStallMinutes"] = nil
-	} else {
-		if flagWasSet(fs, "foreman-workspace-id") {
-			body["foremanWorkspaceId"] = *foremanWorkspace
-		}
-		if flagWasSet(fs, "foreman-stall-minutes") {
-			body["foremanStallMinutes"] = *foremanStall
-		}
-	}
-	if flagWasSet(fs, "note") {
-		body["note"] = *note
-	}
-	if len(body) == 0 {
-		return fmt.Errorf("nothing to update")
-	}
-	t, err := cliTransport()
-	if err != nil {
-		return err
-	}
-	cliRecord().sentBody(body)
-	raw, err := t.updateTaskList(id, os.Getenv("ORBIT_AGENT_ID"), os.Getenv("ORBIT_SESSION_ID"), body)
-	if err != nil {
-		return fmt.Errorf("update task list: %w", err)
-	}
-	return writeCLIRawJSON(out, raw, *jsonOut)
-}
-
-func cliTaskListCreate(args []string, out io.Writer) error {
-	fs := newCLIFlagSet("orbit task-list create")
-	title := fs.String("title", "", "task list title")
-	jsonOut := fs.Bool("json", false, "emit compact JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := rejectTrailing(fs); err != nil {
-		return err
-	}
-	if strings.TrimSpace(*title) == "" {
-		return fmt.Errorf("--title is required")
-	}
-	t, err := cliTransport()
-	if err != nil {
-		return err
-	}
-	cliRecord().sentBody(map[string]interface{}{"title": *title})
-	raw, err := t.createTaskList(*title)
-	if err != nil {
-		return fmt.Errorf("create task list: %w", err)
-	}
-	return writeCLIRawJSON(out, raw, *jsonOut)
-}
-
 // cliStringList collects a flag given more than once, which is how a batch of edges is typed.
 type cliStringList []string
 
@@ -3319,112 +2998,6 @@ func (l *cliStringList) String() string { return strings.Join(*l, ",") }
 func (l *cliStringList) Set(v string) error {
 	*l = append(*l, v)
 	return nil
-}
-
-// cliTaskListProposeDag is the CLI door onto the same batch as the `tasklist_propose_dag` tool, and
-// from a session it takes the same path: preview, the owner's card, apply on their yes
-// (dag_approval.go). It used to apply with no approval at all, on the theory that at a terminal the
-// human is already the one deciding — true of a person typing, false of the agent that reaches this
-// same binary through its shell. A process in no session has nobody to ask and no conversation to
-// ask in, so it sends the apply as it is, and the server refuses it (TASK_WRITE_NEEDS_OWNER_CARD).
-func cliTaskListProposeDag(args []string, out io.Writer) error {
-	id, rest := peelLeadingID(args)
-	fs := newCLIFlagSet("orbit task-list propose-dag")
-	var adds, removes cliStringList
-	fs.Var(&adds, "add", "add edge TASK_ID:DEPENDS_ON_ID (repeatable)")
-	fs.Var(&removes, "remove", "remove edge TASK_ID:DEPENDS_ON_ID (repeatable)")
-	note := fs.String("note", "", "why this restructure")
-	apply := fs.Bool("apply", false, "write the change instead of only previewing it")
-	jsonOut := fs.Bool("json", false, "emit compact JSON")
-	if err := fs.Parse(rest); err != nil {
-		return err
-	}
-	if err := rejectTrailing(fs); err != nil {
-		return err
-	}
-	if id == "" {
-		return fmt.Errorf("list id is required")
-	}
-	ops := []interface{}{}
-	for _, spec := range adds {
-		op, err := parseDagEdge("add", spec)
-		if err != nil {
-			return err
-		}
-		ops = append(ops, op)
-	}
-	for _, spec := range removes {
-		op, err := parseDagEdge("remove", spec)
-		if err != nil {
-			return err
-		}
-		ops = append(ops, op)
-	}
-	if len(ops) == 0 {
-		return fmt.Errorf("at least one --add or --remove is required")
-	}
-	t, err := cliTransport()
-	if err != nil {
-		return err
-	}
-	if !*apply {
-		body := map[string]interface{}{"ops": ops}
-		if *note != "" {
-			body["note"] = *note
-		}
-		raw, err := t.dagPreview(id, body)
-		if err != nil {
-			return fmt.Errorf("propose dag: %w", err)
-		}
-		return writeCLIRawJSON(out, raw, *jsonOut)
-	}
-	_, sessionID := cliTaskAttribution()
-	applied, declined, err := dagChangeWithApproval(t, sessionID, id, ops, *note)
-	if err != nil {
-		return fmt.Errorf("propose dag: %w", err)
-	}
-	if declined != nil {
-		return errors.New(declinedCardRefusal(dagApprovalToolName, "this DAG change", declined))
-	}
-	return writeCLIRawJSON(out, applied, *jsonOut)
-}
-
-// parseDagEdge reads TASK_ID:DEPENDS_ON_ID. Ids are base62 or uuid, neither of which contains a
-// colon, so splitting on the last one is unambiguous.
-func parseDagEdge(op, spec string) (map[string]interface{}, error) {
-	i := strings.LastIndex(spec, ":")
-	if i <= 0 || i == len(spec)-1 {
-		return nil, fmt.Errorf("--%s expects TASK_ID:DEPENDS_ON_ID, got %q", op, spec)
-	}
-	return map[string]interface{}{
-		"op":              op,
-		"taskId":          spec[:i],
-		"dependsOnTaskId": spec[i+1:],
-	}, nil
-}
-
-func cliTaskListDelete(args []string, out io.Writer) error {
-	id, rest := peelLeadingID(args)
-	fs := newCLIFlagSet("orbit task-list delete")
-	jsonOut := fs.Bool("json", false, "emit compact JSON")
-	if err := fs.Parse(rest); err != nil {
-		return err
-	}
-	if err := rejectTrailing(fs); err != nil {
-		return err
-	}
-	if id == "" {
-		return fmt.Errorf("list id is required")
-	}
-	t, err := cliTransport()
-	if err != nil {
-		return err
-	}
-	raw, err := t.deleteTaskList(id)
-	if err != nil {
-		return fmt.Errorf("delete task list: %w", err)
-	}
-	return writeCLIRawJSON(out, raw, *jsonOut)
 }
 
 type cliCapabilitySpec struct {

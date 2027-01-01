@@ -34,6 +34,7 @@ export function parseTaskStartCard(payload: unknown): TaskStartCard | null {
     acceptanceExpectedExitCode: typeof card.acceptanceExpectedExitCode === 'number'
       ? card.acceptanceExpectedExitCode
       : null,
+    projectInstructions: stringOrNull(card.projectInstructions),
     listInstructions: stringOrNull(card.listInstructions),
     project: project && typeof project === 'object' && typeof project.id === 'string'
       && typeof project.title === 'string'
@@ -106,11 +107,12 @@ export function taskStartFoldsDescription(card: TaskStartCard): boolean {
 }
 
 /**
- * Whether there is anything behind "Show details": the criteria and the list's instructions are
+ * Whether there is anything behind "Show details": the criteria and the instructions are
  * only ever drawn open, a command is clamped until then, and a long description is folded.
  */
 export function taskStartHasDetails(card: TaskStartCard): boolean {
   return card.acceptanceCriteria != null
+    || card.projectInstructions != null
     || card.listInstructions != null
     || (card.completionCriterion === 'EXECUTABLE' && card.acceptanceCommand != null)
     || taskStartFoldsDescription(card);

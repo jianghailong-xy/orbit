@@ -63,7 +63,6 @@ func TestTaskCLIListCombinesProjectIDWithTheOtherFilters(t *testing.T) {
 	err := cmdTaskCLI([]string{
 		"list",
 		"--status", "OPEN",
-		"--list-id", "list-1",
 		"--project-id", "proj-1",
 		"--label", "shard-3",
 		"--label", "CC-MAIN-2017-34",
@@ -75,7 +74,7 @@ func TestTaskCLIListCombinesProjectIDWithTheOtherFilters(t *testing.T) {
 	}
 
 	q := (*seen)[0]
-	if q.Get("status") != "OPEN" || q.Get("listId") != "list-1" || q.Get("projectId") != "proj-1" || q.Get("limit") != "25" {
+	if q.Get("status") != "OPEN" || q.Get("projectId") != "proj-1" || q.Get("limit") != "25" {
 		t.Fatalf("query lost a filter: %v", q)
 	}
 	if labels := q["labels"]; len(labels) != 2 || labels[0] != "shard-3" || labels[1] != "CC-MAIN-2017-34" {

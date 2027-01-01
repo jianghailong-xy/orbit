@@ -49,7 +49,7 @@ describe('linkedTaskId', () => {
 
 describe('isTaskHome', () => {
   it('is the Tasks routes and a project page, nothing else', () => {
-    for (const home of ['/tasks', `/tasks/${TASK}`, '/lists/inbox', '/projects/p1', `/projects/p1/tasks/${TASK}`]) {
+    for (const home of ['/tasks', `/tasks/${TASK}`, '/projects/p1', `/projects/p1/tasks/${TASK}`]) {
       expect(isTaskHome(home), home).toBe(true);
     }
     for (const page of ['/sessions/s1', '/inbox', '/wiki/orbit', '/projects', '/settings']) {

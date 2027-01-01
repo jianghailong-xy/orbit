@@ -1036,7 +1036,6 @@ struct AgentPanes: View {
         .toolbar {
             // iPhone keeps scope in this compact menu. Regular iPad exposes scope in the persistent
             // segmented control above the list, so this menu narrows to tag filter/group + settings.
-            ToolbarItem(placement: .topBarTrailing) { PageAccountChip(markOnly: true) }
             ToolbarItem(placement: .topBarTrailing) {
                 sessionOptionsMenu(includesScope: !listPresentation.showsPersistentScope)
             }

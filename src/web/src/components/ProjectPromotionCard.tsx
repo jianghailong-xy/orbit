@@ -18,7 +18,7 @@ import { CardActionButton, CardActions } from './CardAction';
 import { useAnswersToAnother } from './accounts/WorkInCharge';
 import { ReviewCard } from './ReviewCard';
 import { useIsMobile } from '../lib/useMediaQuery';
-import { SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
+import { useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { blockerHeadline, type ProjectBlocker } from './ProjectBlockers';
 import { revealOpenItemCard } from './DecisionRail';
 import { itemStandingLine } from './ProjectProgressStatus';
@@ -887,6 +887,7 @@ export function ProjectPromotionCard({
               // blocked one is disabled AND says who has the branch instead, so a grey button reads
               // as a state rather than as a refusal (`resolvingPress`).
               disabled={merging || blocked || decide.isPending}
+              hotkey={keys && !merging && !blocked ? 'chord' : null}
               onClick={() => decide.mutate('confirm')}
             >
               {merging ? (
@@ -901,10 +902,7 @@ export function ProjectPromotionCard({
                   {resolving.label}
                 </>
               ) : (
-                <>
-                  {mergeTo(mainBranchName(promotion.upstreamRef), t)}
-                  {keys && <span className="approval-kbd">{SHORTCUT_HINT}</span>}
-                </>
+                mergeTo(mainBranchName(promotion.upstreamRef), t)
               )}
             </CardActionButton>
           )}

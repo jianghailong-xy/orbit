@@ -197,7 +197,9 @@ class TeamAccountsShellTest {
     @Test fun theAccountRowSwitchesAndTheTeamsListSaysWhoseWorkItIs() {
         NavShell.inAccount = ::answer
         signIn()
-        await { exists(hasTestTag("account-chip"), true) }
+        await { app().accounts.state.value.all.size == 3 && exists(hasRowMenu("Options for Plain notes")) }
+        // The list's bar does not say whose account it is: the drawer does.
+        compose.onAllNodesWithTag("account-chip", useUnmergedTree = true).assertCountEquals(0)
         openDrawer()
         compose.onNodeWithTag("account-row-waiting", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("account-row").performClick()

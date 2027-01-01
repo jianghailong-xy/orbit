@@ -37,8 +37,6 @@ test('POLICY_GATE allows read-only system, storage, runner, sandbox, project, ta
     'task_evidence_list',
     'task_attribution',
     'task_dependency_graph',
-    'tasklist_list',
-    'tasklist_get',
     'condition_get',
   ]) {
     assert.equal(isLandingSessionMcpToolAllowed('POLICY_GATE', tool), true, `POLICY_GATE must allow tool ${tool}`);

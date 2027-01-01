@@ -22,6 +22,9 @@
  *       plan starts the service restarts and the Cloud Machine wakes on the same PVC.
  *   (9) a 30-minute warning that could not be sent is sent once by a later sweep, in the same words under the same key,
  *       and dropped once its sandbox stopped or the account is above 30 minutes; the owners' warning and stop notices too.
+ *  (10) a person on Free with a balance goes on beyond the 10 core-hours, is warned once and stopped where the balance or the
+ *       cap ends, with that reason, and their service starts again after a grant; while limits are only recorded nothing is
+ *       warned or stopped, and the balance goes below zero.
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -1330,5 +1333,82 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
     await nextSweep();
     assert.equal(toldOf(c.sessions[0]).length, 1);
     assert.notEqual(toldOf(c.sessions[0])[0].key, triesOf(c.sessions[0])[0].key, 'the warning of the new crossing');
+  });
+
+  await t.test('(10) Free with a balance: on beyond the 10 core-hours, warned once and stopped where it ends', async () => {
+    // The middle of a month, so that none ends while the clocks move on.
+    const next = w.clock.now;
+    syncClocks(new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 15, 12)));
+    await w.sweepNow();
+    /** On Free, 30 core-hours over before the balance, of which 50 core-minutes can be paid for: by the balance, or up to the cap. */
+    const free = async (cap: boolean) => {
+      const id = await makeAccount('FREE');
+      await burn(id, coreHours(40));
+      const pays = (50n * 40_000n) / 60n + 1n;
+      await db.billingAccount.create({ data: {
+        accountId: id, currency: 'USD', spendCapMicros: cap ? pays : null,
+        entries: { create: { kind: 'GRANT', amountMicros: cap ? 5_000_000n : pays, currency: 'USD', reason: 'A trial' } },
+      } });
+      later(1000);
+      await billing.renewDue(w.clock.now);
+      return id;
+    };
+    const sweeps = async (sandboxId: string) => {
+      await db.managedSandbox.update({ where: { id: sandboxId }, data: { lastActiveAt: w.clock.now } });
+      const { stopped } = await w.sweepNow();
+      await serviceSweep.sweep();
+      return stopped.filter(({ id }) => id === sandboxId);
+    };
+
+    for (const [mode, cap] of [['enforce', false], ['enforce', true], ['record', false]] as const) {
+      setEnv(BILLING_LIMITS_ENV, mode);
+      const what = `${mode}${cap ? ', with a cap' : ''}`;
+      const reason = cap ? 'SPEND_CAP' : 'BALANCE_EMPTY';
+      const acct = await free(cap);
+      const session = await parkedSandboxSession(db, acct);
+      const sb = await startSandbox(acct, session);
+      const told = () => w.told.filter((each) => each.accountId === acct);
+      const owners = () => w.ownerNotices.filter((each) => each.accountId === acct);
+
+      assert.deepEqual(await sweeps(sb.id), [], what);
+      assert.deepEqual([told().length, owners().length], [0, 0], `${what}: 50 minutes are left`);
+      later(25 * MINUTE);
+      for (let i = 0; i < 3; i += 1) { assert.deepEqual(await sweeps(sb.id), [], what); later(MINUTE); }
+      if (mode === 'enforce') {
+        assert.deepEqual([told().length, owners().length], [1, 1], `${what}: warned once`);
+        assert.match(told()[0].text, cap ? /has about 2\d minutes left.*at its spend cap or too near it/ : /has about 2\d minutes left.*its balance is empty or too low/, what);
+      }
+      later(30 * MINUTE);
+      const stopped = await sweeps(sb.id);
+      const records = (await db.billingLimitRecord.findMany({ where: { accountId: acct }, orderBy: { id: 'asc' } })).map((each) => `${each.asked} ${each.outcome} ${each.reason}`);
+      if (mode === 'record') {
+        assert.deepEqual([stopped, (await sandboxRow(sb.id)).state, told().length, owners().length], [[], 'RUNNING', 0, 0]);
+        assert.deepEqual(records, [`SANDBOX WARNED ${reason}`, `SANDBOX STOPPED ${reason}`]);
+        await billing.chargeDue(new Date(w.clock.now.getTime() + DAY));
+        const { _sum } = await db.billingEntry.aggregate({ where: { billingAccount: { accountId: acct } }, _sum: { amountMicros: true } });
+        assert.ok(_sum.amountMicros! < 0n, 'charged as Pro is, below zero');
+        await w.lifecycle.stop(acct, sb.id, 'OWNER');
+        await settleStoppedSandbox(sb.id, 'STOPPED');
+        continue;
+      }
+      assert.deepEqual([stopped, records], [[{ id: sb.id, reason: 'PLAN_LIMIT' }], []], what);
+      assert.equal((await settleStoppedSandbox(sb.id, 'STOPPED')).stopReason, 'PLAN_LIMIT');
+      assert.equal(told().length, 2, what);
+      assert.match(told()[1].text, cap ? /stopped \(PLAN_LIMIT\).*reached its spend cap/ : /stopped \(PLAN_LIMIT\).*its balance cannot pay for more.*add to the balance/, what);
+      assert.doesNotMatch(told().map(({ text }) => text).join(' '), /\$|¥|USD|CNY/, 'an agent is told no amount');
+    }
+
+    // A hosted service uses the same core-hours: it stops with them and starts again by itself once an hour can be paid for.
+    setEnv(BILLING_LIMITS_ENV, 'enforce');
+    const acct = await free(false);
+    await billing.grant(acct, adminId, 0.04, 'USD', 'An hour more');
+    const svc = await startService(acct, 'free-app');
+    later(111 * MINUTE);
+    await serviceSweep.sweep();
+    assert.deepEqual((({ state, stopReason }) => [state, stopReason])(await hosted.read(svc.id)), ['STOPPED', 'PLAN_LIMIT']);
+    await billing.grant(acct, adminId, 1, 'USD', 'More');
+    await serviceSweep.sweep();
+    assert.equal((await hosted.settled(svc.id)).state, 'RUNNING');
+    await hosted.lifecycle().stop({ accountId: acct }, svc.id, 'OWNER');
   });
 });

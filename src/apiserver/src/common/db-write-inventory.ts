@@ -2043,12 +2043,12 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'accounts/billing.service.ts#renewDue',
     shape: 'TX_RETRIED',
-    locks: "One transaction for each account found due by a read without a lock: accounts/billing.service.ts#lock, the `account` row FOR NO KEY UPDATE (rank 12) and then its due periods.",
+    locks: "One transaction for each account found due by a read without a lock: accounts/billing.service.ts#lock, the `account` row FOR NO KEY UPDATE (rank 12) and then its due periods, and billing-ledger.ts#openFreePeriod for a person on Free with a balance and no period.",
     identity: "The period that ended, read again under the lock: the one that follows it starts at its end, and (billing_account_id, starts_at) is unique.",
     isolation: '',
     attempts: 4,
     replay: "A second run, or a second process, finds the period renewed under the lock and writes nothing.",
-    effects: "None. Until the next period is written it is read as written (accounts/billing.ts#currentPeriod), so nothing waits for it.",
+    effects: "None. Until the next period is written it is read as written (accounts/billing.ts#periodAt), so nothing waits for it.",
     answer: "Logged with the account, whose plan is renewed by the next hour's run; the others are renewed all the same.",
   },
   {
@@ -5700,9 +5700,10 @@ export interface TransactionParticipant {
  * silently.
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
-  { at: 'accounts/billing.service.ts#lock', under: "accounts/billing.service.ts#change and #renewDue, first: SELECT … FOR NO KEY UPDATE of the `account` row (rank 12), a read of it with its latest period, then billing-ledger.ts#renewPeriods" },
-  { at: 'accounts/billing-ledger.ts#renewPeriods', under: 'accounts/billing.service.ts#lock and billing-ledger.ts#endBilling, with the `account` row held: for each month the latest period is past its end one UPDATE of it by id and one `billing_period` INSERT, whose foreign key takes FOR KEY SHARE on the `billing_account` row' },
-  { at: 'accounts/billing-ledger.ts#charge', under: 'billing-ledger.ts#chargeNow, #chargeDuePeriod and #eraseBilling, with the `account` row held: a read of the period\'s charges, then for each moment not charged yet a read of the run rows and one `billing_entry` INSERT, whose foreign key takes FOR KEY SHARE on the `billing_account` row' },
+  { at: 'accounts/billing.service.ts#lock', under: "accounts/billing.service.ts#change and #renewDue, first: SELECT … FOR NO KEY UPDATE of the `account` row (rank 12), a read of it with its latest two periods, then billing-ledger.ts#renewPeriods" },
+  { at: 'accounts/billing-ledger.ts#renewPeriods', under: 'accounts/billing.service.ts#lock and billing-ledger.ts#endBilling, with the `account` row held: for each month the latest period is past its end one UPDATE of it by id, where it said that it renews, and one `billing_period` INSERT, whose foreign key takes FOR KEY SHARE on the `billing_account` row' },
+  { at: 'accounts/billing-ledger.ts#openFreePeriod', under: 'accounts/billing.service.ts#renewDue, #end and #enter, with the `account` row held: for a person in no period whose balance was ever above zero, reads of the entries, the latest periods and the run rows, and one `billing_period` INSERT, whose foreign key takes FOR KEY SHARE on the `billing_account` row' },
+  { at: 'accounts/billing-ledger.ts#charge', under: 'billing-ledger.ts#chargeNow, #chargeDuePeriod and #eraseBilling, with the `account` row held: for a period of Free at most one UPDATE of it by id, where a corrected run changed what it includes, a read of the period\'s charges, then for each moment not charged yet a read of the run rows and one `billing_entry` INSERT, whose foreign key takes FOR KEY SHARE on the `billing_account` row' },
   { at: 'accounts/billing-ledger.ts#chargeDuePeriod', under: 'accounts/billing.service.ts#chargeDue, after the `account` row: #charge, and once the period is closed one UPDATE of its `billing_period` row by id' },
   { at: 'accounts/billing-ledger.ts#endBilling', under: 'users/account-closure.ts#close, accounts/accounts.service.ts#deleteTeam and users/admin.controller.ts#deleteUser, with the `account` row held FOR UPDATE: #renewPeriods, #charge of each open period, and one UPDATE of the period the account is in' },
   { at: 'accounts/billing-ledger.ts#eraseBilling', under: 'users/account-purge.ts#eraseRows and users/admin.controller.ts#deleteUser, with the `account` row held FOR UPDATE and before its runs are deleted: #charge and one UPDATE of each open period, then one UPDATE of the account\'s `billing_entry` rows that say who acted or why' },
@@ -5712,11 +5713,11 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'accounts/billing-running.ts#clearServiceBillingMarksInTx', under: 'managed-runners/service-lifecycle.ts#restartForBilling while billing is off, with the sandbox account advisory lock held: clears the service columns on `billing_limit_state` by `account_id`' },
   { at: 'accounts/billing-running.ts#applyServiceBillingInTx', under: 'accounts/billing-running.ts#decideServiceBilling inside inSandboxAccount (sandbox account advisory lock held): reads open runs, balance, services and `billing_limit_state`, while limits are only recorded inserts `billing_limit_record` rows for the crossing, and upserts `billing_limit_state` by `account_id` (FKs take FOR KEY SHARE on `account`)' },
   { at: 'accounts/billing-running.ts#applyCloudMachineRecordInTx', under: 'accounts/billing-running.ts#syncCloudMachineRecordOnly inside inSandboxAccount (sandbox account advisory lock held): reads the team plan and `billing_limit_state`, clears `machine_stopped_at` once a plan starts, or upserts `billing_limit_state` and inserts one `billing_limit_record` row while limits are only recorded' },
-  { at: 'accounts/billing.service.ts#start', under: 'accounts/billing.service.ts#change, after #lock: billing-ledger.ts#charge of each open period, then at most one INSERT or UPDATE of the `billing_account` row and one `billing_period` INSERT' },
-  { at: 'accounts/billing.service.ts#end', under: 'accounts/billing.service.ts#change, after #lock: billing-ledger.ts#charge of each open period, then one UPDATE of the latest `billing_period` row by id' },
+  { at: 'accounts/billing.service.ts#start', under: 'accounts/billing.service.ts#change, after #lock: billing-ledger.ts#charge of each open period, then at most one INSERT or UPDATE of the `billing_account` row, one UPDATE that ends Free\'s `billing_period` row where there is one, and one `billing_period` INSERT' },
+  { at: 'accounts/billing.service.ts#end', under: 'accounts/billing.service.ts#change, after #lock: billing-ledger.ts#charge of each open period, then one UPDATE of the latest `billing_period` row by id, and billing-ledger.ts#openFreePeriod' },
   { at: 'accounts/billing.service.ts#seat', under: 'accounts/billing.service.ts#change, after #lock: billing-ledger.ts#charge of each open period, then at most one UPDATE of the latest `billing_period` row by id' },
   { at: 'accounts/billing.service.ts#cap', under: 'accounts/billing.service.ts#change, after #lock: at most one UPDATE of the `billing_account` row by id' },
-  { at: 'accounts/billing.service.ts#enter', under: 'accounts/billing.service.ts#change, after #lock: at most one `billing_account` INSERT, then one `billing_entry` INSERT' },
+  { at: 'accounts/billing.service.ts#enter', under: 'accounts/billing.service.ts#change, after #lock: at most one `billing_account` INSERT, then one `billing_entry` INSERT, and billing-ledger.ts#openFreePeriod' },
   { at: 'accounts/billing.service.ts#record', under: 'accounts/billing.service.ts#start, #end, #seat, #cap and #enter, last: one `activity` INSERT, which has no foreign key and no trigger' },
   { at: 'projects/settled-project-staging.ts#lockBinding', under: 'projects/settled-project-staging.ts#endStagingOfDoneProject, first, and #restageReopenedProject after its tasks: one SELECT … FOR UPDATE of the project\'s primary project_codebase (rank 55). It writes no row.' },
   { at: 'managed-runners/service-account-deletion.ts#deleteAccountServiceRows', under: 'users/admin.controller.ts#deleteUser and users/account-purge.ts#eraseRows, after hosted service resources have been purged' },

@@ -15,6 +15,7 @@
  *       maxConcurrent says, and the third waits short of CPU;
  *   (3) storage is reserved per volume against the pool's usable bytes less its headroom, and a
  *       sleeping runner keeps its storage share: its sleep frees compute, not storage;
+ *  (3b) a profile without `capacity.storage` has no storage limit: one that waited for it starts, and shares still add up;
  *   (4) a release rescans the waiting intents before their retry time, oldest first: the runner that
  *       sleeps makes room for the first waiter, the second keeps waiting, and the status says why
  *       and until when; nothing was deleted, evicted or resized;
@@ -28,6 +29,7 @@
  * Not destructive: every row belongs to a user this run creates.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { MANAGED_RUNNER_CAPACITY_UNAVAILABLE } from '@orbit/shared';
@@ -150,6 +152,23 @@ test('managed runner capacity admission: persistent, atomic reservations of a fi
     assert.equal(await w.primary.reconcile((await w.mappingOf(fourthOwner)).id), 'WAITING_CAPACITY');
     assert.deepEqual(((await w.mappingOf(fourthOwner)).lastError as { short: string[] }).short, ['storage']);
     assert.equal(w.cluster.all('persistentvolumeclaims').length, 3, 'no volume was removed to make room');
+  });
+
+  await t.test('(3b) with no storage limit in the profile, no runner waits for storage, and what each holds is still counted', async () => {
+    // The pool has a limit first, as one whose limit is then taken out of the profile does.
+    const clusterKey = `no-storage-limit-${randomUUID()}`;
+    const limited = managedRunnerWorld(db, { clusterKey, capacity: { storage: { usable: '30Gi', headroom: '10Gi' } } });
+    await limited.readyRunner('limited-a');
+    const waiting = await limited.makeUser('limited-b');
+    await limited.service.ensure(waiting, 'ensure-limited-b');
+    assert.equal((await limited.drive(waiting, ['WAITING_CAPACITY'])).at(-1), 'WAITING_CAPACITY');
+
+    const w = managedRunnerWorld(db, { clusterKey, capacity: { storage: undefined } });
+    assert.equal((await w.drive(waiting)).at(-1), 'READY', 'the one that waited starts');
+    await w.readyRunner('unlimited-c');
+    const { pool, shares } = await w.ledger();
+    assert.deepEqual(pool, shares);
+    assert.equal(pool.durable, 3 * storageShare(w.profile).durableBytes);
   });
 
   await t.test('(4) a release rescans the waiting intents at once, oldest first; nothing is removed to make room', async () => {

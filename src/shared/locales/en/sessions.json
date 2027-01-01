@@ -365,7 +365,6 @@
   "listFolderGone": "It may have been deleted or moved.",
   "listWorkspaceLabel": "Workspace: {name}",
   "listShowing": "Showing {view}",
-  "listSwitchLabel": "{subject}: {name}. Switch",
   "listEngine": "Engine",
   "listEngineSwitch": "Engine: {engine}. Switch",
   "listConnectProvider": "Connect a provider…",

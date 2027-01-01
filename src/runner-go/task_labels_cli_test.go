@@ -79,10 +79,9 @@ func TestTaskCLICreateAndUpdateSendLabels(t *testing.T) {
 }
 
 func TestTaskCLILabelsCallsSummaryEndpoint(t *testing.T) {
-	var gotPath, gotList string
+	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
-		gotList = r.URL.Query().Get("listId")
 		w.Header().Set("content-type", "application/json")
 		_, _ = w.Write([]byte(`{"items":[],"labelTotal":0,"truncated":false}`))
 	}))
@@ -90,12 +89,12 @@ func TestTaskCLILabelsCallsSummaryEndpoint(t *testing.T) {
 	configureCLITestRunner(t, srv.URL)
 
 	var out bytes.Buffer
-	if err := cmdTaskCLI([]string{"labels", "--list-id", "list-9", "--json"}, strings.NewReader(""), &out); err != nil {
+	if err := cmdTaskCLI([]string{"labels", "--json"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
 
-	if gotPath != "/api/runner/tasks/labels" || gotList != "list-9" {
-		t.Fatalf("request = %s?listId=%s", gotPath, gotList)
+	if gotPath != "/api/runner/tasks/labels" {
+		t.Fatalf("request = %s", gotPath)
 	}
 	if strings.TrimSpace(out.String()) != `{"items":[],"labelTotal":0,"truncated":false}` {
 		t.Fatalf("--json output = %q", out.String())

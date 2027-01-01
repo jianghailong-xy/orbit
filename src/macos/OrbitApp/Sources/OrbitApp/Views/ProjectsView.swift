@@ -533,7 +533,6 @@ struct ProjectDetailView: View {
     @State private var expandedFolds: Set<String> = []
     @State private var blockerToResolve: ProjectBlocker?
     @State private var resolveReason = ""
-    @State private var listToResume: ProjectReadyToRun.Item?
     /// The page's own header carries the whole title; the bar takes it once that header scrolls
     /// away, so one title is never drawn twice.
     @State private var headerOnScreen = true
@@ -2768,8 +2767,6 @@ struct ProjectDetailView: View {
             ProgressView().controlSize(.mini)
         case .queued:
             Image(systemName: "clock").foregroundStyle(Color.accentColor)
-        case .paused:
-            Image(systemName: "pause.circle").foregroundStyle(.orange)
         }
     }
 
@@ -2800,30 +2797,6 @@ struct ProjectDetailView: View {
             .opacity(store.busy ? 0.5 : 1)
             .disabled(store.busy)
             .accessibilityLabel(l10n.t(OrbitL10n.Projects.projectRunTask, ["title": .text(item.title)]))
-        case .paused where item.pausedList != nil:
-            Button(ProjectPage.Words(l10n).resumeListPress) { listToResume = item }
-                .font(.orbitLabel.weight(.semibold))
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .disabled(store.busy)
-                // On the row's own button, so the panel opens against it rather than at the top of
-                // the page.
-                .orbitConfirmation({ $0.pausedList.map { ProjectPage.resumeListQuestion($0, l10n: l10n) } ?? "" },
-                                    isPresented: Binding(get: { listToResume != nil },
-                                                         set: { if !$0 { listToResume = nil } }),
-                                    presenting: listToResume) { item in
-                    if let list = item.pausedList {
-                        Button(ProjectPage.Words(l10n).resumeListPress) {
-                            Task { notice = await store.resumeList(list.id) }
-                        }
-                    }
-                    // An alert carries no way out but its buttons — the panel this question used to
-                    // be could be dismissed by tapping outside, so every alert says Cancel.
-                    Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
-                } message: { item in
-                    Text(ProjectPage.resumeListDetail(item, l10n: l10n))
-                }
         case .running where item.sessionId != nil, .queued where item.sessionId != nil:
             Button(ProjectPage.Words(l10n).openRunSession) {
                 if let session = item.sessionId { model.route(to: .session(session)) }

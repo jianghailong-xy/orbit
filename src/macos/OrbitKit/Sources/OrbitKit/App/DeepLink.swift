@@ -6,14 +6,14 @@ public enum Route: Equatable, Sendable {
     case active
     case session(String)
     case task(String)
-    /// A named task list, on the Tasks page: the scope switches to it (see `TaskScope.list`). Where a
-    /// `[名字](orbit-list:<id>)` reference and a `/lists/<key>` page URL land.
-    case list(String)
+    /// The Tasks page. Where a link to a task list lands: lists are gone, but older conversations
+    /// still name them.
+    case tasks
     case runner(String)
 }
 
 /// `orbit://` URL scheme. `orbit://session/<id>`, `orbit://task/<id>`, `orbit://runner/<id>`,
-/// `orbit://active`. Parsing/formatting is pure so it's unit-tested;
+/// `orbit://tasks`, `orbit://active`. Parsing/formatting is pure so it's unit-tested;
 /// registering the scheme (Info.plist `CFBundleURLTypes`) + `onOpenURL` handling is the app's glue.
 public enum DeepLink {
     public static let scheme = "orbit"
@@ -25,7 +25,7 @@ public enum DeepLink {
         switch host {
         case "session": return id.map(Route.session)
         case "task":    return id.map(Route.task)
-        case "list":    return id.map(Route.list)
+        case "tasks", "list": return .tasks
         case "runner":  return id.map(Route.runner)
         case "active", "": return .active
         default:        return nil
@@ -37,7 +37,7 @@ public enum DeepLink {
         case .active:            return URL(string: "\(scheme)://active")!
         case .session(let id):   return URL(string: "\(scheme)://session/\(encode(id))")!
         case .task(let id):      return URL(string: "\(scheme)://task/\(encode(id))")!
-        case .list(let id):      return URL(string: "\(scheme)://list/\(encode(id))")!
+        case .tasks:             return URL(string: "\(scheme)://tasks")!
         case .runner(let id):    return URL(string: "\(scheme)://runner/\(encode(id))")!
         }
     }
@@ -138,9 +138,7 @@ public enum ReferenceLink {
         switch ref.kind {
         case "task":    return .task(PublicID.toPublic(ref.id))
         case "session": return .session(PublicID.toPublic(ref.id))
-        // A list is named by its public id everywhere the Tasks page knows it (`TaskListSummary.id`),
-        // so a link that spelled it as a UUID still lands on the row that is showing.
-        case "list":    return .list(PublicID.toPublic(ref.id))
+        case "list":    return .tasks
         // A machine an `@` named (docs/mocks/at-workspace-machine) opens its page in Machines & models.
         case "machine": return .runner(PublicID.toPublic(ref.id))
         default:        return nil
@@ -150,8 +148,8 @@ public enum ReferenceLink {
     /// Whether a reference names nothing this app could ever open, and should therefore be drawn as
     /// prose rather than as a link whose tap could only do nothing.
     ///
-    /// A project or a task list is NOT inert: both have a destination now — a list switches the Tasks
-    /// page to its scope, and a project opens its own page — reached through the app's own link door
+    /// A project or a task list is NOT inert: both have a destination now — a list opens the
+    /// Tasks page, and a project opens its own page — reached through the app's own link door
     /// (`AppModel.openOrbitLink`). Only an id that doesn't parse has nowhere to go.
     public static func isInert(_ url: URL) -> Bool {
         guard let ref = parse(url) else { return false }

@@ -508,7 +508,7 @@ func TestCapabilitiesViewFlagsAreRoutedAndExclusive(t *testing.T) {
 		{[]string{"capabilities", "--summary", "--id", "task_create"}, "pass one of them"},
 		{[]string{"capabilities", "--family", "task", "--id", "task_create"}, "pass one of them"},
 		{[]string{"capabilities", "--id", "no_such_operation", "--json"}, "capabilities --summary --json"},
-		{[]string{"capabilities", "--family", "no-such-family", "--json"}, "task-list"},
+		{[]string{"capabilities", "--family", "no-such-family", "--json"}, "project"},
 		{[]string{"capabilities", "--family", "", "--json"}, "--family needs a family name"},
 		{[]string{"guide", "no-such-topic", "--json"}, "task-create"},
 		{[]string{"guide", "task-create", "task-batch"}, "unexpected arguments"},

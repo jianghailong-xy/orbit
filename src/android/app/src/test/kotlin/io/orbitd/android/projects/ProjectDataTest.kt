@@ -86,7 +86,7 @@ class ProjectDataTest {
         api.start("p1", StartProjectCopy.body(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("MAIN", null, 2, null), "d1"),
             StartProjectCopy.Draft("MAIN", 2, " "), requestId = null))
         api.resumeFuse("p1", "f1"); api.resolveBlocker("p1", "b1", "agent added")
-        api.run("t1", "press-1", "t1:OPEN:READY"); api.resumeList("l1")
+        api.run("t1", "press-1", "t1:OPEN:READY")
         assertEquals("s2", api.replaceCoordinator("p1", "replace:s1")?.text("sessionId"))
         assertEquals("s2", api.replaceCoordinator("p1", "replace:s2", "w2")?.text("sessionId"))
         api.workspaces(); api.runners()
@@ -115,7 +115,6 @@ class ProjectDataTest {
             """POST /projects/p1/start {"criteriaDigest":"d1","line":"MAIN","maxConcurrentTasks":2,"mergeCheckCommand":null,"mergeCheckTimeoutSeconds":null,"requestId":null}""",
             "POST /projects/p1/fuse/f1/resume", """POST /projects/p1/blockers/b1/resolve {"reason":"agent added"}""",
             """POST /tasks/t1/execute {"triggerId":"press-1"}""",
-            """PATCH /task-lists/l1 {"paused":false,"note":"Resumed from the project Run queue"}""",
             "POST /projects/p1/coordinator/replace",
             // Change workspace…: the workspace it opens in rides in the body.
             """POST /projects/p1/coordinator/replace {"workspaceId":"w2"}""",

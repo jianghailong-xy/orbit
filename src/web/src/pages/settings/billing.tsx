@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { formatUiDate, formatUiNumber, type AccountBillingView, type BillingHoldReason, type UiLanguage } from '@orbit/shared';
+import { formatUiDate, formatUiNumber, PRICE_LIST, type AccountBillingView, type BillingMoneyView, type BillingHoldReason, type UiLanguage } from '@orbit/shared';
 import { api } from '../../api';
 import { Alert } from '../../components/ui/Alert';
 import { useLocale, type Translator } from '../../lib/locale';
@@ -17,6 +17,15 @@ export function useAccountBilling() {
     enabled: available,
     refetchInterval: 60_000,
   });
+}
+
+/**
+ * What an account on Free that has no currency yet is shown: a balance of nothing, in the currency of the price list its
+ * domain shows, as HomePage.tsx chooses it. It is a view alone: the account's currency is set with its first amount or plan.
+ */
+export function noBalanceYet(hostname = window.location.hostname): BillingMoneyView {
+  const currency = hostname === 'orbitd.work' ? 'CNY' : 'USD';
+  return { currency, planPrice: null, coreHourPrice: Number(PRICE_LIST[currency].CORE_HOUR) / 1_000_000, extraCost: 0, available: 0, spendCap: null };
 }
 
 /** "Feb 14". Billing's days are UTC ones, as its charges and Free's months are. */
@@ -64,7 +73,7 @@ export function BillingNotice({ billing, low = false }: { billing: AccountBillin
   const comesBack = billing.renews && billing.period
     ? t('settings.billingHoursBack', { date: billingDay(billing.period.endsAt, locale) })
     : null;
-  const remedy = limit.remedy && t(limit.planEnded ? 'settings.billingRemedyPlanEnded' : REMEDY_KEY[limit.remedy]);
+  const remedy = t(limit.planEnded ? 'settings.billingRemedyPlanEnded' : REMEDY_KEY[limit.remedy]);
   if (limit.state === 'LOW') {
     const running = billing.runningKinds;
     return (

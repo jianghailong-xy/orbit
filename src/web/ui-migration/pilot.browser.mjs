@@ -85,7 +85,7 @@ test.describe('task detail pilot', () => {
     await page.mouse.move(0, 0);
 
     // Each picker open, as a press opens it; then closed with Escape, which must leave the panel.
-    for (const [label, state] of [['Assignee', 'assignee'], ['Suggested', 'suggested'], ['Provider', 'provider'], ['Model', 'model'], ['List', 'list']]) {
+    for (const [label, state] of [['Assignee', 'assignee'], ['Suggested', 'suggested'], ['Provider', 'provider'], ['Model', 'model']]) {
       await picker(page, label).click();
       await expect(page.getByRole('listbox').filter({ visible: true })).toBeVisible();
       await expect(options(page).first()).toBeVisible();
@@ -102,18 +102,6 @@ test.describe('task detail pilot', () => {
       }
     }
 
-    // A search narrows the list; a pick writes the field; re-picking the value it has writes nothing.
-    await picker(page, 'List').click();
-    await page.keyboard.type('lat');
-    await expect(options(page)).toHaveCount(1);
-    await capture('pilot-list-search', { listbox: page.getByRole('listbox').filter({ visible: true }) });
-    await option(page, 'Later').click();
-    await expect(field(page, 'List')).toContainText('Later');
-    trace.push(await observe(page, pilot, 'list pick Later'));
-    await picker(page, 'List').click();
-    await option(page, 'Later').click();
-    await expect(page.getByRole('listbox').filter({ visible: true })).toHaveCount(0);
-    trace.push(await observe(page, pilot, 'list re-pick Later'));
     await picker(page, 'Suggested').click();
     await option(page, /^L · Opus 5\.5 · high/).click();
     await expect(field(page, 'Suggested')).toContainText('L · Opus 5.5 · high');
@@ -121,12 +109,6 @@ test.describe('task detail pilot', () => {
     await picker(page, 'Model').click();
     await option(page, 'Sonnet 5.5').click();
     trace.push(await observe(page, pilot, 'model pick Sonnet'));
-    // Clearing: the field's clear control, shown on hover.
-    await field(page, 'List').locator('.tdp-assignee-select').hover();
-    await field(page, 'List').getByRole('button', { name: /clear/i }).click();
-    await expect(field(page, 'List')).toContainText('No list');
-    trace.push(await observe(page, pilot, 'list clear'));
-
     // Run now is blocked by an open prerequisite: its hint, on the pointer. Where the clear press left
     // focus is in the trace above; the replaced field kept it in one WebKit run and not in the others,
     // so the hint is shot with nothing focused.

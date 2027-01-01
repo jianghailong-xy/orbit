@@ -69,7 +69,8 @@ final class OrbitLinkDestinationTests: XCTestCase {
 
     // MARK: the four kinds, and where each goes
 
-    /// One destination per kind: a task, a session, a task list and a project are pages this app has.
+    /// One destination per kind: a task, a session and a project are pages this app has, and a
+    /// task list opens the Tasks page.
     func testEveryKindAndWhereItGoes() throws {
         let task = try preview("""
         {"kind":"task","id":"\(taskID)","state":"ok","task":{"title":"t","status":"DONE"}}
@@ -86,10 +87,9 @@ final class OrbitLinkDestinationTests: XCTestCase {
              .task(id: taskID)),
             (ref(.session, sessionUUID, "https://orbitd.io/sessions/\(sessionID)"), session,
              .session(id: sessionID)),
-            // A list is the scope the Tasks page switches to, so the destination carries the
-            // spelling that page knows the list by — the link named it by UUID.
+            // A list has no page any more: a link to one opens the Tasks page.
             (ref(.list, listUUID, "https://orbitd.io/lists/\(listID)"), list,
-             .list(id: listID)),
+             .tasks),
             // A project opens its own page, in the spelling the Projects list knows it by.
             (ref(.project, projectUUID, "https://orbitd.io/projects/\(projectID)"),
              try project(coordinator: sessionID),
@@ -119,14 +119,13 @@ final class OrbitLinkDestinationTests: XCTestCase {
     }
 
     /// An object the server would not describe — deleted, or not in this account — leaves the app
-    /// for its own page, for every kind: a tap must never open a page of this app that has nothing
+    /// for its own page, for every kind that has one here: a tap must never open a page of this app that has nothing
     /// to show, and it must never go nowhere.
     func testAnObjectTheServerWouldNotDescribeLeavesForItsOwnPage() throws {
         let objects: [(OrbitLinkKind, uuid: String, publicID: String)] = [
             (.task, taskUUID, taskID),
             (.session, sessionUUID, sessionID),
             (.project, projectUUID, projectID),
-            (.list, listUUID, listID),
         ]
         for (kind, uuid, publicID) in objects {
             let answer = try preview("""
@@ -171,9 +170,29 @@ final class OrbitLinkDestinationTests: XCTestCase {
         XCTAssertEqual(OrbitLinkDestination.inApp(for: OrbitLinkTarget(kind: .session, id: sessionUUID)),
                        .session(id: sessionID))
         XCTAssertEqual(OrbitLinkDestination.inApp(for: OrbitLinkTarget(kind: .list, id: listUUID)),
-                       .list(id: listID))
+                       .tasks)
         XCTAssertEqual(OrbitLinkDestination.inApp(for: OrbitLinkTarget(kind: .project, id: projectUUID)),
                        .project(id: projectID))
+    }
+
+    /// Every spelling an old link to a task list was written in opens the Tasks page, whatever the read
+    /// of the list says: its own page on the Web is the Tasks page too.
+    func testEveryOldTaskListLinkOpensTheTasksPage() throws {
+        let host = try XCTUnwrap(baseURL.host)
+        let written = [OrbitLinkParser.target(forReference: "orbit-list:\(listID)"),
+                       OrbitLinkParser.target(forPageURL: "https://orbitd.io/lists/\(listID)", host: host)]
+        let gone = try preview("""
+        {"kind":"list","id":"\(listID)","state":"unavailable"}
+        """)
+        for target in written {
+            let target = try XCTUnwrap(target)
+            XCTAssertEqual(OrbitLinkDestination.inApp(for: target), .tasks)
+            for answer in [gone, nil] {
+                XCTAssertEqual(OrbitLinkDestination.tap(for: OrbitLinkRef(target: target, source: .reference("orbit-list:\(listID)")),
+                                                        preview: answer, baseURL: baseURL), .tasks)
+            }
+        }
+        XCTAssertEqual(DeepLink.parse(try XCTUnwrap(URL(string: "orbit://list/\(listID)"))), .tasks)
     }
 
     // MARK: a wiki entry
@@ -290,7 +309,7 @@ final class OrbitLinkDestinationTests: XCTestCase {
         let landings = [("case .task(let id):", "openFromConversation(.task(id), overConsole: overConsole, overPage: overPage)"),
                         ("case .session(let id):", "openFromConversation(.session(id), overConsole: overConsole)"),
                         ("case .project(let id):", "openProjectFromConversation(id, overConsole: overConsole)"),
-                        ("case .list(let id):", "route(to: .list(id))"),
+                        ("case .tasks:", "route(to: .tasks)"),
                         ("case .wikiEntry(let id):", "openWikiEntry(id, overConsole: overConsole)"),
                         ("case .web(let url):", "openExternal(url)")]
         for (arm, landing) in landings {
