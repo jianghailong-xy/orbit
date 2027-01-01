@@ -2350,6 +2350,23 @@ button.sandbox-chart-slot {
   gap: 8px;
 }
 @media (max-width: 600px) {
+  .admin-billing-page .admin-billing-frame {
+    overflow-x: auto;
+  }
+  .admin-billing-table th,
+  .admin-billing-table td {
+    padding: 10px 6px;
+    font-size: 13px;
+  }
+  .admin-billing-col-num {
+    white-space: normal;
+  }
+  .admin-billing-account-sub {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .admin-billing-table th:nth-child(2),
   .admin-billing-table td:nth-child(2) {
     display: none;
