@@ -379,7 +379,7 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
     renaming and deleting are an ADMIN's.
   - **Only the team's keys.** No member signs an engine in there, and dispatch uses no member's login there, because every
     member's agents run under its one machine account (§6.2). A session whose team has no key for its engine waits and says
-    so. It offers no browser, which would keep one person signed in to web sites for everybody.
+    so. While the team has no key for any engine, its OWNERs and ADMINs see "Add a team key" under the machine in the list. It offers no browser, which would keep one person signed in to web sites for everybody.
   - **Private sessions.** They may run there, and its page carries the `sharedNotice` of every shared runner (§7.3). A new private
     session there says so before it is sent, and offers the member a Cloud Machine of their own while a seat is left. It
     stops nothing.
