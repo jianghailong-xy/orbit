@@ -252,15 +252,22 @@ func mustGetwd() string {
 	return wd
 }
 
+// Where freeTCPPort looks next. Two test processes on one machine begin at different ports.
+var nextTCPPort atomic.Int64
+
+// freeTCPPort returns a port nothing listens on, and a different one each time. They are below the ports the kernel hands
+// out for ":0", where the supervisor's own test listeners are: one of those could take the port before the test's service does.
 func freeTCPPort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for i := 0; i < 10_000; i++ {
+		port := 20_000 + int((int64(os.Getpid())*100+nextTCPPort.Add(1))%10_000)
+		if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			_ = ln.Close()
+			return port
+		}
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	return port
+	t.Fatal("no port is free")
+	return 0
 }
 
 // singleConfig is the start configuration from before components: one process, at the top level.
@@ -724,7 +731,7 @@ func TestServiceExponentialBackoffRestartAndReset(t *testing.T) {
 		_, addr2 := testSupervisor(t, func(s *supervisor) {
 			s.service.backoffInitial = 25 * time.Millisecond
 			s.service.backoffMax = 200 * time.Millisecond
-			s.service.backoffResetAfter = 150 * time.Millisecond
+			s.service.backoffResetAfter = 2 * time.Second
 			s.service.healthInterval = 200 * time.Millisecond
 			s.service.stopGrace = 100 * time.Millisecond
 			s.service.onBackoff = func(d time.Duration) {
@@ -736,9 +743,10 @@ func TestServiceExponentialBackoffRestartAndReset(t *testing.T) {
 		counter2 := filepath.Join(t.TempDir(), "attempts2")
 		port2 := freeTCPPort(t)
 		// Attempt 1 crashes immediately (25ms), attempt 2 crashes immediately (50ms),
-		// attempt 3 stays alive 220ms >= 150ms then crashes -> backoff resets to 25ms!
+		// attempt 3 stays alive 2.2s >= 2s then crashes -> backoff resets to 25ms! A busy machine takes
+		// some 100ms to start and end a process that crashes at once, which has to stay well under the 2s.
 		code, _, msg := callConfigureService(t, addr2, "", singleConfig{
-			Command: []string{exe, "__service-test", "crash", "7", counter2, "3", "220"},
+			Command: []string{exe, "__service-test", "crash", "7", counter2, "3", "2200"},
 			Port:    port2,
 		})
 		if code != 0 {

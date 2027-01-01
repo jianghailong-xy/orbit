@@ -627,6 +627,9 @@ func TestSessionTearsDownPromptlyOnScannerError(t *testing.T) {
 	if !strings.Contains(msg, "claude stdout read failed") {
 		t.Errorf("evError message = %q, want claude stdout read failed prefix", msg)
 	}
+	if code := errEvents[0].Payload["failureCode"]; code != "ENGINE_PROTOCOL" {
+		t.Errorf("evError failure code = %v, want ENGINE_PROTOCOL", code)
+	}
 
 	settled := run.turnResult("turn-1")
 	if settled == nil || settled.Status != stFailed {
@@ -648,6 +651,12 @@ func TestSessionProvablyUnwrittenTurnEmitsDeliveryFailed(t *testing.T) {
 	if len(settled) != 1 || settled[0].status != stFailed || settled[0].subtype != subtypeDeliveryFailed {
 		t.Fatalf("failUndeliveredTurn settled %+v, want status=%s subtype=%s", settled, stFailed, subtypeDeliveryFailed)
 	}
+	var sent TurnCompleteRequest
+	failUndeliveredTurn("turn-unwritten", errWriteQueueFull, &ClaimedSession{}, func(r TurnCompleteRequest, _ ...context.Context) error {
+		sent = r
+		return nil
+	})
+	assertFailureWire(t, "undeliveredMessage", sent)
 }
 
 func equalStrings(a, b []string) bool {

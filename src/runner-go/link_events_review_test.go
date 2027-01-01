@@ -196,6 +196,9 @@ func TestASessionWhoseEventsAreRefusedThirtyTimesInARowEndsWithTheRefusal(t *tes
 	if len(finalizes) != 1 || finalizes[0].Status != stFailed || !strings.Contains(finalizes[0].Error, "PAYLOAD_TOO_LARGE") {
 		t.Fatalf("the session was finalized %+v, want once, FAILED, with the refusal as its error", finalizes)
 	}
+	if finalizes[0].FailureCode != "EVENTS_GIVEN_UP" || finalizes[0].Admission != nil || finalizes[0].NothingRan != nil {
+		t.Errorf("the session was finalized %+v, want EVENTS_GIVEN_UP and nothing said of what ran", finalizes[0])
+	}
 	if n := refusals.Load(); n < int32(maxEventFlushServerRejections) {
 		t.Errorf("the session ended after %d refusals, want %d in a row first", n, maxEventFlushServerRejections)
 	}

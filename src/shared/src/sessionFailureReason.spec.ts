@@ -34,10 +34,17 @@ const TABLE: Array<{ source: 'code' | 'kind' | 'refusal'; value: string; class: 
   { source: 'code', value: 'NO_ANSWER', class: 'HARNESS' },
   { source: 'code', value: 'CHECK_INTERRUPTED', class: 'HARNESS' },
   { source: 'code', value: 'REASON_MISSING', class: 'HARNESS' },
+  { source: 'code', value: 'ENGINE_START_FAILED', class: 'HARNESS' },
+  { source: 'code', value: 'ENGINE_STATE_UNUSABLE', class: 'HARNESS' },
+  { source: 'code', value: 'APPROVAL_GATE_LOST', class: 'HARNESS' },
+  { source: 'code', value: 'EVENTS_GIVEN_UP', class: 'HARNESS' },
+  { source: 'code', value: 'RUNNER_LINK_FAILED', class: 'HARNESS' },
   { source: 'code', value: 'ENGINE_NOT_INSTALLED', class: 'SETUP' },
   { source: 'code', value: 'RUNNER_TOO_OLD', class: 'SETUP' },
   { source: 'code', value: 'WORK_DIR_UNUSABLE', class: 'SETUP' },
   { source: 'code', value: 'CHECK_TOOL_MISSING', class: 'SETUP' },
+  { source: 'code', value: 'SETTINGS_NOT_ENFORCEABLE', class: 'SETUP' },
+  { source: 'code', value: 'CONVERSATION_NOT_RESUMABLE', class: 'SETUP' },
   { source: 'code', value: 'CHECK_MISMATCH', class: 'TASK_CHECK' },
   { source: 'code', value: 'ORBIT_MODELS_CREDIT_NONE', class: 'PROVIDER_LIMIT' },
   { source: 'code', value: 'ORBIT_MODELS_CREDIT_USED_UP', class: 'PROVIDER_LIMIT' },
@@ -173,8 +180,9 @@ describe('sessionFailureReason', () => {
 
   it('lists the HARNESS codes off the one class table', () => {
     expect([...HARNESS_FAILURE_CODES].sort()).toEqual([
-      'CHECK_INTERRUPTED', 'ENGINE_EXITED', 'ENGINE_PROTOCOL', 'ENGINE_START_TIMEOUT', 'NO_ANSWER', 'REASON_MISSING',
-      'RUNNER_LOST', 'RUNTIME_NOT_INITIALIZED',
+      'APPROVAL_GATE_LOST', 'CHECK_INTERRUPTED', 'ENGINE_EXITED', 'ENGINE_PROTOCOL', 'ENGINE_START_FAILED',
+      'ENGINE_START_TIMEOUT', 'ENGINE_STATE_UNUSABLE', 'EVENTS_GIVEN_UP', 'NO_ANSWER', 'REASON_MISSING',
+      'RUNNER_LINK_FAILED', 'RUNNER_LOST', 'RUNTIME_NOT_INITIALIZED',
     ]);
     for (const code of SESSION_FAILURE_CODES) {
       expect(isHarnessFailureCode(code), code).toBe(SESSION_FAILURE_CODE_CLASSES[code] === 'HARNESS');
