@@ -245,23 +245,69 @@ final class HelpAskLogicTests: XCTestCase {
         XCTAssertEqual(made.indices.map { HelpAskLogic.checkOffer(under: $0, of: made, in: read)?.machineId }, [nil, nil, "r1"])
     }
 
-    func testASentReportsUpdatesRunNewestFirstWithTheReadOnesFolded() throws {
-        func card(_ read: [Bool]) throws -> GuideFeedbackCard {
-            let updates = read.enumerated().map { #"{"id":"\#($0 + 1)","read":\#($1)}"# }.joined(separator: ",")
-            return try decode(GuideFeedbackCard.self, #"{"id":"f1","state":"sent","updates":[\#(updates)]}"#)
+    /// The web's rule: an admin's entry the person has not read is an update, and their own reply never is, as its `read`
+    /// says whether an admin has read it.
+    func testThePersonsOwnReplyIsNeverAnUnreadUpdateAndAnAdminsIs() throws {
+        let card = try decode(GuideFeedbackCard.self, """
+        {"id":"f1","state":"sent","updates":[{"id":"1","note":"Fixed.","sender":false,"read":false},{"id":"2","note":"Mine.","sender":true,"read":false},
+          {"id":"3","note":"Seen.","sender":false,"read":true},{"id":"4","note":"Mine too.","sender":true,"read":true},{"id":"5","note":"An older server's.","read":false}]}
+        """)
+        XCTAssertEqual(card.updates.map(\.unread), [true, false, false, false, true])
+        let mine = try decode(GuideFeedbackCard.self, #"{"id":"f1","state":"sent","updates":[{"id":"1","sender":false,"read":true},{"id":"2","sender":true,"read":false}]}"#)
+        XCTAssertNil(HelpAskLogic.updateToSee(on: mine))
+    }
+
+    /// Web: "shows the unread updates oldest first…" and "shows only the newest once all are read, with the reply it answers".
+    func testASentReportsDiscussionRunsOldestFirstWithTheEarlierPartFolded() throws {
+        /// `a` an admin's entry, `m` the person's own; in capitals, not read by the other side.
+        func card(_ entries: String) throws -> GuideFeedbackCard {
+            let updates = entries.enumerated().map { #"{"id":"\#($0 + 1)","sender":\#($1.lowercased() == "m"),"read":\#($1.isLowercase)}"# }
+            return try decode(GuideFeedbackCard.self, #"{"id":"f1","state":"sent","updates":[\#(updates.joined(separator: ","))]}"#)
         }
-        func shown(_ card: GuideFeedbackCard, fresh: Set<String> = [], all: Bool = false) -> String {
-            let updates = HelpAskLogic.updates(of: card, fresh: fresh, all: all)
+        func shown(_ entries: String, fresh: Set<String> = [], all: Bool = false) throws -> String {
+            let updates = HelpAskLogic.updates(of: try card(entries), fresh: fresh, all: all)
             return updates.shown.map(\.id).joined(separator: " ") + " +\(updates.earlier)"
         }
-        let unread = try card([true, true, false, false]), read = try card([true, true, true, true])
-        XCTAssertEqual(shown(unread), "4 3 +2")
-        XCTAssertEqual(HelpAskLogic.updateToSee(on: unread)?.id, "3", "the oldest unread one stands lowest")
-        XCTAssertEqual(shown(unread, all: true), "4 3 2 1 +0")
-        XCTAssertEqual(shown(read, fresh: ["3", "4"]), "4 3 +2", "read while on screen, they stay")
-        XCTAssertEqual(shown(read), "4 +3")
-        XCTAssertNil(HelpAskLogic.updateToSee(on: read))
-        XCTAssertEqual(shown(try card([])), " +0")
+        XCTAssertEqual(try shown("aaAA"), "3 4 +2")
+        XCTAssertEqual(HelpAskLogic.updateToSee(on: try card("aaAA"))?.id, "4", "the newest unread one stands lowest")
+        XCTAssertEqual(try shown("aaAA", all: true), "1 2 3 4 +0")
+        XCTAssertEqual(try shown("aaaa", fresh: ["3", "4"]), "3 4 +2", "read while on screen, they stay")
+        XCTAssertEqual(try shown("aaaa"), "4 +3")
+        XCTAssertEqual(try shown("aMa"), "2 3 +1", "with the reply it answers")
+        XCTAssertEqual(try shown("aaM"), "2 3 +1", "the person's own reply, with what it answers")
+        XCTAssertEqual(try shown("amA"), "2 3 +1")
+        XCTAssertEqual(try shown("AMa"), "1 2 3 +0", "from the first unread one on")
+        XCTAssertEqual(try shown("m"), "1 +0")
+        XCTAssertNil(HelpAskLogic.updateToSee(on: try card("aaM")))
+        XCTAssertEqual(try shown(""), " +0")
+    }
+
+    func testADraftedReplyIsReadAndFolds() throws {
+        let read = try decode(HelpAskConversation.self, """
+        {"id":"s1","status":"answered","messages":[
+          {"role":"user","text":"1","at":"\(at)"},{"role":"assistant","text":"a","at":"\(at)","card":{"kind":"reply-feedback","replyId":"p1","feedbackId":null,"note":"N"}},
+          {"role":"user","text":"2","at":"\(at)"},{"role":"assistant","text":"b","at":"\(at)","card":{"kind":"reply-feedback","replyId":"p2","feedbackId":"f1","note":"N"}},
+          {"role":"user","text":"3","at":"\(at)"},{"role":"assistant","text":"c","at":"\(at)","card":{"kind":"reply-feedback"}}],
+         "replies":[
+          {"id":"p1","state":"offered","note":"N","report":null,"choices":[{"askId":"s1","feedbackId":"f1","title":"T","status":"planned"},{"feedbackId":"no ask"}],"sentAt":null},
+          {"id":"p2","state":"sent","note":"N2","report":{"askId":"s2","feedbackId":"f1","title":"T","status":"resolved"},"choices":[],"sentAt":"\(at)"}]}
+        """)
+        let made = HelpAskLogic.exchanges(read.messages)
+        XCTAssertEqual(made.map { HelpAskLogic.reply(under: $0, in: read.replies)?.id }, ["p1", "p2", nil])
+        XCTAssertEqual(made[2].card, .unknown(kind: "reply-feedback"))
+        XCTAssertNil(read.replies[0].report)
+        XCTAssertEqual(read.replies[0].choices.map(\.feedbackId), ["f1"])
+        XCTAssertEqual(read.replies[1].report?.askId, "s2")
+        XCTAssertEqual(read.replies[1].report?.status, .resolved)
+        XCTAssertEqual(read.replies.map { HelpAskLogic.foldsDraft($0, in: read.replies, opened: false) }, [true, false])
+        XCTAssertFalse(HelpAskLogic.foldsDraft(read.replies[0], in: read.replies, opened: true))
+        XCTAssertEqual(made.map { HelpAskLogic.asksVerdict(under: $0, in: read) }, [true, false, true], "not under a sent reply")
+    }
+
+    func testAReplyIsCutToWhatTheServerTakes() {
+        XCTAssertEqual(HelpAskLogic.replyText("Still fails."), "Still fails.")
+        XCTAssertEqual(HelpAskLogic.replyText(String(repeating: "a", count: 1_001)).utf16.count, 1_000)
+        XCTAssertEqual(HelpAskLogic.replyText(String(repeating: "😀", count: 900)).utf16.count, 1_000, "counted as the server counts")
     }
 
     func testADraftFoldsOnceTheConversationHasALaterCard() throws {
@@ -485,6 +531,12 @@ final class HelpAskAPIClientTests: XCTestCase {
                         #"{"feedback":"request","title":"T","report":"R","includePage":true,"attachmentIds":["i1"]}"#) {
             _ = try await $0.sendGuideFeedback(askID: "s1", feedbackID: "f1", GuideFeedbackSendBody(
                 feedback: .request, title: "T", report: "R", includePage: true, attachmentIds: ["i1"]))
+        }
+        try await check("POST /api/help/ask/s1/feedback/f1/replies", #"{"note":"Still fails."}"#) {
+            _ = try await $0.replyToFeedback(askID: "s1", feedbackID: "f1", note: "Still fails.")
+        }
+        try await check("POST /api/help/ask/s1/replies/p1", #"{"note":"It works.","feedbackId":"f1"}"#) {
+            _ = try await $0.sendGuideReply(askID: "s1", replyID: "p1", GuideReplySendBody(note: "It works.", feedbackId: "f1"))
         }
         try await check("GET /api/help/ask/updates", answer: #"{"reports":[]}"#) { _ = try await $0.unreadFeedbackUpdates() }
         try await check("POST /api/help/ask/s1/feedback/f1/updates/u1/read", answer: "") {

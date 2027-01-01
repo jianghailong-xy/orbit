@@ -107,9 +107,11 @@ public struct HelpAskConversation: Decodable, Equatable, Sendable {
     public let checks: [GuideCheck]
     public let actions: [GuideActionCard]
     public let feedback: [GuideFeedbackCard]
+    /// The replies to a report it drafted, oldest first.
+    public let replies: [GuideReplyCard]
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, page, failure, status, messages, draft, createdAt, checks, actions, feedback
+        case id, title, page, failure, status, messages, draft, createdAt, checks, actions, feedback, replies
     }
 
     public init(from decoder: Decoder) throws {
@@ -125,6 +127,7 @@ public struct HelpAskConversation: Decodable, Equatable, Sendable {
         checks = c.list(GuideCheck.self, .checks)
         actions = c.list(GuideActionCard.self, .actions)
         feedback = c.list(GuideFeedbackCard.self, .feedback)
+        replies = c.list(GuideReplyCard.self, .replies)
     }
 }
 
@@ -184,12 +187,14 @@ public enum GuideCard: Decodable, Equatable, Sendable {
     case copyCommand(title: String, command: String, note: String)
     /// Where it stands is in `HelpAskConversation.feedback`, by this id.
     case sendFeedback(feedbackId: String)
+    /// A reply to a report. Where it stands is in `HelpAskConversation.replies`, by this id.
+    case replyFeedback(replyId: String)
     /// A change that waits for the person's press. Its words and state are in `HelpAskConversation.actions`, by this id.
     case action(actionId: String)
     /// A kind this build does not know, or a card it could not read. Nothing is drawn for it.
     case unknown(kind: String)
 
-    private enum CodingKeys: String, CodingKey { case kind, offer, title, command, note, feedbackId, actionId }
+    private enum CodingKeys: String, CodingKey { case kind, offer, title, command, note, feedbackId, replyId, actionId }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -204,6 +209,8 @@ public enum GuideCard: Decodable, Equatable, Sendable {
             }
         case "send-feedback":
             if let id = c.maybe(String.self, .feedbackId) { self = .sendFeedback(feedbackId: id); return }
+        case "reply-feedback":
+            if let id = c.maybe(String.self, .replyId) { self = .replyFeedback(replyId: id); return }
         case "change-setting", "resend-message":
             if let id = c.maybe(String.self, .actionId) { self = .action(actionId: id); return }
         default: break
@@ -381,24 +388,32 @@ public enum GuideFeedbackKind: String, Codable, CaseIterable, Sendable { case bu
 
 public enum UserFeedbackStatus: String, Decodable, Sendable { case new, planned, resolved, declined }
 
-/// What an admin, or an agent of theirs, told the sender about a report.
+/// One entry of a report's discussion: what an admin, or an agent of theirs, told its sender (words, a change of status,
+/// or both), or a reply of the sender's.
 public struct FeedbackUpdate: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let note: String?
     /// The status it moved the report to.
     public let status: UserFeedbackStatus?
+    /// The person who sent the report wrote it.
+    public let sender: Bool
     public let by: String?
     public let agent: Bool
     public let at: String
+    /// Whether the other side has read it: the sender, or for the sender's own reply an admin.
     public let read: Bool
 
-    private enum CodingKeys: String, CodingKey { case id, note, status, by, agent, at, read }
+    /// Whether it is news to the sender. Their own reply never is: its `read` is the admins'.
+    public var unread: Bool { !sender && !read }
+
+    private enum CodingKeys: String, CodingKey { case id, note, status, sender, by, agent, at, read }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         note = c.maybe(String.self, .note)
         status = c.maybe(UserFeedbackStatus.self, .status)
+        sender = c.flag(.sender)
         by = c.maybe(String.self, .by)
         agent = c.flag(.agent)
         at = c.text(.at)
@@ -442,6 +457,51 @@ public struct GuideFeedbackCard: Decodable, Equatable, Identifiable, Sendable {
         sentAt = c.maybe(String.self, .sentAt)
         status = c.maybe(UserFeedbackStatus.self, .status)
         updates = c.list(FeedbackUpdate.self, .updates)
+    }
+}
+
+/// One report of the person's, as a drafted reply names it.
+public struct GuideReplyReport: Decodable, Equatable, Sendable {
+    /// The conversation its card is in.
+    public let askId: String
+    public let feedbackId: String
+    public let title: String
+    public let status: UserFeedbackStatus?
+
+    private enum CodingKeys: String, CodingKey { case askId, feedbackId, title, status }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        askId = try c.decode(String.self, forKey: .askId)
+        feedbackId = try c.decode(String.self, forKey: .feedbackId)
+        title = c.text(.title)
+        status = c.maybe(UserFeedbackStatus.self, .status)
+    }
+}
+
+/// A reply to a report that the assistant drafted: `offered` until the person sends it.
+public struct GuideReplyCard: Decodable, Equatable, Identifiable, Sendable {
+    public typealias State = GuideFeedbackCard.State
+
+    public let id: String
+    public let state: State?
+    /// The draft, or the words as they were sent.
+    public let note: String
+    /// The report it goes to; nil while the person has to pick one of `choices`.
+    public let report: GuideReplyReport?
+    public let choices: [GuideReplyReport]
+    public let sentAt: String?
+
+    private enum CodingKeys: String, CodingKey { case id, state, note, report, choices, sentAt }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        state = c.maybe(State.self, .state)
+        note = c.text(.note)
+        report = c.maybe(GuideReplyReport.self, .report)
+        choices = c.list(GuideReplyReport.self, .choices)
+        sentAt = c.maybe(String.self, .sentAt)
     }
 }
 
@@ -593,5 +653,23 @@ public struct GuideFeedbackSendBody: Encodable, Equatable, Sendable {
         self.report = report
         self.includePage = includePage
         self.attachmentIds = attachmentIds.isEmpty ? nil : attachmentIds
+    }
+}
+
+/// `POST /api/help/ask/:id/feedback/:feedbackId/replies`: the sender's reply, on the report's card.
+public struct FeedbackReplyBody: Encodable, Equatable, Sendable {
+    public let note: String
+
+    public init(note: String) { self.note = note }
+}
+
+/// `POST /api/help/ask/:id/replies/:replyId`: the person's Send of a drafted reply, to the report it is about.
+public struct GuideReplySendBody: Encodable, Equatable, Sendable {
+    public let note: String
+    public let feedbackId: String
+
+    public init(note: String, feedbackId: String) {
+        self.note = note
+        self.feedbackId = feedbackId
     }
 }

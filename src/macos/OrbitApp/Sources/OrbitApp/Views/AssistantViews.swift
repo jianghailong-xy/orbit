@@ -22,9 +22,11 @@ enum AssistantInk {
     static let text1 = ink(0x1F2329, 0xC9CED5)
     static let text2 = ink(0x646A73, 0xA7ADB6)
     static let text3 = ink(0x8F959E, 0x9A9FA8)
+    static let text4 = ink(0xA8ACB3, 0x858A93)
     static let brand = ink(0x3370FF, 0x5B8CFF)
     static let brandTint = ink(0xEAF1FF, 0x2C3A57)
     static let warning = ink(0xC2710C, 0xE0A23B)
+    static let warningSolid = ink(0xFA8C16, 0xE0902B)
     static let warningBg = ink(0xFFF4E6, 0x4A3A28)
     static let warningBorder = ink(0xFFD591, 0x7A5727)
     static let error = ink(0xCF3B35, 0xF0837B)
@@ -130,8 +132,8 @@ struct AssistantBody: View {
         .environment(store.attachments)
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: panel.pressProblem) { _, problem in
-            // A report that did not go says so on its own card.
-            guard let problem, problem.fallback != OrbitL10n.Common.feedbackSendError else { return }
+            // A report or a reply that did not go says so on its own card.
+            guard let problem, !AssistantStore.saidOnCard(problem) else { return }
             store.onProblem?(problem.text(l10n))
             panel.pressProblem = nil
         }
@@ -419,7 +421,7 @@ private struct AssistantConversation: View {
                 place.viewport = height
                 // The keyboard came up over the newest words, or went.
                 #if os(iOS)
-                if place.atEnd { follow(scroll) }
+                if store.answering != nil { reveal(scroll) } else if place.atEnd { follow(scroll) }
                 #endif
             }
             .onAppear { follow(scroll) }
@@ -428,6 +430,7 @@ private struct AssistantConversation: View {
             // Down to the newest words, and once more when the answer ends and "Did this answer it?" appears under it.
             .onChange(of: panel.conversation?.draft) { _, _ in if place.atEnd { follow(scroll) } }
             .onChange(of: panel.working) { _, _ in if place.atEnd { follow(scroll) } }
+            .onChange(of: store.answering) { _, _ in reveal(scroll) }
             .onChange(of: wantedCard, initial: true) { _, card in
                 guard let card else { return }
                 store.wantedReport = nil
@@ -441,6 +444,12 @@ private struct AssistantConversation: View {
     /// The report the panel was asked to show, once its card is drawn.
     private var wantedCard: String? {
         store.panel.conversation?.feedback.first { $0.id == store.wantedReport }?.id
+    }
+
+    /// The whole reply box the person is writing in, its button too.
+    private func reveal(_ scroll: ScrollViewProxy) {
+        guard let box = store.answering else { return }
+        DispatchQueue.main.async { withAnimation { scroll.scrollTo(box) } }
     }
 
     private func follow(_ scroll: ScrollViewProxy) {
@@ -482,8 +491,11 @@ private struct AssistantExchange: View {
                 if let report = HelpAskLogic.feedback(under: exchange, in: conversation.feedback) {
                     AssistantFeedbackCard(store: store, card: report, cards: conversation.feedback, page: conversation.page?.label).id(report.id)
                 }
+                if let reply = HelpAskLogic.reply(under: exchange, in: conversation.replies) {
+                    AssistantReplyCard(store: store, card: reply, cards: conversation.replies)
+                }
+                if last, !working, HelpAskLogic.asksVerdict(under: exchange, in: conversation) { verdict }
             }
-            if last, !working, HelpAskLogic.asksVerdict(under: exchange, in: conversation?.feedback ?? []) { verdict }
             if last, panel.showsStillStuck { AssistantStillStuck(store: store) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
