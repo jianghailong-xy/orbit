@@ -717,7 +717,7 @@ describe('the two actions, reading the set, and confirming it', () => {
       // The key hint is the one element an action may hold, and it is not a line of its own: what
       // this refuses is a subtitle beside the label (`ApprovalCards.swift`).
       expect(
-        [...button.querySelectorAll('*')].filter((el) => !el.classList.contains('approval-kbd')),
+        [...button.querySelectorAll('*')].filter((el) => !el.closest('.approval-kbd')),
         'an action grew a second line',
       ).toHaveLength(0);
     }
