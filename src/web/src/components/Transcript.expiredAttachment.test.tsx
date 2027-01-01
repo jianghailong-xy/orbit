@@ -33,6 +33,8 @@ let root: Root;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // A date in another year is drawn with its year, so the clock stays in the year of these dates.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-03T00:00:00.000Z') });
   read.mockReset();
   saved.mockReset();
   URL.revokeObjectURL = vi.fn();
@@ -44,6 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
 });
 
 async function settle(): Promise<void> {
