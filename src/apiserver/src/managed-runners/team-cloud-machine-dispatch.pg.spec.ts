@@ -216,7 +216,7 @@ test('Team Cloud Machine: default placement, team-keys-only dispatch, no browser
       amount: 100, currency: 'USD', reason: 'test grant',
     }), 'fund the team balance');
     ok(await api(billingAdmin, 'POST', `/api/admin/accounts/${acme}/plan`, {
-      plan: 'TEAM', seats: 2, currency: 'USD',
+      plan: 'TEAM', seats: 4, currency: 'USD',
     }), 'start the team plan');
     const paying = { paying: true, monthlyLimit: 5, continueOnQuota: false };
     ok(await api(olga, 'PUT', '/api/account/orbit-models', paying), 'team owner enables payment');
