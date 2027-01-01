@@ -474,6 +474,15 @@ final class AppModel {
     /// at Completed or Trash, which are absent from the cross-agent Open list. Keeping the response
     /// lets the header, composer and lifecycle/capability guards share the same authoritative context.
     private var sessionDetails = SessionDetailCache()
+    /// Per-session `session.updated` counter so open per-session views (such as Session settings)
+    /// can re-read endpoints like `move-targets` that are not in the slim summary.
+    private var sessionUpdateRevisions: [String: Int] = [:]
+
+    func sessionUpdateRevision(for id: String) -> Int { sessionUpdateRevisions[id] ?? 0 }
+
+    private func noteSessionUpdated(_ id: String) {
+        sessionUpdateRevisions[id] = (sessionUpdateRevisions[id] ?? 0) &+ 1
+    }
 
     /// The cached `Session` for an open console. Fresh list snapshots win; a cold-routed detail is
     /// the fallback when the record lives outside the currently loaded Open / agent list scopes.
@@ -2337,6 +2346,9 @@ final class AppModel {
                 }
             }
         case .sessionRow:
+            if ev.type == .sessionUpdated {
+                noteSessionUpdated(ev.sessionId)
+            }
             if let console = consoleRegistry?.existing(ev.sessionId) {
                 Task { await console.refreshPermissionMode() }
             }

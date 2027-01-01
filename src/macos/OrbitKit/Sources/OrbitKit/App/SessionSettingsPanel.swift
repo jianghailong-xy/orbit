@@ -483,6 +483,22 @@ public final class SessionSettingsModel {
     public private(set) var moveError: String?
     private var lastMovedMachine: SessionMoveMachine?
 
+    /// The session signal observed while Settings is open: the assigned runner id and
+    /// `session.updated` revision. When either changes, `handleSessionSignalChange` re-reads
+    /// `move-targets` so a slow switch (`409 MACHINE_SWITCH_RUNNING`) updates `currentMachine`
+    /// without opening the picker.
+    public struct SessionSignal: Equatable, Sendable {
+        public let assignedRunnerId: String?
+        public let updateRevision: Int
+
+        public init(assignedRunnerId: String?, updateRevision: Int) {
+            self.assignedRunnerId = assignedRunnerId
+            self.updateRevision = updateRevision
+        }
+    }
+
+    @ObservationIgnored private var lastSessionSignal: SessionSignal?
+
     public var currentMachine: SessionMoveMachine? {
         moveTargets?.machines.first(where: \.current) ?? lastMovedMachine
     }
@@ -539,6 +555,21 @@ public final class SessionSettingsModel {
     public func refreshMachineTargets() async {
         guard !moving, let targets = try? await api.sessionMoveTargets(sessionID), !moving else { return }
         moveTargets = targets
+    }
+
+    public func observeSession(_ signal: SessionSignal) {
+        lastSessionSignal = signal
+    }
+
+    public func handleSessionSignalChange(_ signal: SessionSignal) async {
+        guard lastSessionSignal != signal else { return }
+        lastSessionSignal = signal
+        let beforeID = currentMachine?.id
+        await refreshMachineTargets()
+        if let beforeID, currentMachine?.id != beforeID {
+            moveError = nil
+            if let read = try? await api.sessionSettingsDetail(sessionID) { detail = read }
+        }
     }
 
     public var publicLinkOn: Bool { shareLink.map { $0.state == .active } ?? false }
