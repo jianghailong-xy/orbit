@@ -62,6 +62,7 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   const proUser = await account('pro-user', 'MEMBER');
   const negUser = await account('neg-user', 'MEMBER');
   const closedUser = await account('closed-user', 'MEMBER');
+  const accountIdOf = (who: CensusAccount) => who.accountId ?? who.userId;
   const teamStartedId = idOf(await api(admin, 'POST', '/api/accounts', { name: `Started Team ${RUN}` }), 'started team');
   const teamUnstartedId = idOf(await api(admin, 'POST', '/api/accounts', { name: `Unstarted Team ${RUN}` }), 'unstarted team');
   const closedTeamId = idOf(await api(admin, 'POST', '/api/accounts', { name: `Closed Team ${RUN}` }), 'closed team');
@@ -74,12 +75,12 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
       data: { billingAccountId: id, ...periodFrom({ plan, seats, currency, anchorDay: startsAt.getUTCDate() }, startsAt) },
     });
   };
-  await startPlan(proUser.accountId!, 'PRO', null, 'CNY');
+  await startPlan(accountIdOf(proUser), 'PRO', null, 'CNY');
   await startPlan(teamStartedId, 'TEAM', 3, 'USD');
 
   // Give freeWithBalance $20 USD and negUser $1 USD, then add usage so negUser's available balance goes below zero.
-  ok(await api(admin, 'POST', `/api/admin/accounts/${freeWithBalance.accountId!}/grants`, { amount: 20, currency: 'USD', reason: 'Trial credit' }), 'grant free');
-  ok(await api(admin, 'POST', `/api/admin/accounts/${negUser.accountId!}/grants`, { amount: 1, currency: 'USD', reason: 'Small credit' }), 'grant neg');
+  ok(await api(admin, 'POST', `/api/admin/accounts/${accountIdOf(freeWithBalance)}/grants`, { amount: 20, currency: 'USD', reason: 'Trial credit' }), 'grant free');
+  ok(await api(admin, 'POST', `/api/admin/accounts/${accountIdOf(negUser)}/grants`, { amount: 1, currency: 'USD', reason: 'Small credit' }), 'grant neg');
 
   const addUsage = (accountId: string, coreHours: number) =>
     db.managedSandbox.create({
@@ -103,11 +104,11 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
       },
     });
   // negUser is on Free (10 core-hours included) and uses 50 core-hours -> 40 extra * $0.04 = $1.60 -> available = -$0.60.
-  await addUsage(negUser.accountId!, 50);
+  await addUsage(accountIdOf(negUser), 50);
   // proUser has 100 core-hours included and uses 120 core-hours -> 20 extra * ¥0.20 = ¥4.00 -> available = -¥4.00.
-  await addUsage(proUser.accountId!, 120);
+  await addUsage(accountIdOf(proUser), 120);
   // freeNoBalance uses 25 core-hours on Free with no balance -> still has no billing records.
-  await addUsage(freeNoBalance.accountId!, 25);
+  await addUsage(accountIdOf(freeNoBalance), 25);
 
   // Close closedUser and closedTeam.
   const closedAt = new Date();
@@ -133,7 +134,7 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   assert.deepEqual(countsAfter, countsBefore, 'reading the admin billing list writes nothing');
 
   // Closed accounts are excluded.
-  assert.equal(list.some((row) => row.id === closedUser.accountId || row.id === closedTeamId), false);
+  assert.equal(list.some((row) => row.id === accountIdOf(closedUser) || row.id === closedTeamId), false);
 
   // Verify each test account matches its own GET /api/account/billing view.
   const byId = new Map(list.map((row) => [row.id, row]));
@@ -147,7 +148,7 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
     ['teamStarted', { ...admin, accountId: teamStartedId }],
     ['teamUnstarted', { ...admin, accountId: teamUnstartedId }],
   ] as const) {
-    const row = byId.get(who.accountId!);
+    const row = byId.get(accountIdOf(who));
     assert.ok(row, `${label} present in admin billing list`);
     const own = await ownView(who);
     assert.equal(row.plan, own.plan, `${label} plan matches`);
@@ -155,15 +156,15 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
     assert.equal(row.available, own.money ? own.money.available : null, `${label} available matches`);
   }
 
-  assert.equal(byId.get(freeNoBalance.accountId!)!.currency, null);
-  assert.equal(byId.get(freeNoBalance.accountId!)!.available, null);
-  assert.equal(byId.get(negUser.accountId!)!.available! < 0, true, 'negative available balance preserved');
+  assert.equal(byId.get(accountIdOf(freeNoBalance))!.currency, null);
+  assert.equal(byId.get(accountIdOf(freeNoBalance))!.available, null);
+  assert.equal(byId.get(accountIdOf(negUser))!.available! < 0, true, 'negative available balance preserved');
   assert.equal(byId.get(teamUnstartedId)!.plan, null);
   assert.equal(byId.get(teamUnstartedId)!.available, null);
 
   // Grant in CNY to freeNoBalance (sets currency to CNY) and verify entries include actor.
-  ok(await api(admin, 'POST', `/api/admin/accounts/${freeNoBalance.accountId!}/grants`, { amount: 50, currency: 'CNY', reason: 'Welcome bonus' }), 'grant CNY');
-  const entries = ok(await api(admin, 'GET', `/api/admin/accounts/${freeNoBalance.accountId!}/billing/entries`), 'admin entries').json as AdminBillingEntryPage;
+  ok(await api(admin, 'POST', `/api/admin/accounts/${accountIdOf(freeNoBalance)}/grants`, { amount: 50, currency: 'CNY', reason: 'Welcome bonus' }), 'grant CNY');
+  const entries = ok(await api(admin, 'GET', `/api/admin/accounts/${accountIdOf(freeNoBalance)}/billing/entries`), 'admin entries').json as AdminBillingEntryPage;
   assert.equal(entries.entries.length, 1);
   assert.equal(entries.entries[0].kind, 'GRANT');
   assert.equal(entries.entries[0].amount, 50);
@@ -172,7 +173,7 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   assert.ok(entries.entries[0].actor, 'actor is recorded');
 
   // Closed account entries return 404.
-  const closedEntries = await api(admin, 'GET', `/api/admin/accounts/${closedUser.accountId!}/billing/entries`);
+  const closedEntries = await api(admin, 'GET', `/api/admin/accounts/${accountIdOf(closedUser)}/billing/entries`);
   assert.equal(closedEntries.status, 404);
 
   // Authorization: member, PAT, and agent are refused.
@@ -180,13 +181,13 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   const agentToken = runnerTokenOf(await runner(teamStartedId, 'agents'), RUN);
   const memberList = await api(freeNoBalance, 'GET', '/api/admin/accounts/billing');
   assert.equal(memberList.status, 403, memberList.text);
-  const memberEntries = await api(freeNoBalance, 'GET', `/api/admin/accounts/${freeNoBalance.accountId!}/billing/entries`);
+  const memberEntries = await api(freeNoBalance, 'GET', `/api/admin/accounts/${accountIdOf(freeNoBalance)}/billing/entries`);
   assert.equal(memberEntries.status, 403, memberEntries.text);
 
   for (const [label, bearer] of [['PAT', adminPat], ['agent', agentToken]] as const) {
     const rList = await call(server, 'GET', '/api/admin/accounts/billing', bearer);
     assert.equal([401, 403].includes(rList.status), true, `${label} refused on list: ${rList.status} ${rList.text}`);
-    const rEntries = await call(server, 'GET', `/api/admin/accounts/${freeNoBalance.accountId!}/billing/entries`, bearer);
+    const rEntries = await call(server, 'GET', `/api/admin/accounts/${accountIdOf(freeNoBalance)}/billing/entries`, bearer);
     assert.equal([401, 403].includes(rEntries.status), true, `${label} refused on entries: ${rEntries.status} ${rEntries.text}`);
   }
 
@@ -197,7 +198,7 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
     const offList = await api(admin, 'GET', '/api/admin/accounts/billing');
     assert.equal(offList.status, 404);
     assert.equal(offList.json.code, BILLING_DISABLED);
-    const offEntries = await api(admin, 'GET', `/api/admin/accounts/${freeNoBalance.accountId}/billing/entries`);
+    const offEntries = await api(admin, 'GET', `/api/admin/accounts/${accountIdOf(freeNoBalance)}/billing/entries`);
     assert.equal(offEntries.status, 404);
     assert.equal(offEntries.json.code, BILLING_DISABLED);
   } finally {
