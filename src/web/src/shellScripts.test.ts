@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stampThemeBootVersion } from '../scripts/themeBootVersion.ts';
 
 /**
  * The page's Content-Security-Policy (src/web/nginx.conf) runs no inline script, so the shell may carry
@@ -36,6 +37,15 @@ describe('the SPA shell', () => {
     expect(shellSource.indexOf('id="theme-color"')).toBeLessThan(shellSource.indexOf('/theme-boot.js'));
   });
 
+  it('stamps a content-hash query onto /theme-boot.js at build time so a deploy invalidates the 24h cache', () => {
+    const stampedA = stampThemeBootVersion(shellSource, 'console.log("v1");');
+    const stampedB = stampThemeBootVersion(shellSource, 'console.log("v2");');
+    const srcA = new DOMParser().parseFromString(stampedA, 'text/html').head.querySelector('script')?.getAttribute('src');
+    const srcB = new DOMParser().parseFromString(stampedB, 'text/html').head.querySelector('script')?.getAttribute('src');
+    expect(srcA).toMatch(/^\/theme-boot\.js\?v=[0-9a-f]{12}$/);
+    expect(srcB).toMatch(/^\/theme-boot\.js\?v=[0-9a-f]{12}$/);
+    expect(srcA).not.toBe(srcB);
+  });
 });
 
 describe('public/theme-boot.js', () => {
