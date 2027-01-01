@@ -35,12 +35,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -351,7 +348,7 @@ private fun statusName(status: String, l10n: OrbitL10n) = when (status) {
     else -> status
 }
 
-/** The headings the server writes in a report, bold where they stand; the sender's language may be another than the reader's. */
+/** The headings the server writes in a report, drawn as small grey labels where they stand; the sender's language may be another than the reader's. */
 private val REPORT_HEADINGS = listOf(Server.feedbackDid, Server.feedbackHappened, Server.feedbackExpected, Server.feedbackWhere, Server.feedbackOften,
     Server.feedbackDifficulty, Server.feedbackWish)
 
@@ -359,12 +356,16 @@ private val REPORT_HEADINGS = listOf(Server.feedbackDid, Server.feedbackHappened
 private fun ReportText(report: String) {
     val l10n = LocalOrbitL10n.current
     val headings = remember(l10n) { REPORT_HEADINGS.flatMap { listOf(l10n.t(it), OrbitL10n(UiLanguage.EN).t(it)) }.toSet() }
-    Text(buildAnnotatedString {
-        report.split("\n").forEachIndexed { i, line ->
-            if (i > 0) append("\n")
-            if (line in headings) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line) } else append(line)
+    // The web's layout: a small grey label over each section, and a short gap for the empty line between two.
+    Column {
+        report.split("\n").forEach { line ->
+            when {
+                line.isEmpty() -> Spacer(Modifier.height(6.dp))
+                line in headings -> Text(line, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Text(line, style = MaterialTheme.typography.bodyMedium)
+            }
         }
-    }, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /** One line in place of a draft the conversation has a later card for. */
@@ -411,7 +412,7 @@ private fun OfferedFeedback(store: AssistantStore, id: String, card: AssistantFe
         }
         AssistantImages(store, images, view, remove = { image -> if (!busy) store.editReport(card) { it.copy(leftOut = it.leftOut + image) } })
         HorizontalDivider(color = assistantTones().line)
-        Text(l10n.t(if (card.receivable) Common.feedbackGoesToAdmins else Common.feedbackNoAdmin), style = MaterialTheme.typography.bodyMedium)
+        Text(l10n.t(if (card.receivable) Common.feedbackGoesToAdmins else Common.feedbackNoAdmin), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         CardNote(l10n.t(Common.feedbackSendsYou))
         if (page != null) Row(Modifier.fillMaxWidth().toggleable(edit.includePage, enabled = !busy, role = Role.Checkbox) { on -> store.editReport(card) { it.copy(includePage = on) } }
             .heightIn(min = 40.dp).testTag("assistant-feedback-page"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
