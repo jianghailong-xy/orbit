@@ -343,9 +343,11 @@ func TestInboxPollerFetchesAgainAfterAFailureWithoutAHint(t *testing.T) {
 		r := newLinkWorkRig(t)
 		in := newFakeLinkInbox()
 		in.queue("session-a", RunInboxResponse{TurnID: "m-1", Kind: "message", Content: "hi"})
-		var refusedAt atomic.Int64
+		// Kept as it was read: the timers' clock goes with it, and the wall clock, which can be set back a little, does not count.
+		var refusedAt atomic.Pointer[time.Time]
 		r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
-			if strings.Contains(rpc.GetTunnel().GetPath(), "/inbox") && refusedAt.CompareAndSwap(0, time.Now().UnixNano()) {
+			now := time.Now()
+			if strings.Contains(rpc.GetTunnel().GetPath(), "/inbox") && refusedAt.CompareAndSwap(nil, &now) {
 				// Turned away by the database before anything was dequeued (runner-link-error.filter.ts).
 				return &linkpb.RpcResult{RequestId: rpc.GetRequestId(), Outcome: &linkpb.RpcResult_Tunnel{Tunnel: &linkpb.TunnelResponse{
 					Status: http.StatusServiceUnavailable, RetryAfterMs: 1500,
@@ -359,7 +361,7 @@ func TestInboxPollerFetchesAgainAfterAFailureWithoutAHint(t *testing.T) {
 		defer p.close()
 		recvTurn(t, pollInBackground(t, p), time.Minute, "m-1")
 		fetches := in.fetched()
-		if waited := fetches[0].at.Sub(time.Unix(0, refusedAt.Load())); waited < 1500*time.Millisecond {
+		if waited := fetches[0].at.Sub(*refusedAt.Load()); waited < 1500*time.Millisecond {
 			t.Errorf("fetched again %s after a refusal asking for 1.5 s", waited)
 		}
 	})
