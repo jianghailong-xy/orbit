@@ -99,7 +99,7 @@ export type ProjectStateAction = 'pause' | 'resume' | 'complete';
 /** The first swipe slot / first menu item that is about the project's state (§4.3). Null for a project
  *  nobody has started (starting spends money and stays in the conversation), and for a finished one
  *  outside the Open view. In All a finished project completes while its coordinator is still Open. A
- *  team's viewer (`mayWork` false) gets no Resume, which the server refuses them. */
+ *  team's viewer (`mayWork` false) gets neither Pause nor Resume, which the server refuses them. */
 export function projectStateAction(
   project: Pick<SessionProjectRow<unknown>, 'status' | 'startedAt' | 'pause'> & { coordinator?: unknown },
   view: SessionListView,
@@ -110,7 +110,8 @@ export function projectStateAction(
     return view === 'open' || (view === 'all' && !!coordinator && sessionLifecycleStateOf(coordinator) === 'OPEN')
       ? 'complete' : null;
   }
-  if (project.pause) return mayWork ? 'resume' : null;
+  if (!mayWork) return null;
+  if (project.pause) return 'resume';
   return project.startedAt ? 'pause' : null;
 }
 

@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { ApiError, getToken, tokenUserId } from '../../api';
+import { bootSplashMode } from '../../lib/bootScope';
+import { servesPublicHome } from '../../lib/publicHome';
+import { setBootProgress } from '../BootGate';
 import { accountHolding, SwitchAccountProvider, itemRead, refreshAccounts, type SwitchAccount } from '../../lib/accountLinks';
 import {
   accountBase, accountsNow, currentAccount, enterAccount, lastAccountId, leavingNow, onAccountsChange, onTeamInDoubt,
@@ -111,6 +114,20 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
     open(account);
     if (say) message.success(`Switched to ${account.kind === 'TEAM' ? account.name : 'Personal'}`);
   }, [open, message]);
+
+  // While resolving which account owns this URL (before BootGate mounts), ensure the splash progress bar is shown
+  // and visibly steps past the static 8% HTML baseline.
+  useLayoutEffect(() => {
+    if (!opening || place.kind !== 'finding') return;
+    const mode = bootSplashMode(window.location.pathname, {
+      signedIn: !!getToken(),
+      publicHome: servesPublicHome(),
+    });
+    if (mode) {
+      document.documentElement.setAttribute('data-boot', mode);
+      setBootProgress(16);
+    }
+  }, [opening, place.kind]);
 
   // The address on screen has to be asked about.
   useEffect(() => {

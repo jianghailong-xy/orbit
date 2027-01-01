@@ -36,6 +36,12 @@ import type { ResolvedCredential } from '../providers/engine-provider';
 export const REGION_CHECK_REQUEST_TTL_MS = 10 * 60_000;
 
 /**
+ * How long after telling the owner of a confirmed flip the next one on the same machine stays quiet (§10). A VPN or
+ * proxy whose exit goes back and forth confirms a new flip every few minutes, and each says the same thing.
+ */
+export const REGION_FLIP_QUIET_MS = 24 * 60 * 60_000;
+
+/**
  * What GET /runner/region-check answers (§3). `trusted` says the request came through a proxy TRUSTED_PROXIES names
  * (public-surface.guard.ts cameThroughTrustedProxy), so CF-IPCountry and cf-region-code are Cloudflare's; from any
  * other request they are the client's own words, and the answer is unknown. Cloudflare's XX and T1, and anything that
@@ -66,6 +72,7 @@ export function parseRunnerRegion(value: unknown): RunnerRegion | null {
   if (r.regionCode !== null && typeof r.regionCode !== 'string') return null;
   if (typeof r.decidedAt !== 'string' || typeof r.checkedAt !== 'string') return null;
   if (typeof r.blockedChecks !== 'number' || !Number.isInteger(r.blockedChecks) || r.blockedChecks < 0) return null;
+  if (r.notifiedAt !== undefined && typeof r.notifiedAt !== 'string') return null;
   return {
     verdict: r.verdict,
     country: r.country,
@@ -75,6 +82,7 @@ export function parseRunnerRegion(value: unknown): RunnerRegion | null {
     decidedAt: r.decidedAt,
     checkedAt: r.checkedAt,
     blockedChecks: r.blockedChecks,
+    ...(r.notifiedAt === undefined ? {} : { notifiedAt: r.notifiedAt }),
   };
 }
 
@@ -115,9 +123,11 @@ export function regionCheckRequestOf(requestedAt: Date | null | undefined, now: 
  *
  *   - a decided answer (allowed, blocked) replaces verdict, country, regionCode, name, viaProxy and decidedAt, and
  *     moves checkedAt; blockedChecks counts consecutive blocked answers, and an allowed one resets it;
+ *   - the blocked answer that takes blockedChecks to 2 sets notifiedAt, unless it was set within REGION_FLIP_QUIET_MS;
+ *     every other answer keeps it, an allowed one included (regionFlipToAnnounce);
  *   - an unknown answer moves checkedAt alone, and writes nothing where no check has decided yet.
  *
- * The row is built from the answer's fields alone, so it holds those eight and nothing else: no address, no header.
+ * The row is built from the answer's fields and these times and count alone: no address, no header.
  * The same statement clears the owner's Check again when this check came at or after it (§7), whatever it answered.
  * Answers the row as it now stands, or null where none is kept.
  */
@@ -128,6 +138,7 @@ export async function recordRegionCheck(
   now: Date,
 ): Promise<RunnerRegion | null> {
   const at = now.toISOString();
+  const quietSince = new Date(now.getTime() - REGION_FLIP_QUIET_MS).toISOString();
   const decided = answer.verdict === 'unknown'
     ? null
     : JSON.stringify({
@@ -148,7 +159,13 @@ export async function recordRegionCheck(
                  WHEN ${answer.verdict}::text <> 'blocked' THEN 0
                  WHEN jsonb_typeof(r."region" -> 'blockedChecks') = 'number' THEN (r."region" ->> 'blockedChecks')::int + 1
                  ELSE 1
-               END)
+               END) || CASE
+                 WHEN ${answer.verdict}::text = 'blocked' AND r."region" -> 'blockedChecks' = '1'::jsonb
+                   AND COALESCE((r."region" ->> 'notifiedAt')::timestamptz <= ${quietSince}::timestamptz, TRUE)
+                   THEN jsonb_build_object('notifiedAt', ${at}::text)
+                 WHEN r."region" -> 'notifiedAt' IS NOT NULL THEN jsonb_build_object('notifiedAt', r."region" -> 'notifiedAt')
+                 ELSE '{}'::jsonb
+               END
              WHEN jsonb_typeof(r."region") = 'object' THEN jsonb_set(r."region", '{checkedAt}', to_jsonb(${at}::text))
            END,
            "region_check_requested_at" = CASE
@@ -275,12 +292,14 @@ export function claudeRegionCreateRefusal(
 }
 
 /**
- * Whether a check is the confirmed flip the push announces (§10, board 04 "push (flip)"): a blocked answer that took
- * blockedChecks to 2, read off the row recordRegionCheck answered for it. blockedChecks counts consecutive blocked
- * answers and an allowed one resets it, so a run of them reaches 2 once; recordRegionCheck counts in one statement, so
- * two checks arriving together cannot both read 2; and an unknown answer leaves the count where it was, so it is never
- * the flip, even right after one. One blocked check alone is not a flip.
+ * Whether a check is a confirmed flip to tell the owner of (§10, board 04 "push (flip)"), read off the row
+ * recordRegionCheck answered for it: a blocked answer that took blockedChecks to 2 and set notifiedAt. One blocked
+ * check alone is not a flip, and the checks after the second are the same flip. An allowed answer resets the count, so
+ * a connection that goes back and forth confirms flip after flip; recordRegionCheck leaves notifiedAt as it was on
+ * those within REGION_FLIP_QUIET_MS of the last one told. It decides in one statement, so two checks arriving together
+ * cannot both be the flip, and an unknown answer never is.
  */
-export function regionFlipConfirmed(verdict: ClaudeRegionCheckResponse['verdict'], region: RunnerRegion | null): boolean {
-  return verdict === 'blocked' && region?.verdict === 'blocked' && region.blockedChecks === 2;
+export function regionFlipToAnnounce(verdict: ClaudeRegionCheckResponse['verdict'], region: RunnerRegion | null): boolean {
+  return verdict === 'blocked' && region?.verdict === 'blocked' && region.blockedChecks === 2
+    && region.notifiedAt === region.checkedAt;
 }

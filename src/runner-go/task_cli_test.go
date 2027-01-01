@@ -55,12 +55,7 @@ func TestCapabilitiesJSONUsesMCPDescriptorsAndExposesOnlyPhase1(t *testing.T) {
 		t.Fatalf("protocol contract = %#v", doc)
 	}
 	// The dependency trio reached CLI parity with the MCP tools; without them a script
-	// could only replace a task's whole prerequisite set, never edit one edge. tasklist_get /
-	// tasklist_update joined them: a list's dispatch policy was readable only as a row in
-	// tasklist_list and not writable at all, so an agent could see a list stall and do nothing
-	// about it. tasklist_delete closed the last gap: an agent could make lists but never
-	// clean up the ones it made. tasklist_propose_dag is the batch form of the trio: a restructure
-	// applied one edge at a time leaves the graph, for a moment, in a state the sweep will act on.
+	// could only replace a task's whole prerequisite set, never edit one edge.
 	// provider_list is ungated for the same reason it exists: `--provider` is a field of the task
 	// commands, which need no orchestration, so an agent that can pin a provider must be able to
 	// find out which slugs there are rather than guess at a string nobody ever showed it.
@@ -87,7 +82,6 @@ func TestCapabilitiesJSONUsesMCPDescriptorsAndExposesOnlyPhase1(t *testing.T) {
 	// deletes the project's tasks.
 	for _, want := range []string{
 		"task_dependency_graph", "task_dependency_add", "task_dependency_remove",
-		"tasklist_get", "tasklist_update", "tasklist_delete", "tasklist_propose_dag",
 		"provider_list", "notify", "task_labels", "project_get",
 		"project_create", "project_update", "project_delete",
 	} {
@@ -361,7 +355,7 @@ func TestTaskCLIUpdateAcceptsLeadingIDThenFlags(t *testing.T) {
 	configureCLITestRunner(t, srv.URL)
 
 	var out bytes.Buffer
-	if err := cmdTaskCLI([]string{"update", "task-1", "--status", "DONE", "--clear-list", "--json"}, strings.NewReader(""), &out); err != nil {
+	if err := cmdTaskCLI([]string{"update", "task-1", "--status", "DONE", "--clear-assignee", "--json"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
 	if gotPath != "/api/runner/tasks/task-1" {
@@ -370,8 +364,8 @@ func TestTaskCLIUpdateAcceptsLeadingIDThenFlags(t *testing.T) {
 	if gotBody["status"] != "DONE" {
 		t.Fatalf("status = %#v", gotBody["status"])
 	}
-	if v, ok := gotBody["listId"]; !ok || v != nil {
-		t.Fatalf("listId = %#v, present %v", v, ok)
+	if v, ok := gotBody["assigneeId"]; !ok || v != nil {
+		t.Fatalf("assigneeId = %#v, present %v", v, ok)
 	}
 }
 
@@ -619,16 +613,16 @@ func TestTaskCLIListSendsFiltersToServer(t *testing.T) {
 	var gotQuery url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.Query()
-		_, _ = w.Write([]byte(`[{"id":"open","status":"OPEN","listId":"l1"}]`))
+		_, _ = w.Write([]byte(`[{"id":"open","status":"OPEN","projectId":"p1"}]`))
 	}))
 	defer srv.Close()
 	configureCLITestRunner(t, srv.URL)
 
 	var out bytes.Buffer
-	if err := cmdTaskCLI([]string{"list", "--status", "OPEN", "--list-id", "l1", "--json"}, strings.NewReader(""), &out); err != nil {
+	if err := cmdTaskCLI([]string{"list", "--status", "OPEN", "--project-id", "p1", "--json"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if gotQuery.Get("status") != "OPEN" || gotQuery.Get("listId") != "l1" {
+	if gotQuery.Get("status") != "OPEN" || gotQuery.Get("projectId") != "p1" {
 		t.Fatalf("query = %v", gotQuery)
 	}
 	if gotQuery.Get("limit") != strconv.Itoa(defaultTaskListLimit) {
@@ -649,50 +643,6 @@ func TestTaskCLIListRejectsLimitOverCap(t *testing.T) {
 	}
 }
 
-func TestTaskListCLICreate(t *testing.T) {
-	var gotPath string
-	var gotBody map[string]interface{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		_ = json.NewDecoder(r.Body).Decode(&gotBody)
-		_, _ = w.Write([]byte(`{"id":"list-1"}`))
-	}))
-	defer srv.Close()
-	configureCLITestRunner(t, srv.URL)
-
-	var out bytes.Buffer
-	if err := cmdTaskListCLI([]string{"create", "--title", "Release", "--json"}, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if gotPath != "/api/runner/task-lists" || gotBody["title"] != "Release" {
-		t.Fatalf("path = %q body = %#v", gotPath, gotBody)
-	}
-}
-
-func TestTaskListCLIDelete(t *testing.T) {
-	var gotMethod, gotPath string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod, gotPath = r.Method, r.URL.Path
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer srv.Close()
-	configureCLITestRunner(t, srv.URL)
-
-	var out bytes.Buffer
-	if err := cmdTaskListCLI([]string{"delete", "list-1", "--json"}, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if gotMethod != http.MethodDelete || gotPath != "/api/runner/task-lists/list-1" {
-		t.Fatalf("%s %s", gotMethod, gotPath)
-	}
-	// A bare `task-list delete` must not reach the server: DELETE on the collection route is not
-	// this command's mistake to make.
-	err := cmdTaskListCLI([]string{"delete", "--json"}, strings.NewReader(""), &out)
-	if err == nil || !strings.Contains(err.Error(), "list id is required") {
-		t.Fatalf("missing id error = %v", err)
-	}
-}
-
 func TestTaskCLIRejectsUnknownFlags(t *testing.T) {
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	var out bytes.Buffer
@@ -709,26 +659,6 @@ func TestTaskCLIRejectsPathLikeTaskIDs(t *testing.T) {
 		err := cmdTaskCLI([]string{"get", id, "--json"}, strings.NewReader(""), &out)
 		if err == nil || !strings.Contains(err.Error(), "single safe path segment") {
 			t.Fatalf("task id %q error = %v", id, err)
-		}
-	}
-}
-
-// parseDagEdge is where a typed batch becomes ops, and a wrong split silently proposes an edge
-// between two ids nobody named.
-func TestParseDagEdge(t *testing.T) {
-	op, err := parseDagEdge("add", "3H8pGALtipnCnHud4zBiky:6ba7b810-9dad-11d1-80b4-00c04fd430c8")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if op["taskId"] != "3H8pGALtipnCnHud4zBiky" || op["dependsOnTaskId"] != "6ba7b810-9dad-11d1-80b4-00c04fd430c8" {
-		t.Fatalf("split wrong: %v", op)
-	}
-	if op["op"] != "add" {
-		t.Fatalf("op not carried: %v", op)
-	}
-	for _, bad := range []string{"", "onlyone", ":missing-left", "missing-right:"} {
-		if _, err := parseDagEdge("remove", bad); err == nil {
-			t.Fatalf("%q was accepted as an edge", bad)
 		}
 	}
 }
@@ -753,7 +683,7 @@ func TestTaskCLIListAllWalksEveryPage(t *testing.T) {
 	configureCLITestRunner(t, srv.URL)
 
 	var out bytes.Buffer
-	if err := cmdTaskCLI([]string{"list", "--list-id", "list-1", "--all", "--json"}, strings.NewReader(""), &out); err != nil {
+	if err := cmdTaskCLI([]string{"list", "--project-id", "proj-1", "--all", "--json"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
 
@@ -767,7 +697,7 @@ func TestTaskCLIListAllWalksEveryPage(t *testing.T) {
 	}
 	// The filter has to ride every page, or page 2 quietly widens the answer to the whole account.
 	for _, p := range paths {
-		if !strings.Contains(p, "/api/runner/tasks/page?") || !strings.Contains(p, "listId=list-1") {
+		if !strings.Contains(p, "/api/runner/tasks/page?") || !strings.Contains(p, "projectId=proj-1") {
 			t.Fatalf("request %q lost the paged route or the filter", p)
 		}
 	}

@@ -42,7 +42,7 @@ For failures, submission uncertainty, partial success and safe replay examples, 
 [recovery runbook](recovery-contract.md#12-cross-surface-recovery-runbook). The same rules apply to
 Agent shell calls and MCP; a CLI command never bypasses a missing capability or a refused card.
 
-## Tasks and task lists
+## Tasks
 
 ```bash
 orbit task list --status OPEN --json
@@ -50,7 +50,6 @@ orbit task create --title "Check deployment" --description "Verify health and lo
 orbit task evidence-submit <task-id> --evidence-file evidence.json --receipt
 orbit task reopen <task-id> --json
 orbit task delete <task-id> --json
-orbit task-list create --title "Release" --json
 ```
 
 Completion follows the task's declared criterion. For an evidence task, submit an envelope with
@@ -232,8 +231,7 @@ tell Codex that Orbit's reads need no consent at all. What a call may then do is
 - **Plan reads, waits and asks the owner, and refuses every other write**, on every engine and through the MCP
   tools and the CLI alike, with what to do instead and nothing written. Reads (`task_get`, `project_get`,
   `task_dependency_graph`), waits (`task_await`, watches), lines and questions for the owner (`notify`,
-  `request_owner_action`) and previews (`orbit task create-batch --dry-run`, `orbit task-list propose-dag` without
-  `--apply`) still run. The mode is the session's live one, read from the runner at each call: an owner's switch,
+  `request_owner_action`) and previews (`orbit task create-batch --dry-run`) still run. The mode is the session's live one, read from the runner at each call: an owner's switch,
   and Claude Code leaving Plan once a plan is approved, count from the next call. A session that cannot read its
   mode makes no Orbit write, in any mode, and says why: restarting the session or its runner gives it back.
 - **Outside Plan, a schedule and a dependency edge need no card**: `task_update` with `runAt`, and
@@ -608,7 +606,7 @@ read or sent, saying why and what to use instead: the ones that act for an Orbit
 `request-confirmation`, `confirmation-review`, `confirmation-return` and `await`; `project ensure-coordinator`,
 `send`, `request-start` and `request-done`; `session await` and `reply`), and the few whose user route answers
 in another shape or not at all (`task batch-pin`, `session create`, `session import`). No command falls back to
-the runner credential while you are logged in: the machine's other commands — `orbit task-list`, `orbit provider`,
+the runner credential while you are logged in: the machine's other commands — `orbit provider`,
 `orbit notify`, `orbit token` and the rest — are refused too, so run them where you are not logged in.
 `orbit capabilities --json` marks every command `available` or not under the identity in effect, with the reason
 and a stable `unavailableCode`. `unavailableCapabilities` lists every command this process cannot run, each with

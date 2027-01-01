@@ -1,10 +1,10 @@
 package io.orbitd.android.core.teams
 
-import io.orbitd.android.core.i18n.OrbitL10n
-import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.auth.AccountKey
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.ApiResponse
@@ -240,10 +240,10 @@ class TeamAccountsTest {
     }
 
     @Test fun links() {
-        assertEquals("abc-1", TeamAccounts.inviteToken("https://orbit.example/team-invite#abc-1"))
-        assertEquals("abc-1", TeamAccounts.inviteToken("https://orbit.example/base/team-invite#abc-1"))
-        listOf("https://orbit.example/team-invite", "https://orbit.example/sessions#abc", "orbit://team-invite#abc", "not a url")
-            .forEach { assertNull(it, TeamAccounts.inviteToken(it)) }
+        assertEquals(TeamLink.Invitation("abc-1"), TeamAccounts.link("https://orbit.example/team-invite#abc-1"))
+        assertEquals(TeamLink.Join("abc-1"), TeamAccounts.link("https://orbit.example/join#abc-1"))
+        listOf("https://orbit.example/team-invite", "https://orbit.example/join#", "https://orbit.example/sessions#abc", "https://orbit.example/drive/join#abc",
+            "orbit://team-invite#abc", "not a url").forEach { assertNull(it, TeamAccounts.link(it)) }
         assertEquals("acme" to "https://orbit.example/tasks/x?tab=1#r", TeamAccounts.page("https://orbit.example/a/acme/tasks/x?tab=1#r"))
         assertEquals("acme" to "https://orbit.example/", TeamAccounts.page("https://orbit.example/a/acme"))
         assertNull(TeamAccounts.page("https://orbit.example/tasks/x"))
@@ -252,8 +252,11 @@ class TeamAccountsTest {
 
     @Test fun whenAnInvitationExpires() {
         val now = Instant.parse("2026-12-23T00:00:00Z")
-        assertEquals(listOf("expires in 6 days", "expires within a day", "expired", "invited"),
-            listOf("2026-12-28T12:00:00.000Z", "2026-12-23T01:00:00Z", "2026-12-22T00:00:00Z", null).map { TeamAccounts.expiry(it, now) })
+        assertEquals(listOf("expires in 6 days", "expires within a day", "expired today", "expired yesterday", "expired 3 days ago", "invited"),
+            listOf("2026-12-28T12:00:00.000Z", "2026-12-23T01:00:00Z", "2026-12-22T23:00:00Z", "2026-12-22T00:00:00Z", "2026-12-20T00:00:00Z", null)
+                .map { TeamAccounts.expiry(it, now, OrbitL10n(UiLanguage.EN)) })
+        assertTrue(TeamAccounts.expired(AccountInvite("i", "a@b.c", AccountRole.MEMBER, "2026-12-22T23:00:00Z"), now))
+        assertFalse(TeamAccounts.expired(AccountInvite("i", "a@b.c", AccountRole.MEMBER), now))
     }
 
     @Test fun refusalsATeamSaysBetter() {
@@ -277,7 +280,7 @@ class TeamAccountsTest {
                 }.encodeToByteArray())
             }
         }, SessionHandle(AccountKey("https://orbit.example/", me, "acme")))
-        api.accounts(); api.create("Lab"); api.acceptInvite("tok")
+        api.accounts(); api.create("Lab", "k1"); api.acceptInvite("tok")
         assertEquals(WorkVisibility.TEAM, api.visibilityDefault())
         api.setVisibilityDefault(WorkVisibility.ONLY_ME, me)
         val work = WorkRef(WorkKind.SESSION, "s", "S", WorkStanding(WorkVisibility.ONLY_ME))
@@ -286,7 +289,7 @@ class TeamAccountsTest {
         assertFalse(api.invite("a@b.c", AccountRole.VIEWER).emailQueued)
         assertEquals(PushAsMe(PushAsMeAnswer.ALLOWED, false), api.answerPushAsMe(PushAsMeAnswer.ALLOWED))
         api.leave()
-        assertEquals(listOf("GET accounts -", """POST accounts - {"name":"Lab"}""", """POST accounts/invites/accept - {"token":"tok"}""",
+        assertEquals(listOf("GET accounts -", """POST accounts - {"name":"Lab","key":"k1"}""", """POST accounts/invites/accept - {"token":"tok"}""",
             "GET account/visibility-default acme", """PATCH account/members/$me/visibility-default acme {"visibility":"PRIVATE"}""",
             """PATCH account/work/session/s/visibility acme {"visibility":"TEAM"}""", """PATCH account/work/task/t/responsible acme {"userId":"$mei"}""",
             """POST account/invites acme {"email":"a@b.c","role":"VIEWER"}""", """PUT account/push-as-me acme {"answer":"ALLOWED"}""", "POST account/leave acme"), asked)

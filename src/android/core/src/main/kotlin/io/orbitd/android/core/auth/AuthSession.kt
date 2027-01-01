@@ -179,6 +179,9 @@ class AuthSession(
         }
     }
 
+    /** Public: [request] with no sign-in on it, for what [server] tells anybody. */
+    suspend fun requestPublic(server: ServerAddress, request: ApiRequest): ApiResponse = transport.execute(HttpRequest(server, request, clientVersion))
+
     /** The email the last successful password sign-in on [server] used, for its login page; null when there is none. */
     suspend fun rememberedEmail(server: ServerAddress): String? =
         try { emails?.load(server.value) } catch (_: SecureStorageException) { null }

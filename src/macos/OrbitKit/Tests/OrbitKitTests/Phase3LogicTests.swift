@@ -13,7 +13,7 @@ final class Phase3LogicTests: XCTestCase {
     // MARK: deep links
 
     func testDeepLinkRoundTrip() {
-        for route: Route in [.active, .session("abc"), .task("t1"), .runner("r9")] {
+        for route: Route in [.active, .session("abc"), .task("t1"), .tasks, .runner("r9")] {
             XCTAssertEqual(DeepLink.parse(DeepLink.url(for: route)), route)
         }
     }
@@ -21,6 +21,7 @@ final class Phase3LogicTests: XCTestCase {
     func testDeepLinkParsing() {
         XCTAssertEqual(DeepLink.parse(URL(string: "orbit://session/019ef")!), .session("019ef"))
         XCTAssertEqual(DeepLink.parse(URL(string: "orbit://active")!), .active)
+        XCTAssertEqual(DeepLink.parse(URL(string: "orbit://list/347en66xizlGSG9a6Nej5")!), .tasks)
         XCTAssertNil(DeepLink.parse(URL(string: "https://session/x")!))   // wrong scheme
         XCTAssertNil(DeepLink.parse(URL(string: "orbit://bogus/x")!))     // unknown host
     }
@@ -34,14 +35,10 @@ final class Phase3LogicTests: XCTestCase {
         XCTAssertEqual(ReferenceLink.route(URL(string: "orbit-session:5rYtl8WA1NSca2rDrCMHmW")!),
                        .session("5rYtl8WA1NSca2rDrCMHmW"))
         XCTAssertFalse(ReferenceLink.isInert(URL(string: "orbit-task:34MUgGQQWqTXPwyihadZ7")!))
-        // A task list switches the Tasks page to its scope — under the spelling the page knows it
-        // by, whichever spelling the link used.
-        XCTAssertEqual(ReferenceLink.route(URL(string: "orbit-list:347en66xizlGSG9a6Nej5")!),
-                       .list("347en66xizlGSG9a6Nej5"))
-        let listUUID = "01a0cca0-aeaa-7618-bd5a-caccc089108c"
-        XCTAssertEqual(ReferenceLink.route(URL(string: "orbit-list:\(listUUID)")!),
-                       ReferenceLink.route(URL(string: "orbit-list:\(PublicID.toPublic(listUUID))")!))
-        XCTAssertNotEqual(ReferenceLink.route(URL(string: "orbit-list:\(listUUID)")!), .list(listUUID))
+        // A link to a task list, which has no page any more, opens the Tasks page in either spelling.
+        for id in ["347en66xizlGSG9a6Nej5", "01a0cca0-aeaa-7618-bd5a-caccc089108c"] {
+            XCTAssertEqual(ReferenceLink.route(URL(string: "orbit-list:\(id)")!), .tasks)
+        }
     }
 
     /// What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): a machine

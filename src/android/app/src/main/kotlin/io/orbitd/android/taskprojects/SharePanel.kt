@@ -25,9 +25,9 @@ import kotlinx.serialization.json.JsonObject
 import java.time.Duration
 import java.time.Instant
 
-/** OrbitKit `SharePanel`/`SharePanelCopy`: the ⋯ menu's words and the Share dialog of a task, a project and a wiki space (A05
+/** OrbitKit `SharePanel`/`SharePanelCopy`: the ⋯ menu's words and the Share dialog of a task, a project, a wiki space and an assistant conversation (A05
  * owns the session's). The panel inside is A13's `ShareResourcePanel`, the one every Share uses; the server's answer replaces each change. */
-enum class ShareRootKind(val segment: String) { TASK("tasks"), PROJECT("projects"), WIKI("wiki/spaces") }
+enum class ShareRootKind(val segment: String) { TASK("tasks"), PROJECT("projects"), WIKI("wiki/spaces"), ASK("help/ask") }
 
 object SharePanelCopy {
     private val en = OrbitL10n(UiLanguage.EN)
@@ -54,6 +54,7 @@ object SharePanelCopy {
         ShareRootKind.TASK -> l10n.t(Settings.shareTitleTask)
         ShareRootKind.PROJECT -> l10n.t(Settings.shareTitleProject)
         ShareRootKind.WIKI -> l10n.t(Settings.shareTitleWiki)
+        ShareRootKind.ASK -> l10n.t(Settings.shareTitleAsk)
     }
     /** The web's `ago`: "just now" under ten seconds, then a span such as "3h 20m ago". */
     fun ago(iso: String, now: Instant = Instant.now()): String? {
@@ -79,7 +80,7 @@ object SharePanel {
         read?.let { if (open(it) == null) SharePanelCopy.onlyYou(l10n) else SharePanelCopy.liveLink(l10n) }
 }
 
-/** The Share dialog of one task, project or wiki space. [changed] hears the server's answer to every read and change of its link. */
+/** The Share dialog of one task, project, wiki space or assistant conversation. [changed] hears the server's answer to every read and change of its link. */
 @Composable
 fun ShareSheet(app: OrbitApplication, handle: SessionHandle, kind: ShareRootKind, rootId: String, close: () -> Unit, changed: (JsonObject) -> Unit = {}) {
     val api = remember(handle) { ManagementApi(app.session, handle, app.processScope) }

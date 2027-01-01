@@ -383,6 +383,7 @@ afterEach(async () => {
   root = null;
   document.body.innerHTML = '';
   clearToasts();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.mocked(api).mockReset();
   vi.mocked(authedFetch).mockReset();
@@ -1301,6 +1302,8 @@ describe('Trash', () => {
         version: null,
       },
     ];
+    // A day in another year is drawn with its year, so the clock stays in the year of these days.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(AT) });
     await visit('/drive/trash');
     await until(() => expect(document.querySelectorAll('.files-trash-list tbody')).toHaveLength(2));
     expect(document.querySelector('.files-list-wrap')!.classList.contains('autohide-scrollbar')).toBe(true);

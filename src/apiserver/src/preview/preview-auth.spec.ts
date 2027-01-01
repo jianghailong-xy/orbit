@@ -85,6 +85,10 @@ test('HTML navigation and the stopped page have their own explicit behavior', ()
 
   const starting = startingPreviewHtml();
   assert.match(starting, /<meta http-equiv="refresh" content="3">/);
+  assert.match(starting, /<meta name="color-scheme" content="light dark">/);
+  assert.match(starting, /@media\(prefers-color-scheme:dark\)/);
+  assert.match(starting, /id="og-preview-boot"/);
+  assert.match(starting, /class="spinner" role="status"/);
   assert.match(starting, /This preview is starting/);
   assert.match(starting, /This page opens it when it is ready\./);
   assert.doesNotMatch(starting, /\/mnt\/worktree/);

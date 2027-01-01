@@ -36,7 +36,11 @@ data class AccountSummary(
     val role: AccountRole = AccountRole.OWNER,
     val memberCount: Int = 1,
     val waitingCount: Int = 0,
+    /** The people who ask to join it, for an owner or admin of it. */
+    val joinRequests: Int = 0,
 ) {
+    /** Everything there that waits on this person. */
+    val waiting: Int get() = waitingCount + joinRequests
     val isTeam: Boolean get() = kind == AccountKind.TEAM
     fun isAccount(id: String?): Boolean = sameId(id, this.id)
 }
@@ -63,6 +67,28 @@ data class AccountMembers(val members: List<AccountMember>, val invites: List<Ac
 data class AccountInviteSent(val email: String, val emailQueued: Boolean, val link: String) {
     override fun toString() = "AccountInviteSent([redacted])"
 }
+
+/** What the link in an invitation says it is for (`POST /accounts/invites/view`), and, with its id, an invitation sent to the reader's
+ * own address (`GET /accounts/invites`). [email] is partly hidden where only the link is known: anybody may hold a forwarded one. */
+@Serializable
+data class TeamInvitation(val id: String? = null, val teamName: String, val invitedBy: String? = null, val role: AccountRole, val email: String)
+
+/** `POST /accounts/join/view`: what a team's own link says it is for. */
+@Serializable
+data class TeamLinkView(val teamName: String, val invitedBy: String? = null)
+
+/** Where the reader stands with a link's team: in it, or what came of asking. */
+@Serializable
+data class TeamJoinStanding(val account: AccountSummary? = null, val request: Request? = null) {
+    @Serializable
+    data class Request(val id: String, val state: String, val teamName: String) {
+        val declined: Boolean get() = state == "DECLINED"
+    }
+}
+
+/** Somebody who asks to join the team by its link. */
+@Serializable
+data class TeamJoinRequest(val id: String, val name: String, val email: String)
 
 /** Who sees a piece of a team's work. */
 @Serializable

@@ -154,7 +154,7 @@ export interface ManagedRunnerProfile {
   };
   /**
    * The fixed budget of this environment (managed-runner-capacity.ts): what every managed runner
-   * holding compute may reserve together, and the storage pool every data volume is reserved from.
+   * holding compute may reserve together, and, where it has one, the storage pool every data volume is reserved from.
    * Supplied by the test owner; never derived from what the cluster reports or from session limits.
    */
   capacity: {
@@ -174,7 +174,8 @@ export interface ManagedRunnerProfile {
       attachments: number;
       kvmSlots?: number;
     };
-    storage: {
+    /** Absent: no runner waits for storage, and whoever runs the storage watches how full it is. */
+    storage?: {
       /** The pool's safe usable capacity: after replication and near-full thresholds, not raw disk. */
       usable: string;
       /** Kept free of data volumes: snapshots, backups and recovery. */
@@ -587,10 +588,12 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
         attachments: count('capacity.compute.attachments', 1, 100_000),
         ...(at('capacity.compute.kvmSlots') === undefined ? {} : { kvmSlots: count('capacity.compute.kvmSlots', 0, 100_000) }),
       },
-      storage: {
-        usable: text('capacity.storage.usable', QUANTITY, 'is not a quantity'),
-        headroom: text('capacity.storage.headroom', QUANTITY, 'is not a quantity'),
-      },
+      ...(at('capacity.storage') === undefined ? {} : {
+        storage: {
+          usable: text('capacity.storage.usable', QUANTITY, 'is not a quantity'),
+          headroom: text('capacity.storage.headroom', QUANTITY, 'is not a quantity'),
+        },
+      }),
       maxActiveUsers: count('capacity.maxActiveUsers', 1, 100_000),
     },
     lifecycle: lifecycleOf(count, backoff),
@@ -1179,8 +1182,10 @@ function capacityProblems(profile: ManagedRunnerProfile): string[] {
     ['capacity.compute.cpu', profile.capacity.compute.cpu],
     ['capacity.compute.memory', profile.capacity.compute.memory],
     ['capacity.compute.ephemeralStorage', profile.capacity.compute.ephemeralStorage],
-    ['capacity.storage.usable', profile.capacity.storage.usable],
-    ['capacity.storage.headroom', profile.capacity.storage.headroom],
+    ...(profile.capacity.storage ? [
+      ['capacity.storage.usable', profile.capacity.storage.usable],
+      ['capacity.storage.headroom', profile.capacity.storage.headroom],
+    ] as const : []),
     ['storage.capacity', profile.storage.capacity],
     ['runner.tmpSizeLimit', profile.runner.tmpSizeLimit],
   ] as const) {

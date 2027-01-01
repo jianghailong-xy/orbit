@@ -417,15 +417,15 @@ object ConditionDisplay {
 
     // Waiting on you (board ⑥ ①)
 
-    /** The buttons a condition's card carries: Pause and Look into it on a can't-read card of a schedule, Look into it on a task's;
-     * the 30-day question's own two answers. */
-    fun waitingActions(item: ConditionWaitingItem, scheduleId: String?, l10n: OrbitL10n = EN): List<String> {
+    /** The buttons a condition's card carries: Pause and Look into it on a can't-read card of a schedule, Look into it on a task's
+     * and for a team's viewer ([mayWork] false), whom the server refuses the pause; the 30-day question's own two answers. */
+    fun waitingActions(item: ConditionWaitingItem, scheduleId: String?, mayWork: Boolean = true, l10n: OrbitL10n = EN): List<String> {
         if (item.isStillWaiting) {
             // The question's own two answers are the client's words; any other label is the server's.
             val own = listOf(C.keepWaiting, C.stop)
             if (item.options.isEmpty()) return own.map { l10n.t(it) }
             return item.options.mapIndexed { i, o -> own.getOrNull(i)?.takeIf { EN.t(it) == o.label }?.let { l10n.t(it) } ?: o.label }
         }
-        return if (scheduleId != null) listOf(l10n.t(C.pause), l10n.t(C.lookIntoIt)) else listOf(l10n.t(C.lookIntoIt))
+        return if (scheduleId != null && mayWork) listOf(l10n.t(C.pause), l10n.t(C.lookIntoIt)) else listOf(l10n.t(C.lookIntoIt))
     }
 }

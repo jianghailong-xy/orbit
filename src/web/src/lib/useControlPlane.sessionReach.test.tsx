@@ -128,8 +128,8 @@ const views = {
   // The task page's reads, every project's and project P1's, and the welcome card's.
   activeTasks: activeTasksQuery(),
   taskCounts: taskCountsQuery(),
-  activeTasksP1: activeTasksQuery(undefined, 'P1'),
-  taskCountsP2: taskCountsQuery(undefined, [], undefined, 'P2'),
+  activeTasksP1: activeTasksQuery('P1'),
+  taskCountsP2: taskCountsQuery([], undefined, 'P2'),
   welcomeOpen: anySessionQuery('open'),
   welcomeCompleted: anySessionQuery('completed'),
   // Waiting on you, and the badge: the open owner requests. Mounted only where a case says so.

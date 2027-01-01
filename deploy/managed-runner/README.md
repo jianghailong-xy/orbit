@@ -269,7 +269,9 @@ A runner's volume follows its CPU: `storage.diskGiBPerCore` GiB for each core of
 Cloud Runner size, or the profile's default, the runner container's CPU limit), **128** unless the profile says
 otherwise, rounded up to a whole GiB and never less than `storage.capacity`, which is now the floor. So 1 core is
 128 GiB and 2 cores 256 GiB. Capacity admission reserves that size for each runner from `capacity.storage`, and the
-profile is refused when `usable` less `headroom` cannot hold one volume of the default size.
+profile is refused when `usable` less `headroom` cannot hold one volume of the default size. These are the volumes' full
+sizes, not what is written to them. Leave `capacity.storage` out to set no limit: no runner then waits for storage and no
+resize is refused for it, and you watch how full Ceph itself is, which stops every write once it is full.
 
 **A resize to more cores grows the volume.** The administrator's size write (Admin → Users) reserves the extra
 storage in the same transaction that stores the size; when the pool has no room for it, the size is refused (409,

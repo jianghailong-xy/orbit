@@ -32,7 +32,7 @@ vi.mock('./TaskListView', () => ({
 const PROJECT = encodeId('0195c0de-0000-7000-8000-000000000001');
 const TASK = encodeId('0195c0de-0000-7000-8000-0000000000a1');
 const LOOSE = encodeId('0195c0de-0000-7000-8000-0000000000b2');
-const LIST = encodeId('0195c0de-0000-7000-8000-00000000715e');
+const SESSION = encodeId('0195c0de-0000-7000-8000-00000000715e');
 
 let container: HTMLDivElement;
 let root: Root | null = null;
@@ -74,7 +74,6 @@ async function mount(entry: string, seed: Record<string, unknown> = {}) {
           <Routes>
             <Route path="/tasks" element={<TaskRoute />} />
             <Route path="/tasks/:id" element={<TaskRoute />} />
-            <Route path="/lists/:key" element={<TaskRoute />} />
             <Route path="/projects/:id/tasks/:taskId" element={<p>the project page</p>} />
           </Routes>
         </MemoryRouter>
@@ -98,15 +97,14 @@ describe('TaskRoute', () => {
     expect(list()).toBeTruthy();
   });
 
-  it('leaves a project’s task over a list somebody picked, which lists it', async () => {
-    // A named list shows its members whoever filed them, so the task is in the list behind it.
-    await mount(`/tasks/${TASK}?list=${LIST}`, { [TASK]: { id: TASK, project: { id: PROJECT, title: 'P' } } });
-    expect(path).toBe(`/tasks/${TASK}?list=${LIST}`);
+  it('leaves a project’s task over the conversation’s tasks somebody picked, which list it', async () => {
+    await mount(`/tasks/${TASK}?createdIn=${SESSION}`, { [TASK]: { id: TASK, project: { id: PROJECT, title: 'P' } } });
+    expect(path).toBe(`/tasks/${TASK}?createdIn=${SESSION}`);
     expect(list()).toBeTruthy();
   });
 
-  it('still sends it on from "No list", a browsing view of the tasks outside projects', async () => {
-    await mount(`/tasks/${TASK}?list=none`, { [TASK]: { id: TASK, project: { id: PROJECT, title: 'P' } } });
+  it('sends it on from an old link that still names a list', async () => {
+    await mount(`/tasks/${TASK}?list=${SESSION}`, { [TASK]: { id: TASK, project: { id: PROJECT, title: 'P' } } });
     expect(path).toBe(`/projects/${PROJECT}/tasks/${TASK}`);
   });
 

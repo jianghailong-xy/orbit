@@ -128,7 +128,9 @@ struct OrbitiOSApp: App {
 private struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var hSize
-    var body: some View {
+    var body: some View { shell.teamPages(model) }
+
+    @ViewBuilder private var shell: some View {
         @Bindable var model = model
         if model.signedIn {
             Group {
@@ -156,7 +158,6 @@ private struct RootView: View {
             .enrollSheet(model)
             .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
             .sessionRowModals(model)
-            .accountSheets(model)
         } else {
             LoginView()
         }

@@ -213,7 +213,13 @@ test('every Orbit tool orbit mcp serves is allowed or denied by name for a CHECK
   for (const tool of served) {
     assert.ok(CHECK_ONLY_CLAUDE_ALLOWED_TOOLS.includes(tool) !== denied.includes(tool), `${tool}: allowed xor denied`);
   }
-  for (const tool of CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS) assert.ok(served.includes(tool), `${tool} is served`);
+  // The task-list tools left the catalogue with Agent Contract 1.18.0. An older runner still serves them, and would
+  // run one unasked, so they stay denied until no such runner is left (docs/task-list-removal-design.md §6).
+  const olderRunners = ['list', 'create', 'get', 'update', 'propose_dag', 'delete'].map((verb) => `mcp__orbit__tasklist_${verb}`);
+  for (const tool of olderRunners) assert.ok(denied.includes(tool) && !served.includes(tool), tool);
+  for (const tool of CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS) {
+    assert.ok(served.includes(tool) || olderRunners.includes(tool), `${tool} is served`);
+  }
   for (const tool of ['bg_run', 'bg_kill', 'task_update', 'session_merge', 'task_start', 'session_send', 'ask_owner', 'delegate', 'workflow', 'subagent_send']) {
     assert.ok(denied.includes(`mcp__orbit__${tool}`), tool);
   }

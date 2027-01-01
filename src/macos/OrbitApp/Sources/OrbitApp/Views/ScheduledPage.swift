@@ -1074,10 +1074,12 @@ extension ScheduleDetailPanel {
                 }
                 HStack(spacing: DetailLook.doorGap) {
                     doorButton(l10n.t(SC.Actions.runNow), prominent: true) { await scheduled.runNow(s.id) }
-                    if s.state == "PAUSED" || s.state == "HELD" {
-                        doorButton(l10n.t(SC.Actions.resume)) { await scheduled.resume(s.id) }
-                    } else {
-                        doorButton(l10n.t(SC.Actions.pause)) { await scheduled.pause(s.id) }
+                    if model.accounts.mayWork {
+                        if s.state == "PAUSED" || s.state == "HELD" {
+                            doorButton(l10n.t(SC.Actions.resume)) { await scheduled.resume(s.id) }
+                        } else {
+                            doorButton(l10n.t(SC.Actions.pause)) { await scheduled.pause(s.id) }
+                        }
                     }
                     doorButton(l10n.t(SC.Actions.change)) {
                         #if os(macOS)

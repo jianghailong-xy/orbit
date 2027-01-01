@@ -20,11 +20,7 @@ struct TasksListView: View {
     @State private var selecting = false
     @State private var selectedIDs: Set<String> = []
     @State private var batchConfirm: TaskBatchAction?
-    /// The title switcher's sheet — the directory of lists, the Sessions page's workspace sheet's shape.
-    @State private var showListsSheet = false
     @State private var showLabelsSheet = false
-    /// Batches' search: the field under the bar narrows the labels while Batches is showing.
-    @State private var labelQuery = ""
     #endif
 
     var body: some View {
@@ -48,19 +44,15 @@ struct TasksListView: View {
                 #endif
             }
             #if os(iOS)
-            // The Sessions list's bar, which the Projects list took too: nothing in the middle — the
-            // title is the switcher beside ☰ — and the search field held under the bar rather than
-            // floating at the bottom of the phone. `.inline` even with no title, so the page does not
-            // reserve a large-title band (see `AgentContentColumn`).
+            // The Projects list's bar: an inline title, and the search field held under the bar rather
+            // than floating at the bottom of the phone.
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: tasks.viewMode == .batches ? $labelQuery : $tasks.searchText,
+            .searchable(text: $tasks.searchText,
                         placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: tasks.viewMode == .batches ? l10n.taskList.searchLabels : l10n.taskList.searchTasks)
-            #else
-            .navigationTitle(tasks.scopeTitle(l10n))
+                        prompt: l10n.taskList.searchTasks)
             #endif
+            .navigationTitle(l10n.t(OrbitL10n.Common.navTasks))
             .environment(\.workScope, tasks.workScope)
-            .task { await navigationRefreshLoop(tasks) }
             .task(id: tasks.queryKey) { await listRefreshLoop(tasks) }
             // Hosted once on the list instead of per row so SwiftUI does not register N modal
             // preference emitters in `List` / `MacTasksTable`.
@@ -84,9 +76,6 @@ struct TasksListView: View {
             #if os(iOS)
             .toolbar { compactToolbar(tasks) }
             .environment(\.editMode, .constant(selecting ? .active : .inactive))
-            .sheet(isPresented: $showListsSheet) {
-                TaskListsDirectoryView(tasks: tasks, inSheet: true)
-            }
             .sheet(isPresented: $showLabelsSheet) {
                 TaskLabelsSheet(rows: tasks.labelSummary?.items ?? [], initial: tasks.labelFilter) {
                     tasks.applyLabels($0)
@@ -98,10 +87,6 @@ struct TasksListView: View {
                 Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: { action in
                 Text(batchMessage(action))
-            }
-            .onChange(of: tasks.viewMode) { _, mode in
-                if mode == .batches { Task { await tasks.loadLabelSummary() } }
-                endSelecting()
             }
             .onChange(of: tasks.queryKey) { _, _ in selectedIDs.removeAll() }
             #endif
@@ -129,8 +114,8 @@ struct TasksListView: View {
     }
 
     #if os(iOS)
-    /// The bar: the title switcher beside ☰ and one trailing button — the Sessions list's
-    /// arrangement — or, while selecting, the system's edit-mode bar with the bulk actions below.
+    /// The bar: one trailing button, or, while selecting, the system's edit-mode bar with the bulk
+    /// actions below.
     @ToolbarContentBuilder
     private func compactToolbar(_ tasks: TasksModel) -> some ToolbarContent {
         if selecting {
@@ -156,48 +141,19 @@ struct TasksListView: View {
                 Button(l10n.taskList.delete, role: .destructive) { batchConfirm = .delete }
             }
         } else {
-            // The same switcher the Sessions list draws for its workspace, at the leading slot and
-            // off the shared glass (`.sharedBackgroundVisibility(.hidden)`, iOS 26), so ☰ keeps
-            // its own circle and the name sits on the bar. What it switches is which tasks the
-            // page lists: All tasks, No list, or one list — the directory of lists, as a sheet.
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarLeading) { scopeSwitcher(tasks) }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarLeading) { scopeSwitcher(tasks) }
-            }
             ToolbarItem(placement: .topBarTrailing) { PageAccountChip() }
             ToolbarItem(placement: .topBarTrailing) { optionsMenu(tasks) }
         }
     }
 
-    private func scopeSwitcher(_ tasks: TasksModel) -> some View {
-        WorkspaceTitleSwitcher(name: tasks.scopeTitle(l10n), subject: l10n.taskList.tasksView, maxNameWidth: 210) {
-            showListsSheet = true
-        }
-    }
-
     /// The one trailing button, with the Sessions list's icon (filled while a label narrows the
-    /// page, as that list fills it for a tag): the web's row checkboxes, its Tasks | Batches
-    /// switch, its column-header sort and its Labels picker, in one menu.
+    /// page, as that list fills it for a tag): the web's row checkboxes, its
+    /// column-header sort and its Labels picker, in one menu.
     private func optionsMenu(_ tasks: TasksModel) -> some View {
         @Bindable var tasks = tasks
         return Menu {
             Button { beginSelecting() } label: {
                 Label(l10n.taskList.selectTasks, systemImage: "checkmark.circle")
-            }
-            .disabled(tasks.viewMode == .batches)
-            Section(l10n.taskList.viewAs) {
-                Toggle(isOn: Binding(get: { tasks.viewMode == .tasks },
-                                     set: { if $0 { tasks.viewMode = .tasks } })) {
-                    Text(l10n.taskList.tasksView)
-                }
-                // Two Texts so the second reads as the item's subtitle (a `Label` drops it).
-                Toggle(isOn: Binding(get: { tasks.viewMode == .batches },
-                                     set: { if $0 { tasks.viewMode = .batches } })) {
-                    Text(l10n.taskList.batchesView)
-                    Text(l10n.taskList.groupedByLabel)
-                }
             }
             Menu {
                 Picker(l10n.taskList.sortBy, selection: $tasks.sort) {
@@ -316,33 +272,10 @@ struct TasksListView: View {
             set: { model.selectedTaskID = $0 })
     }
 
-    private func scopeBinding(_ tasks: TasksModel) -> Binding<TaskScope> {
-        Binding(
-            get: { tasks.scope },
-            set: { scope in
-                model.selectedTaskID = nil
-                tasks.selectScope(scope)
-            }
-        )
-    }
-
     @ViewBuilder
     private func toolbar(_ tasks: TasksModel) -> some View {
         @Bindable var tasks = tasks
         HStack(spacing: 10) {
-            Picker(l10n.taskDetail.listLabel, selection: scopeBinding(tasks)) {
-                Text(l10n.taskList.allTasks).tag(TaskScope.all)
-                if tasks.unlistedCount > 0 || tasks.scope == .unlisted {
-                    Text("\(l10n.taskList.noList) (\(tasks.unlistedCount))").tag(TaskScope.unlisted)
-                }
-                // A project's lists are reached from that project's page: their tasks are not here.
-                ForEach(tasks.lists.filter { !TaskListLogic.isProjectOnlyList($0) }) { list in
-                    Text("\(list.title) (\(list.taskCount))").tag(TaskScope.list(list.id))
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-
             Picker(l10n.t(OrbitL10n.Projects.listFilterLabel), selection: $tasks.filter) {
                 ForEach(tasks.availableFilters) { filter in
                     Text(tasks.showsTallies ? "\(filter.title(l10n)) (\(tasks.overview.count(for: filter)))" : filter.title(l10n)).tag(filter)
@@ -375,8 +308,7 @@ struct TasksListView: View {
         #if os(iOS)
         // Selecting swaps the list's selection for a set — the system's multi-select, in edit mode —
         // so the same rows can be checked instead of opened.
-        let rows = TaskListLogic.compactRows(batches: tasks.viewMode == .batches,
-                                             pinned: tasks.visiblePinned, rest: tasks.visibleRest,
+        let rows = TaskListLogic.compactRows(pinned: tasks.visiblePinned, rest: tasks.visibleRest,
                                              hasMore: tasks.hasMore)
         Group {
             if selecting {
@@ -462,15 +394,12 @@ struct TasksListView: View {
 
     #if os(iOS)
     /// One row of the phone's Tasks list — the web page's blocks in its order: progress, the line
-    /// about projects, the tabs, the scope's tokens, then Happening now over the rest of the rows (or
-    /// Batches in their place).
+    /// about projects, the tabs, the scope's tokens, then Happening now over the rest of the rows.
     @ViewBuilder
     private func compactRow(_ tasks: TasksModel, _ row: TaskCompactListRow) -> some View {
         switch row {
         case .header:
             headerRows(tasks)
-        case .batches:
-            batchRows(tasks)
         case .pinnedHeader:
             TaskListSectionHeader(title: l10n.taskList.happeningNow, count: tasks.pinnedTotal)
                 .listRowSeparator(.hidden)
@@ -492,17 +421,6 @@ struct TasksListView: View {
     private func headerRows(_ tasks: TasksModel) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             WorkScopeBar(scope: tasks.workScope, mine: tasks.pageCounts?.total, team: tasks.teamTotal) { tasks.selectWorkScope($0) }
-            // A list's own page: the conversation it is steered from, where the web puts it
-            // beside the title.
-            if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
-                TaskSteeringSessionButton(opening: tasks.openingConsole) {
-                    Task {
-                        if let sessionID = await tasks.openListConsole(listID) {
-                            model.route(to: .session(sessionID))
-                        }
-                    }
-                }
-            }
             if tasks.showsTallies, tasks.overview.total > 0 { TaskProgressLine(overview: tasks.overview) }
             if tasks.showsTallies, tasks.projectScope != nil, let inProjects = tasks.overview.inProjects, inProjects.tasks > 0 {
                 // The drawer's Projects row: the index, not wherever that section was left.
@@ -517,13 +435,11 @@ struct TasksListView: View {
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .selectionDisabled()
-        if tasks.viewMode == .tasks {
-            TaskFilterChips(filters: tasks.availableFilters, overview: tasks.showsTallies ? tasks.overview : nil,
-                            selected: tasks.filter) { tasks.selectFilter($0) }
-                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
-                .listRowSeparator(.hidden)
-                .selectionDisabled()
-        }
+        TaskFilterChips(filters: tasks.availableFilters, overview: tasks.showsTallies ? tasks.overview : nil,
+                        selected: tasks.filter) { tasks.selectFilter($0) }
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
+            .listRowSeparator(.hidden)
+            .selectionDisabled()
         if tasks.creatorFilter != nil || !tasks.labelFilter.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -542,40 +458,6 @@ struct TasksListView: View {
             .listRowSeparator(.hidden)
             .selectionDisabled()
         }
-    }
-
-    /// Batches: each label's progress, the web's table as rows. Tapping one lists that batch, as a
-    /// web row click does.
-    @ViewBuilder
-    private func batchRows(_ tasks: TasksModel) -> some View {
-        let summary = tasks.labelSummary
-        let rows = matchingBatches(summary)
-        TaskListSectionHeader(title: l10n.taskList.batchesView, count: summary?.labelTotal, hint: l10n.taskList.byLabel)
-            .listRowSeparator(.hidden)
-        ForEach(rows, id: \.label) { row in
-            Button {
-                tasks.applyLabels([row.label])
-                tasks.viewMode = .tasks
-            } label: {
-                TaskBatchRow(row: row)
-            }
-            .buttonStyle(.plain)
-        }
-        if let summary, summary.truncated {
-            Text(l10n.taskList.showingLargest(summary.items.count, of: summary.labelTotal))
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
-                .listRowSeparator(.hidden)
-        }
-    }
-
-    /// The batches the field under the bar leaves: a label containing what was typed.
-    private func matchingBatches(_ summary: TaskLabelSummary?) -> [TaskLabelRow] {
-        let all: [TaskLabelRow] = summary?.items ?? []
-        let needle = labelQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return all }
-        return all.filter { $0.label.localizedCaseInsensitiveContains(needle) }
     }
     #endif
 
@@ -681,7 +563,7 @@ struct TasksListView: View {
 
     private func emptyTitle(_ tasks: TasksModel) -> String {
         if tasks.filter == .all, let nothing = model.accounts.nothingShared("task", in: tasks.workScope) { return nothing }
-        return TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter)
+        return TaskListLogic.emptyTitle(filter: tasks.filter)
     }
 
     @ViewBuilder
@@ -693,11 +575,6 @@ struct TasksListView: View {
                 ContentUnavailableView(l10n.t(OrbitL10n.Projects.listLoadFailedTitle), systemImage: "wifi.exclamationmark",
                                        description: Text(TasksModel.localizedError(error, l10n)))
                 Button(l10n.t(OrbitL10n.Common.retry)) { Task { await tasks.load() } }
-            }
-        } else if tasks.viewMode == .batches {
-            if tasks.labelSummary?.items.isEmpty == true {
-                ContentUnavailableView(l10n.taskList.batchesView, systemImage: "tag",
-                                       description: Text(l10n.taskList.noLabels))
             }
         } else if tasks.visible.isEmpty && tasks.visiblePinned.isEmpty {
             let query = tasks.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -758,8 +635,7 @@ struct TasksListView: View {
     }
 
     private func listRefreshLoop(_ tasks: TasksModel) async {
-        // Debounce server-backed filter/search changes for every scope, including named lists;
-        // their contents now use the same bounded page endpoint as All and No-list.
+        // Debounce server-backed filter/search changes.
         do { try await Task.sleep(nanoseconds: 250_000_000) }
         catch { return }
         let loaded = await tasks.load()
@@ -782,199 +658,7 @@ struct TasksListView: View {
             if await tasks.load(refreshCounts: refreshCounts) { lastSnapshot = now }
         }
     }
-
-    private func navigationRefreshLoop(_ tasks: TasksModel) async {
-        await tasks.loadNavigation()
-        var lastSnapshot = Date()
-        while !Task.isCancelled {
-            let busy = tasks.lists.contains { ($0.runningTasks ?? 0) > 0 }
-            do { try await Task.sleep(nanoseconds: busy ? 5_000_000_000 : 15_000_000_000) }
-            catch { return }
-            if !model.appVisible { continue }
-            if model.controlPlaneLive, Date().timeIntervalSince(lastSnapshot) < 60 { continue }
-            await tasks.loadNavigation()
-            lastSnapshot = Date()
-        }
-    }
 }
-
-#if os(iOS)
-/// The complete task-list directory lives one level deeper than the drawer. This keeps the drawer
-/// useful as a quick switcher while giving large workspaces a native searchable, grouped surface.
-struct TaskListsDirectoryView: View {
-    @Environment(\.l10n) private var l10n
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let tasks: TasksModel
-    /// Opened from the Tasks page's title switcher, as the Sessions page opens its workspace sheet:
-    /// it offers All tasks too, and picking closes the sheet rather than popping a page.
-    var inSheet = false
-    @State private var query = ""
-
-    var body: some View {
-        if inSheet {
-            NavigationStack {
-                directory
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }.fontWeight(.semibold)
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
-        } else {
-            directory
-        }
-    }
-
-    private var directory: some View {
-        List {
-            if normalizedQuery.isEmpty {
-                Section {
-                    if inSheet {
-                        scopeRow(.all, title: l10n.taskList.allTasks, count: nil, systemImage: "checklist")
-                    }
-                    scopeRow(.unlisted, title: l10n.taskList.noList, count: tasks.unlistedCount,
-                             systemImage: "tray")
-                }
-            }
-
-            if !matchingActiveLists.isEmpty {
-                Section(l10n.t(OrbitL10n.Projects.listGroupActive)) {
-                    ForEach(matchingActiveLists) { list in listRow(list, completed: false) }
-                }
-            }
-
-            if !matchingCompletedLists.isEmpty {
-                Section(l10n.t(OrbitL10n.Common.statusCompleted)) {
-                    ForEach(matchingCompletedLists) { list in listRow(list, completed: true) }
-                }
-            }
-        }
-        .listStyle(.plain)
-        .softTopEdgeEffect()
-        .navigationTitle(l10n.taskList.taskListsTitle)
-        .navigationBarTitleDisplayMode(inSheet ? .inline : .large)
-        .searchable(text: $query, prompt: l10n.taskList.searchLists)
-        .refreshable { await tasks.loadNavigation() }
-        .overlay {
-            if !normalizedQuery.isEmpty
-                && matchingActiveLists.isEmpty
-                && matchingCompletedLists.isEmpty {
-                ContentUnavailableView(
-                    l10n.t(OrbitL10n.Projects.listNoMatchingLists),
-                    systemImage: "magnifyingglass",
-                    description: Text(l10n.t(OrbitL10n.Projects.listNoListMatches, ["query": .text(normalizedQuery)]))
-                )
-            }
-        }
-        .task {
-            if tasks.lists.isEmpty { await tasks.loadNavigation() }
-        }
-    }
-
-    private var normalizedQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    // A project's lists are reached from that project's page: their tasks are not on Tasks.
-    private var matchingActiveLists: [TaskListSummary] {
-        matching(tasks.switcherActiveLists)
-    }
-
-    private var matchingCompletedLists: [TaskListSummary] {
-        matching(tasks.switcherCompletedLists)
-    }
-
-    private func matching(_ lists: [TaskListSummary]) -> [TaskListSummary] {
-        guard !normalizedQuery.isEmpty else { return lists }
-        return lists.filter { $0.title.localizedCaseInsensitiveContains(normalizedQuery) }
-    }
-
-    private func scopeRow(_ scope: TaskScope, title: String, count: Int?,
-                          systemImage: String) -> some View {
-        Button { open(scope) } label: {
-            HStack(spacing: 12) {
-                Label(title, systemImage: systemImage)
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 8)
-                if let count {
-                    Text("\(count)").font(.orbitMeta).foregroundStyle(.secondary)
-                }
-                if tasks.scope == scope {
-                    Image(systemName: "checkmark")
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func listRow(_ list: TaskListSummary, completed: Bool) -> some View {
-        let running = (list.runningTasks ?? 0) > 0
-        let selected = tasks.scope == .list(list.id)
-        return Button { open(.list(list.id)) } label: {
-            HStack(spacing: 12) {
-                Group {
-                    if running {
-                        ProgressView().controlSize(.mini).tint(.blue)
-                    } else {
-                        Image(systemName: completed ? "checkmark.circle.fill" : "circle.fill")
-                            .font(.orbitMeta)
-                            .foregroundStyle(completed ? Color.green : Color.secondary.opacity(0.5))
-                    }
-                }
-                .frame(width: 20)
-
-                Text(list.title)
-                    .lineLimit(1)
-                    .foregroundStyle(completed ? .secondary : .primary)
-                Spacer(minLength: 8)
-                Text("\(list.taskCount)")
-                    .font(.orbitMeta)
-                    .foregroundStyle(.secondary)
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-            }
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(l10n.t(running ? OrbitL10n.Projects.listTasksValueRunning
-                                   : completed ? OrbitL10n.Projects.listTasksValueCompleted : OrbitL10n.Projects.listTasksValue,
-                                   ["count": .text(String(list.taskCount))]))
-    }
-
-    /// Picking a list closes the directory onto it. The close is a pop of this page off the Tasks
-    /// stack now, so the list you pick is the page underneath rather than a boolean being lowered
-    /// over whatever the shell happened to be showing.
-    private func open(_ scope: TaskScope) {
-        model.selectedTaskID = nil
-        tasks.selectScope(scope)
-        if inSheet { dismiss() } else { model.taskListsDirectoryPresented = false }
-    }
-}
-
-/// The directory of every named task list, pushed onto the compact Tasks stack — the
-/// `.taskListsDirectory` frame. Its one entry point is the drawer's "View All Lists" row.
-struct TaskListsDirectoryPage: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if let tasks = model.tasks {
-            TaskListsDirectoryView(tasks: tasks)
-        } else {
-            ProgressView()
-        }
-    }
-}
-#endif
 
 private struct TaskProgressSummary: View {
     @Environment(\.l10n) private var l10n
@@ -1431,7 +1115,6 @@ private struct TaskDetailContent: View {
             await tasks.loadEvidence(taskID)
             await tasks.loadDependencyGraph(taskID)
             if model.agents?.items.isEmpty == true { await model.agents?.load() }
-            await tasks.loadNavigation()
             await model.watches?.load()
         }
         // Reopen is asked from ⋯ now; the question and its sentences are the browser's, as before.
@@ -2564,12 +2247,10 @@ private struct TaskDetailContent: View {
         return SessionProviderChoices.current(engine: pin.runEngine, provider: pinned, in: rows, sources: sources).label
     }
 
-    /// Under the line: the list, the schedule when there is one, and the inputs.
+    /// Under the line: the schedule when there is one, and the inputs.
     private func envelopeNote(_ task: TaskItem) -> String {
-        let list = task.listId.flatMap { id in tasks.lists.first { $0.id == id }?.title }
         let inputs = (task.attachments ?? []).count
-        return [list.map { l10n.t(OrbitL10n.Projects.taskListNamed, ["title": .text($0)]) } ?? l10n.taskList.noList,
-                task.runAt.map { _ in "\(l10n.taskDetail.startAtLabel) \(TaskDetailLogic.scheduleValue(task.runAt, l10n: l10n))" },
+        return [task.runAt.map { _ in "\(l10n.taskDetail.startAtLabel) \(TaskDetailLogic.scheduleValue(task.runAt, l10n: l10n))" },
                 inputs == 0 ? l10n.t(OrbitL10n.Projects.taskNoInputFiles) : l10n.t(OrbitL10n.Projects.taskInputFiles, ["count": .number(inputs)])]
             .compactMap { $0 }
             .joined(separator: " · ")
@@ -2584,7 +2265,6 @@ private struct TaskDetailContent: View {
         case .engine:   enginePicker(task)
         case .provider: providerPicker(task)
         case .model:    modelPicker(task)
-        case .list:     listPicker(task)
         case .startAt:
             Button { editingSchedule = true } label: {
                 detailRow(l10n.taskDetail.startAtLabel, value: TaskDetailLogic.scheduleValue(task.runAt, l10n: l10n),
@@ -2919,23 +2599,6 @@ private struct TaskDetailContent: View {
             // A pinned id the catalogue doesn't name still has to read as itself, not vanish.
             if let pinned = task.model, !options.contains(where: { $0.id == pinned }) {
                 Text(pinned).tag(Optional(pinned))
-            }
-        }
-        .pickerStyle(.menu)
-        .disabled(tasks.isMutating(task.id))
-    }
-
-    private func listPicker(_ task: TaskItem) -> some View {
-        Picker(l10n.taskDetail.listLabel, selection: Binding(
-            get: { task.listId },
-            set: { id in Task { await tasks.setList(task.id, id) } }
-        )) {
-            Text(l10n.taskList.noList).tag(String?.none)
-            ForEach(tasks.lists) { list in
-                Text(list.title).tag(Optional(list.id))
-            }
-            if let listId = task.listId, !tasks.lists.contains(where: { $0.id == listId }) {
-                Text(l10n.t(OrbitL10n.Projects.listUntitledList)).tag(Optional(listId))
             }
         }
         .pickerStyle(.menu)

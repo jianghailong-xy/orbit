@@ -470,7 +470,7 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 | `orbit_managed_runner_pool_limit{resource}`, `orbit_managed_runner_pool_reserved{resource}` | The managed runners' compute budget (`capacity` in the managed runner profile) and what admission has reserved of it. `resource` is `cpu` (cores), `memory` and `ephemeral_storage` (bytes), `pods`, `attachments` and `active_users` (counts; `active_users` is the profile's `maxActiveUsers`). With several Docker channel hosts each host is a pool of its own and these are their sums. |
 | `orbit_managed_runner_pool_fullest_ratio{resource}` | Reserved over limit in the fullest single pool, for the six resources above and `storage`. With one pool it is the ratio of the two gauges; with several it is the fullest host's, which the sums would hide. The alerts read this one. |
 | `orbit_managed_runner_pools` | How many pools were read: one, or one for each Docker channel host that has admitted a runner. |
-| `orbit_managed_runner_storage_usable_bytes`, `orbit_managed_runner_storage_headroom_bytes`, `orbit_managed_runner_storage_reserved_bytes` | The runners' storage pool: its usable bytes, the headroom kept free, and the bytes reserved for data volumes. New volumes are refused once reserved would pass usable less headroom. |
+| `orbit_managed_runner_storage_usable_bytes`, `orbit_managed_runner_storage_headroom_bytes`, `orbit_managed_runner_storage_reserved_bytes` | The runners' storage pool: its usable bytes, the headroom kept free, and the bytes reserved for data volumes. New volumes are refused once reserved would pass usable less headroom. A profile without `capacity.storage` sets no limit: only the reserved bytes are reported. |
 | `orbit_managed_runner_storage_volumes` | Managed runner data volumes holding a share of the storage pool, whether their runner is awake or asleep. |
 | `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
 | `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. A sandbox queued for room holds no compute, and its compute is left out. |
@@ -1394,8 +1394,10 @@ then `docker compose up -d apiserver`. With it on:
 - What a team waits for or is refused says that its plan has not started, or that it has ended, and that an administrator
   must start one.
 - Only an administrator sets a plan, seats or a spend cap. A team owner who tries is answered `403 BILLING_ADMIN_ONLY`.
-- Every account has the limits of its plan, a person without one those of Free. What the limits do is set by
-  `ORBIT_BILLING_LIMITS`, below.
+- Every account has the limits of its plan, a person without one those of Free: 10 core-hours in a UTC calendar month and
+  2 cores at once. What the limits do is set by `ORBIT_BILLING_LIMITS`, below.
+- A person on Free whom an administrator gave an amount can use more than the 10 core-hours: the balance pays for the
+  rest. They still run 2 cores at once at most. A team needs a started plan before its balance pays for anything.
 
 `ORBIT_BILLING_LIMITS=record` is the default. The limits are only recorded: nothing waits, is refused, is warned or is
 stopped for them, a team's 2 sandboxes a seat and its members' monthly caps included. Each request that would have
@@ -1428,25 +1430,30 @@ No page has these controls yet, so an administrator signed in to Orbit sends the
 | --- | --- |
 | `POST /admin/accounts/:id/plan` | Starts a plan now: `{"plan": "TEAM", "seats": 5, "currency": "USD"}`, or `{"plan": "PRO", "currency": "CNY"}` for a person. It renews every month until it is ended. |
 | `PATCH /admin/teams/:id/seats` | Changes a team's seats: `{"seats": 8}`. More apply at once, with core-hours for what is left of the period; fewer apply from the next period. |
-| `PUT /admin/accounts/:id/spend-cap` | Sets the most extra usage may cost in each period, in the plan's currency: `{"spendCap": 50}`. `0` is no extra usage. `null` is no cap: extra usage then stops only where the balance ends. |
-| `POST /admin/accounts/:id/grants` | Gives the account a free amount to pay extra usage with: `{"amount": 20, "currency": "USD", "reason": "Trial"}`. The currency must be the account's own. An account without a plan is billed in it from then on. |
+| `PUT /admin/accounts/:id/spend-cap` | Sets the most extra usage may cost in each period, in the account's currency: `{"spendCap": 50}`. `0` is no extra usage. `null` is no cap: extra usage then stops only where the balance ends. A person on Free can have one after an amount or a plan gave them a currency; a team needs a started plan. |
+| `POST /admin/accounts/:id/grants` | Gives the account a free amount to pay extra usage with: `{"amount": 20, "currency": "USD", "reason": "Trial"}`. The currency must be the account's own. An account that has none yet is billed in it from then on. For a person on Free, the balance pays beyond the month's 10 core-hours from this moment; what they used before it is never charged. |
 | `POST /admin/accounts/:id/adjustments` | Corrects the balance, up or down: `{"amount": -1.5, "currency": "USD", "reason": "Granted twice"}`. |
-| `DELETE /admin/accounts/:id/plan` | Ends the plan now. |
+| `DELETE /admin/accounts/:id/plan` | Ends the plan now. A person is on Free from then on, where a balance they still have goes on paying. |
 
 Each change to a team is in the team's audit log with the administrator's name. The log says that the balance was changed,
 not by how much: a team's admins read it, and the balance is for its owners.
 
-Core-hours beyond the plan are **extra usage**. Once an account's balance, or its spend cap if it has one, no longer
+Core-hours beyond those included, on Free as on a plan, are **extra usage**, at the price list's price for the account's
+currency. Once an account's balance, or its spend cap if it has one, no longer
 covers more, it has nothing left, and the limits above apply: with `enforce`, new sandboxes wait, new hosted services are
 refused, and what runs is warned and then stopped; with `record`, this is only recorded. The server charges extra usage to
 the balance about an hour after each day ends (UTC), and also before a plan changes and when an account is closed. A run
 whose end was recorded late is corrected by the next charge, up to 72 hours after the billing period ended. No payment is
 taken: a balance holds only what an administrator gave. Before you start a plan in another currency, adjust the balance
-to 0.
+to 0; on Free, stop what runs beyond the 10 core-hours first, or it goes on being charged.
+
+After an upgrade from a release in which a balance did not pay on Free, a person on Free who has or had a balance is
+charged for extra usage from the first run of the hourly job, about a minute after the start, and for nothing before it.
 
 Turning billing off again brings back the seats and the cap from before it, starts the hosted services that a limit or a
 missing plan stopped, and keeps the billing records. While it is off
-nothing is charged. If you turn it back on, the days in between are charged too, for every plan that was not ended.
+nothing is charged. If you turn it back on, the days in between are charged too, for every plan that was not ended and for
+every person on Free who has had a balance.
 
 ## Wiki System model
 

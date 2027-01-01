@@ -10,6 +10,8 @@
 .billing-legend > [class]::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--k); }
 .billing-included { background: var(--brand); }
 .k-included { --k: var(--brand); }
+.billing-uncharged { background: var(--text-3); }
+.k-uncharged { --k: var(--text-3); }
 .billing-extra { flex: 1; background: var(--warning-solid); }
 .k-extra { --k: var(--warning-solid); }
 .billing-note { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }

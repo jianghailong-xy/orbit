@@ -222,7 +222,6 @@ struct SettingsHomeView: View {
     @State private var headerScrolledAway = false
     /// The edit-profile card, which the avatar and name open.
     @State private var editingProfile = false
-    @State private var creatingTeam = false
 
     var body: some View {
         Form {
@@ -292,7 +291,6 @@ struct SettingsHomeView: View {
         .sheet(isPresented: $editingProfile) {
             ProfileEditSheet(name: model.user?.name ?? "")
         }
-        .sheet(isPresented: $creatingTeam) { AccountSwitcher(page: .create) }
         // Each row's value is its own read, so they are asked for side by side. The Machines group's count
         // and Providers' value are what Needs you holds: the machines, and the pools — a Codex one of the
         // account's own with its people and keys, which say whether it can run.
@@ -400,7 +398,7 @@ struct SettingsHomeView: View {
     }
 
     private var createTeamRow: some View {
-        Button { creatingTeam = true } label: {
+        Button { model.open(.create) } label: {
             Label(l10n.t(OrbitL10n.Settings.teamCreateTitle), systemImage: "person.2")
                 .foregroundStyle(Color.primary)
         }

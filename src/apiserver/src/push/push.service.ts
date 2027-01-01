@@ -851,7 +851,7 @@ export class PushService {
    * Tell a runner's owner that Claude Code can no longer use Anthropic there: a confirmed flip put the machine's Claude
    * connection to Anthropic in `region`, where Anthropic does not offer Claude (docs/claude-region-check-contract.md
    * §10, board 04 "push (flip)"). Edge-triggered by the check route on the blocked check that takes blockedChecks to 2,
-   * so one flip is one alert, never one per check. From then on its Anthropic-bound Claude sessions wait in the queue
+   * so one flip is one alert, never one per check, and a machine is told of at most one flip in 24 hours. From then on its Anthropic-bound Claude sessions wait in the queue
    * and its running ones stop, and this is the only thing that says so before somebody finds one waiting.
    *
    * About the machine, as notifyEngineSignedOut is: no badge and no sessionID, and a tap opens the runner.

@@ -166,7 +166,7 @@ describe('TasksSidePanel nav', () => {
 
   it('still falls back to pathname.slice(1) for sel — /projects resolves via this untouched branch', () => {
     // Guards against a sidebar-selection refactor: /projects matches none of the special-cased
-    // prefixes (/workspaces/, /sessions/, /runner, /lists/), so it must keep landing here to
+    // prefixes (/workspaces/, /sessions/, /runner), so it must keep landing here to
     // produce sel === 'projects' and light up the entry asserted above.
     expect(source).toContain(': loc.pathname.slice(1);');
   });

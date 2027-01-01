@@ -2,11 +2,10 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// Invitation sheet copy matches the literals on main and the catalogue in zh-Hans (`team-invite-copy.fixture.json`).
+/// Why an invitation is refused matches the literals on main and the catalogue in zh-Hans (`team-invite-copy.fixture.json`).
 final class TeamInviteCopyParityTests: XCTestCase {
 
     private static let webPage = "src/web/src/pages/TeamInvitePage.tsx"
-    private static let swift = "src/macos/OrbitKit/Sources/OrbitKit/App/TeamAccounts.swift"
     private static let fixturePath = "src/shared/src/team-invite-copy.fixture.json"
 
     private enum ParityError: Error, CustomStringConvertible {
@@ -21,10 +20,6 @@ final class TeamInviteCopyParityTests: XCTestCase {
     }
 
     private struct Fixture {
-        let sampleEmail: String
-        let sampleTeam: String
-        let sheetEn: [String: String]
-        let sheetZh: [String: String]
         let refusals: [String: [String: Any]]
     }
 
@@ -47,14 +42,7 @@ final class TeamInviteCopyParityTests: XCTestCase {
             let file = dir.appendingPathComponent(Self.fixturePath)
             if FileManager.default.fileExists(atPath: file.path) {
                 let root = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] ?? [:]
-                let sheet = root["sheet"] as? [String: Any] ?? [:]
-                return Fixture(
-                    sampleEmail: root["sampleEmail"] as? String ?? "",
-                    sampleTeam: root["sampleTeam"] as? String ?? "",
-                    sheetEn: sheet["en"] as? [String: String] ?? [:],
-                    sheetZh: sheet["zhHans"] as? [String: String] ?? [:],
-                    refusals: root["refusals"] as? [String: [String: Any]] ?? [:]
-                )
+                return Fixture(refusals: root["refusals"] as? [String: [String: Any]] ?? [:])
             }
             dir = dir.deletingLastPathComponent()
         }
@@ -79,35 +67,10 @@ final class TeamInviteCopyParityTests: XCTestCase {
         }
     }
 
-    func testInviteCopySaysWhatMainSaidInEnglishAndChinese() throws {
+    func testARefusalSaysWhatTheWebSaysInEnglishAndChinese() throws {
         let fx = try fixture()
         let en = OrbitL10n(.en)
         let zh = OrbitL10n(.zhHans)
-        let swift = try source(Self.swift)
-        XCTAssertTrue(swift.contains("OrbitL10n.Settings.teamInviteSheetTitle"))
-
-        XCTAssertEqual(TeamAccounts.InviteCopy.title(en), fx.sheetEn["title"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.title(zh), fx.sheetZh["title"])
-
-        XCTAssertEqual(TeamAccounts.InviteCopy.body(email: nil, en), fx.sheetEn["body"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.body(email: nil, zh), fx.sheetZh["body"])
-
-        let signedEn = "You are signed in as \(fx.sampleEmail). " + (fx.sheetEn["body"] ?? "")
-        let signedZh = zh.t(OrbitL10n.Settings.teamInviteSheetSignedIn, ["email": .text(fx.sampleEmail)]) + " "
-            + (fx.sheetZh["body"] ?? "")
-        XCTAssertEqual(TeamAccounts.InviteCopy.body(email: fx.sampleEmail, en), signedEn)
-        XCTAssertEqual(TeamAccounts.InviteCopy.body(email: fx.sampleEmail, zh), signedZh)
-
-        XCTAssertEqual(TeamAccounts.InviteCopy.join(en), fx.sheetEn["join"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.join(zh), fx.sheetZh["join"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.notNow(en), fx.sheetEn["notNow"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.notNow(zh), fx.sheetZh["notNow"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.signIn(en), fx.sheetEn["signIn"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.signIn(zh), fx.sheetZh["signIn"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.useAnotherAccount(en), fx.sheetEn["useAnotherAccount"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.useAnotherAccount(zh), fx.sheetZh["useAnotherAccount"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.joined(team: fx.sampleTeam, en), fx.sheetEn["joined"])
-        XCTAssertEqual(TeamAccounts.InviteCopy.joined(team: fx.sampleTeam, zh), fx.sheetZh["joined"])
 
         let cases: [(String, Int, String)] = [
             ("TEAM_INVITE_OTHER_EMAIL", 403, "TEAM_INVITE_OTHER_EMAIL"),

@@ -123,7 +123,7 @@ final class ProjectsWiringTests: XCTestCase {
     /// nothing.
     func testARoutedProjectTaskMovesOverItsProjectsPage() throws {
         let app = code(try appSource("AppModel.swift"))
-        let route = try slice(app, from: "case .task(let id):", to: "case .list(let id):")
+        let route = try slice(app, from: "case .task(let id):", to: "case .tasks:")
         let lands = try XCTUnwrap(route.range(of: "selectedTaskID = id"))
         let moves = try XCTUnwrap(route.range(of: "rehomeProjectTask(id)"), "the route asks where the task lives")
         XCTAssertTrue(lands.lowerBound < moves.lowerBound, "after landing, not instead of it")

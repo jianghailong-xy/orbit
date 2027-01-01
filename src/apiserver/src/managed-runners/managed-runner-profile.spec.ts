@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { TEST_VM_CONFIG, testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
-import { storageShare } from './managed-runner-capacity';
+import { capacityBudget, NO_STORAGE_LIMIT_BYTES, storageShare } from './managed-runner-capacity';
 import {
   MANAGED_RUNNER_DISK_GIB_PER_CORE,
   MANAGED_VOLUME_POOL_MAX,
@@ -82,6 +82,18 @@ test('a runner\'s volume follows its cores at storage.diskGiBPerCore, 128 unless
     p.capacity.storage = { usable: '200Gi', headroom: '10Gi' };
   });
   assert.ok(!small.ok && small.problems.some((p) => /below one data volume \(the default size's cores × storage\.diskGiBPerCore/.test(p)), JSON.stringify(!small.ok && small.problems));
+});
+
+test('a limit on storage is optional, and both of its figures are needed when it is given', () => {
+  const absent = withChange((p) => delete p.capacity.storage);
+  assert.ok(absent.ok, JSON.stringify(absent));
+  const { capacity } = absent.profile as ManagedRunnerProfile;
+  assert.equal('storage' in capacity, false);
+  assert.deepEqual([capacityBudget({ capacity }).storageUsableBytes, capacityBudget({ capacity }).storageHeadroomBytes], [NO_STORAGE_LIMIT_BYTES, 0]);
+  for (const storage of [null, {}, { usable: '9Ti' }]) {
+    const result = withChange((p) => (p.capacity.storage = storage));
+    assert.ok(!result.ok && result.problems.some((p) => /capacity\.storage\.headroom must be/.test(p)), JSON.stringify(result));
+  }
 });
 
 test('the drive is optional, and its Secrets never share the runner namespace', () => {

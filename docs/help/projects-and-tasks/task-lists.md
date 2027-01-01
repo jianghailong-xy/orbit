@@ -1,27 +1,23 @@
 ---
-title: Task lists
-summary: Tasks outside projects, grouped into lists an agent steers, and how to filter and act on them.
+title: Tasks outside projects
+summary: What the Tasks page shows, and how to filter and act on the tasks there.
 category: projects-and-tasks
 routes: [/tasks, /tasks/:id, /lists/:key]
 errors: []
 platforms: [web, macos, ios, android]
 common: false
-updated: 2026-11-14
+updated: 2026-12-31
 ---
 
 [Tasks](orbit:/tasks) shows the tasks that are not part of a project. Tasks in projects live on their project's page; the note under the title links there.
 
-## Choose what to show
-
-The page title is a menu: **All tasks**, **No list**, or one of your lists. Lists are grouped under **Task List** and, once finished, **Completed**.
-
-A list is a set of related tasks that one session steers. Lists are made by agents: ask a session to organise work into a list, and it shows you a card first. On a list's page, **Steering session ›** opens the conversation the list is steered from.
+To group related work under one goal, make a [project](what-a-project-is.md). To mark tasks that belong together without one, ask an agent to give them the same label, then pick it under **Labels**.
 
 ## Filter and search
 
 - Tabs with counts: **All**, **Open**, **Ready**, **Running**, **Failed**, **Done**.
-- **Tasks** / **Batches** switches between single tasks and the batches they were created in.
-- **Search tasks** and **Labels** narrow the list further.
+- **Search tasks** finds a task by its title.
+- **Labels** shows only the tasks that carry the labels you pick; the counts and the progress bar follow.
 
 ## Act on several at once
 
@@ -31,4 +27,4 @@ Select tasks to get the bulk bar: **Run**, **Stop**, **Set assignee**, **Delete*
 
 Open a task to see its description, its definition of done, the sessions that ran it, its evidence and its comments.
 
-Full guide: [Runner CLI: tasks and task lists](../../runner-cli.md#tasks-and-task-lists).
+Full guide: [Runner CLI: tasks](../../runner-cli.md#tasks).

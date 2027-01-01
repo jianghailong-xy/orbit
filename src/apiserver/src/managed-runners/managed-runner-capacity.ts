@@ -188,6 +188,12 @@ export interface CapacityBudget {
   storageHeadroomBytes: number;
 }
 
+/**
+ * The usable bytes of a pool whose profile states no `capacity.storage`, with no headroom: more than its volumes can add up
+ * to, so admission never finds it short. The columns hold no null, and the release before reads this as any other total.
+ */
+export const NO_STORAGE_LIMIT_BYTES = Number.MAX_SAFE_INTEGER;
+
 export function capacityBudget(profile: Pick<ManagedRunnerProfile, 'capacity'>): CapacityBudget {
   const { compute, storage, maxActiveUsers } = profile.capacity;
   return {
@@ -198,8 +204,8 @@ export function capacityBudget(profile: Pick<ManagedRunnerProfile, 'capacity'>):
     attachments: compute.attachments,
     ...(compute.kvmSlots === undefined ? {} : { kvmSlots: compute.kvmSlots }),
     activeUsers: maxActiveUsers,
-    storageUsableBytes: units(storage.usable),
-    storageHeadroomBytes: units(storage.headroom),
+    storageUsableBytes: storage ? units(storage.usable) : NO_STORAGE_LIMIT_BYTES,
+    storageHeadroomBytes: storage ? units(storage.headroom) : 0,
   };
 }
 

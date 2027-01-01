@@ -35,16 +35,25 @@ struct AssistantEntrance: View {
     }
 }
 
-/// The assistant in the Mac's right-hand column: its head, in the session header's glyphs, over the shared body.
+/// The assistant in the Mac's right-hand column: its head, in the session header's glyphs, over the shared body
+/// (docs/mocks/assistant-history 02). The sidebar's ✦ and Esc close it; where the sidebar does not show the ✦, a back arrow does.
 struct MacAssistantPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.l10n) private var l10n
+    @Environment(\.macSidebarCollapsed) private var sidebarHidden
     let store: AssistantStore
+
+    private var entranceHidden: Bool { sidebarHidden || model.selectedSection == .settings || model.selectedSection == .runners }
 
     var body: some View {
         let panel = store.panel
         VStack(spacing: 0) {
             HStack(spacing: 6) {
+                if entranceHidden {
+                    AssistantHeadButton(label: l10n.t(OrbitL10n.Common.guideClose)) {
+                        SessionHeaderLineIcon(glyph: .back)
+                    } action: { model.closeMacAssistant() }
+                }
                 AssistantMark()
                 Text(l10n.t(OrbitL10n.Common.guideTitle))
                     .font(.orbitProse.weight(.semibold))
@@ -52,13 +61,16 @@ struct MacAssistantPanel: View {
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                AssistantHeadButton(glyph: .new, label: l10n.t(OrbitL10n.Common.guideNewConversation)) { store.newConversation() }
-                AssistantHeadButton(glyph: .history, label: panel.historyLabel(l10n), on: panel.showsHistory, unread: !panel.unread.isEmpty) {
-                    Task { await panel.showHistory(!panel.showsHistory) }
+                if panel.askID != nil {
+                    AssistantHeadButton(label: l10n.t(OrbitL10n.Sessions.listShareEllipsis)) {
+                        SessionHeaderShareIcon()
+                    } action: { store.sharing = true }
                 }
-                AssistantHeadButton(glyph: .close, label: l10n.t(OrbitL10n.Common.guideClose)) { model.closeMacAssistant() }
+                AssistantHeadButton(label: panel.historyLabel(l10n), on: panel.showsHistory, unread: !panel.unread.isEmpty) {
+                    SessionHeaderLineIcon(glyph: .history)
+                } action: { Task { await panel.showHistory(!panel.showsHistory) } }
             }
-            .padding(.leading, 14)
+            .padding(.leading, entranceHidden ? 8 : 14)
             .padding(.trailing, 10)
             .frame(height: 51)
             OrbitTokens.Palette.borderSubtle.frame(height: 1)
@@ -70,19 +82,19 @@ struct MacAssistantPanel: View {
     }
 }
 
-/// An 18pt glyph in a 30pt square, filled only under the pointer or while its list is shown.
-private struct AssistantHeadButton: View {
-    let glyph: SessionHeaderLineIcon.Glyph
+/// An 18pt glyph in a 30pt square, filled only under the pointer, and as a circle while its card is up.
+private struct AssistantHeadButton<Glyph: View>: View {
     let label: String
     var on = false
     var unread = false
+    @ViewBuilder let glyph: () -> Glyph
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: on ? 15 : 6, style: .continuous)
         Button(action: action) {
-            SessionHeaderLineIcon(glyph: glyph)
+            glyph()
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .frame(width: 30, height: 30)
                 .background(shape.fill(hovering || on ? OrbitTokens.Palette.bgHover : Color.clear))

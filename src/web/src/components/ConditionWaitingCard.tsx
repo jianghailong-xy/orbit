@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { CONDITION_STILL_WAITING_KIND, CONDITION_STILL_WAITING_OPTIONS, CONDITION_WAITING_KIND } from '@orbit/shared';
 import { api } from '../api';
+import { useMayWork } from '../lib/accounts';
 import { CONDITION_COPY, conditionQuery } from '../lib/conditions';
 import { kindTags, type OwnerRequest } from '../lib/ownerRequests';
 import { schedulePath } from '../lib/schedules';
@@ -38,6 +39,7 @@ function ConditionWaitingBody({ request, now = Date.now() }: { request: OwnerReq
   const { t } = useLocale();
   const qc = useQueryClient();
   const waitingOn = useWaitingOn();
+  const mayWork = useMayWork();
   const navigate = useNavigate();
   const condition = useQuery({ ...conditionQuery(request.conditionId ?? ''), enabled: Boolean(request.conditionId) }).data;
   const [done, setDone] = useState(false);
@@ -78,8 +80,9 @@ function ConditionWaitingBody({ request, now = Date.now() }: { request: OwnerReq
         { label: optionLabel(1, CONDITION_COPY.actions.stop), run: () => finish({ option: 1 }) },
       ]
     : [
-        // Pausing a schedule settles the item: the owner chose to stop checking while it cannot be read.
-        ...(scheduleId
+        // Pausing a schedule settles the item: the owner chose to stop checking while it cannot be read. The server refuses
+        // a team's viewer the pause.
+        ...(scheduleId && mayWork
           ? [{
               label: t(CONDITION_COPY.actions.pause),
               run: async () => {

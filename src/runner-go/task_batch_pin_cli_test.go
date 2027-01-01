@@ -79,7 +79,7 @@ func TestTaskCLIBatchPinSendsAnExplicitNullToClearAPin(t *testing.T) {
 
 	var out bytes.Buffer
 	if err := cmdTaskCLI([]string{
-		"batch-pin", "--list-id", "01a02d83-7c58-708c-8d7c-103d15523d70", "--clear-model", "--clear-provider", "--json",
+		"batch-pin", "--project", "01a02d83-7c58-708c-8d7c-103d15523d70", "--clear-model", "--clear-provider", "--json",
 	}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}

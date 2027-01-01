@@ -365,7 +365,6 @@
   "listFolderGone": "它可能已被删除或移动。",
   "listWorkspaceLabel": "工作区：{name}",
   "listShowing": "正在显示{view}",
-  "listSwitchLabel": "{subject}：{name}。切换",
   "listEngine": "引擎",
   "listEngineSwitch": "引擎：{engine}。切换",
   "listConnectProvider": "连接提供商…",

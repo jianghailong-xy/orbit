@@ -335,6 +335,8 @@ final class ConditionDisplayTests: XCTestCase {
         XCTAssertEqual(ConditionDisplay.waitingActions(list.conditionItems[0], scheduleId: "s-mon"), ["Pause", "Look into it"])
         XCTAssertEqual(ConditionDisplay.waitingActions(list.conditionItems[0], scheduleId: nil), ["Look into it"])
         XCTAssertEqual(ConditionDisplay.waitingActions(list.conditionItems[1], scheduleId: nil), ["Keep waiting", "Stop"])
+        XCTAssertEqual(ConditionDisplay.waitingActions(list.conditionItems[0], scheduleId: "s-mon", mayWork: false), ["Look into it"],
+                       "the server refuses a team's viewer the pause")
     }
 
     func testATaskWaitingOnItsConditionSaysSo() throws {

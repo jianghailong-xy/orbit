@@ -133,6 +133,7 @@ fun NewSessionAudience(chosen: WorkVisibility?, enabled: Boolean, modifier: Modi
     val store = LocalAccountsStore.current
     val team = accounts.team?.takeIf { accounts.role > AccountRole.VIEWER } ?: return
     LaunchedEffect(team.id) { if (accounts.visibilityDefault == null) store?.loadVisibilityDefault() }
+    LaunchedEffect(enabled) { if (enabled && store?.sharesNextDraft == true) { store.sharesNextDraft = false; choose(WorkVisibility.TEAM) } }
     val shown = chosen ?: accounts.visibilityDefault ?: WorkVisibility.ONLY_ME
     var open by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant

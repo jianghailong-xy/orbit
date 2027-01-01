@@ -168,7 +168,7 @@ func agentToolsSections() []agentToolsSection {
 // objectPoints is the contract's five objects (§1.1) as the guide states them, each with the question it
 // answers, and the routing rules R2-R5.
 func objectPoints() []string {
-	labels := map[string]string{"project": "Project", "task": "Task", "task_list": "Task list", "session": "Session", "agent": "Agent"}
+	labels := map[string]string{"project": "Project", "task": "Task", "session": "Session", "agent": "Agent"}
 	var points []string
 	for _, object := range guideObjects {
 		points = append(points, labels[object.ID]+": "+object.Question)
@@ -462,7 +462,6 @@ var agentToolsFamilyDefs = []struct {
 }{
 	{"tasks", "Tasks", []string{"task"}},
 	{"projects", "Projects", []string{"project"}},
-	{"task-lists", "Task lists", []string{"task_list"}},
 	{"schedules", "Schedules", []string{"schedule"}},
 	{"waits", "Waits", []string{"watch"}},
 	{"files", "Drive", []string{"file"}},
