@@ -46,11 +46,23 @@ export const RECAP_RETRIES = 3;
 const RECAP_BACKOFF_MS = 1_000;
 export const RECAP_CONCURRENCY = 3;
 
-/** The events a recap is written from: what the owner and the agent said, and the tools it ran. */
-const RECAP_EVENT_TYPES: readonly RunEventType[] = [
+/** The substantive events counted against RECAP_MIN_EVENTS. */
+const RECAP_COUNT_EVENT_TYPES: readonly RunEventType[] = [
   RunEventType.USER,
   RunEventType.ASSISTANT,
   RunEventType.TOOL_USE,
+];
+
+/**
+ * The events a recap reads: what the owner and the agent said, the tools it ran, and how each
+ * turn ended when it did not succeed — so the model never writes a failed, interrupted, or
+ * cancelled request as done.
+ */
+const RECAP_EVENT_TYPES: readonly RunEventType[] = [
+  ...RECAP_COUNT_EVENT_TYPES,
+  RunEventType.ERROR,
+  RunEventType.INTERRUPT,
+  RunEventType.TURN_END,
 ];
 
 /** A run_event row as one recap pass reads it. */
@@ -179,7 +191,30 @@ function renderEvent(event: RecapEventRow): string | null {
     content?: unknown;
     name?: unknown;
     input?: unknown;
+    code?: unknown;
+    message?: unknown;
+    reason?: unknown;
+    subtype?: unknown;
   };
+  if (event.type === RunEventType.ERROR) {
+    const code = typeof payload.code === 'string' ? payload.code.replace(/\s+/g, ' ').trim() : '';
+    const message = typeof payload.message === 'string' ? payload.message.replace(/\s+/g, ' ').trim() : '';
+    if (code && message) return clipLine(`ERROR [${code}]: ${message}`);
+    if (message) return clipLine(`ERROR: ${message}`);
+    if (code) return clipLine(`ERROR [${code}]`);
+    return 'ERROR';
+  }
+  if (event.type === RunEventType.INTERRUPT) {
+    const reason = typeof payload.reason === 'string' ? payload.reason.replace(/\s+/g, ' ').trim() : '';
+    return clipLine(reason ? `TURN INTERRUPTED (${reason})` : 'TURN INTERRUPTED');
+  }
+  if (event.type === RunEventType.TURN_END) {
+    const subtype = typeof payload.subtype === 'string' ? payload.subtype.replace(/\s+/g, ' ').trim() : '';
+    if (!subtype || subtype === 'success') return null;
+    if (subtype === 'cancelled') return 'TURN CANCELLED';
+    if (subtype === 'interrupted') return 'TURN INTERRUPTED';
+    return clipLine(`TURN FAILED (${subtype})`);
+  }
   if (event.type === RunEventType.TOOL_USE) {
     const name = typeof payload.name === 'string' ? payload.name.replace(/\s+/g, ' ').trim() : '';
     if (!name) return null;
@@ -246,6 +281,10 @@ const RECAP_SYSTEM_PROMPT =
   'You write the one-line recap shown for a coding session in its owner\'s session list. Fold ' +
   'the previous recap, when there is one, and the NEW activity after it into a single up-to-date ' +
   'recap of the whole session: what was done, how it was verified, and what comes next. ' +
+  'When a turn ends with ERROR, TURN FAILED, TURN INTERRUPTED, or TURN CANCELLED, never state ' +
+  'its requested work as done; say it failed (with the reason when given), was interrupted, or ' +
+  'was cancelled. If tools ran before it stopped, report only what really happened, not that the ' +
+  'request finished, and keep what the previous recap already finished. ' +
   `At most ${RECAP_MAX_CHARS} characters, one or two short sentences, plain text on a single ` +
   'line: no markdown, no quotes, no bullet points. Write it from the owner\'s point of view and in ' +
   'the SAME language as the conversation. Reply with the recap and nothing else.';
@@ -351,7 +390,7 @@ const RECAP_SESSION_SELECT = {
 
 /** The session's own event count against RECAP_MIN_EVENTS — one indexed aggregate. */
 function countRecapEvents(db: Prisma.TransactionClient, sessionId: string): Promise<number> {
-  return db.runEvent.count({ where: { sessionId, type: { in: [...RECAP_EVENT_TYPES] } } });
+  return db.runEvent.count({ where: { sessionId, type: { in: [...RECAP_COUNT_EVENT_TYPES] } } });
 }
 
 /**

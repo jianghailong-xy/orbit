@@ -24,7 +24,6 @@ import {
 process.env.DEEPSEEK_API_KEY ??= 'test-key';
 
 const NOW = new Date('2026-10-10T12:00:00Z');
-const RECAP_TYPES: readonly string[] = [RunEventType.USER, RunEventType.ASSISTANT, RunEventType.TOOL_USE];
 
 function restoreEnv(name: string, value: string | undefined): void {
   if (value === undefined) delete process.env[name];
@@ -107,10 +106,11 @@ function fakeDb(init: FakeDbInit = {}) {
       },
     },
     runEvent: {
-      count: async () => rows.filter((row) => RECAP_TYPES.includes(row.type)).length,
-      findMany: async ({ where, take }: { where: { seq: { gt: number } }; take: number }) => {
+      count: async ({ where }: { where: { type: { in: string[] } } }) =>
+        rows.filter((row) => where.type.in.includes(row.type)).length,
+      findMany: async ({ where, take }: { where: { seq: { gt: number }; type: { in: string[] } }; take: number }) => {
         return rows
-          .filter((row) => row.seq > where.seq.gt && RECAP_TYPES.includes(row.type))
+          .filter((row) => row.seq > where.seq.gt && where.type.in.includes(row.type))
           .sort((a, b) => b.seq - a.seq)
           .slice(0, take)
           .map((row) => ({ seq: row.seq, type: row.type, payload: row.payload }));
@@ -755,6 +755,163 @@ test('queued recaps bound how many passes are in flight at once', async () => {
     const outcomes = await Promise.all(jobs);
     assert.ok(outcomes.every((outcome) => outcome.written));
     assert.equal(maxActive, RECAP_CONCURRENCY);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv('DEEPSEEK_API_KEY', originalKey);
+  }
+});
+
+test('a request followed by a failed turn with no change passes the error and turn outcome to the model', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = 'test-key';
+  let body: { messages: { role: string; content: string }[] } | undefined;
+  globalThis.fetch = ((_input: unknown, init: { body: string }) => {
+    body = JSON.parse(init.body) as typeof body;
+    return Promise.resolve(textResponse('Failed to add dark mode: free usage limit reached.'));
+  }) as typeof fetch;
+  try {
+    const { db, stored } = fakeDb({
+      events: [
+        { seq: 1, type: RunEventType.USER, payload: { text: 'Add a dark mode toggle to settings.' } },
+        { seq: 2, type: RunEventType.ERROR, payload: { code: 'FREE_MODEL_UNAVAILABLE', message: 'Free usage limit reached.' } },
+        { seq: 3, type: RunEventType.TURN_END, payload: { subtype: 'error' } },
+        { seq: 4, type: RunEventType.USER, payload: { text: 'Please try again.' } },
+        { seq: 5, type: RunEventType.ERROR, payload: { code: 'FREE_MODEL_UNAVAILABLE', message: 'Free usage limit reached.' } },
+        { seq: 6, type: RunEventType.TURN_END, payload: { subtype: 'error' } },
+        { seq: 7, type: RunEventType.USER, payload: { text: 'Try once more.' } },
+        { seq: 8, type: RunEventType.ASSISTANT, payload: { text: 'Checking settings file.' } },
+        { seq: 9, type: RunEventType.ERROR, payload: { code: 'FREE_MODEL_UNAVAILABLE', message: 'Free usage limit reached.' } },
+        { seq: 10, type: RunEventType.TURN_END, payload: { subtype: 'error' } },
+      ],
+    });
+    const outcome = await generateRecap({ db, sessionId: 's-failed' }, { now: NOW, retries: 0 });
+    assert.equal(outcome.written, true);
+    assert.equal(stored.recapEventSeq, 10);
+
+    const [system, task] = body!.messages;
+    assert.match(system!.content, /never state its requested work as done/i);
+    assert.match(task!.content, /USER: Add a dark mode toggle to settings\./);
+    assert.match(task!.content, /ERROR \[FREE_MODEL_UNAVAILABLE\]: Free usage limit reached\./);
+    assert.match(task!.content, /TURN FAILED \(error\)/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv('DEEPSEEK_API_KEY', originalKey);
+  }
+});
+
+test('interrupted, cancelled, and partial failed turns render their real outcomes while success stays unchanged', () => {
+  const interrupted = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Refactor the parser.' } },
+      { seq: 2, type: RunEventType.INTERRUPT, payload: {} },
+      { seq: 3, type: RunEventType.INTERRUPT, payload: { reason: 'runner_restart' } },
+      { seq: 4, type: RunEventType.TURN_END, payload: { subtype: 'interrupted' } },
+    ],
+    8_000,
+  );
+  assert.equal(
+    interrupted.text,
+    [
+      'USER: Refactor the parser.',
+      'TURN INTERRUPTED',
+      'TURN INTERRUPTED (runner_restart)',
+      'TURN INTERRUPTED',
+    ].join('\n'),
+  );
+
+  const cancelled = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Generate release notes.' } },
+      { seq: 2, type: RunEventType.TURN_END, payload: { subtype: 'cancelled' } },
+    ],
+    8_000,
+  );
+  assert.equal(cancelled.text, 'USER: Generate release notes.\nTURN CANCELLED');
+
+  const partialFailure = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Update header and footer.' } },
+      { seq: 2, type: RunEventType.TOOL_USE, payload: { name: 'Edit', input: { path: 'src/header.ts' } } },
+      { seq: 3, type: RunEventType.ERROR, payload: { message: 'Provider overloaded.' } },
+      { seq: 4, type: RunEventType.TURN_END, payload: { subtype: 'error_during_execution' } },
+    ],
+    8_000,
+  );
+  assert.equal(
+    partialFailure.text,
+    [
+      'USER: Update header and footer.',
+      'TOOL Edit {"path":"src/header.ts"}',
+      'ERROR: Provider overloaded.',
+      'TURN FAILED (error_during_execution)',
+    ].join('\n'),
+  );
+
+  // A successful turn's TURN_END renders nothing, leaving successful activity byte-for-byte unchanged.
+  const succeeded = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Fix typo.' } },
+      { seq: 2, type: RunEventType.ASSISTANT, payload: { text: 'Fixed the typo.' } },
+      { seq: 3, type: RunEventType.TURN_END, payload: { subtype: 'success' } },
+    ],
+    8_000,
+  );
+  assert.equal(succeeded.text, 'USER: Fix typo.\nASSISTANT: Fixed the typo.');
+  assert.equal(succeeded.lastSeq, 2);
+});
+
+test('an earlier successful recap is kept alongside a subsequent failed turn, and outcome events alone do not pass the floor', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = 'test-key';
+  let body: { messages: { role: string; content: string }[] } | undefined;
+  globalThis.fetch = ((_input: unknown, init: { body: string }) => {
+    body = JSON.parse(init.body) as typeof body;
+    return Promise.resolve(textResponse('Fixed header spacing; footer update failed at usage limit.'));
+  }) as typeof fetch;
+  try {
+    const { db } = fakeDb({
+      session: { recapText: 'Fixed header spacing.', recapEventSeq: 4, recapAt: null },
+      events: [
+        { seq: 1, type: RunEventType.USER, payload: { text: 'Fix header spacing.' } },
+        { seq: 2, type: RunEventType.ASSISTANT, payload: { text: 'Done.' } },
+        { seq: 3, type: RunEventType.USER, payload: { text: 'Verify.' } },
+        { seq: 4, type: RunEventType.ASSISTANT, payload: { text: 'Tests pass.' } },
+        { seq: 5, type: RunEventType.USER, payload: { text: 'Update footer too.' } },
+        { seq: 6, type: RunEventType.ERROR, payload: { message: 'Usage limit reached.' } },
+        { seq: 7, type: RunEventType.TURN_END, payload: { subtype: 'error' } },
+      ],
+    });
+    const outcome = await generateRecap({ db, sessionId: 's-after-ok' }, { now: NOW, retries: 0 });
+    assert.equal(outcome.written, true);
+    const [, task] = body!.messages;
+    assert.equal(
+      task!.content,
+      [
+        'Previous recap:',
+        'Fixed header spacing.',
+        '',
+        'New activity:',
+        'USER: Update footer too.',
+        'ERROR: Usage limit reached.',
+        'TURN FAILED (error)',
+      ].join('\n'),
+    );
+
+    // 1 user + 3 outcome events = 4 rows, but only 1 substantive event: still too few.
+    const thin = fakeDb({
+      events: [
+        { seq: 1, type: RunEventType.USER, payload: { text: 'Do something.' } },
+        { seq: 2, type: RunEventType.ERROR, payload: { message: 'Failed.' } },
+        { seq: 3, type: RunEventType.INTERRUPT, payload: {} },
+        { seq: 4, type: RunEventType.TURN_END, payload: { subtype: 'error' } },
+      ],
+    });
+    assert.deepEqual(await generateRecap({ db: thin.db, sessionId: 's-thin-fail' }, { now: NOW }), {
+      written: false,
+      reason: 'too-few-events',
+    });
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnv('DEEPSEEK_API_KEY', originalKey);
