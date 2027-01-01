@@ -153,4 +153,17 @@ final class SessionSettingsWiringTests: XCTestCase {
             XCTAssertFalse(sheet.contains(composer), "\(composer) belongs to the composer")
         }
     }
+
+    func testBothSettingsSurfacesRefreshMachineTargetsWhenSessionUpdates() throws {
+        let sheet = code(try appSource("Views/SessionSettingsSheet.swift"))
+        XCTAssertTrue(sheet.contains("SessionSettingsForm(model: model, column: false)"))
+        XCTAssertTrue(sheet.contains("SessionSettingsForm(model: model, column: true)"))
+        XCTAssertTrue(sheet.contains("model.observeSession(sessionSignal)"))
+        XCTAssertTrue(sheet.contains(".onChange(of: sessionSignal)"))
+        XCTAssertTrue(sheet.contains("model.handleSessionSignalChange("))
+
+        let appModel = code(try appSource("AppModel.swift"))
+        XCTAssertTrue(appModel.contains("noteSessionUpdated(ev.sessionId)"))
+        XCTAssertTrue(appModel.contains("sessionUpdateRevisions[id] = (sessionUpdateRevisions[id] ?? 0) &+ 1"))
+    }
 }
