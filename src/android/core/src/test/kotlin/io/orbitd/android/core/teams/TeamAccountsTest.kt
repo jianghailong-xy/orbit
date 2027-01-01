@@ -1,7 +1,5 @@
 package io.orbitd.android.core.teams
 
-import io.orbitd.android.core.i18n.OrbitL10n
-import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.auth.AccountKey
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
