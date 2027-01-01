@@ -204,7 +204,28 @@ cleanup() {
   for data_dir in "${PGDATA_DIRS[@]}"; do rm -rf "$data_dir"; done
   [ "$REMOVE_LOG_DIR" = 0 ] || rm -rf "$LOG_DIR"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+
+# A signal ends the run: a trap that only cleaned up let it go on without its logs or its server, and a spec whose
+# output was gone counted as clean. It is said first, and the server goes before the wait, in case a KILL follows.
+interrupted() {
+  trap '' INT TERM HUP
+  if [ -n "$RUNNING_SPEC" ]; then
+    echo "RED: $RUNNING_SPEC: CUT OFF by SIG$1 before it finished; this run witnessed nothing about it"
+  else
+    echo "RED: stopped by SIG$1 between specs; this run is not complete"
+  fi
+  local jobs; jobs="$(jobs -p)"
+  # shellcheck disable=SC2086
+  [ -z "$jobs" ] || kill -TERM $jobs 2>/dev/null
+  stop_server
+  wait
+  exit "$2"
+}
+RUNNING_SPEC=""
+trap 'interrupted HUP 129' HUP
+trap 'interrupted INT 130' INT
+trap 'interrupted TERM 143' TERM
 
 start_local_server() {
   local root="${RUN_PG_SPEC_PGDATA_ROOT:-${TMPDIR:-/tmp}}"
@@ -307,10 +328,14 @@ run_spec_once() {
   [ "$CONTROL" = "omit-url" ] ||
     child+=(COORDINATOR_PG_URL="$URL" ORBIT_TEST_PG_URL="$URL" WORK_OVERVIEW_PG_URL="$URL")
 
+  RUNNING_SPEC="$base"
   echo "########## $base ##########"
   out_file="$LOG_DIR/$index-${base%.ts}$suffix.tap"
-  (cd "$API" && env "${child[@]}" \
-    timeout -k 20 "$SPEC_TIMEOUT" "$NODE" "${PG_MATRIX_NODE_TEST_ARGS[@]}" "$js") >"$out_file" 2>&1
+  # In the background, because bash runs a trap only after a foreground command ends, and at once during `wait`.
+  # exec makes the job `timeout` itself, which passes a TERM on to the spec and everything it started.
+  (cd "$API" && exec env "${child[@]}" \
+    timeout -k 20 "$SPEC_TIMEOUT" "$NODE" "${PG_MATRIX_NODE_TEST_ARGS[@]}" "$js") >"$out_file" 2>&1 &
+  wait "$!"
   rc=$?
   cat "$out_file"
   echo "SPEC_EXIT=$rc"
@@ -324,6 +349,7 @@ run_spec_once() {
   # The one this script exists for.
   [ "$s" -gt 0 ]       && why="${why:+$why; }$s SKIPPED — those assertions were not witnessed"
   printf '==== %s tests=%s pass=%s fail=%s skipped=%s %s\n' "$base" "$t" "$p" "$f" "$s" "$why"
+  RUNNING_SPEC=""
   psql_admin "DROP DATABASE IF EXISTS $DB" >/dev/null 2>&1
 }
 
