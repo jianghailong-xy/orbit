@@ -196,9 +196,9 @@ final class ProjectPageSectionsTests: XCTestCase {
         let ready = ProjectReadyToRun(readyCount: 7)
         XCTAssertEqual(ProjectPage.queueSummary(ready), "7 ready · sorted by work unblocked")
         XCTAssertEqual(ProjectPage.queueHelp(ready), "Ready tasks can start now.")
-        let busy = ProjectReadyToRun(readyCount: 2, queuedCount: 1, runningCount: 3, pausedCount: 1)
+        let busy = ProjectReadyToRun(readyCount: 2, queuedCount: 1, runningCount: 3)
         XCTAssertEqual(ProjectPage.queueSummary(busy),
-                       "3 running · 1 queued · 2 ready · 1 ready in paused lists · ready tasks sorted by work unblocked")
+                       "3 running · 1 queued · 2 ready · ready tasks sorted by work unblocked")
         let big = ProjectReadyToRun(readyCount: 4, impactTruncated: .init(maxTasks: 2000))
         XCTAssertEqual(ProjectPage.queueSummary(big), "4 ready · stable order")
     }
@@ -209,14 +209,6 @@ final class ProjectPageSectionsTests: XCTestCase {
         XCTAssertEqual(ProjectPage.queueImpact(row), "Unblocks 3 tasks")
         XCTAssertEqual(ProjectPage.queueImpact(.init(taskId: "t", title: "T", downstreamBlocked: 1)), "Unblocks 1 task")
         XCTAssertEqual(ProjectPage.queueImpact(.init(taskId: "t", title: "T", downstreamBlocked: nil)), "Ready now")
-        let list = ProjectReadyToRun.PausedList(id: "l", title: "Backlog", readyCount: 3, autoRunReadyCount: 1)
-        let paused = ProjectReadyToRun.Item(taskId: "t", title: "T", runState: .paused, pausedList: list,
-                                            downstreamBlocked: nil)
-        XCTAssertEqual(ProjectPage.queueRowState(paused), "List paused · Backlog")
-        XCTAssertEqual(ProjectPage.queueImpact(paused), "Ready after resume")
-        XCTAssertEqual(ProjectPage.resumeListQuestion(list), "Resume “Backlog”?")
-        XCTAssertEqual(ProjectPage.resumeListDetail(paused),
-                       "This removes the pause from the entire list. 3 otherwise-ready tasks will become eligible. 1 is configured to auto-run and may start immediately. Other automatic or scheduled work in the list can also dispatch once resumed.")
         XCTAssertEqual(ProjectPage.queueRowState(.init(taskId: "t", title: "T", runState: .queued)), "Waiting for runner")
     }
 

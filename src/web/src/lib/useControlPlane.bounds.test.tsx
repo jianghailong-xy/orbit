@@ -133,7 +133,7 @@ describe('a burst of task events stays bounded', () => {
     const client = await mount();
     // The active strip above the task list (`activeTasksQuery`): a `task`-declaring read whose key
     // root is not `project`, so the project page's own gate is not what holds it back here.
-    const strip = onScreen(client, ['tasks', 'active', null], ['task', 'session']);
+    const strip = onScreen(client, ['tasks', 'active'], ['task', 'session']);
 
     // Five events inside one coalescing window — the shape of a run writing tasks in bulk.
     for (const type of ['task.changed', 'task.list.changed', 'task.changed', 'task.list.changed', 'task.changed']) {

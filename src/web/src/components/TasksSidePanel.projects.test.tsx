@@ -282,8 +282,6 @@ describe('the sidebar’s Tasks entry', () => {
   it.each([
     ['every task', '/tasks'],
     ['one task', `/tasks/${encodeId('0196a000-0000-7000-8000-0000000000aa')}`],
-    ['the tasks in no list', '/lists/none'],
-    ['one list', `/lists/${encodeId('0196a000-0000-7000-8000-0000000000bb')}`],
   ])('is the page on screen for %s', async (_, path) => {
     serve();
     await visit(path);

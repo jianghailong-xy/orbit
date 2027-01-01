@@ -57,7 +57,7 @@ private struct TeamBlock<Content: View>: View {
 // MARK: Visibility, Pushing to GitHub
 
 /// Two choices, one of them this person's: a card each, with what it means under it.
-private struct ChoiceCard: View {
+struct ChoiceCard: View {
     let title: String
     let detail: String
     let chosen: Bool
@@ -165,6 +165,7 @@ private struct TeamMembersContent: View {
     @State private var busy = false
     @State private var removing: AccountMember?
     @State private var leaving = false
+    @Environment(\.l10n) private var l10n
 
     private var manages: Bool { team.role >= .admin }
 
@@ -172,7 +173,11 @@ private struct TeamMembersContent: View {
         let people = model.accounts.members
         if manages {
             TeamNameField(team: team).id(team.name)
-            InviteForm(team: team) { unsent = $0; copied = false }
+            TeamBlock(title: l10n.t(OrbitL10n.Settings.teamLink), note: l10n.t(OrbitL10n.Settings.teamLinkText)) { TeamLinkRow(manage: true) }
+            Button { model.open(.invite) } label: { Label(l10n.t(OrbitL10n.Settings.teamInviteAction), systemImage: "person.badge.plus") }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("invite-people")
+            if !model.accounts.joinRequests.isEmpty { asking }
         }
         if let unsent { linkCard(unsent) }
         if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
@@ -212,6 +217,26 @@ private struct TeamMembersContent: View {
                 .teamCard()
             }
             .disabled(busy)
+        }
+    }
+
+    private var asking: some View {
+        TeamBlock(title: l10n.t(OrbitL10n.Settings.teamAskSection)) {
+            VStack(spacing: 0) {
+                ForEach(model.accounts.joinRequests) { request in
+                    VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(request.email).font(.orbitControl).foregroundStyle(.primary)
+                            Text(request.name).font(.orbitLabel).foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                        JoinRequestAnswer(request: request)
+                    }
+                    .padding(.vertical, 8)
+                    if request.id != model.accounts.joinRequests.last?.id { Divider() }
+                }
+            }
+            .teamCard()
         }
     }
 
@@ -264,16 +289,41 @@ private struct TeamMembersContent: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(invite.email).font(.orbitControl).foregroundStyle(.primary)
-                Text("\(invite.role.label) · \(TeamAccounts.expiry(invite.expiresAt, now: Date()))")
+                Text("\(invite.role.label) · \(TeamAccounts.expiry(invite.expiresAt, now: Date(), l10n: l10n))")
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
             .lineLimit(1)
             Spacer(minLength: 6)
             if manages, TeamAccounts.manages(team.role, invite.role) {
-                Button("Withdraw") { act { await model.accounts.revoke(invite) } }.buttonStyle(.bordered)
+                Menu {
+                    Button(l10n.t(OrbitL10n.Settings.teamInviteAgain)) { act { await again(invite) } }
+                    if !TeamAccounts.expired(invite, now: Date()) {
+                        Button("Withdraw", role: .destructive) { act { await model.accounts.revoke(invite) } }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(.borderless)
+                .fixedSize()
+                .accessibilityLabel("Invitation of \(invite.email)")
             }
         }
         .padding(.vertical, 8)
+    }
+
+    /// The invitation there is, sent anew: its days start over.
+    private func again(_ invite: AccountInvite) async -> String? {
+        switch await model.accounts.invite(invite.email, role: invite.role) {
+        case .success(let sent):
+            unsent = sent.emailQueued ? nil : (invite.email, sent.link)
+            copied = false
+            if sent.emailQueued { model.showToast(l10n.t(OrbitL10n.Settings.teamInviteSentAgain), subtitle: invite.email) }
+            return nil
+        case .failure(let error):
+            return error.message
+        }
     }
 
     private func linkCard(_ sent: (email: String, link: String)) -> some View {
@@ -331,63 +381,6 @@ private struct TeamNameField: View {
         busy = true
         Task {
             failure = await model.accounts.rename(trimmed)
-            busy = false
-        }
-    }
-}
-
-private struct InviteForm: View {
-    @Environment(AppModel.self) private var model
-    let team: AccountSummary
-    /// The link to send by hand where Orbit could not email it; nil once an invitation went out by email.
-    let invited: ((email: String, link: String)?) -> Void
-    @State private var email = ""
-    @State private var role = AccountRole.member
-    @State private var busy = false
-    @State private var failure: String?
-
-    private var trimmed: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        TeamBlock(title: "Invite somebody", note: "They join with their own Orbit account. An invitation lasts 7 days.") {
-            TextField("Email", text: $email, prompt: Text(verbatim: "name@company.com"))
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                #endif
-                .onSubmit(invite)
-                .accessibilityIdentifier("invite-email")
-            HStack {
-                Picker("Role", selection: $role) {
-                    ForEach(TeamAccounts.grantable(by: team.role), id: \.self) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .fixedSize()
-                Spacer()
-                Button("Invite", action: invite).buttonStyle(.borderedProminent).disabled(busy || trimmed.isEmpty)
-                    .accessibilityIdentifier("invite-send")
-            }
-            if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
-        }
-    }
-
-    private func invite() {
-        guard !busy, !trimmed.isEmpty else { return }
-        busy = true
-        failure = nil
-        let address = trimmed
-        Task {
-            switch await model.accounts.invite(address, role: role) {
-            case .success(let sent):
-                email = ""
-                if sent.emailQueued { model.showToast("Invitation sent", subtitle: address) }
-                invited(sent.emailQueued ? nil : (address, sent.link))
-            case .failure(let error):
-                failure = error.message
-            }
             busy = false
         }
     }

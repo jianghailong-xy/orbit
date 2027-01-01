@@ -255,5 +255,15 @@ test('Settings → Sandboxes by type on the wire', { skip: !URL_, concurrency: 1
   }
   const committed = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, unknown>;
   assert.deepEqual(Object.keys(committed).sort(), Object.keys(captured).sort());
-  for (const key of Object.keys(captured) as Array<keyof typeof captured>) assert.deepEqual(shape(committed[key]), shape(captured[key]), key);
+  // Early in a month a type's last runs are the month before's, and its current month is there with no days: what is held
+  // is the shape of a month with usage, where the type has one.
+  const used = (usage: unknown) => {
+    const { byKind, ...rest } = usage as Usage;
+    return { ...rest, byKind: Object.fromEntries(Object.entries(byKind).map(([kind, months]) => {
+      const withDays = months.filter((month) => month.days.length > 0);
+      return [kind, withDays.length > 0 ? withDays : months];
+    })) };
+  };
+  const held = (key: string, value: unknown) => shape(key === 'usage' ? used(value) : value);
+  for (const key of Object.keys(captured) as Array<keyof typeof captured>) assert.deepEqual(held(key, committed[key]), held(key, captured[key]), key);
 });

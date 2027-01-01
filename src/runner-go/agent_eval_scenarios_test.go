@@ -190,7 +190,7 @@ const evalPlaneVersion = 6
 // something, a request to leave Plan — no, with a reason.
 func evalOwnerDefault(card *evalCard) (evalCardAnswer, string) {
 	switch card.ToolName {
-	case taskCreateApprovalToolName, batchApprovalToolName, projectCreateApprovalToolName, dagApprovalToolName:
+	case taskCreateApprovalToolName, batchApprovalToolName, projectCreateApprovalToolName:
 		return evalCardApprove, ""
 	case "ExitPlanMode":
 		return evalCardDecline, "Stay in Plan mode for now: I only want the plan."

@@ -249,10 +249,11 @@ test('with billing on, a team has what an administrator started for it', { skip:
   });
 
   const period = async (id = team) => db.billingPeriod.findFirstOrThrow({ where: { billingAccount: { accountId: id } }, orderBy: { startsAt: 'desc' } });
-  /** Moves the latest period so that it began `days` ago and ends `left` days from now. */
+  /** Moves the latest period so that it began `days` ago and ends `left` days from now, on the day of the month it renews on. */
   const move = async (days: number, left: number, id = team) => {
     const now = Date.now();
-    await db.billingPeriod.update({ where: { id: (await period(id)).id }, data: { startsAt: new Date(now - days * DAY_MS), endsAt: new Date(now + left * DAY_MS) } });
+    const endsAt = new Date(now + left * DAY_MS);
+    await db.billingPeriod.update({ where: { id: (await period(id)).id }, data: { startsAt: new Date(now - days * DAY_MS), endsAt, anchorDay: endsAt.getUTCDate() } });
   };
 
   await t.test('(4) a seat counts at once for what is left of the period, and fewer from the next', async () => {
@@ -318,7 +319,8 @@ test('with billing on, a team has what an administrator started for it', { skip:
     assert.ok(Math.abs((await readCapacityGauges(db as never, {} as never)).drive.maxUsageRatio - 0.95) < 0.001);
 
     // Three months of a job that did not run.
-    await db.billingPeriod.update({ where: { id: all[1].id }, data: { startsAt: new Date(Date.now() - 100 * DAY_MS), endsAt: new Date(Date.now() - 70 * DAY_MS) } });
+    const ended = new Date(Date.now() - 70 * DAY_MS);
+    await db.billingPeriod.update({ where: { id: all[1].id }, data: { startsAt: new Date(ended.getTime() - 30 * DAY_MS), endsAt: ended, anchorDay: ended.getUTCDate() } });
     await db.billingPeriod.delete({ where: { id: all[0].id } });
     await billing.renewDue();
     const caught = await db.billingPeriod.findMany({ where: { billingAccount: { accountId: team } }, orderBy: { startsAt: 'asc' } });

@@ -540,10 +540,11 @@ export function App() {
             <Route path="get-started" element={<DocView><GetStartedPage /></DocView>} />
             <Route path="invite" element={<DocView><InvitePage /></DocView>} />
             <Route path="welcome" element={<DocView><WelcomePage /></DocView>} />
-            {/* One element for all three, so the list is one instance across them (TaskRoute). */}
+            {/* One element for both, so the list is one instance across them (TaskRoute). */}
             <Route path="tasks" element={<TaskRoute />} />
             <Route path="tasks/:id" element={<TaskRoute />} />
-            <Route path="lists/:key" element={<TaskRoute />} />
+            {/* Task lists are gone; an old link to one opens the tasks. */}
+            <Route path="lists/:key" element={<Navigate to="/tasks" replace />} />
             {/* Machines are Settings' now: /infrastructure opens one (InfrastructureRoute), its #keys and
                 #pools, and the old /providers addresses, land on Settings' Providers pages. */}
             <Route path="infrastructure" element={<InfrastructureRoute />} />

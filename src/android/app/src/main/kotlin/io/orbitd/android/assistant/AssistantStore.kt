@@ -65,7 +65,7 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
     private var asked = false
     var shown by mutableStateOf(false)
         private set
-    /** The past conversations are in the sheet, in place of the open one. */
+    /** The past conversations are up, in a card over the open one. */
     var history by mutableStateOf(false)
     /** The conversation in the sheet; null for a new one. */
     var askId by mutableStateOf<String?>(null)
@@ -113,6 +113,8 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
 
     fun open() { history = false; shown = true }
     fun close() { shown = false }
+    /** Leaves the past conversations, else the sheet. */
+    fun back() { if (history) history = false else close() }
     fun show(id: String) { askId = id; history = false }
     fun newConversation() {
         if (draft(newKey).sending) newKey = "new:${++newCount}"
@@ -221,7 +223,7 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
         }
     }
 
-    /** Keeps the past conversations read while they are in the sheet, until none is still being answered. */
+    /** Keeps the past conversations read while their card is up, until none is still being answered. */
     suspend fun followPast() {
         while (true) {
             readPast()

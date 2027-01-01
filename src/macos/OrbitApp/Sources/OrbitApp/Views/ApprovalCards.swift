@@ -839,10 +839,16 @@ struct ToolApprovalCard: View {
 
     private var allowButton: some View {
         Button { decide(console, approval, .allow) } label: {
-            Text(allowLabel)
-                .approvalActionLabel()
+            HStack(spacing: 6) {
+                Text(allowLabel)
+                    .approvalActionLabel()
+                #if os(macOS)
+                CardKeyMark()
+                #endif
+            }
         }
         .cardAction(.primary)
+        .cardKey(card: approval.id) { decide(console, approval, .allow) }
     }
 
     /// The yes, in the words of what it does. A batch names its count, because the question above
@@ -871,13 +877,17 @@ struct ToolApprovalCard: View {
         } label: {
             #if os(macOS)
             // What it remembers is on the row under the answers (`MacRememberScope`).
-            Text(l10n.t(OrbitL10n.Sessions.approvalAlwaysAllow))
+            HStack(spacing: 6) {
+                Text(l10n.t(OrbitL10n.Sessions.approvalAlwaysAllow))
+                CardKeyMark(chord: true)
+            }
             #else
             (Text(l10n.t(OrbitL10n.Sessions.approvalAllowRemember)) + Text(Approvals.rememberLabel(rules)).font(.orbitMono))
                 .approvalActionLabel()
             #endif
         }
         .cardAction(.accent)
+        .cardKey(chord: true, card: approval.id) { decide(console, approval, .allow, remember: true) }
     }
     /// Saying no. To a tool call that is one press and done. To one of Orbit's own proposals it is
     /// the press plus what to do instead: the refusal arms the composer and rides back with the
@@ -3032,9 +3042,15 @@ struct PlanCard: View {
     // mode and starts the work (web parity).
     private var approveButton: some View {
         Button { decide(console, approval, .allow) } label: {
-            Text(l10n.t(OrbitL10n.Sessions.approvalPlanApprove)).approvalActionLabel()
+            HStack(spacing: 6) {
+                Text(l10n.t(OrbitL10n.Sessions.approvalPlanApprove)).approvalActionLabel()
+                #if os(macOS)
+                CardKeyMark()
+                #endif
+            }
         }
         .cardAction(.primary)
+        .cardKey(card: approval.id) { decide(console, approval, .allow) }
     }
     private var keepPlanningButton: some View {
         Button(role: .cancel) { decide(console, approval, .deny) } label: {
@@ -5108,7 +5124,7 @@ struct StartProjectCard: View {
             HStack(spacing: 6) {
                 Text(StartProject.Words(l10n).action)
                 // The key hint is drawn on wider surfaces; a phone has no Return to point at.
-                if !compact { Image(systemName: "return").font(.orbitMeta) }
+                if !compact { CardKeyMark() }
             }
             .frame(maxWidth: compact ? .infinity : nil)
         }
@@ -7597,7 +7613,7 @@ struct PromotionReviewSheet: View {
                     #if os(macOS)
                     HStack(spacing: 6) {
                         Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n))
-                        Text("⌘⏎").font(.orbitCardFoot).opacity(0.8)
+                        CardKeyMark(chord: true)
                     }
                     #else
                     Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n))
@@ -7605,10 +7621,8 @@ struct PromotionReviewSheet: View {
                     #endif
                 }
                 .cardAction(.primary)
-                #if os(macOS)
                 // The chord rather than the bare key: this press changes main.
-                .keyboardShortcut(.return, modifiers: .command)
-                #endif
+                .cardKey(chord: true) { act { await source.confirmMergeToMain(view) } }
                 .disabled(acting || !PromotionCards.confirmable(view))
                 Button(role: .cancel) {
                     act {

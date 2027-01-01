@@ -28,7 +28,7 @@ import {
   claudeRegionSignInRefusal,
   isClaudeRegionError,
   regionCredentialOf,
-  regionFlipConfirmed,
+  regionFlipToAnnounce,
 } from './runner-region';
 import { RunnersService } from './runners.service';
 
@@ -140,14 +140,17 @@ test('the create 409, the sign-in refusal and the push carry board 04’s words'
   );
 });
 
-test('the confirmed flip is the blocked check that takes blockedChecks to 2, and only that one', () => {
-  assert.equal(regionFlipConfirmed('blocked', region({ blockedChecks: 1 })), false, 'a single blocked check is no flip');
-  assert.equal(regionFlipConfirmed('blocked', region({ blockedChecks: 2 })), true);
-  assert.equal(regionFlipConfirmed('blocked', region({ blockedChecks: 3 })), false, 'the checks after it are the same flip');
+test('the flip to announce is the blocked check that takes blockedChecks to 2 and sets notifiedAt, and only that one', () => {
+  const at = ago(0);
+  const told = (over: Partial<RunnerRegion>) => region({ checkedAt: at, notifiedAt: at, ...over });
+  assert.equal(regionFlipToAnnounce('blocked', region({ blockedChecks: 1 })), false, 'a single blocked check is no flip');
+  assert.equal(regionFlipToAnnounce('blocked', told({ blockedChecks: 2 })), true);
+  assert.equal(regionFlipToAnnounce('blocked', told({ blockedChecks: 3 })), false, 'the checks after it are the same flip');
+  assert.equal(regionFlipToAnnounce('blocked', told({ blockedChecks: 2, notifiedAt: ago(600_000) })), false, 'told ten minutes ago');
   // An unknown check leaves the count at 2 right after a flip: it is not the flip again.
-  assert.equal(regionFlipConfirmed('unknown', region({ blockedChecks: 2 })), false);
-  assert.equal(regionFlipConfirmed('allowed', region({ verdict: 'allowed', blockedChecks: 0 })), false);
-  assert.equal(regionFlipConfirmed('blocked', null), false);
+  assert.equal(regionFlipToAnnounce('unknown', told({ blockedChecks: 2 })), false);
+  assert.equal(regionFlipToAnnounce('allowed', told({ verdict: 'allowed', blockedChecks: 0 })), false);
+  assert.equal(regionFlipToAnnounce('blocked', null), false);
 });
 
 test('a resolved credential is read for the region check as its key, sign-in or pool', () => {

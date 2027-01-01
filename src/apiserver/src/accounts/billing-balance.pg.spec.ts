@@ -11,6 +11,7 @@
  *   (5) an erased person's and an erased team's entries stay, adding up as before, and no column of any table names the
  *       account or the people who were in it or acted; nor does an administrator who was erased;
  *   (6) an account an administrator deletes is charged first, and leaves its entries the same way;
+ *   (6b) a person on Free with a balance is charged up to the moment they close their account, and corrected and erased alike;
  *   (7) with billing off both routes are closed, and closing and erasing an account writes no entry.
  */
 import assert from 'node:assert/strict';
@@ -222,6 +223,34 @@ test('who changes a balance, and what an erased account leaves of it', { skip: !
     assert.ok(entries.every(({ actor, reason }) => actor === null && reason === null));
     assert.ok((await db.billingPeriod.findUniqueOrThrow({ where: { id: periodId } })).closedAt);
     assert.deepEqual((await references(zoe.userId)).filter((column) => column.startsWith('billing_')), []);
+  });
+
+  await t.test('(6b) a person on Free with a balance is charged until they close their account, and leaves only its entries', async () => {
+    const fred = await account('fred', 'MEMBER');
+    const usedUp = new Date();
+    await run(fred.userId, 60 * 3_600_000, new Date(usedUp.getTime() - 1000), usedUp); // 60, before there was a balance
+    ok(await post(admin, fred.userId, 'grants', amount(9, { reason: `For ${fred.email}` })), 'a grant');
+    const { id: periodId, billingAccountId, startsAt, plan, includedMillicoreMs } = await db.billingPeriod.findFirstOrThrow({ where: { billingAccount: { accountId: fred.userId } } });
+    assert.deepEqual([plan, includedMillicoreMs], ['FREE', 0n]);
+    const from = new Date(startsAt.getTime() + 1);
+    const runId = await run(fred.userId, 3_600_000, from, null); // a core-hour each second
+    await new Promise((resolve) => { setTimeout(resolve, 1_500); });
+    ok(await api({ ...fred }, 'DELETE', '/api/users/me'), 'closing the account');
+    const ended = await db.billingPeriod.findUniqueOrThrow({ where: { id: periodId } });
+    const cost = (until: Date) => (3_600_000n * BigInt(until.getTime() - from.getTime()) * 40_000n) / 3_600_000_000n;
+    assert.ok(cost(ended.endsAt) >= 60_000n, 'more than a second and a half');
+    assert.equal(sumOf(await entriesOf(billingAccountId), 'CHARGE'), -cost(ended.endsAt));
+    const crashed = new Date(from.getTime() + 500);
+    await db.managedSandboxRun.update({ where: { id: runId }, data: { endedAt: crashed } });
+    await billing.renewDue(new Date(ended.endsAt.getTime() + PERIOD_CLOSES_AFTER_MS));
+    await billing.chargeDue(new Date(ended.endsAt.getTime() + PERIOD_CLOSES_AFTER_MS));
+    assert.equal(sumOf(await entriesOf(billingAccountId), 'CHARGE'), -20_000n);
+    await sql.query(`UPDATE "user" SET closed_at = ${pastGrace} WHERE id = $1`, [fred.userId]);
+    assert.ok(await purge.purge(fred.userId), 'it is erased');
+    assert.deepEqual([sumOf(await entriesOf(billingAccountId), 'GRANT'), sumOf(await entriesOf(billingAccountId), 'CHARGE')], [9_000_000n, -20_000n]);
+    assert.ok((await entriesOf(billingAccountId)).every(({ actor, reason }) => actor === null && reason === null));
+    assert.deepEqual(await references(fred.userId), [], 'no column of any table');
+    assert.equal(await db.billingPeriod.count({ where: { billingAccountId } }), 1, 'and no month of Free follows');
   });
 
   await t.test('(7) with billing off both routes are closed, and no entry is written', async () => {

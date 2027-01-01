@@ -278,8 +278,8 @@ func cliOrchestrationGated(op *operation) bool {
 	return false
 }
 
-// family is the CLI family an operation's command belongs to: its command group (`orbit task-list …` is
-// task-list), and account for the person's own commands. An operation with no command has none.
+// family is the CLI family an operation's command belongs to: its command group (`orbit task …` is
+// task), and account for the person's own commands. An operation with no command has none.
 func (op *operation) family() string {
 	if op.CLI == nil || len(op.CLI.Argv) < 2 {
 		return ""

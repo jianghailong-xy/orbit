@@ -2,8 +2,8 @@ import OrbitKit
 import SwiftUI
 
 // The Orbit Assistant's body on macOS and iOS (docs/mocks/assistant-native; behaviour docs/guide-in-ask-design.md, the
-// web's HelpAsk.tsx): what is unread, then a new conversation, one conversation or the past ones, and the composer. The
-// Mac's panel and the phone's page each put their own head over `AssistantBody`. Its cards are in AssistantCards.swift.
+// web's HelpAsk.tsx): what is unread, then a new conversation or one conversation, the composer, and over them the card of
+// past conversations (docs/mocks/assistant-history 02). The Mac's panel and the phone's page each put their own head over `AssistantBody`. Its cards are in AssistantCards.swift.
 
 // MARK: - colours and type
 
@@ -96,21 +96,35 @@ struct AssistantUnreadDot: View {
 
 struct AssistantBody: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var model
     let store: AssistantStore
 
     var body: some View {
         let panel = store.panel
         VStack(spacing: 0) {
-            if panel.showsHistory {
-                AssistantHistory(panel: panel)
+            if !panel.unread.isEmpty { AssistantUnreadReports(store: store) }
+            if panel.askID == nil {
+                AssistantNewConversation(store: store)
             } else {
-                if !panel.unread.isEmpty { AssistantUnreadReports(store: store) }
-                if panel.askID == nil {
-                    AssistantNewConversation(store: store)
-                } else {
-                    AssistantConversation(store: store).id(panel.askID)
+                AssistantConversation(store: store).id(panel.askID)
+            }
+            AssistantComposer(store: store)
+        }
+        .overlay {
+            if panel.showsHistory {
+                ZStack(alignment: .topTrailing) {
+                    // A press outside the card puts it away.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { Task { await panel.showHistory(false) } }
+                        .accessibilityHidden(true)
+                    AssistantHistoryCard(store: store)
                 }
-                AssistantComposer(store: store)
+            }
+        }
+        .sheet(isPresented: Binding(get: { store.sharing }, set: { store.sharing = $0 })) {
+            if let ask = panel.askID, let baseURL = model.baseURL {
+                ShareSheet(kind: .ask, rootID: ask, baseURL: baseURL, tokenStore: model.tokenStore)
             }
         }
         .environment(store.attachments)
@@ -237,91 +251,116 @@ private struct AssistantSuggestion: View {
 
 // MARK: - past conversations
 
-private struct AssistantHistory: View {
+/// ◷'s card (docs/mocks/assistant-history 02 ①): the account's earlier conversations, newest first, over the one shown.
+/// One picked goes on in the panel, and ＋ starts a new one. Eight rows, then it scrolls.
+private struct AssistantHistoryCard: View {
     @Environment(\.l10n) private var l10n
-    let panel: HelpAskPanelModel
+    let store: AssistantStore
+    #if os(macOS)
+    private let rowSide: CGFloat = 36
+    #else
+    @ScaledMetric(relativeTo: .body) private var rowSide: CGFloat = 44
+    #endif
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if let problem = panel.historyProblem {
-                    Text(problem.text(l10n))
-                        .font(AssistantType.note)
-                        .foregroundStyle(AssistantInk.error)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
+        let panel = store.panel
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let rowHeight = OrbitTextScale.points(rowSide)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(l10n.t(OrbitL10n.Common.guideHistory))
+                    .font(AssistantType.card)
+                    .foregroundStyle(AssistantInk.text2)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                Button { store.newConversation() } label: {
+                    Image(systemName: "plus")
+                        .font(.orbitBarGlyph)
+                        .foregroundStyle(AssistantInk.text2)
+                        .frame(width: rowHeight, height: rowHeight)
+                        .contentShape(Rectangle())
                 }
-                if let rows = panel.history {
-                    if rows.isEmpty {
-                        Text(l10n.t(OrbitL10n.Common.guideNoConversations))
-                            .font(AssistantType.card)
-                            .foregroundStyle(AssistantInk.text3)
-                            .padding(.top, 32)
-                    }
-                    ForEach(rows) { row in
-                        AssistantHistoryRow(row: row, unread: panel.unread.contains { $0.askId == row.id }) {
-                            Task { await panel.pick(row.id) }
+                .buttonStyle(.plain)
+                .help(l10n.t(OrbitL10n.Common.guideNewConversation))
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.guideNewConversation))
+            }
+            .padding(.leading, 10)
+            if let problem = panel.historyProblem {
+                Text(problem.text(l10n)).font(AssistantType.note).foregroundStyle(AssistantInk.error).padding(10)
+            }
+            if let rows = panel.history {
+                if rows.isEmpty {
+                    Text(l10n.t(OrbitL10n.Common.guideNoConversations))
+                        .font(AssistantType.card)
+                        .foregroundStyle(AssistantInk.text3)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                }
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(rows) { row in
+                            AssistantHistoryRow(row: row, current: row.id == panel.askID,
+                                                unread: panel.unread.contains { $0.askId == row.id }, height: rowHeight) {
+                                Task { await panel.pick(row.id) }
+                            }
                         }
                     }
-                } else if panel.historyProblem == nil {
-                    ProgressView().controlSize(.small).padding(.top, 32)
                 }
+                .frame(maxHeight: rowHeight * CGFloat(min(rows.count, 8)))
+            } else if panel.historyProblem == nil {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 12)
             }
-            .frame(maxWidth: .infinity)
         }
-        .frame(maxHeight: .infinity)
+        .padding(8)
+        .background { shape.fill(AssistantInk.bgRaised).shadow(color: .black.opacity(0.14), radius: 16, y: 6) }
+        .overlay(shape.strokeBorder(AssistantInk.border))
+        .frame(maxWidth: OrbitTextScale.points(340))
+        .padding(.horizontal, 10)
+        .padding(.top, 2)
+        .padding(.bottom, 10)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("assistant-history")
     }
 }
 
 private struct AssistantHistoryRow: View {
     @Environment(\.l10n) private var l10n
-    @Environment(\.dynamicTypeSize) private var typeSize
     let row: HelpAskRow
+    let current: Bool
     let unread: Bool
+    let height: CGFloat
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-        VStack(spacing: 0) {
-            Button(action: action) {
-                line {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 7) {
-                            if unread { AssistantUnreadDot() }
-                            Text(row.title).font(AssistantType.text).foregroundStyle(AssistantInk.text1).lineLimit(1)
-                        }
-                        Text(HelpAskLogic.rowLine(row, l10n: l10n))
-                            .font(AssistantType.note).foregroundStyle(AssistantInk.text3).lineLimit(1)
-                    }
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "bubble.left")
+                    .font(AssistantType.card)
+                    .foregroundStyle(AssistantInk.text2)
+                    .accessibilityHidden(true)
+                Text(row.title)
+                    .font(AssistantType.text)
+                    .foregroundStyle(AssistantInk.text1)
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if let outcome = row.outcome {
-                        HStack(spacing: 6) {
-                            Circle().fill(dot(outcome)).frame(width: 7, height: 7)
-                            Text(HelpAskLogic.outcomeLabel(outcome, l10n: l10n))
-                                .font(AssistantType.note).foregroundStyle(AssistantInk.text2)
-                        }
-                        .fixedSize()
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(hovering ? AssistantInk.bgHover : Color.clear)
-                .contentShape(Rectangle())
+                if unread { AssistantUnreadDot() }
+                Text(HelpAskLogic.rowWhen(row, l10n: l10n))
+                    .font(AssistantType.note)
+                    .foregroundStyle(AssistantInk.text3)
+                    .fixedSize()
             }
-            .buttonStyle(.plain)
-            .onHover { hovering = $0 }
-            AssistantInk.borderSubtle.frame(height: 1)
+            .padding(.horizontal, 10)
+            .frame(height: height)
+            .background(shape.fill(hovering || current ? AssistantInk.fillMuted : Color.clear))
+            .contentShape(shape)
         }
-    }
-
-    private func dot(_ outcome: HelpAskOutcome) -> Color {
-        switch outcome {
-        case .answered: return AssistantTint.answered
-        case .working: return AssistantInk.brand
-        case .failed: return AssistantInk.warning
-        case .withAdmin: return AssistantTint.withAdmin
-        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityValue(unread ? l10n.t(OrbitL10n.Common.feedbackNew) : "")
     }
 }
 

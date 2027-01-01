@@ -822,35 +822,35 @@ export const worktreeFileQuery = (sessionId: string, path: string) =>
   });
 
 /**
- * Per-label task progress for the Batches view, scoped to a list when one is open.
+ * Per-label task progress, for the Tasks page's Labels filter.
  *
  * One request answers for every label — the alternative is a task query per label, which is the
  * loop this endpoint exists to remove. Polled on the same cadence as an idle task list; the
  * numbers move when runs settle, not continuously.
  */
-export const labelSummaryQuery = (listId?: string, projectId?: string, scope: ListScope = 'mine') =>
+export const labelSummaryQuery = (projectId?: string, scope: ListScope = 'mine') =>
   queryOptions({
     // The project scope enters the key only when there is one, so every other scope keeps its key.
-    queryKey: ['task-labels', listId ?? null, ...(projectId ? [{ projectId }] : []), ...teamKey(scope)] as const,
+    queryKey: ['task-labels', ...(projectId ? [{ projectId }] : []), ...teamKey(scope)] as const,
     meta: { entities: ['task'] },
-    queryFn: () => api<LabelSummary>(labelSummaryPath(listId, projectId, scope)),
+    queryFn: () => api<LabelSummary>(labelSummaryPath(projectId, scope)),
     staleTime: 10_000,
   });
 
 /**
- * The active strip for the task page, scoped to a list when one is open.
+ * The active strip for the task page.
  *
  * Polled faster than the list it sits above: this is the part of the page that is supposed to be
  * moving, and it is bounded, so the refresh costs a small query rather than a page of rows.
  */
-export const activeTasksQuery = (listId?: string, projectId?: string, scope: ListScope = 'mine') =>
+export const activeTasksQuery = (projectId?: string, scope: ListScope = 'mine') =>
   queryOptions({
-    queryKey: ['tasks', 'active', listId ?? null, ...(projectId ? [{ projectId }] : []), ...teamKey(scope)] as const,
+    queryKey: ['tasks', 'active', ...(projectId ? [{ projectId }] : []), ...teamKey(scope)] as const,
     // Every row here is on the strip BECAUSE a session is running or queued on it, and a run
     // starting or ending writes no task row — only `session.*`. `task` alone would leave the strip
     // showing work that has already finished. A task run's events read it, no other session's (lib/sessionReach).
     meta: { entities: ['task', 'session'], sessionReach: { taskRuns: projectId ?? null } satisfies SessionReach },
-    queryFn: () => api<ActiveTasks>(activeTasksPath(listId, projectId, scope)),
+    queryFn: () => api<ActiveTasks>(activeTasksPath(projectId, scope)),
     // `task.*` events refresh it; this is the safety read (listBudget).
     refetchInterval: streamPoll(5_000),
   });
@@ -863,7 +863,6 @@ export const activeTasksQuery = (listId?: string, projectId?: string, scope: Lis
  * and the four aggregates behind them run once per scope instead of once per tab.
  */
 export const taskCountsQuery = (
-  listId?: string,
   labels: string[] = [],
   creatorSessionId?: string,
   projectId?: string,
@@ -874,7 +873,6 @@ export const taskCountsQuery = (
     queryKey: [
       'tasks',
       'counts',
-      listId ?? null,
       labels,
       ...(creatorSessionId ? [{ creatorSessionId }] : []),
       ...(projectId ? [{ projectId }] : []),
@@ -884,7 +882,7 @@ export const taskCountsQuery = (
     // leave the Running tab and the progress bar counting a run that is over. A task run's events read it, no other
     // session's (lib/sessionReach).
     meta: { entities: ['task', 'session'], sessionReach: { taskRuns: projectId ?? null } satisfies SessionReach },
-    queryFn: () => api<TaskCounts>(taskCountsPath(listId, labels, creatorSessionId, projectId)),
+    queryFn: () => api<TaskCounts>(taskCountsPath(labels, creatorSessionId, projectId)),
     staleTime: 10_000,
   });
 
@@ -1090,14 +1088,7 @@ export const projectPanoramaBlockingQuery = (projectId: string, limit = 5) =>
       ),
   });
 
-export type ProjectReadyToRunState = 'READY' | 'QUEUED' | 'RUNNING' | 'PAUSED';
-
-export interface ProjectReadyToRunPausedList {
-  id: string;
-  title: string;
-  readyCount: number;
-  autoRunReadyCount: number;
-}
+export type ProjectReadyToRunState = 'READY' | 'QUEUED' | 'RUNNING';
 
 /** One project task that can start now or has an active work Session. */
 export interface ProjectReadyToRunItem {
@@ -1105,7 +1096,7 @@ export interface ProjectReadyToRunItem {
   title: string;
   status: string;
   runState: ProjectReadyToRunState;
-  /** Active Session for QUEUED/RUNNING rows; null for READY/PAUSED rows. */
+  /** Active Session for QUEUED/RUNNING rows; null for READY rows. */
   sessionId: string | null;
   /**
    * Why a QUEUED/RUNNING row is active: a turn, a background job its run is waiting on, or a
@@ -1114,8 +1105,6 @@ export interface ProjectReadyToRunItem {
   runReason?: TaskRunReason | null;
   /** A RUNNING row whose background jobs have stopped producing output. */
   runStalled?: boolean;
-  /** The list-level action needed before a PAUSED row can expose Run. */
-  pausedList: ProjectReadyToRunPausedList | null;
   /** Null only when the project is too large to compute transitive impact safely. */
   downstreamBlocked: number | null;
 }
@@ -1127,7 +1116,6 @@ export interface ProjectReadyToRun {
   manualReady?: ProjectManualReady | null;
   queuedCount: number;
   runningCount: number;
-  pausedCount: number;
   items: ProjectReadyToRunItem[];
   impactTruncated: { reason: string; maxTasks: number } | null;
 }

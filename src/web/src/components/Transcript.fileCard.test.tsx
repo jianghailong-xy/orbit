@@ -32,6 +32,8 @@ beforeEach(() => {
   // Only the clock's date is held: a date of another year is written with its year.
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-06T12:00:00.000Z') });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // A date in another year is drawn with its year, so the clock stays in the year of these dates.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-03T00:00:00.000Z') });
   read.mockReset();
   saved.mockReset();
   container = document.createElement('div');

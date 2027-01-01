@@ -2385,6 +2385,9 @@ export interface RunnerRegion {
   checkedAt: string;
   /** Consecutive blocked results. An allowed one resets it; an unknown one leaves it. */
   blockedChecks: number;
+  /** When the owner was last told of a confirmed flip, ISO 8601; absent until they are. Every later check keeps it,
+   *  an allowed one included, so a connection that goes back and forth is told of once a day (contract §10). */
+  notifiedAt?: string;
 }
 
 /** How a row of GET /runners and GET /runners/:id names its machine. Every client labels the account's

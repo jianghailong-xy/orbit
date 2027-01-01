@@ -1,8 +1,8 @@
 package io.orbitd.android.core.assistant
 
 import io.orbitd.android.core.i18n.OrbitL10n
-import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.formatDay
 import io.orbitd.android.core.i18n.formatTime
 import io.orbitd.android.core.i18n.generated.Common
 import java.time.Instant
@@ -241,24 +241,16 @@ object AssistantLogic {
 
     // ── past conversations ──────────────────────────────────────────────────────────────────────────────────────────
 
-    /** A row's second line: when, where it was asked from, and how it ended or who it was sent to. */
-    fun rowLine(row: AssistantRow, now: Instant, l10n: OrbitL10n, zone: ZoneId = ZoneId.systemDefault()): String {
-        val word = l10n.t(when (row.outcome) {
-            "working" -> Common.helpOutcomeWorking
-            "failed" -> Common.helpOutcomeFailed
-            "with-admin" -> Common.helpOutcomeWithAdmin
-            else -> Common.helpOutcomeAnswered
-        })
-        val ended = row.sentTo?.let { l10n.t(Common.helpQuestionSentTo, mapOf("name" to it)) }
-            ?: if (l10n.language == UiLanguage.EN) word.lowercase() else word
-        return listOfNotNull(askedAt(row.createdAt, now, l10n, zone), row.origin?.let { l10n.t(Common.helpQuestionFrom, mapOf("origin" to it)) }, ended)
-            .joinToString(" · ")
-    }
-
-    private fun askedAt(iso: String, now: Instant, l10n: OrbitL10n, zone: ZoneId): String? {
-        val at = runCatching { Instant.parse(iso) }.getOrNull() ?: return null
-        if (at.atZone(zone).toLocalDate() != now.atZone(zone).toLocalDate()) return l10n.formatDate(Date.from(at), TimeZone.getTimeZone(zone))
-        return l10n.t(Common.helpAskedToday, mapOf("time" to clock(iso, zone)))
+    /** What a row says at its end: the time, today, or the day; how it ended instead, unless it was simply answered. */
+    fun rowWhen(row: AssistantRow, now: Instant, l10n: OrbitL10n, zone: ZoneId = ZoneId.systemDefault()): String {
+        when (row.outcome) {
+            "working" -> return l10n.t(Common.helpOutcomeWorking)
+            "failed" -> return l10n.t(Common.helpOutcomeFailed)
+            "with-admin" -> return l10n.t(Common.helpOutcomeWithAdmin)
+        }
+        val day = runCatching { Instant.parse(row.createdAt).atZone(zone).toLocalDate() }.getOrNull() ?: return ""
+        val today = now.atZone(zone).toLocalDate()
+        return if (day == today) clock(row.createdAt, zone) else l10n.formatDay(day, today)
     }
 
     /** When something on a card happened: the time, after its day unless that is today; "" for a time that cannot be read. */

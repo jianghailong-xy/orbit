@@ -64,7 +64,7 @@ const POLICY_GATE_MCP_TOOLS: ReadonlySet<string> = new Set([
   'file_fetch',
   'drive_list',
   'drive_get',
-  // Read-only project, landing, task, task-list & condition context.
+  // Read-only project, landing, task & condition context.
   'project_get',
   'project_integration_get',
   'project_landing_get',
@@ -76,8 +76,6 @@ const POLICY_GATE_MCP_TOOLS: ReadonlySet<string> = new Set([
   'task_evidence_list',
   'task_attribution',
   'task_dependency_graph',
-  'tasklist_list',
-  'tasklist_get',
   'condition_get',
 ]);
 

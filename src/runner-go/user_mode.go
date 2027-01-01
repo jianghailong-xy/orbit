@@ -260,9 +260,9 @@ func (u *userTransport) at(method, collection, id, rest string, body interface{}
 // taskTransport is what the task commands send their requests through: the runner's routes with its
 // credential (*Transport), or the user routes with the person's token (*userTransport).
 type taskTransport interface {
-	listTasks(status, listID, projectID string, labels []string, limit int, minPriority *int) (json.RawMessage, error)
-	listTaskPage(status, listID, projectID string, labels []string, limit int, cursor string, minPriority *int) (json.RawMessage, string, error)
-	labelSummary(listID string) (json.RawMessage, error)
+	listTasks(status, projectID string, labels []string, limit int, minPriority *int) (json.RawMessage, error)
+	listTaskPage(status, projectID string, labels []string, limit int, cursor string, minPriority *int) (json.RawMessage, string, error)
+	labelSummary() (json.RawMessage, error)
 	getTask(id string) (json.RawMessage, error)
 	getTaskAttribution(id string) (json.RawMessage, error)
 	listTaskEvidence(id string) (json.RawMessage, error)
@@ -300,13 +300,13 @@ func cliTaskTransport() (taskTransport, error) {
 // listTasks is one page of rows. GET /tasks is the browser's whole list, descriptions included; the
 // runner door answers a filtered list with the rows of the page query /tasks/page runs, so this asks
 // that route for one page and answers with its rows — the array the runner door prints.
-func (u *userTransport) listTasks(status, listID, projectID string, labels []string, limit int, minPriority *int) (json.RawMessage, error) {
-	items, _, err := u.listTaskPage(status, listID, projectID, labels, limit, "", minPriority)
+func (u *userTransport) listTasks(status, projectID string, labels []string, limit int, minPriority *int) (json.RawMessage, error) {
+	items, _, err := u.listTaskPage(status, projectID, labels, limit, "", minPriority)
 	return items, err
 }
 
-func (u *userTransport) listTaskPage(status, listID, projectID string, labels []string, limit int, cursor string, minPriority *int) (json.RawMessage, string, error) {
-	q := taskListQuery(status, listID, projectID, labels, limit, cursor, minPriority)
+func (u *userTransport) listTaskPage(status, projectID string, labels []string, limit int, cursor string, minPriority *int) (json.RawMessage, string, error) {
+	q := taskListQuery(status, projectID, labels, limit, cursor, minPriority)
 	// The scope's tallies are the same on every page, and the runner door never counts them.
 	q.Set("counts", "none")
 	raw, err := u.do(http.MethodGet, "/tasks/page?"+q.Encode(), nil)
@@ -321,12 +321,8 @@ func (u *userTransport) listTaskPage(status, listID, projectID string, labels []
 	return items, next, nil
 }
 
-func (u *userTransport) labelSummary(listID string) (json.RawMessage, error) {
-	path := "/tasks/labels"
-	if listID != "" {
-		path += "?" + url.Values{"listId": {listID}}.Encode()
-	}
-	return u.do(http.MethodGet, path, nil)
+func (u *userTransport) labelSummary() (json.RawMessage, error) {
+	return u.do(http.MethodGet, "/tasks/labels", nil)
 }
 
 func (u *userTransport) getTask(id string) (json.RawMessage, error) {

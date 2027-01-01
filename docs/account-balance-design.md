@@ -1,9 +1,8 @@
 # Account balance: design
 
-Status: draft, revision 6 (2026-12-27), for the owner's review. Step 1 of §9 is built; nothing else here is. The
-owner's decisions are in §11.
+Status: revision 7 (2027-01-01). Steps 1 to 3 of §9 are built; payments are not. The owner's decisions are in §11.
 Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1 and 5 against the code; §10 says what each finding changed.
-They have not seen revision 6, or the yuan prices added to it since.
+They have not seen revision 6, the yuan prices added to it since, or revision 7, in which a balance also pays on Free.
 
 An account can add money to Orbit in advance, and cloud compute beyond its plan draws it down. **Each account has one
 billing currency, and its prices, extra usage, cap, balance and bills are all in it.** There is no credit unit. Amounts
@@ -27,7 +26,8 @@ design builds on it.
   | Pro | $15 a month, $1 the first | 100 | $0.04 per core-hour |
   | Team | $20 a seat a month | 200 a seat, pooled | $0.04 per core-hour |
 
-  Extra usage is off until a monthly spend cap is set. Orbit never meters AI tokens.
+  Extra usage is off until a monthly spend cap is set. Orbit never meters AI tokens. This is what the homepage says: it
+  does not yet say that a balance pays beyond Free's 10 (§9, step 2).
 - **Usage is recorded.** `managed_sandbox_run` and `managed_service_run` hold each run's millicores, start and end.
 - **The team branch had** `Account.plan`, `seats` and `spendCapCents`, and held a team's new sandbox in the queue
   when its hours were used up (`sandboxAllowanceHold`, `managed-runners/managed-sandbox-capacity.ts`).
@@ -46,8 +46,8 @@ design builds on it.
 
 1. An account sees one currency everywhere. Included usage is shown in core-hours, extra usage in money with its hours
    beside it: "$1.20 extra (30 core-hours)", or "¥6.00 extra (30 core-hours)".
-2. The balance pays for compute beyond the plan and, for people without a card, for the plan (§6.7). It never pays for AI
-   tokens, anything sold by someone else, or another account (§7).
+2. The balance pays for compute beyond the included core-hours, on Free, Pro and Team, and, for people without a card,
+   for the plan (§6.7). It never pays for AI tokens, anything sold by someone else, or another account (§7).
 3. Money belongs to the account, personal or team, never to a member.
 4. Nothing is charged that a person did not turn on, by adding money or by setting a cap.
 5. An agent can see the limits and why it is held. It can never top up, raise a cap or ask for a refund.
@@ -69,7 +69,8 @@ included hours, currency and price. Limits and charges read that row, never the 
 - **Pro and Team:** one month from the day the plan was bought, for example Jan 14 to Feb 14. A period exists only once
   it is **paid for**. Before payments are built, an administrator starts it and a job renews it each month.
 - **Free:** the UTC calendar month. After a paid plan ends, the first Free period runs from that moment to the end of
-  the month, so hours used under Pro do not count against Free's 10.
+  the month, so hours used under Pro do not count against Free's 10. It is counted from the runs, with no row, until the
+  person first has a balance (§3.2).
 - **A team without a paid period has nothing:** no included hours and no extra usage, whatever seats or members it has.
 
 Within a period:
@@ -115,6 +116,35 @@ account's own price: ¥10 buys 50 extra core-hours, not the 35 that converting t
 - **Tax** is added at checkout or on the bill in the same currency. A bill in a local currency is not by itself a valid
   local tax invoice, such as a Chinese fapiao; that is a separate question for each country.
 
+### 3.2 Free with a balance
+
+A person on Free uses the 10 core-hours of the UTC calendar month first. Beyond them the balance pays, at the account's
+own price for an extra core-hour, the same as on Pro. A bigger balance does not raise the sizes: Free runs 2 cores at
+once, whatever the balance.
+
+**A Free period gets a row at the first moment a person on Free has, or has had, a balance above zero.** It is a
+`billing_period` like a paid one, with `plan` `FREE` and price 0, so the charge, the limits and the pages read it with
+the code they already had:
+
+| Its terms | |
+| --- | --- |
+| Start | that moment, or the end of the paid plan. **Nothing before it can be charged**, because it lies in no period |
+| End | the end of the UTC calendar month |
+| Included | what the month still had at that moment: 10 core-hours, less what was used in the month before it |
+| Price of an extra core-hour | the price list's, in the account's currency |
+
+- **An account far over its 10 when it is first given an amount starts at a cost of zero**, with nothing included for the
+  rest of the month. One that had used 4 still has 6 to use before the balance pays.
+- **The next months follow by themselves**, with 10 core-hours each, whatever the balance is by then. A balance that
+  reached zero still had its usage charged, and the next amount pays from where it stands.
+- **Written by** the grant or adjustment that gives the balance, by the end of a paid plan, and by the hourly job for the
+  months after and for accounts that had a balance before this was built. Those start at the job's first run, not
+  earlier.
+- **A late corrected run end** from before the row changes what the month had left. Each charge counts that again first.
+- **It is not a plan.** Starting Pro charges it through that moment and ends it there. Ending Pro opens one, if the
+  person ever had a balance. Nothing renews it as a plan, nobody can end it, and a team never has one.
+- **A person who never had a balance has no row**, no charges and the limits they had.
+
 ## 4. Charging
 
 A charge brings an account's period up to date **through a moment**:
@@ -147,6 +177,7 @@ Example, a Pro account billed in US dollars, with 100 core-hours included:
 ## 5. Limits
 
 **What is left** at any moment = included hours left, plus the extra hours that can be paid for at the account's price.
+Free, Pro and Team are the same in this. On Free only a balance pays, so without one what is left is the 10 core-hours.
 It is calculated from the run rows, so it includes usage that has not been charged yet.
 
 **Running together.** Sandboxes and hosted services, running or starting, count by their cores: Free 2, Pro 32. A team
@@ -198,6 +229,8 @@ hosted services stop after a warning, and which keep their files, goes back in w
 | `billing_entry` | append-only: kind, amount in millionths of the currency, and what caused it |
 | `billing_order` | one per checkout: the amount bought, its state, and the tax and total actually paid |
 
+`billing_period` holds the terms of each period (§3), a Free one of a person who has had a balance included (§3.2).
+
 The balance is the sum of an account's entries. No total is stored, so none can drift.
 
 | Entry | Sign | Written when |
@@ -214,7 +247,8 @@ The balance is the sum of an account's entries. No total is stored, so none can 
 periods can both have some. Screens and limits use this figure, never the bare sum.
 
 The cap moves here from the team branch's `Account.spendCapCents`, which is whole US cents. It is in the account's
-currency, applies to each period, and 0 means no extra usage.
+currency, applies to each period, and 0 means no extra usage. A person on Free can have one once they have a billing
+currency, from an amount they were given or a plan they had.
 
 ### 6.2 Topping up
 
@@ -232,8 +266,8 @@ currency, applies to each period, and 0 means no extra usage.
 **Currency.** The balance is in the account's currency, so paying ¥50 gives ¥50.00, and exchange rates never move it.
 The order also records the tax and the total, in the currency's smallest unit. Tax is never balance.
 
-**Only Pro and Team can add money**, because Free has no extra usage. Someone on Free without a card starts a plan with
-one payment of exactly its price, such as ¥99 (§6.7).
+**Free, Pro and Team can add money.** A team needs a plan before its balance pays for anything (§3). Someone on Free
+without a card can also start a plan with one payment of exactly its price, such as ¥99 (§6.7).
 
 **Adding money is permission to spend it.** The spend cap becomes optional: with none, an account can use what is
 available and no more; with one, it stops at the cap first. On the team branch no cap means no extra usage, so that rule
@@ -258,8 +292,8 @@ the app stores' rules, to be checked before they do.
 
 ### 6.4 Leaving
 
-- **Pro ends:** Free has no extra usage, so the balance stays, unused. It can be refunded or used after returning to
-  Pro.
+- **Pro ends:** the balance stays, and pays on Free for what is beyond the 10 core-hours (§3.2). It can also be
+  refunded.
 - **The account is closed:** its sandboxes and services stop, usage is charged to that moment, and unused top-ups
   of the last 14 days are refunded in full. An administrator handles any other paid money left (§6.3). A balance below
   zero is written off.
@@ -289,6 +323,11 @@ Settings → Billing, on the web first, as the last page under Resources. The de
   kept for the renewal and what extra usage may spend: "¥99.00 kept for Pro on Feb 14", "¥75.00 for extra usage, about
   375 core-hours".
 - **Plan paid from the balance:** "Pro renews on Feb 14 for ¥99.00. You have ¥90.00: add ¥9.00 to keep it."
+- **On Free:** the balance and the history are always there, a zero before any amount, with what the balance pays for:
+  "It pays for sandboxes and apps once the month's included core-hours are used, at $0.04 a core-hour." An account
+  without a currency yet is shown the one of the domain's price list, as the homepage chooses it; nothing is saved.
+  Usage beyond the 10 from before the first balance is shown in hours only, "31.3 beyond that, not charged". It
+  has no cost and is never shown as owed.
 - **History:** top-ups, daily charges, plan payments and refunds, each with its date and amount.
 
 The Sandboxes page keeps its charts in the reader's time zone, but its allowance figure comes from the billing period,
@@ -406,7 +445,9 @@ before teams open on the hosted server.
    *Built:* counting, the limits on starting, and warning and stopping what already runs (§5), all of which only record
    unless `ORBIT_BILLING_LIMITS=enforce`. The homepage's pricing text does not follow the switch: it keeps its earlier
    wording, so it does not yet say what §5 and §8 describe. Put back the text of commit 318ce32f8a
-   (`src/shared/locales/*/home.json`) when limits are enforced on the hosted server.
+   (`src/shared/locales/*/home.json`) when limits are enforced on the hosted server. **It must then also say that a
+   balance pays beyond Free's 10 core-hours** (§3.2): that commit is older than the decision, and sells
+   extra compute on Pro and Team only.
    *Checks,* with a few core-minutes left: starting many at once lets through only what fits; what is running is warned
    once and stops at zero; a service counts; a 4-core request on Free is refused, not held; more time is refused; the
    agent is told the real reason; a run across a period's end is split between the two.
@@ -415,6 +456,10 @@ before teams open on the hosted server.
    *Checks,* in dollars and in yuan: a period's charges add up to the counting function's cost to the last unit, through
    a missed day, two charges on one day, the job run twice at once, a late correction and an added seat; and many starts
    on the last cent.
+   *Built,* and since 2027-01-01 for Free too (§3.2), without a change to the database's schema. A release from before
+   that date works on the new rows: it charges a Free period by the row's own terms and never renews it. While it runs,
+   it calls the plan of such an account `FREE` with a period, records its limits as if it might run 32 cores, and answers
+   `PLAN_ALREADY_STARTED` to a request for Pro until that period is ended.
 4. **Payments** (§6.2, §6.3, §6.7). Real payments wait for the list in §7; the work can start in Stripe's test mode.
    Top-ups by card, Alipay and WeChat Pay first, then plans.
    *Checks,* in test mode: a repeated webhook; two refunds at once; a refund that times out; a refund after a free
@@ -490,6 +535,16 @@ consumer law were not.
 - Top-ups of 20, 50 and 100, and other amounts (§6.2).
 - Billing is under Resources in Settings, its large figure is the whole balance, and outside it only the warning on
   Sandboxes appears (§6.6).
+
+**Decided by the owner, 2027-01-01:**
+
+- A balance also pays on Free, for sandboxes and hosted services beyond the 10 core-hours of the month, at the account's
+  own price for an extra core-hour (§3.2). Before, only Pro and Team had extra usage, and a balance left after Pro ended
+  stayed unused.
+- Free keeps its sizes: 2 cores at once in all, whatever the balance (§5).
+- Nothing used before the account first had a balance is charged. What the month still included then stays usable (§3.2).
+- Billing always shows a person on Free their balance, zero included, what it pays for and the history (§6.6).
+- The homepage changes when limits are enforced, not before (§9, step 2).
 
 **Open:**
 

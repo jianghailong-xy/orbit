@@ -1,6 +1,8 @@
 import type { BillingCurrency, Prisma } from '@prisma/client';
 
-import { MILLICORE_MS_PER_CORE_HOUR, type Period, PERIOD_SELECT, periodAfter } from './billing';
+import {
+  beforeBalance, FREE_MILLICORE_MS, freePeriodFrom, isFollowed, MILLICORE_MS_PER_CORE_HOUR, type Period, PERIOD_SELECT, periodAfter,
+} from './billing';
 import { billingEnabled } from './billing-switch';
 import { type BilledUsage, billedUsage } from './billing-usage';
 
@@ -44,13 +46,53 @@ export function chargeMoments(period: Pick<Period, 'startsAt' | 'endsAt'>, last:
   return moments.filter((moment) => moment > from).map((moment) => new Date(moment));
 }
 
+/** The core-hours Free's month still includes at `openedAt`, when a period of it opens: what was used before it takes from them. */
+async function freeLeftAt(tx: Tx, accountId: string, billingAccountId: string, openedAt: Date): Promise<bigint> {
+  const periods = await tx.billingPeriod.findMany({
+    where: { billingAccountId, startsAt: { lte: openedAt } }, orderBy: { startsAt: 'desc' }, take: 2, select: PERIOD_SELECT,
+  });
+  const before = beforeBalance({ periods }, openedAt);
+  return before ? FREE_MILLICORE_MS - (await billedUsage(tx, accountId, before, openedAt)).included : FREE_MILLICORE_MS;
+}
+
+/** Whether the account's balance was ever above zero, in the currency it has now. */
+async function hadBalance(tx: Tx, billingAccountId: string, currency: BillingCurrency): Promise<boolean> {
+  const [{ had }] = await tx.$queryRaw<[{ had: boolean }]>`
+    SELECT EXISTS (SELECT 1 FROM (
+      SELECT sum("amount_micros") OVER (ORDER BY "id") AS "balance" FROM "billing_entry"
+       WHERE "billing_account_id" = ${billingAccountId}::uuid AND "currency" = ${currency}::"billing_currency"
+    ) e WHERE e."balance" > 0) AS "had"`;
+  return had;
+}
+
+/**
+ * Opens Free's period at `at` for a person in no period whose balance was ever above zero, so that what they use from then on
+ * beyond the included core-hours is charged. Nothing before `at` is in it. The months after it follow by themselves.
+ */
+export async function openFreePeriod(tx: Tx, accountId: string, at: Date): Promise<void> {
+  const billing = await tx.billingAccount.findFirst({
+    where: { accountId, account: { kind: 'PERSONAL' }, periods: { none: { endsAt: { gt: at } } } }, select: { id: true, currency: true },
+  });
+  if (!billing || !(await hadBalance(tx, billing.id, billing.currency))) return;
+  const included = await freeLeftAt(tx, accountId, billing.id, at);
+  await tx.billingPeriod.create({ data: { billingAccountId: billing.id, ...freePeriodFrom(billing.currency, at, included) } });
+}
+
 /**
  * Charges `period` through every moment up to `through` that it was not charged through yet. Each charge is what the extra
  * usage costs through that moment less all that was charged before it, so whatever was missed or corrected since is in it,
- * and it gives money back where the cost went down.
+ * and it gives money back where the cost went down. So it does where a run from before Free's period opened is corrected, which
+ * leaves more of the month's included core-hours to it.
  */
 async function charge(tx: Tx, accountId: string, period: Charged, through: Date): Promise<void> {
   const { id: periodId, billingAccountId, currency } = period;
+  if (period.plan === 'FREE') {
+    const includedMillicoreMs = await freeLeftAt(tx, accountId, billingAccountId, period.startsAt);
+    if (includedMillicoreMs !== period.includedMillicoreMs) {
+      await tx.billingPeriod.update({ where: { id: periodId }, data: { includedMillicoreMs } });
+      period = { ...period, includedMillicoreMs };
+    }
+  }
   const before = await tx.billingEntry.aggregate({ where: { billingAccountId, periodId }, _sum: { amountMicros: true }, _max: { through: true } });
   let charged = -(before._sum.amountMicros ?? 0n);
   for (const moment of chargeMoments(period, before._max.through, through)) {
@@ -85,9 +127,9 @@ export async function chargeDuePeriod(tx: Tx, accountId: string, periodId: strin
 /** Writes the periods that follow `latest` until one is not over at `at`, and answers the last of them. */
 export async function renewPeriods(tx: Tx, billingAccountId: string, latest: Period | undefined, at: Date): Promise<Period | undefined> {
   let period = latest;
-  while (period?.renews && period.endsAt <= at) {
+  while (period && isFollowed(period) && period.endsAt <= at) {
     const next = periodAfter(period);
-    await tx.billingPeriod.update({ where: { id: period.id }, data: { renews: false } });
+    if (period.renews) await tx.billingPeriod.update({ where: { id: period.id }, data: { renews: false } });
     period = await tx.billingPeriod.create({ data: { billingAccountId, ...next }, select: PERIOD_SELECT });
   }
   return period;
@@ -137,14 +179,14 @@ export interface AvailableBalance {
   balanceMicros: bigint;
   /** The balance less the extra usage not charged yet, of every period not closed. Below zero when more was used than paid for. */
   availableMicros: bigint;
-  /** What it has used of its paid period. Null without one. */
+  /** What it has used of its period: a paid one, or Free's once it has had a balance. Null without one. */
   usage: BilledUsage | null;
   /**
-   * The most extra usage the paid period may come to: what it has already, and what can still be paid for with what is
-   * available, within the cap where one is set. Nothing without a paid period, so none on Free.
+   * The most extra usage that period may come to: what it has already, and what can still be paid for with what is
+   * available, within the cap where one is set. Nothing without a period, so none on Free before there was a balance.
    */
   extraMillicoreMs: bigint;
-  /** What stops extra usage there: its cap, or what is available. Null where there is none to stop: without a paid period, with
+  /** What stops extra usage there: its cap, or what is available. Null where there is none to stop: without a period, with
    *  a cap of 0, and before any amount was granted. */
   extraStopsAt: 'CAP' | 'BALANCE' | null;
 }
@@ -168,9 +210,9 @@ export async function availableBalance(
   const sums = new Map(entries.map(({ periodId, _sum }) => [periodId, _sum.amountMicros ?? 0n]));
   const balanceMicros = [...sums.values()].reduce((sum, each) => sum + each, 0n);
 
-  // With the renewals the job has yet to write (billing.ts#currentPeriod), which have no id and no charge.
+  // With the periods the job has yet to write (billing.ts#periodAt), which have no id and no charge.
   const periods: Array<Omit<Period, 'id'> & { id?: string }> = [...billing.periods];
-  for (let last = periods.at(-1); last?.renews && last.endsAt <= at; last = periods.at(-1)) periods.push(periodAfter(last));
+  for (let last = periods.at(-1); last && isFollowed(last) && last.endsAt <= at; last = periods.at(-1)) periods.push(periodAfter(last));
 
   let availableMicros = balanceMicros;
   let current: { period: Omit<Period, 'id'>; usage: BilledUsage } | null = null;

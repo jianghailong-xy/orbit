@@ -9,7 +9,7 @@
  *       its day was charged, and a seat added during the period; and once more when the period is closed;
  *   (2) the worked example of §4, with its figures;
  *   (3) around a renewal, what is available is the balance less the uncharged usage of both open periods;
- *   (4) extra usage is for Pro and Team alone, up to what is available, and up to the cap where there is one; a team's
+ *   (4) extra usage is for a plan, and for Free from its first balance on (billing-free.pg.spec.ts), up to what is available, and up to the cap where there is one; a team's
  *       sandbox is held by that;
  *   (5) an entry cannot be changed, deleted or charged twice;
  *   (6) a balance is never added up over two currencies;
@@ -250,7 +250,7 @@ test('what an account is charged, and what it has available', { skip: !URL_, con
     assert.deepEqual(await sees(), { ...uncharged, balanceMicros: 46_000_000n }, 'and once the first is closed');
   });
 
-  await t.test('(4) extra usage is for Pro and Team, up to what is available, and up to the cap', async () => {
+  await t.test('(4) extra usage is up to what is available, and up to the cap', async () => {
     const startsAt = new Date(Date.now() - 5 * DAY_MS);
     const extra = async (id: string) => (await availableBalance(db, id)).extraMillicoreMs;
     const cap = (id: string, spendCapMicros: bigint | null) => db.billingAccount.update({ where: { accountId: id }, data: { spendCapMicros } });
@@ -258,7 +258,10 @@ test('what an account is charged, and what it has available', { skip: !URL_, con
     const free = await account();
     assert.deepEqual(await availableBalance(db, free), { currency: null, balanceMicros: 0n, availableMicros: 0n, usage: null, extraMillicoreMs: 0n, extraStopsAt: null });
     await billing.grant(free, adminId, 10, 'CNY', 'Before a plan');
-    assert.deepEqual(await availableBalance(db, free), { currency: 'CNY', balanceMicros: 10_000_000n, availableMicros: 10_000_000n, usage: null, extraMillicoreMs: 0n, extraStopsAt: null }, 'none on Free');
+    assert.deepEqual(await availableBalance(db, free), {
+      currency: 'CNY', balanceMicros: 10_000_000n, availableMicros: 10_000_000n, extraMillicoreMs: hours(50), extraStopsAt: 'BALANCE',
+      usage: { total: 0n, included: 0n, extra: 0n, extraCostMicros: 0n },
+    }, 'and on Free, from its first balance on');
 
     const pro = await account();
     await starts(pro, startsAt);

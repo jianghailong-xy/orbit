@@ -50,7 +50,7 @@ public struct HelpAskProblem: Equatable, Sendable {
 @Observable
 public final class HelpAskPanelModel {
     public private(set) var isOpen = false
-    /// The panel lists past conversations instead.
+    /// The past conversations are up, in a card over the one shown.
     public private(set) var showsHistory = false
     /// The conversation shown; nil for a new one.
     public private(set) var askID: String?
@@ -83,11 +83,13 @@ public final class HelpAskPanelModel {
     @ObservationIgnored private let api: HelpAskAPI
     @ObservationIgnored private let sleep: @Sendable (TimeInterval) async throws -> Void
     @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private var historyPoll: Task<Void, Never>?
     /// Reads of the conversation sent, and the newest one whose answer, or a write's, is shown. An answer that left the
     /// server before what is shown must not replace it.
     @ObservationIgnored private var readsSent = 0
     @ObservationIgnored private var readShown = 0
     @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var historyFailures = 0
 
     public init(api: HelpAskAPI,
                 sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
@@ -149,6 +151,7 @@ public final class HelpAskPanelModel {
 
     public func close() {
         isOpen = false
+        showsHistory = false
         stopPolling()
     }
 
@@ -198,7 +201,9 @@ public final class HelpAskPanelModel {
     }
 
     private func read() async {
-        if showsHistory { await loadHistory() } else { await loadConversation() }
+        async let list: Void = showsHistory ? loadHistory() : ()
+        await loadConversation()
+        await list
     }
 
     private func loadConversation() async {
@@ -222,9 +227,9 @@ public final class HelpAskPanelModel {
             let rows = try await api.helpAskConversations().questions
             if rows != history { history = rows }
             if historyProblem != nil { historyProblem = nil }
-            failures = 0
+            historyFailures = 0
         } catch {
-            failures += 1
+            historyFailures += 1
             historyProblem = HelpAskProblem(error, fallback: OrbitL10n.Common.helpAskReadError)
         }
     }
@@ -259,9 +264,7 @@ public final class HelpAskPanelModel {
     var pollInterval: TimeInterval? {
         guard isOpen, visible else { return nil }
         let own: TimeInterval?
-        if showsHistory {
-            own = HelpAskLogic.pollInterval(history ?? [])
-        } else if let conversation {
+        if let conversation {
             own = HelpAskLogic.pollInterval(conversation)
         } else {
             own = askID != nil && (1...3).contains(failures) ? HelpAskLogic.checksPoll : nil
@@ -269,22 +272,44 @@ public final class HelpAskPanelModel {
         return own.map { PollSchedule.backoff($0, failures: failures, jitter: 0) }
     }
 
+    /// The same for the past conversations, while their card is up.
+    private var historyPollInterval: TimeInterval? {
+        guard isOpen, visible, showsHistory else { return nil }
+        return HelpAskLogic.pollInterval(history ?? []).map { PollSchedule.backoff($0, failures: historyFailures, jitter: 0) }
+    }
+
     private func startPolling() {
+        followHistory()
         guard poll == nil, pollInterval != nil else { return }
         poll = Task { [weak self, sleep] in
             while let wait = self?.pollInterval {
                 try? await sleep(wait)
                 if Task.isCancelled { return }
-                await self?.read()
+                await self?.loadConversation()
                 if Task.isCancelled { return }
             }
             self?.poll = nil
         }
     }
 
+    private func followHistory() {
+        guard historyPoll == nil, historyPollInterval != nil else { return }
+        historyPoll = Task { [weak self, sleep] in
+            while let wait = self?.historyPollInterval {
+                try? await sleep(wait)
+                if Task.isCancelled { return }
+                await self?.loadHistory()
+                if Task.isCancelled { return }
+            }
+            self?.historyPoll = nil
+        }
+    }
+
     private func stopPolling() {
         poll?.cancel()
         poll = nil
+        historyPoll?.cancel()
+        historyPoll = nil
     }
 
     // MARK: asking

@@ -4,11 +4,12 @@ import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-la
 import type { TaskCompletionCriterionValue } from './task-completion-criterion';
 
 /**
- * What the brief reads of the task's project: its binding, for how finished work reaches the
- * upstream (§10.5 O-L3). Selected beside the task by every reader that builds or rebuilds the brief,
+ * What the brief reads of the task's project: its standing instructions, and its binding, for how
+ * finished work reaches the upstream (§10.5 O-L3). Selected beside the task by every reader that builds or rebuilds the brief,
  * so the three cannot disagree about it.
  */
 export const TASK_DELIVERY_SELECT = {
+  instructions: true,
   codebases: {
     where: LIVE_BINDING_WHERE,
     select: {
@@ -148,10 +149,11 @@ export function buildTaskExecutionPrompt(task: {
   verifiesTaskId?: string | null;
   list?: { instructions?: string | null } | null;
   codeless?: boolean | null;
-  project?: { codebases?: readonly TaskDeliveryBinding[] } | null;
+  project?: { instructions?: string | null; codebases?: readonly TaskDeliveryBinding[] } | null;
 }): string {
   const systemRun = task.isForeman === true || task.verifiesTaskId != null;
   const instructions = systemRun ? undefined : task.list?.instructions?.trim();
+  const projectInstructions = systemRun ? undefined : task.project?.instructions?.trim();
   const delivery = taskDeliverySentence(task);
   // What would PROVE this task done, handed to the run that has to argue it is. It used to be
   // left out, which asked every run to answer "am I finished?" against criteria it had to go and
@@ -184,6 +186,9 @@ export function buildTaskExecutionPrompt(task: {
           + `${acceptance}\n\n`)
       : '') +
     (instructions ? `List instructions (the same for every task in this list):\n${instructions}\n\n` : '') +
+    (projectInstructions
+      ? `Project instructions (the same for every task in this project):\n${projectInstructions}\n\n`
+      : '') +
     // Where the work goes once it is done; a project's instructions that say otherwise give way to it.
     (delivery ? `${delivery}\n\n` : '') +
     // The wiki's dossier cuts the brief at this heading (`TASK_BOILERPLATE` in wiki/wiki-dossier.ts):

@@ -97,7 +97,7 @@ var policyGateAllowedMCPTools = map[string]bool{
 	"file_fetch": true,
 	"drive_list": true,
 	"drive_get":  true,
-	// Read-only project, landing, task, task-list & condition context.
+	// Read-only project, landing, task & condition context.
 	"project_get":             true,
 	"project_integration_get": true,
 	projectLandingGetTool:     true,
@@ -109,8 +109,6 @@ var policyGateAllowedMCPTools = map[string]bool{
 	"task_evidence_list":      true,
 	"task_attribution":        true,
 	"task_dependency_graph":   true,
-	"tasklist_list":           true,
-	"tasklist_get":            true,
 	"condition_get":           true,
 }
 

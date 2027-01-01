@@ -572,7 +572,7 @@ import {
   recordRegionCheck,
   regionCheckAnswer,
   regionCheckRequestOf,
-  regionFlipConfirmed,
+  regionFlipToAnnounce,
   regionMachineName,
 } from '../runners/runner-region';
 import { readRunnerLinkHints, readRunnerPersonWaiting, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
@@ -2304,8 +2304,8 @@ export class RunnerApiController {
     const region = await recordRegionCheck(this.prisma, runner.id, answer, new Date());
     // A confirmed flip is news the owner hears once (§10, board 04 "push (flip)"): the blocked check that takes
     // blockedChecks to 2. One blocked check alone is not one, and the checks after it, unknown ones included, are the
-    // same flip.
-    if (region && regionFlipConfirmed(answer.verdict, region)) void this.push.notifyClaudeRegionBlocked(runner.id, region.name);
+    // same flip. A connection that goes back and forth is news once a day (REGION_FLIP_QUIET_MS).
+    if (region && regionFlipToAnnounce(answer.verdict, region)) void this.push.notifyClaudeRegionBlocked(runner.id, region.name);
     return answer;
   }
 

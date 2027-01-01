@@ -29,7 +29,6 @@ export interface TaskPageParams {
   cursor?: string | null;
   limit?: number;
   status?: string;
-  listId?: string;
   assigneeId?: string;
   /** Tasks carrying ALL of these labels. Sent as repeated params so a label may contain a comma. */
   labels?: string[];
@@ -56,7 +55,6 @@ export function taskPagePath(params: TaskPageParams = {}): string {
   if (params.cursor) search.set('cursor', params.cursor);
   if (params.limit) search.set('limit', String(params.limit));
   if (params.status && params.status !== 'ALL') search.set('status', params.status);
-  if (params.listId) search.set('listId', params.listId);
   if (params.assigneeId) search.set('assigneeId', params.assigneeId);
   for (const label of params.labels ?? []) search.append('labels', label);
   if (params.q?.trim()) search.set('q', params.q.trim());
@@ -86,10 +84,9 @@ export interface LabelSummary {
   truncated: boolean;
 }
 
-export function labelSummaryPath(listId?: string, projectId?: string, scope?: ListScope): string {
+export function labelSummaryPath(projectId?: string, scope?: ListScope): string {
   const search = new URLSearchParams();
   if (scope === 'team') search.set('scope', 'team');
-  if (listId) search.set('listId', listId);
   if (projectId) search.set('projectId', projectId);
   const suffix = search.toString();
   return `/tasks/labels${suffix ? `?${suffix}` : ''}`;
@@ -107,23 +104,20 @@ export interface ActiveTasks<T = any> {
   truncated: boolean;
 }
 
-export function activeTasksPath(listId?: string, projectId?: string, scope?: ListScope): string {
+export function activeTasksPath(projectId?: string, scope?: ListScope): string {
   const search = new URLSearchParams();
   if (scope === 'team') search.set('scope', 'team');
-  if (listId) search.set('listId', listId);
   if (projectId) search.set('projectId', projectId);
   const suffix = search.toString();
   return `/tasks/active${suffix ? `?${suffix}` : ''}`;
 }
 
 export function taskCountsPath(
-  listId?: string,
   labels: string[] = [],
   creatorSessionId?: string,
   projectId?: string,
 ): string {
   const search = new URLSearchParams();
-  if (listId) search.set('listId', listId);
   for (const label of labels) search.append('labels', label);
   if (creatorSessionId) search.set('creatorSessionId', creatorSessionId);
   if (projectId) search.set('projectId', projectId);

@@ -164,13 +164,13 @@ describe('the task pages in Chinese', () => {
       if (path.startsWith('/tasks/counts')) return Promise.resolve(counts);
       if (path.startsWith('/tasks/active')) return Promise.resolve({ items: [{ ...row, id: NEXT, status: 'FAILED', blocked: false, assignee: { id: 'w', name: 'ws' } }], total: 1, truncated: false });
       if (path.startsWith('/tasks/labels')) return Promise.resolve({ items: [], labelTotal: 0, truncated: false });
-      if (path === '/task-lists' || path === '/workspaces') return Promise.resolve([]);
+      if (path === '/workspaces') return Promise.resolve([]);
       return new Promise(() => {});
     }) as typeof api);
     await mountZh(<TaskListView />, zh('projects.listHappeningNow'));
     const text = container.textContent!;
     for (const words of [
-      zh('projects.listAllTasks'), zh('projects.listTabReady'), zh('projects.listActiveHint'),
+      zh('sessions.transcriptTasks'), zh('projects.listTabReady'), zh('projects.listActiveHint'),
       '已完成 1 / 4', '另有 2 个项目中的 5 个任务在各自的项目页面上。',
       zh('projects.listStartsOnceNote'), zh('projects.listLoadMore', { loaded: '1', total: '9' }),
     ]) expect(text).toContain(words);

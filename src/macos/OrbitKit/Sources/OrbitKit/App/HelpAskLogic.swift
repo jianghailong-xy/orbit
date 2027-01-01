@@ -351,25 +351,18 @@ public enum HelpAskLogic {
             : l10n.formatDate(at, template: "MMMdjm", timeZone: timeZone)
     }
 
-    /// A past conversation's second line: when it was asked, from where, and how it ended or who it was sent to. Web
-    /// parity: `questionLine` in HelpQuestionsPage.tsx.
-    public static func rowLine(_ row: HelpAskRow, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n) -> String {
-        let asked = RelativeTime.parse(row.createdAt).map { at in
-            if sameDay(at, now, timeZone) {
-                return l10n.t(OrbitL10n.Common.helpAskedToday, [
-                    "time": .text(RelativeTime.formatDate(at, format: "HH:mm", locale: "en_US_POSIX", timeZone: timeZone)),
-                ])
-            }
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = timeZone
-            let thisYear = calendar.component(.year, from: at) == calendar.component(.year, from: now)
-            return l10n.formatDate(at, template: thisYear ? "MMMd" : "yMMMd", timeZone: timeZone)
+    /// What a past conversation's row says at its end: the time, today, or the day; how it ended instead, unless it was
+    /// simply answered. Web parity: `GuideHistory` in GuidePanel.tsx.
+    public static func rowWhen(_ row: HelpAskRow, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n) -> String {
+        if let outcome = row.outcome, outcome != .answered { return outcomeLabel(outcome, l10n: l10n) }
+        guard let at = RelativeTime.parse(row.createdAt) else { return "" }
+        if sameDay(at, now, timeZone) {
+            return RelativeTime.formatDate(at, format: "HH:mm", locale: "en_US_POSIX", timeZone: timeZone)
         }
-        let outcome = row.outcome.map { outcomeLabel($0, l10n: l10n) }
-        let ended = row.sentTo.map { l10n.t(OrbitL10n.Common.helpQuestionSentTo, ["name": .text($0)]) }
-            ?? (l10n.language == .en ? outcome?.lowercased() : outcome)
-        return [asked, row.origin.map { l10n.t(OrbitL10n.Common.helpQuestionFrom, ["origin": .text($0)]) }, ended]
-            .compactMap { $0 }.joined(separator: " · ")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let thisYear = calendar.component(.year, from: at) == calendar.component(.year, from: now)
+        return l10n.formatDate(at, template: thisYear ? "MMMd" : "yMMMd", timeZone: timeZone)
     }
 
     public static func outcomeLabel(_ outcome: HelpAskOutcome, l10n: OrbitL10n) -> String {

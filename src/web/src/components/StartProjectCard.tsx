@@ -75,7 +75,7 @@ import {
 } from './AcceptanceConfirmationCard';
 import { AppLink } from './AppLink';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, refreshCardKeys, useDecisionCardKeys } from './CardHotkey';
+import { refreshCardKeys, useDecisionCardKeys } from './CardHotkey';
 import { shortSeal } from './CriteriaDecisionCard';
 import { LazyBoundary } from './ErrorBoundary';
 import { MainBranchSelect } from './MainBranchSelect';
@@ -884,9 +884,8 @@ export function StartProjectCard({
               {t('sessions.ownerRequestChat')}
             </CardActionButton>
           ) : null}
-          <CardActionButton tone="primary" disabled={!startable} onClick={onStart}>
+          <CardActionButton tone="primary" disabled={!startable} hotkey={keys && startable ? 'enter' : null} onClick={onStart}>
             {t('projects.startProjectAction')}
-            {keys && startable && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
         </CardActions>
         <p className="start-card-caption">

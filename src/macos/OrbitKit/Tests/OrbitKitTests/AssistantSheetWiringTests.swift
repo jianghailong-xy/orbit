@@ -29,6 +29,17 @@ final class AssistantSheetWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(composer.contains("store.images"))
     }
 
+    /// The sheet covers the ✦, so its head has a back arrow, and no ✕ and no ＋ of its own (docs/mocks/assistant-history 02 ③).
+    func testTheHeadIsBackShareAndPastConversations() throws {
+        let sheet = code(try appSource("Views/AssistantSheet.swift"))
+        let heads = sheet.components(separatedBy: "headButton(\"").dropFirst().map { $0.prefix { $0 != "\"" } }
+        XCTAssertEqual(heads, ["chevron.left", "square.and.arrow.up", "clock.arrow.circlepath"])
+        XCTAssertTrue(sheet.contains("if panel.askID != nil {\n                    headButton(\"square.and.arrow.up\""),
+                      "a new conversation has nothing to share")
+        let card = try slice(code(try appSource("Views/AssistantViews.swift")), from: "struct AssistantHistoryCard: View {", to: "\n}\n")
+        XCTAssertTrue(card.contains("store.newConversation()"))
+    }
+
     func testBothShellsHostTheSheetAndGoingToAPageClosesIt() throws {
         XCTAssertTrue(code(try repoSource("src/ios/Sources/OrbitiOSApp.swift")).contains(".assistantSheet(model)"))
         XCTAssertTrue(code(try appSource("Views/AssistantSheet.swift")).contains(".dynamicTypeSize(...DynamicTypeSize.accessibility2)"),

@@ -307,16 +307,17 @@ final class HelpAskLogicTests: XCTestCase {
         XCTAssertEqual(about("/help/a/b"), ["c"])
     }
 
-    func testAPastConversationsLineSaysWhenWhereAndHowItEnded() throws {
+    func testAPastConversationSaysWhenOrHowItEnded() throws {
         func line(_ json: String, _ language: UiLanguage = .en) throws -> String {
             let row = try JSONDecoder().decode(HelpAskRow.self, from: Data(json.utf8))
-            return HelpAskLogic.rowLine(row, now: RelativeTime.parse("2026-12-30T15:00:00.000Z")!,
+            return HelpAskLogic.rowWhen(row, now: RelativeTime.parse("2026-12-30T15:00:00.000Z")!,
                                         timeZone: TimeZone(identifier: "UTC")!, l10n: OrbitL10n(language))
         }
         XCTAssertEqual(try line(#"{"id":"1","createdAt":"2026-12-30T13:02:00.000Z","origin":"Tasks","outcome":"answered"}"#),
-                       "Today 13:02 · from Tasks · answered")
-        XCTAssertEqual(try line(#"{"id":"1","createdAt":"2026-11-12T13:02:00.000Z","outcome":"with-admin","sentTo":"Dana"}"#),
-                       "Nov 12 · sent to Dana")
+                       "13:02")
+        XCTAssertEqual(try line(#"{"id":"1","createdAt":"2026-11-12T13:02:00.000Z","outcome":"answered"}"#), "Nov 12")
+        XCTAssertEqual(try line(#"{"id":"1","createdAt":"2026-12-30T13:02:00.000Z","outcome":"with-admin","sentTo":"Dana"}"#),
+                       OrbitL10n(.en).t(OrbitL10n.Common.helpOutcomeWithAdmin))
         // An outcome this build does not know is left out.
         XCTAssertEqual(try line(#"{"id":"1","createdAt":"2025-11-12T13:02:00.000Z","outcome":"later"}"#), "Nov 12, 2025")
     }
