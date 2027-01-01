@@ -162,7 +162,7 @@ async function readBillingEntries(
 }
 
 /**
- * Every open account's plan, currency and available balance for Admin → Billing, in a bounded number of queries (4 at most)
+ * Every open account's plan, currency and available balance for Admin → Billing, in a bounded number of queries (5 at most)
  * so the list does not run one balance calculation per account. Matches `accountBilling` and `availableBalance`.
  */
 export async function adminBillingAccounts(db: PrismaClient, at: Date = new Date()): Promise<AdminBillingAccountView[]> {
@@ -188,7 +188,7 @@ export async function adminBillingAccounts(db: PrismaClient, at: Date = new Date
   const billingIds = accounts.flatMap(({ billing }) => (billing ? [billing.id] : []));
   const entrySums = billingIds.length > 0
     ? await db.billingEntry.groupBy({
-        by: ['billingAccountId', 'periodId', 'currency'],
+        by: ['billingAccountId', 'periodId', 'currency', 'kind'],
         where: { billingAccountId: { in: billingIds } },
         _sum: { amountMicros: true },
       })
@@ -199,6 +199,18 @@ export async function adminBillingAccounts(db: PrismaClient, at: Date = new Date
     if (list) list.push(row);
     else sumsByBilling.set(row.billingAccountId, [row]);
   }
+
+  // After the entries, as billing-ledger.ts#readBalance: the use of Orbit models settled and held, less what is charged of it below.
+  const modelUse = billingIds.length > 0
+    ? await db.orbitModelUsage.groupBy({
+        by: ['accountId', 'currency', 'state'],
+        where: {
+          accountId: { in: accounts.flatMap(({ id, billing }) => (billing ? [id] : [])) }, paidFrom: 'BALANCE',
+          OR: [{ state: 'SETTLED' }, { state: 'HELD', holdExpiresAt: { gt: at } }],
+        },
+        _sum: { chargedAmount: true, heldAmount: true },
+      })
+    : [];
 
   type OpenPeriod = Omit<Period, 'id'> & { id?: string };
   const periodsByAccount = new Map<string, OpenPeriod[]>();
@@ -264,14 +276,20 @@ export async function adminBillingAccounts(db: PrismaClient, at: Date = new Date
 
     const sums = new Map<string | null, bigint>();
     let balanceMicros = 0n;
+    let modelMicros = 0n;
     for (const row of sumsByBilling.get(billing.id) ?? []) {
       if (row.currency !== billing.currency) continue;
       const sum = row._sum.amountMicros ?? 0n;
       sums.set(row.periodId, (sums.get(row.periodId) ?? 0n) + sum);
       balanceMicros += sum;
+      if (row.kind === 'MODEL') modelMicros += sum;
+    }
+    for (const use of modelUse) {
+      if (use.accountId !== id || use.currency !== billing.currency) continue;
+      modelMicros += (use.state === 'HELD' ? use._sum.heldAmount : use._sum.chargedAmount) ?? 0n;
     }
 
-    let availableMicros = balanceMicros;
+    let availableMicros = balanceMicros - modelMicros;
     const runs = runsByAccount.get(id) ?? [];
     for (const period of periodsByAccount.get(id) ?? []) {
       const until = at < period.endsAt ? at : period.endsAt;

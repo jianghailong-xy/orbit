@@ -15,6 +15,7 @@
  *  (7) Orbit's free model credit opens no FREE period and pays for no core-hours.
  *  (8) Models and core-hours share a Free account's balance: each charge is taken once, and the model hold sees the balance
  *      left after core-hours.
+ *  (9) Admin > Billing lists the same available balance: less what is used and held for requests, and once after the charge.
  */
 import 'reflect-metadata';
 
@@ -36,6 +37,7 @@ import { availableBalance, availableForModels, chargeNow, endBilling, eraseBilli
 import { computeLimit } from '../accounts/billing-limits';
 import { BillingService } from '../accounts/billing.service';
 import { BILLING_ENABLED_ENV } from '../accounts/billing-switch';
+import { adminBillingAccounts } from '../accounts/billing-view';
 import { lockSandboxAccount } from '../managed-runners/managed-sandbox-capacity';
 import { pgAdapterFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -505,6 +507,37 @@ test('Orbit models paid from the balance', { skip: !URL_, concurrency: 1, timeou
       const balanceSum = allEntries.reduce((sum, e) => sum + e.amountMicros, 0n);
       assert.equal(balanceSum, grantMicros - totalExtraCompute - modelCost, 'ledger equals grant minus each charge once');
       assert.equal((await availableBalance(db, mine, tomorrow)).availableMicros, balanceSum, 'nothing deducted twice after charging');
+    });
+
+    await t.test(`(9) in ${currency} Admin > Billing lists the same available balance, before and after the charge`, async () => {
+      const mine = await user();
+      await billing.grant(mine, adminId, 50, currency, 'a grant');
+      const now = new Date();
+      const uses = (state: 'SETTLED' | 'HELD', amount: bigint, holdExpiresAt: Date, over: { paidFrom?: string; currency?: BillingCurrency } = {}) => db.orbitModelUsage.create({
+        data: {
+          accountId: mine, userId: mine, model: 'deepseek-flash', state, currency, cachedInputPrice: price.cachedInput, inputPrice: price.input,
+          outputPrice: price.output, estimatedInputTokens: 1n, heldMaxTokens: 4_000, heldAmount: amount, paidFrom: 'BALANCE', sentAt: now, holdExpiresAt,
+          ...(state === 'SETTLED' ? { chargedAmount: amount, deepseekCost: amount, endedAt: now } : {}), ...over,
+        },
+      });
+      const soon = new Date(now.getTime() + HOUR_MS);
+      const listed = async (at: Date) => (await adminBillingAccounts(db, at)).find(({ id }) => id === mine)!.available;
+      const same = async (at: Date, micros: bigint, what: string) => {
+        assert.equal((await availableBalance(db, mine, at)).availableMicros, micros, what);
+        assert.equal(await listed(at), Number(micros) / 1_000_000, `${what}, in the list`);
+      };
+      const all = 50_000_000n;
+      await same(now, all, 'the grant');
+      await uses('SETTLED', 2_000_000n, soon);
+      await uses('HELD', 300_000n, soon);
+      await uses('HELD', 40_000n, now);
+      await uses('SETTLED', 5_000n, soon, { paidFrom: 'CREDIT' });
+      await uses('SETTLED', 600n, soon, { currency: currency === 'USD' ? 'CNY' : 'USD' });
+      await same(now, all - 2_300_000n, 'less what was used and what is held');
+      const tomorrow = new Date(now.getTime() + DAY_MS + 2 * HOUR_MS);
+      await billing.chargeDue(tomorrow);
+      assert.ok(await chargedOf(mine) >= 2_000_000n, 'the use is charged');
+      await same(tomorrow, all - 2_000_000n, 'and once after the charge');
     });
   }
 });
