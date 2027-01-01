@@ -72,6 +72,8 @@ class AssistantApiTest {
     @Test fun feedbackVotesAndStillStuck() = runTest {
         api.sendFeedback("q1", "f1", "request", "Title", "Report", true, listOf("i1"))
         api.readFeedbackUpdates("q1", "f1", "u1")
+        api.replyToFeedback("q1", "f1", "Still fails.")
+        api.sendReply("q1", "p1", "It works.", "f1")
         api.vote("q1", 2, false)
         api.recordStuckRetry("q1")
         server.body = """{"admin":{"name":"Sam"},"sentToAdmin":null}"""
@@ -79,7 +81,8 @@ class AssistantApiTest {
         server.body = """{"taskId":"t1","adminName":"Sam","at":"2026-12-30T10:00:00Z"}"""
         assertEquals("Sam", api.askAdmin("q1").adminName)
         assertEquals(listOf("""POST help/ask/q1/feedback/f1 {"feedback":"request","title":"Title","report":"Report","includePage":true,"attachmentIds":["i1"]}""",
-            "POST help/ask/q1/feedback/f1/updates/u1/read", """POST help/feedback {"kind":"answer","id":"q1:2","helpful":false}""",
+            "POST help/ask/q1/feedback/f1/updates/u1/read", """POST help/ask/q1/feedback/f1/replies {"note":"Still fails."}""",
+            """POST help/ask/q1/replies/p1 {"note":"It works.","feedbackId":"f1"}""", """POST help/feedback {"kind":"answer","id":"q1:2","helpful":false}""",
             """POST help/ask/q1/stuck {"choice":"retry"}""", "GET help/ask/q1/stuck", "POST help/ask/q1/admin"), server.asked)
     }
 

@@ -16,6 +16,7 @@ internal object AssistantFake {
     @Volatile var actions = ""
     @Volatile var checks = ""
     @Volatile var feedback = ""
+    @Volatile var replies = ""
     @Volatile var page = "null"
     @Volatile var admin: String? = null
     @Volatile var sentTo: String? = null
@@ -24,7 +25,7 @@ internal object AssistantFake {
     @Volatile var refuse: Pair<Int, String>? = null
 
     fun reset() {
-        capability = """{"enabled":true}"""; writes.clear(); status = "answered"; draft = null; messages = ""; actions = ""; checks = ""; feedback = ""
+        capability = """{"enabled":true}"""; writes.clear(); status = "answered"; draft = null; messages = ""; actions = ""; checks = ""; feedback = ""; replies = ""
         page = "null"; admin = null; sentTo = null; past = ""; refuse = null
     }
 
@@ -46,12 +47,17 @@ internal object AssistantFake {
     const val REPORT_CARD = """{"kind":"send-feedback","feedbackId":"f1","feedback":"bug","title":"Recaps stop","report":"What I did\nOpened a session."}"""
     fun report(sent: Boolean = false, updates: String = "", title: String = "Recaps stop", id: String = "f1", status: String = "new") = """{"id":"$id","state":"${if (sent) "sent" else "offered"}","feedback":"bug","title":"$title",
         "report":"What I did\nOpened a session.","attachmentIds":["i1"],"receivable":true,"sentAt":${if (sent) "\"$AT\"" else "null"},"status":${if (sent) "\"$status\"" else "null"},"updates":[$updates]}"""
-    fun update(id: String, note: String?, read: Boolean, status: String? = null) = """{"id":"$id","note":${note?.let { "\"$it\"" }},"status":${status?.let { "\"$it\"" }},
-        "by":"Sam","agent":true,"at":"$AT","read":$read}"""
+    fun update(id: String, note: String?, read: Boolean, status: String? = null, sender: Boolean = false) = """{"id":"$id","note":${note?.let { "\"$it\"" }},"status":${status?.let { "\"$it\"" }},
+        "sender":$sender,"by":"Sam","agent":true,"at":"$AT","read":$read}"""
+    const val REPLY_CARD = """{"kind":"reply-feedback","replyId":"p1","feedbackId":null,"note":"It works."}"""
+    private fun about(id: String, title: String) = """{"askId":"q1","feedbackId":"$id","title":"$title","status":"planned"}"""
+    /** A drafted reply; with [choices] it does not say which report it is about. */
+    fun reply(sent: Boolean = false, note: String = "It works.", choices: Boolean = false, id: String = "p1", title: String = "Recaps stop") = """{"id":"$id","state":"${if (sent) "sent" else "offered"}","note":"$note",
+        "report":${if (choices) "null" else about("f1", title)},"choices":[${if (choices) about("f9", "Pasting an image does nothing") + "," + about("f1", title) else ""}],"sentAt":${if (sent) "\"$AT\"" else "null"}}"""
     fun row(id: String, title: String, outcome: String = "answered") = """{"id":"$id","title":"$title","origin":"Machines","outcome":"$outcome","createdAt":"2026-12-28T10:12:00Z","sentTo":null}"""
 
     private fun conversation() = """{"id":"q1","title":"First","page":$page,"status":"$status","messages":[$messages],${draft?.let { """"draft":"$it",""" } ?: ""}
-        "createdAt":"$AT","checks":[$checks],"actions":[$actions],"feedback":[$feedback]}"""
+        "createdAt":"$AT","checks":[$checks],"actions":[$actions],"feedback":[$feedback],"replies":[$replies]}"""
 
     private fun ok(body: String) = ApiResponse(200, body.encodeToByteArray())
 
@@ -78,6 +84,11 @@ internal object AssistantFake {
             "help/ask/q1/checks/c1/send" -> { checks = check("sent"); ok(conversation()) }
             "help/ask/q1/checks/c1/discard" -> { checks = check("discarded"); ok("") }
             "help/ask/q1/feedback/f1" -> { feedback = report(sent = true); ok(conversation()) }
+            "help/ask/q1/feedback/f1/replies" -> {
+                val note = Regex(""""note":"(.*)"""").find(body)!!.groupValues[1]
+                feedback = report(sent = true, update("u1", "Found the cause.", true) + "," + update("r1", note, read = false, sender = true), status = "planned"); ok(conversation())
+            }
+            "help/ask/q1/replies/p1" -> { replies = reply(sent = true, note = Regex(""""note":"(.*?)"""").find(body)!!.groupValues[1]); ok(conversation()) }
             "help/ask/q1/stuck" -> ok("""{"admin":${admin?.let { """{"name":"$it"}""" } ?: "null"},"sentToAdmin":${sentTo?.let { """{"adminName":"$it","at":"$AT"}""" } ?: "null"}}""")
             "help/ask/q1/admin" -> { sentTo = admin; ok("""{"taskId":"t1","adminName":"$admin","at":"$AT"}""") }
             "help/ask/q1/share" -> ok("""{"link":null,"counts":{"messages":2}}""")
