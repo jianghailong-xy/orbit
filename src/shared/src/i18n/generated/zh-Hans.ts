@@ -463,7 +463,6 @@ export const messages: Messages = {
   "common.feedbackShowSent": [["text","查看发送的内容"]],
   "common.feedbackHideSent": [["text","收起发送的内容"]],
   "common.feedbackByAgent": [["arg","name"],["text"," 的智能体"]],
-  "common.feedbackMarked": [["text","标记为"],["arg","status"]],
   "common.feedbackNew": [["text","新消息"]],
   "common.feedbackUnreadStatus": [["arg","status"],["text","："],["arg","title"]],
   "common.feedbackUnreadUpdate": [["text","有进展："],["arg","title"]],
