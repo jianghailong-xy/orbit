@@ -133,18 +133,21 @@ test("search, counts and the realtime streams say nothing of another member's pr
   const names = (frame: unknown, id: string) => spellings(id).some((spelling) => JSON.stringify(frame).includes(spelling));
   /**
    * What `write` sends down these streams, read once each has the event after it: a rename of `beacon`, a session
-   * everybody sees. An event is sent in the order its write committed, so one that is not here by then is not coming.
+   * everybody sees. What a session's event says is read before it is sent, so one may be overtaken by a later one: the
+   * streams that are to hear of `hears`, the first of `on`, are read once they have.
    */
   const beacon = await session(teamId, workspaceId, runnerId, 'shared session', userO.userId);
   await setVisibility({ session: beacon }, 'TEAM');
   let lit = 0;
-  const sentDuring = async (on: readonly HeldStream[], write: () => Promise<unknown>) => {
+  const sentDuring = async (on: readonly HeldStream[], write: () => Promise<unknown>, hears: { first: number; ids: () => string[] } = { first: 0, ids: () => [] }) => {
     const from = on.map((stream) => stream.frames.length);
     await write();
     lit += 1;
     const since = on.map((stream) => stream.frames.length);
     await by(o, 'PATCH', `/sessions/${beacon}`, { title: `shared session ${lit}` });
     await Promise.all(on.map((stream, at) => stream.until((frame) => stream.frames.indexOf(frame) >= since[at] && names(frame, beacon), 'event after it')));
+    await Promise.all(on.slice(0, hears.first).flatMap((stream, at) => hears.ids().map((id) =>
+      stream.until((frame) => stream.frames.indexOf(frame) >= from[at] && names(frame, id), `event that names ${id}`))));
     return on.map((stream, at) => stream.frames.slice(from[at]));
   };
   /** O changing every piece: a new title each, and a message in the session. */
@@ -166,7 +169,7 @@ test("search, counts and the realtime streams say nothing of another member's pr
     const sent = await sentDuring([...forO, ...forOthers], async () => {
       made = await make(TITLED);
       await change(made);
-    });
+    }, { first: forO.length, ids: () => [made.session, made.task, made.project, made.projectTask] });
     forO.forEach((_, at) => {
       for (const kind of ['session', 'task', 'project', 'projectTask'] as const) {
         assert.ok(sent[at].some((frame) => names(frame, made[kind])), `O's own stream tells of the ${kind}: ${JSON.stringify(sent[at]).slice(0, 2_000)}`);
@@ -209,7 +212,7 @@ test("search, counts and the realtime streams say nothing of another member's pr
 
   await t.test('once O shares it, everybody finds it in Team, Mine counts stay the same, and streams hear of it', async () => {
     await setVisibility(made, 'TEAM');
-    const heard = await sentDuring(forOthers, () => change(made));
+    const heard = await sentDuring(forOthers, () => change(made), { first: forOthers.length, ids: () => [made.session, made.task, made.project] });
     others.forEach(([name], at) => {
       for (const frames of heard.slice(at * forO.length, (at + 1) * forO.length)) {
         for (const kind of ['session', 'task', 'project'] as const) assert.ok(frames.some((frame) => names(frame, made[kind])), `${name} hears of the ${kind}`);
@@ -247,7 +250,8 @@ test("search, counts and the realtime streams say nothing of another member's pr
     assert.deepEqual((await found(m, TITLED)).sessions, [1, `${TITLED} session`]);
     assert.deepEqual((await found(n, TITLED)).sessions, [0]);
     const [mine, theirs] = [forOthers.slice(0, forO.length), forOthers.slice(forO.length)];
-    const heard = await sentDuring([...mine, ...theirs], () => by(o, 'PATCH', `/sessions/${made.session}`, { title: `${TITLED} session` }));
+    const heard = await sentDuring([...mine, ...theirs], () => by(o, 'PATCH', `/sessions/${made.session}`, { title: `${TITLED} session` }),
+      { first: mine.length, ids: () => [made.session] });
     for (const frames of heard.slice(0, mine.length)) assert.ok(frames.some((frame) => names(frame, made.session)));
     assert.deepEqual(heard.slice(mine.length).flat().filter(saysOf(made)), []);
 
