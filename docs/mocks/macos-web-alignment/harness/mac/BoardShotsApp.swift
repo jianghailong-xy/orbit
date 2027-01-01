@@ -132,7 +132,7 @@ enum Board {
         return Seed(email: email, password: password, pub: json["pub"] as? [String: Any] ?? [:])
     }
 
-    static let allPages = ["shell", "session", "projects", "project", "tasks", "tasks-open", "tasks-batches", "wiki", "drive", "scheduled",
+    static let allPages = ["shell", "session", "projects", "project", "tasks", "tasks-open", "wiki", "drive", "scheduled",
                            "settings", "machines"]
 
     @MainActor
@@ -359,15 +359,9 @@ enum Board {
         case "tasks":
             model.selectedSection = .tasks
             model.selectedTaskID = nil
-            model.tasks?.viewMode = .tasks
         case "tasks-open":
             model.selectedSection = .tasks
-            model.tasks?.viewMode = .tasks
             model.selectedTaskID = seed.id("loose.open")
-        case "tasks-batches":
-            model.selectedSection = .tasks
-            model.selectedTaskID = nil
-            model.tasks?.viewMode = .batches
         case "wiki": model.selectedSection = .wiki
         case "drive", "drive-full": model.selectedSection = .drive
         case "scheduled": model.selectedSection = .scheduled
@@ -447,7 +441,8 @@ enum Board {
 
     /// Opens the Settings page whose sidebar row is titled `title`, as a person would: types the title into "Search
     /// settings" (which leaves that row alone, first under its group's head), clicks the row, and clears the search.
-    /// False when the search shows no row (the Mac has no such page); the sidebar's picture then goes to `dumpTo`.
+    /// False when the search shows no row within 10 s (the Mac has no such page); the sidebar's picture then goes to
+    /// `dumpTo`. The wait is for Storage, whose row is drawn only once the app has read that the server has a Drive.
     /// In-process accessibility answers nothing for SwiftUI's rows on a CI Mac (run 46779490674), hence the pixels.
     @MainActor
     static func pressSidebarRow(_ title: String, dumpTo path: String) async -> Bool {
@@ -466,8 +461,13 @@ enum Board {
         // Profile is the identity row on top (task 35CVXGwW, after the web's 12fb613cb4): its name sits 42 pt under
         // the field's middle (161 against 119 at 1100×720), above where a group's first row is found.
         let identityY = fieldY + 42
-        let at: CGFloat? = inked(window, x: 40...240, y: (rowY - 8)...(rowY + 8)) ? rowY
-            : inked(window, x: 40...240, y: (identityY - 8)...(identityY + 8)) ? identityY : nil
+        var at: CGFloat?
+        for attempt in 0..<10 {
+            if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
+            at = inked(window, x: 40...240, y: (rowY - 8)...(rowY + 8)) ? rowY
+                : inked(window, x: 40...240, y: (identityY - 8)...(identityY + 8)) ? identityY : nil
+            if at != nil { break }
+        }
         let found = at != nil
         if let at {
             trackedClick(window, x: 90, yFromTop: at)

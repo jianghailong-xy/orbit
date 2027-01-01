@@ -22,9 +22,9 @@ export const PAGES = [
   { key: 'projects', title: 'Projects', web: () => '/projects', swift: ['Views/MacProjectsPage.swift', 'Views/ProjectsView.swift'] },
   { key: 'project', title: 'Project page', web: (s) => `/projects/${s.pub.project}`, swift: ['Views/ProjectsView.swift', 'Views/ProjectLandingCard.swift', 'Views/ProjectGraphView.swift'] },
   { key: 'tasks', title: 'Tasks', web: () => '/tasks', swift: ['Views/MacTasksTable.swift', 'Views/TasksView.swift', 'Views/TaskListParts.swift'] },
-  // The Tasks page with a task open beside its rows, and its Batches view (task 357cgCLFGGIRATNqKEUgC).
+  // The Tasks page with a task open beside its rows (task 357cgCLFGGIRATNqKEUgC).
   { key: 'tasks-open', title: 'Tasks: a task open', web: (s) => `/tasks/${s.pub.loose.open}`, swift: ['Views/MacTasksTable.swift', 'Views/TasksView.swift', 'Views/TaskListParts.swift'] },
-  { key: 'tasks-batches', title: 'Tasks: Batches', web: () => '/tasks?view=batches', swift: ['Views/MacTasksTable.swift', 'Views/TasksView.swift', 'Views/TaskListParts.swift'] },
+  // tasks-batches is retired: f9b4597c6d and c416299f95 took Batches off the web and the Mac.
   { key: 'wiki', title: 'Wiki', web: (s) => `/wiki/${s.wiki.slug}`, swift: ['Views/WikiContentsColumn.swift', 'Views/WikiScreens.swift', 'Views/WikiArticleView.swift', 'Views/WikiChatViews.swift'] },
   { key: 'drive', title: 'Drive', web: () => '/drive', swift: ['Views/DriveViews.swift', 'Views/DriveChatViews.swift'] },
   { key: 'scheduled', title: 'Scheduled', web: () => '/scheduled', swift: ['Views/ScheduledMacPage.swift', 'Views/ScheduleCards.swift'] },
@@ -33,8 +33,8 @@ export const PAGES = [
   { key: 'machines', title: 'Machines and models', web: (s) => `/settings/machines/${s.pub.runners.studio}`, swift: ['Views/SkillsRunnersView.swift', 'Views/MachinesAndModelsSections.swift', 'Views/RunnerPageParts.swift', 'Views/RunnerEnginePage.swift', 'Views/RunnerEngineTable.swift'] },
 ];
 
-// Settings' own pages (task 357IEEfGVGpReQ3DaE6ob): every entry of the web's Settings sidebar, plus the Mac's
-// extra (Updates). Not board rows: shot only when named (`PAGES=settings-…` in run.sh).
+// Settings' own pages (task 357IEEfGVGpReQ3DaE6ob): every entry of the web's Settings sidebar. Not
+// board rows: shot only when named (`PAGES=settings-…` in run.sh).
 // `mac` is the Mac sidebar row the harness opens by searching for this title and clicking the row (mac/BoardShotsApp.swift); none = the web's alone.
 const SETTINGS_SWIFT = ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsMacPage.swift'];
 export const SETTINGS_PAGES = [
@@ -58,7 +58,7 @@ export const SETTINGS_PAGES = [
     web: (s) => `/settings/workspaces/${s.pub.workspaces.web}`, webAct: (page) => openRowEdit(page, 'Environment variables') },
   { key: 'settings-workspace-instructions', title: 'Settings: a workspace, Instructions', mac: 'storefront-web',
     web: (s) => `/settings/workspaces/${s.pub.workspaces.web}`, webAct: (page) => openRowEdit(page, 'Instructions') },
-  { key: 'settings-updates', title: 'Settings: Updates (Mac only)', mac: 'Updates' },
+  // settings-updates is retired: the Mac has no Updates row any more; its Beta updates is a section of General.
   // settings-machines (the Mac's own Machines & models overview) is retired (task 35CVXGwWy5LL0ibVIGL3O): main
   // 92dbaa018a removed that page and its sidebar row. Its successor, This Mac, has no web page to align to, and it
   // draws the host's own runner, logs and system proxy, so a picture of it would compare one CI Mac with another.

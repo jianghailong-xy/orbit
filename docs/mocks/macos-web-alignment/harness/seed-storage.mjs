@@ -98,7 +98,8 @@ for (let i = 0; ; i += 1) {
   if (i > 90) throw new Error(`the usage figure never settled: ${JSON.stringify(usage)}`);
   await new Promise((r) => setTimeout(r, 1000));
 }
-await db.user.update({ where: { id: ownerId }, data: { driveQuotaBytes: BigInt(Math.round(usage.driveBytes / 0.924)) } });
+// The owner's personal account holds the quota, and its id is the owner's.
+await db.account.update({ where: { id: ownerId }, data: { driveQuotaBytes: BigInt(Math.round(usage.driveBytes / 0.924)) } });
 usage = await http('GET', '/drive/usage');
 const trash = await http('GET', '/drive/trash');
 console.log('usage', JSON.stringify(usage));
