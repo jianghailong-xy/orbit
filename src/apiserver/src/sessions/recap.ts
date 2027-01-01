@@ -185,6 +185,44 @@ function clipLine(line: string): string {
  * carries its input through truncatePayload first, so a Write's whole file body is clipped before
  * it is ever serialised.
  */
+/** TURN_END subtypes that mean a turn succeeded across all runners in src/runner-go. */
+const SUCCESS_TURN_END_SUBTYPES = new Set(['success', 'completed']);
+
+/**
+ * Known TURN_END subtypes that mean a turn failed. An unknown subtype is never treated as a
+ * failure on its own; session.lastTurnOutcome carries the runner's real status when a turn ends.
+ */
+const FAILURE_TURN_END_SUBTYPES = new Set([
+  'error',
+  'stream_error',
+  'process_error',
+  'spawn_failed',
+  'error_during_execution',
+  'error_max_turns',
+  'error_max_budget_usd',
+  'error_max_structured_output_retries',
+  'max_tokens',
+  'refusal',
+  'permission_denied',
+  'failed',
+]);
+
+function turnEndSubtype(event: RecapEventRow): string {
+  const payload = (event.payload ?? {}) as { subtype?: unknown };
+  return typeof payload.subtype === 'string' ? payload.subtype.replace(/\s+/g, ' ').trim() : '';
+}
+
+function isSuccessTurnEnd(event: RecapEventRow): boolean {
+  return event.type === RunEventType.TURN_END && SUCCESS_TURN_END_SUBTYPES.has(turnEndSubtype(event));
+}
+
+function lastTurnOutcomeLine(outcome: string | null | undefined): string | null {
+  if (outcome === 'FAILED' || outcome === 'INTERRUPTED' || outcome === 'CANCELLED') {
+    return `LATEST TURN STATUS: ${outcome}`;
+  }
+  return null;
+}
+
 function renderEvent(event: RecapEventRow): string | null {
   const payload = (event.payload ?? {}) as {
     text?: unknown;
@@ -194,7 +232,6 @@ function renderEvent(event: RecapEventRow): string | null {
     code?: unknown;
     message?: unknown;
     reason?: unknown;
-    subtype?: unknown;
   };
   if (event.type === RunEventType.ERROR) {
     const code = typeof payload.code === 'string' ? payload.code.replace(/\s+/g, ' ').trim() : '';
@@ -209,11 +246,12 @@ function renderEvent(event: RecapEventRow): string | null {
     return clipLine(reason ? `TURN INTERRUPTED (${reason})` : 'TURN INTERRUPTED');
   }
   if (event.type === RunEventType.TURN_END) {
-    const subtype = typeof payload.subtype === 'string' ? payload.subtype.replace(/\s+/g, ' ').trim() : '';
-    if (!subtype || subtype === 'success') return null;
+    const subtype = turnEndSubtype(event);
+    if (!subtype || SUCCESS_TURN_END_SUBTYPES.has(subtype)) return null;
     if (subtype === 'cancelled') return 'TURN CANCELLED';
     if (subtype === 'interrupted') return 'TURN INTERRUPTED';
-    return clipLine(`TURN FAILED (${subtype})`);
+    if (FAILURE_TURN_END_SUBTYPES.has(subtype)) return clipLine(`TURN FAILED (${subtype})`);
+    return null;
   }
   if (event.type === RunEventType.TOOL_USE) {
     const name = typeof payload.name === 'string' ? payload.name.replace(/\s+/g, ' ').trim() : '';
@@ -251,15 +289,29 @@ export function fitRecapActivity(events: readonly RecapEventRow[], budgetTokens:
   const kept: string[] = [];
   let used = 0;
   let lastSeq: number | null = null;
+  // Walking backwards: a non-terminal ERROR emitted during a turn that subsequently succeeded
+  // (e.g. a mode-switch warning before a `completed`/`success` TURN_END) is suppressed so the
+  // model does not describe a successful turn as failed.
+  let turnSucceeded = false;
   for (let i = events.length - 1; i >= 0; i--) {
-    const line = renderEvent(events[i]);
+    const event = events[i];
+    if (isSuccessTurnEnd(event)) {
+      turnSucceeded = true;
+      continue;
+    }
+    if (event.type === RunEventType.USER || event.type === RunEventType.TURN_END || event.type === RunEventType.INTERRUPT) {
+      turnSucceeded = false;
+    } else if (event.type === RunEventType.ERROR && turnSucceeded) {
+      continue;
+    }
+    const line = renderEvent(event);
     if (line === null) continue;
     const cost = estimateTokens(line) + 1; // the newline that joins it to the rest
     // A single line is clipped to RECAP_EVENT_CHARS, so it is always under the whole budget.
     if (used + cost > budgetTokens) break;
     kept.push(line);
     used += cost;
-    lastSeq ??= events[i].seq;
+    lastSeq ??= event.seq;
   }
   kept.reverse();
   return { text: kept.join('\n'), lastSeq };
@@ -281,10 +333,11 @@ const RECAP_SYSTEM_PROMPT =
   'You write the one-line recap shown for a coding session in its owner\'s session list. Fold ' +
   'the previous recap, when there is one, and the NEW activity after it into a single up-to-date ' +
   'recap of the whole session: what was done, how it was verified, and what comes next. ' +
-  'When a turn ends with ERROR, TURN FAILED, TURN INTERRUPTED, or TURN CANCELLED, never state ' +
-  'its requested work as done; say it failed (with the reason when given), was interrupted, or ' +
-  'was cancelled. If tools ran before it stopped, report only what really happened, not that the ' +
-  'request finished, and keep what the previous recap already finished. ' +
+  'When a turn ends with ERROR, TURN FAILED, TURN INTERRUPTED, TURN CANCELLED, or LATEST TURN ' +
+  'STATUS: FAILED/INTERRUPTED/CANCELLED, never state its requested work as done; say it failed ' +
+  '(with the reason when given), was interrupted, or was cancelled. If tools ran before it ' +
+  'stopped, report only what really happened, not that the request finished, and keep what the ' +
+  'previous recap already finished. ' +
   `At most ${RECAP_MAX_CHARS} characters, one or two short sentences, plain text on a single ` +
   'line: no markdown, no quotes, no bullet points. Write it from the owner\'s point of view and in ' +
   'the SAME language as the conversation. Reply with the recap and nothing else.';
@@ -380,12 +433,13 @@ async function releaseRecapWindow(input: RecapInput, claimedAt: Date): Promise<v
   }
 }
 
-/** What a pass reads of the session: the recap and its cursor. */
+/** What a pass reads of the session: the recap, its cursor, and the latest settled turn's real outcome. */
 const RECAP_SESSION_SELECT = {
   recapText: true,
   recapEventSeq: true,
   recapAt: true,
   recapClaimedAt: true,
+  lastTurnOutcome: true,
 } satisfies Prisma.SessionSelect;
 
 /** The session's own event count against RECAP_MIN_EVENTS — one indexed aggregate. */
@@ -477,18 +531,23 @@ export async function generateRecap(input: RecapInput, opts: RecapOptions = {}):
       now,
     });
     if (skip) return { written: false, reason: skip };
-    // The ceiling covers the whole request: the instruction, the previous recap, and the activity.
+    // The ceiling covers the whole request: the instruction, the previous recap, the activity,
+    // and (when the latest turn did not succeed) its recorded outcome from session.lastTurnOutcome.
+    const outcomeLine = lastTurnOutcomeLine(session.lastTurnOutcome);
+    const outcomeSuffix = outcomeLine ? `\n${outcomeLine}` : '';
     const budget = RECAP_INPUT_TOKEN_BUDGET
       - estimateTokens(RECAP_SYSTEM_PROMPT)
-      - estimateTokens(buildRecapTask(session.recapText, ''));
+      - estimateTokens(buildRecapTask(session.recapText, ''))
+      - estimateTokens(outcomeSuffix);
     const events = await loadRecapEvents(input.db, input.sessionId, session.recapEventSeq);
     const activity = fitRecapActivity(events, Math.max(0, budget));
     if (!activity.text || activity.lastSeq === null) return { written: false, reason: 'no-events' };
+    const activityText = `${activity.text}${outcomeSuffix}`;
     // recapEnabled, checked by recapSkipReason above, has already required the key.
     const call = deepSeekCall(
       process.env.DEEPSEEK_API_KEY!.trim(),
       RECAP_SYSTEM_PROMPT,
-      buildRecapTask(session.recapText, activity.text),
+      buildRecapTask(session.recapText, activityText),
       { json: false, maxTokens: RECAP_MAX_TOKENS },
     );
     // Last, so a pass that has nothing to send never touches the window.

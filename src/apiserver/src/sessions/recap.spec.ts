@@ -45,6 +45,7 @@ interface StoredSession {
   recapAt: Date | null;
   recapEventSeq: number | null;
   recapClaimedAt: Date | null;
+  lastTurnOutcome?: string | null;
 }
 
 interface FakeDbInit {
@@ -84,6 +85,7 @@ function fakeDb(init: FakeDbInit = {}) {
     recapAt: null,
     recapEventSeq: null,
     recapClaimedAt: null,
+    lastTurnOutcome: null,
     ...init.session,
   };
   const rows = init.events ?? [];
@@ -912,6 +914,98 @@ test('an earlier successful recap is kept alongside a subsequent failed turn, an
       written: false,
       reason: 'too-few-events',
     });
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv('DEEPSEEK_API_KEY', originalKey);
+  }
+});
+
+test('completed and unknown TURN_END subtypes are never treated as failures, and non-terminal errors before a successful end are suppressed', () => {
+  const completed = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Run the build.' } },
+      { seq: 2, type: RunEventType.ASSISTANT, payload: { text: 'Build succeeded.' } },
+      { seq: 3, type: RunEventType.TURN_END, payload: { subtype: 'completed' } },
+    ],
+    8_000,
+  );
+  assert.equal(completed.text, 'USER: Run the build.\nASSISTANT: Build succeeded.');
+  assert.equal(completed.lastSeq, 2);
+
+  const unknown = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Check status.' } },
+      { seq: 2, type: RunEventType.ASSISTANT, payload: { text: 'All checks green.' } },
+      { seq: 3, type: RunEventType.TURN_END, payload: { subtype: 'custom_future_subtype' } },
+    ],
+    8_000,
+  );
+  assert.equal(unknown.text, 'USER: Check status.\nASSISTANT: All checks green.');
+  assert.equal(unknown.lastSeq, 2);
+
+  // e.g. cursor_acp.go:1639 / grok_acp.go:1628: mode-change ERROR before a turn that ends as completed.
+  const recoveredError = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Fix lint warning.' } },
+      { seq: 2, type: RunEventType.ERROR, payload: { message: 'Could not change mode; retrying.' } },
+      { seq: 3, type: RunEventType.ASSISTANT, payload: { text: 'Fixed the lint warning.' } },
+      { seq: 4, type: RunEventType.TURN_END, payload: { subtype: 'completed' } },
+    ],
+    8_000,
+  );
+  assert.equal(recoveredError.text, 'USER: Fix lint warning.\nASSISTANT: Fixed the lint warning.');
+
+  const recoveredSuccess = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Fix lint warning.' } },
+      { seq: 2, type: RunEventType.ERROR, payload: { message: 'Transient warning.' } },
+      { seq: 3, type: RunEventType.ASSISTANT, payload: { text: 'Fixed the lint warning.' } },
+      { seq: 4, type: RunEventType.TURN_END, payload: { subtype: 'success' } },
+    ],
+    8_000,
+  );
+  assert.equal(recoveredSuccess.text, 'USER: Fix lint warning.\nASSISTANT: Fixed the lint warning.');
+
+  // An earlier turn's error followed by a failed turn stays visible.
+  const failedWithError = fitRecapActivity(
+    [
+      { seq: 1, type: RunEventType.USER, payload: { text: 'Run migration.' } },
+      { seq: 2, type: RunEventType.ERROR, payload: { message: 'Connection lost.' } },
+      { seq: 3, type: RunEventType.TURN_END, payload: { subtype: 'error' } },
+    ],
+    8_000,
+  );
+  assert.equal(
+    failedWithError.text,
+    'USER: Run migration.\nERROR: Connection lost.\nTURN FAILED (error)',
+  );
+});
+
+test('a Claude-shaped failed turn with subtype success and no ERROR event still reports LATEST TURN STATUS: FAILED from session.lastTurnOutcome', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = 'test-key';
+  let body: { messages: { role: string; content: string }[] } | undefined;
+  globalThis.fetch = ((_input: unknown, init: { body: string }) => {
+    body = JSON.parse(init.body) as typeof body;
+    return Promise.resolve(textResponse('Latest turn failed due to authentication error.'));
+  }) as typeof fetch;
+  try {
+    const { db } = fakeDb({
+      session: { lastTurnOutcome: 'FAILED' },
+      events: [
+        { seq: 1, type: RunEventType.USER, payload: { text: 'Add export button.' } },
+        { seq: 2, type: RunEventType.ASSISTANT, payload: { text: 'Checking export view.' } },
+        { seq: 3, type: RunEventType.USER, payload: { text: 'Try again.' } },
+        { seq: 4, type: RunEventType.ASSISTANT, payload: { text: 'Failed to authenticate.' } },
+        { seq: 5, type: RunEventType.TURN_END, payload: { subtype: 'success' } },
+      ],
+    });
+    const outcome = await generateRecap({ db, sessionId: 's-claude-failed' }, { now: NOW, retries: 0 });
+    assert.equal(outcome.written, true);
+    const [system, task] = body!.messages;
+    assert.match(system!.content, /LATEST TURN STATUS: FAILED\/INTERRUPTED\/CANCELLED/);
+    assert.match(task!.content, /LATEST TURN STATUS: FAILED$/);
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnv('DEEPSEEK_API_KEY', originalKey);
