@@ -28,6 +28,8 @@ export interface TaskStartCard {
   acceptanceExpectedExitCode: number | null;
   /** The list's standing instructions, when the brief carried them. */
   listInstructions: string | null;
+  /** The project's standing instructions, when the brief carried them. Absent on a card stored before they did. */
+  projectInstructions?: string | null;
   /** The project the task is filed under, if any. */
   project: { id: string; title: string } | null;
   /** Started by one of the automatic doors — a schedule, a prerequisite finishing, a first run — rather than by a request. */

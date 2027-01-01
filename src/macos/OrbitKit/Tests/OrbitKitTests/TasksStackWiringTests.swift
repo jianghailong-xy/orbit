@@ -67,8 +67,6 @@ final class TasksStackWiringTests: XCTestCase {
                       "each frame type renders one page, keyed by the value that was pushed")
         XCTAssertTrue(tasks.contains("TaskDetailPage(taskID: taskID)"),
                       "the task's own page renders the frame that was pushed")
-        XCTAssertTrue(tasks.contains("TaskListsDirectoryPage()"),
-                      "and the second page this section pushes is a frame like the first")
         XCTAssertFalse(tasks.contains("NavigationSplitView"),
                        "a collapsed split cannot push a value: it only ever had a selection")
         XCTAssertFalse(tasks.contains("navigationDestination(isPresented:"),
@@ -130,7 +128,7 @@ final class TasksStackWiringTests: XCTestCase {
 
         // The projection those three-column rows select through.
         let projection = code(try slice(source, from: "private var listSelection: Binding<String?>? {",
-                                        to: "private func scopeBinding("))
+                                        to: "private func toolbar("))
         XCTAssertTrue(projection.contains("guard rowNavigation == .selection else { return nil }"),
                       "the compact list has nothing to select — its rows push")
         XCTAssertTrue(projection.contains("get: { model.selectedTaskID }"),
@@ -155,15 +153,6 @@ final class TasksStackWiringTests: XCTestCase {
                       "and selecting replaces the page the detail pane shows")
         XCTAssertTrue(selection.contains("syncTaskDetailStore()"),
                       "with the detail store following it in the same write")
-
-        let directory = code(try slice(app, from: "var taskListsDirectoryPresented: Bool {",
-                                       to: "/// Written through to `lastAgentKey`"))
-        XCTAssertTrue(directory.contains("get { nav.taskListsDirectoryOnTop }"),
-                      "the directory is a frame like any other, not a flag beside the stack")
-        XCTAssertTrue(directory.contains("nav.push(.taskListsDirectory)"),
-                      "and it is the second page this section pushes")
-        XCTAssertTrue(directory.contains("nav.pop()"),
-                      "which picking a list closes by popping back onto the list")
 
         // The one door SwiftUI's own pushes and pops come through: the back button and the edge
         // swipe move the stack directly, so the binding's setter is where the store has to follow —
@@ -202,7 +191,6 @@ final class TasksStackWiringTests: XCTestCase {
         // The ways in and the ways out, all under the names their callers already used: a route
         // opens a task, a detail 404 clears the one on screen, and signing out drops every stack.
         let route = code(try slice(app, from: "case .task(let id):", to: "case .runner(let id):"))
-        XCTAssertTrue(route.contains("taskListsDirectoryPresented = false"))
         XCTAssertTrue(route.contains("selectedTaskID = id"))
         let missing = code(try slice(app, from: "tasksModel.onSelectedDetailMissing = {",
                                      to: "tasksModel.setSectionActive("))
@@ -215,37 +203,31 @@ final class TasksStackWiringTests: XCTestCase {
         XCTAssertTrue(reset.contains("selectedTaskID = nil"))
     }
 
-    /// The two things this section kept *about itself* are gone with the boolean push they existed
-    /// for: the stored directory flag, and the section-switch cleanup that lowered it on the way out.
-    /// What is left is one stack per section, cleared by one sign-out.
-    func testTheBooleanPushAndItsSectionSwitchCleanupAreGone() throws {
+    /// A section switch leaves the Tasks stack alone, and no page of it is raised by a boolean.
+    func testASectionSwitchDropsNothingAndNoPageIsRaisedByABoolean() throws {
         let app = try appSource("AppModel.swift")
-        XCTAssertFalse(code(app).contains("var taskListsDirectoryPresented = false"),
-                       "the directory is a frame on the stack, not a stored flag")
         let setter = code(try slice(app, from: "var selectedSection: AppSection {",
                                     to: "/// Latches the one-shot default-landing"))
-        XCTAssertFalse(setter.contains("taskListsDirectoryPresented"),
-                       "a section switch leaves the Tasks stack alone, like every other section's")
         XCTAssertFalse(setter.contains("selectedTaskID"),
-                       "and drops no selection the stack is keeping")
-
-        // The acceptance for this step is a plain `grep` for the boolean destination, so that is
-        // pinned from the suite as well as from the completion note: it has to be zero hits in the
-        // list that used to raise the directory and in the shell that hosted it.
-        let tasksView = try appSource("Views/TasksView.swift")
-        XCTAssertFalse(tasksView.contains("navigationDestination(isPresented:"),
-                       "the list no longer raises a page with a boolean")
+                       "a section switch drops no selection the stack is keeping")
+        XCTAssertFalse(try appSource("Views/TasksView.swift").contains("navigationDestination(isPresented:"),
+                       "the list raises no page with a boolean")
         XCTAssertFalse(try appSource("Views/CompactShell.swift").contains("navigationDestination(isPresented:"),
                        "nor does the shell")
-        // The page the boolean used to raise: its *type* is what this file kept, and the stack's
-        // destination raises it (`CompactShell`'s `.taskListsDirectory` arm — pinned above).
-        XCTAssertTrue(tasksView.contains("struct TaskListsDirectoryPage: View {"),
-                      "the page it raised is a page of its own now, not a destination modifier")
+    }
+
+    /// Where an old link to a task list lands: the whole Tasks page, with no task's page over it.
+    func testAnOldTaskListLinkOpensTheWholeTasksPage() throws {
+        let app = try appSource("AppModel.swift")
+        let route = code(try slice(app, from: "func route(to route: Route) {", to: "private func openSession("))
+        let arm = try slice(route, from: "case .tasks:", to: "case .runner(let id):")
+        for line in ["tasks?.showAll()", "tasks?.filter = .all", "tasks?.searchText = \"\"", "selectedTaskID = nil"] {
+            XCTAssertTrue(arm.contains(line), "the Tasks route no longer does \(line)")
+        }
     }
 
     /// Each pushed page renders the frame it was pushed with rather than reading a selection back out
-    /// of the stack, so a page can only show the task it is the page of — and the directory closes by
-    /// lowering itself, not by a flag over whatever the shell happened to be showing.
+    /// of the stack, so a page can only show the task it is the page of.
     func testEachPushedPageRendersTheFrameItWasPushedWith() throws {
         let source = try appSource("Views/TasksView.swift")
         let detail = code(try slice(source, from: "struct TaskDetailPage: View {",
@@ -257,16 +239,6 @@ final class TasksStackWiringTests: XCTestCase {
                       && detail.contains(".id(taskID)"))
         XCTAssertFalse(detail.contains("model.selectedTaskID"),
                        "the page does not read back the selection it is the page of")
-
-        let directory = code(try slice(source, from: "struct TaskListsDirectoryPage: View {",
-                                       to: "#endif"))
-        XCTAssertTrue(directory.contains("TaskListsDirectoryView(tasks: tasks)"))
-        let close = code(try slice(source, from: "private func open(_ scope: TaskScope) {",
-                                   to: "struct TaskListsDirectoryPage: View {"))
-        XCTAssertTrue(close.contains("model.taskListsDirectoryPresented = false"),
-                      "picking a list pops this page off the stack")
-        XCTAssertTrue(close.contains("tasks.selectScope(scope)"),
-                      "onto the list that was picked")
     }
 
     /// A list whose only tasks are the ones under Happening now is not an empty one: both shells say so only once

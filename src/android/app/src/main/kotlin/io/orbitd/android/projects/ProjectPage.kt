@@ -685,10 +685,10 @@ object ProjectPage {
         "ABANDON" -> Projects.projectActionAbandon
         else -> null
     }?.let { l10n.t(it) }
-    /** The first action the server listed that this client can carry out. */
-    fun primaryAction(row: JsonObject): String? = row.strings("actions").firstOrNull { action -> when (action) {
+    /** The first action the server listed that this client can carry out; never Resume for a team's viewer ([mayWork] false). */
+    fun primaryAction(row: JsonObject, mayWork: Boolean = true): String? = row.strings("actions").firstOrNull { action -> when (action) {
         "REVIEW", "ANSWER", "OPEN_COORDINATOR" -> true
-        "RESUME" -> row.text("fuseEpisodeId") != null
+        "RESUME" -> mayWork && row.text("fuseEpisodeId") != null
         "OPEN_TASK_SESSION" -> row.text("sessionId") != null || row.text("taskId") != null
         "ABANDON" -> !row.text("integrationJobId").isNullOrEmpty()
         else -> false
@@ -989,7 +989,6 @@ object ProjectPage {
             if (q.n("runningCount") > 0) add(count(Projects.projectQueueRunning, "runningCount"))
             if (q.n("queuedCount") > 0) add(count(Projects.projectQueueQueued, "queuedCount"))
             add(count(Projects.projectQueueReady, "readyCount"))
-            if (q.n("pausedCount") > 0) add(count(Projects.projectQueueReadyPaused, "pausedCount"))
         }
         val active = q.n("runningCount") + q.n("queuedCount") > 0
         val ranking = l10n.t(if (q.obj("impactTruncated") != null) (if (active) Projects.projectQueueOrderActiveStable else Projects.projectQueueOrderStable)
@@ -999,7 +998,6 @@ object ProjectPage {
     fun queueHelp(q: JsonObject, l10n: OrbitL10n = en) = buildList {
         if (q.n("runningCount") + q.n("queuedCount") > 0) add(l10n.t(Projects.projectQueueHelpActive))
         if (q.n("readyCount") > 0) add(l10n.t(Projects.projectQueueHelpReady))
-        if (q.n("pausedCount") > 0) add(l10n.t(Projects.projectQueueHelpPaused))
     }.joinToString(" ")
     val queueEmpty get() = en.t(Projects.projectRunQueueEmpty)
     fun queueImpactTruncated(maxTasks: Int, l10n: OrbitL10n = en) = l10n.t(Projects.projectImpactNotComputed) to
@@ -1007,30 +1005,18 @@ object ProjectPage {
     fun queueRowState(item: JsonObject, l10n: OrbitL10n = en) = when (item.text("runState")) {
         "RUNNING" -> runningLabel(item.text("runReason"), item.flag("runStalled"), l10n) ?: l10n.t(Projects.projectWorkInProgress)
         "QUEUED" -> l10n.t(Projects.projectWaitingForRunner)
-        "PAUSED" -> l10n.t(Projects.projectListPaused).let { paused -> item.obj("pausedList")?.text("title")?.takeIf { it.isNotEmpty() }?.let { "$paused · $it" } ?: paused }
         else -> l10n.t(Projects.projectPrerequisitesComplete)
     }
     fun queueImpact(item: JsonObject, l10n: OrbitL10n = en): String {
         val n = item.number("downstreamBlocked") ?: return l10n.t(when (item.text("runState")) {
-            "READY" -> Projects.projectReadyNow; "PAUSED" -> Projects.projectReadyAfterResume; else -> Projects.projectImpactNotRanked })
+            "READY" -> Projects.projectReadyNow; else -> Projects.projectImpactNotRanked })
         return l10n.t(Projects.projectUnblocks, mapOf("count" to n))
     }
     val runPress get() = en.t(Projects.projectRun)
     val runPressStarting get() = en.t(Projects.projectRunStarting)
     val openRunSession get() = en.t(Projects.projectOpenSession)
-    val resumeListPress get() = en.t(Projects.projectResumeList)
-    /** Sent to the server as the resume's note: English, whatever the reader's language. */
-    const val resumeListNote = "Resumed from the project Run queue"
     fun queueRowTag(state: String?, l10n: OrbitL10n = en) =
-        l10n.t(when (state) { "RUNNING" -> Common.running; "PAUSED" -> Projects.projectPaused; else -> Projects.projectQueued })
-    fun resumeListQuestion(list: JsonObject, l10n: OrbitL10n = en) = l10n.t(Projects.projectResumeTitle, mapOf("title" to list.text("title").orEmpty()))
-    fun resumeListDetail(item: JsonObject, l10n: OrbitL10n = en): String {
-        val list = item.obj("pausedList") ?: return l10n.t(Projects.projectResumeNeeded)
-        val auto = list.n("autoRunReadyCount")
-        val immediate = if (auto > 0) l10n.t(Projects.projectResumeImmediate, mapOf("count" to auto)) else ""
-        return l10n.t(Projects.projectResumeBody, mapOf("count" to list.n("readyCount"), "immediate" to immediate))
-    }
-
+        l10n.t(when (state) { "RUNNING" -> Common.running; else -> Projects.projectQueued })
     // MARK: the ⋯ menu's status questions (ProjectsView.swift)
     fun confirmTitle(status: String, title: String, l10n: OrbitL10n = en) = l10n.t(when (status) {
         "DONE" -> Projects.projectPressDoneTitle; "CANCELLED" -> Projects.projectPressCancelTitle; else -> Projects.projectPressReopenTitle

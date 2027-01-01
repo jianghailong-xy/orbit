@@ -307,9 +307,11 @@ class ManagedRunnerEntryTest {
         fixture.managedStatus = fixture.managed("READY", fixture.RUNNER, usable = true, initialProvider = "claude")
         claudeSignedIn()
         runnerPage(fixture.RUNNER)
-        await("Managed runner ready")
+        await("Ready")
         compose.waitUntil(10_000) { engineRows() > 0 }
         assertEquals(0, waitingLines())
+        // The head has said it, as on iOS.
+        compose.onAllNodesWithTag("managed-runner-notice", useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText(RunnerCopy.RESOURCES, useUnmergedTree = true).assertCountEquals(1)
     }
 

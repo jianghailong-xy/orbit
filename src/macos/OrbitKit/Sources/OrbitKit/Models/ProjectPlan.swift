@@ -206,36 +206,11 @@ public struct ProjectReadyToRun: Codable, Equatable, Sendable {
         }
     }
 
-    /// The list holding an otherwise-ready task, which has to be resumed before Run is offered.
-    public struct PausedList: Codable, Equatable, Sendable {
-        public let id: String
-        public let title: String
-        public let readyCount: Int
-        public let autoRunReadyCount: Int
-
-        public init(id: String, title: String, readyCount: Int = 0, autoRunReadyCount: Int = 0) {
-            self.id = id
-            self.title = title
-            self.readyCount = readyCount
-            self.autoRunReadyCount = autoRunReadyCount
-        }
-
-        public init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            id = try c.decode(String.self, forKey: .id)
-            title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
-            readyCount = try c.decodeIfPresent(Int.self, forKey: .readyCount) ?? 0
-            autoRunReadyCount = try c.decodeIfPresent(Int.self, forKey: .autoRunReadyCount) ?? 0
-        }
-    }
-
-    /// Where a row stands: it can run, a run of it is waiting for a runner or going, or its list is
-    /// paused.
+    /// Where a row stands: it can run, a run of it is waiting for a runner or going.
     public enum RunState: String, Codable, Sendable {
         case ready = "READY"
         case queued = "QUEUED"
         case running = "RUNNING"
-        case paused = "PAUSED"
 
         /// An older server sends none, and a value this build does not know draws as ready — the
         /// web's reading during a rolling deploy.
@@ -252,7 +227,6 @@ public struct ProjectReadyToRun: Codable, Equatable, Sendable {
         public let runState: RunState
         /// The run's session, while one is queued or going.
         public let sessionId: String?
-        public let pausedList: PausedList?
         /// How much unfinished work waits on this task; nil when the project is too large to rank.
         public let downstreamBlocked: Int?
         /// Why a running row runs, and whether its background jobs went quiet (`ProjectPage.runningLabel`).
@@ -262,7 +236,7 @@ public struct ProjectReadyToRun: Codable, Equatable, Sendable {
         public var id: String { taskId }
 
         public init(taskId: String, title: String, status: String = "OPEN", runState: RunState = .ready,
-                    sessionId: String? = nil, pausedList: PausedList? = nil, downstreamBlocked: Int? = 0,
+                    sessionId: String? = nil, downstreamBlocked: Int? = 0,
                     runReason: String? = nil, runStalled: Bool? = nil) {
             self.runReason = runReason
             self.runStalled = runStalled
@@ -271,7 +245,6 @@ public struct ProjectReadyToRun: Codable, Equatable, Sendable {
             self.status = status
             self.runState = runState
             self.sessionId = sessionId
-            self.pausedList = pausedList
             self.downstreamBlocked = downstreamBlocked
         }
 
@@ -282,7 +255,6 @@ public struct ProjectReadyToRun: Codable, Equatable, Sendable {
             status = try c.decodeIfPresent(String.self, forKey: .status) ?? ""
             runState = (try? c.decodeIfPresent(RunState.self, forKey: .runState)) ?? .ready
             sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
-            pausedList = try? c.decodeIfPresent(PausedList.self, forKey: .pausedList)
             downstreamBlocked = try c.decodeIfPresent(Int.self, forKey: .downstreamBlocked)
             runReason = try? c.decodeIfPresent(String.self, forKey: .runReason)
             runStalled = try? c.decodeIfPresent(Bool.self, forKey: .runStalled)
@@ -303,18 +275,16 @@ public struct ProjectReadyToRun: Codable, Equatable, Sendable {
     public let manualReady: ManualReady?
     public let queuedCount: Int
     public let runningCount: Int
-    public let pausedCount: Int
     public let items: [Item]
     public let impactTruncated: ImpactTruncated?
 
-    public init(readyCount: Int = 0, queuedCount: Int = 0, runningCount: Int = 0, pausedCount: Int = 0,
+    public init(readyCount: Int = 0, queuedCount: Int = 0, runningCount: Int = 0,
                 items: [Item] = [], impactTruncated: ImpactTruncated? = nil,
                 manualReady: ManualReady? = nil) {
         self.readyCount = readyCount
         self.manualReady = manualReady
         self.queuedCount = queuedCount
         self.runningCount = runningCount
-        self.pausedCount = pausedCount
         self.items = items
         self.impactTruncated = impactTruncated
     }
@@ -325,20 +295,8 @@ public struct ProjectReadyToRun: Codable, Equatable, Sendable {
         manualReady = try c.decodeIfPresent(ManualReady.self, forKey: .manualReady)
         queuedCount = try c.decodeIfPresent(Int.self, forKey: .queuedCount) ?? 0
         runningCount = try c.decodeIfPresent(Int.self, forKey: .runningCount) ?? 0
-        pausedCount = try c.decodeIfPresent(Int.self, forKey: .pausedCount) ?? 0
         items = try c.decodeIfPresent([Item].self, forKey: .items) ?? []
         impactTruncated = try? c.decodeIfPresent(ImpactTruncated.self, forKey: .impactTruncated)
-    }
-}
-
-/// `PATCH /task-lists/:id` lifting a list's pause, from the run queue.
-public struct ResumeTaskListRequest: Codable, Equatable, Sendable {
-    public let paused: Bool
-    public let note: String
-
-    public init(note: String) {
-        paused = false
-        self.note = note
     }
 }
 

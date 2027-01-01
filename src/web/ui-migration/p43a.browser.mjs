@@ -549,7 +549,7 @@ test.describe('P4.3a a project page', () => {
     await attachTrace(testInfo, trace);
   });
 
-  test('open items and the run queue: run, and resuming a paused list', async ({ evidence }, testInfo) => {
+  test('open items and the run queue', async ({ evidence }, testInfo) => {
     const { page, capture } = evidence;
     const fixtures = await installP43aFixtures(page);
     const trace = [];
@@ -562,7 +562,7 @@ test.describe('P4.3a a project page', () => {
     await capture('p43a-open-items', { items });
 
     const queue = block(page, 'run-queue');
-    await expect(queue.locator('[data-testid="ready-task-row"]')).toHaveCount(4);
+    await expect(queue.locator('[data-testid="ready-task-row"]')).toHaveCount(3);
     await top(queue);
     await frames(page);
     trace.push(await observe(page, [fixtures], 'run queue'));
@@ -572,15 +572,6 @@ test.describe('P4.3a a project page', () => {
     trace.push(await observe(page, [fixtures], 'run started'));
     await toastsGone(page);
 
-    await button(queue, 'Resume list Accessibility for Record keyboard focus').click();
-    const resume = question(page, 'Resume “Accessibility”?');
-    await expect(resume).toBeVisible();
-    await frames(page);
-    trace.push(await observe(page, [fixtures], 'resume list asked'));
-    await capture('p43a-run-queue-resume', { question: resume });
-    await button(resume, 'Resume list').click();
-    await expect(resume).toHaveCount(0);
-    trace.push(await observe(page, [fixtures], 'list resumed'));
     await attachTrace(testInfo, trace);
   });
 
@@ -703,7 +694,7 @@ test.describe('P4.3a a shared project', () => {
 });
 
 test.describe('P4.3a the Tasks page', () => {
-  test('the scope menu, status tabs, search, labels and the created-in chip', async ({ evidence }, testInfo) => {
+  test('status tabs, search, labels and the created-in chip', async ({ evidence }, testInfo) => {
     const { page, capture } = evidence;
     const fixtures = await installP43aFixtures(page);
     const trace = [];
@@ -722,22 +713,6 @@ test.describe('P4.3a the Tasks page', () => {
       await capture('p43a-tasks-row-tooltip', { tip: tooltip(page) });
       await page.mouse.move(0, 0);
     }
-
-    await page.locator('.tasks-scope-trigger').click();
-    await expect(item(page, /^All tasks/)).toBeVisible();
-    await expect(item(page, /^UI migration wave 1/)).toBeVisible();
-    await frames(page);
-    await capture('p43a-tasks-scope', { menu: openMenu(page) });
-    trace.push(await observe(page, [fixtures], 'scope menu'));
-    await item(page, /^UI migration wave 1/).click();
-    await expect(page).toHaveURL(new RegExp(`/lists/${P43A_IDS.uiWave}`));
-    await expect(taskRow(page, 'Capture dark-theme baselines')).toBeVisible();
-    await expect(taskRow(page, 'Review keyboard focus order')).toHaveCount(0);
-    trace.push(await observe(page, [fixtures], 'a list'));
-    await page.locator('.tasks-scope-trigger').click();
-    await item(page, /^All tasks/).click();
-    await expect(taskRow(page, 'Review keyboard focus order')).toBeVisible();
-    trace.push(await observe(page, [fixtures], 'all tasks again'));
 
     // Status tabs and the title search, with its clear.
     const tabs = page.locator('.tasks-toolbar').locator(SEGMENTED).first();
@@ -896,7 +871,7 @@ test.describe('P4.3a the Tasks page', () => {
     await attachTrace(testInfo, trace);
   });
 
-  test('keys with a task open: Space checks it whichever checkbox has focus, and the title passes the arrows on', async ({ evidence }, testInfo) => {
+  test('keys with a task open: Space checks it whichever checkbox has focus', async ({ evidence }, testInfo) => {
     const { page, capture } = evidence;
     const pilot = await installPilotFixtures(page, { theme: testInfo.project.use.colorScheme });
     const fixtures = await installP43aFixtures(page);
@@ -929,18 +904,6 @@ test.describe('P4.3a the Tasks page', () => {
     await expect(bar).toHaveCount(0);
     trace.push(await keyStep('space again', { checked: await checked() }));
 
-    // The title keeps focus after a list is picked from its menu; ↑ and ↓ there step through the tasks, as
-    // they did with the replaced dropdown, which had no arrow keys. ↑ on the first row stays put; ↓ opens the
-    // next task (its first read held, so its page waits).
-    await page.locator('.tasks-scope-trigger').focus();
-    await page.keyboard.press('ArrowUp');
-    await frames(page);
-    trace.push(await keyStep('up on the title'));
-    fixtures.state.holdRead = { id: P43A_IDS.runTask, gate: gate() };
-    await page.keyboard.press('ArrowDown');
-    await expect(page).toHaveURL(new RegExp(`/tasks/${P43A_IDS.runTask}(\\?|$)`));
-    await frames(page);
-    trace.push(await keyStep('down on the title'));
     await attachTrace(testInfo, trace);
   });
 });

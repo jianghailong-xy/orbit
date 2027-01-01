@@ -185,6 +185,15 @@ final class MarkdownTests: XCTestCase {
         }
     }
 
+    func testTableCellLinksReference() {
+        for cell in ["[a task](orbit-task:abc)", "after [one](orbit-session:abc) ends"] {
+            XCTAssertTrue(tableCellLinksReference(cell), cell)
+        }
+        for cell in ["orbit-task:abc", "[site](https://example.com)", "[talk.pdf](orbit-document:abc)"] {
+            XCTAssertFalse(tableCellLinksReference(cell), cell)
+        }
+    }
+
     func testMixedDocumentLikeTheScreenshot() {
         let md = """
         ## Skill created: bytefinder

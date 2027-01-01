@@ -354,7 +354,7 @@ func TestPlanGateRefusesAnOwnerWaitBeforeTheHandOff(t *testing.T) {
 	plane := newPlanGateControlPlane(t)
 	s := &mcpServer{t: NewTransport(plane.srv.URL, "tok"), sessionID: "sess-gate", callTimeout: time.Minute,
 		permissionMode: planModeIs("plan")}
-	for _, name := range []string{"task_create", "task_create_batch", "project_create", "provider_create", "tasklist_propose_dag"} {
+	for _, name := range []string{"task_create", "task_create_batch", "project_create", "provider_create"} {
 		res := s.callTool(name, map[string]interface{}{"title": "x", "tasks": []interface{}{ownerWaitTaskArgs}})
 		if res["isError"] != true || !strings.Contains(resultText(res), "this session is in Plan mode") {
 			t.Errorf("%s in Plan = %v", name, res)
@@ -426,10 +426,6 @@ func TestCLIPlanGateRefusesTheSameWrites(t *testing.T) {
 		{[]string{"task", "create-batch", "--tasks-file", "-"}, true},
 		{[]string{"task", "create-batch", "--tasks-file", "-", "--dry-run"}, false},
 		{[]string{"task", "create-batch", "--dry-run=false"}, true},
-		{[]string{"task-list", "propose-dag", "l", "--add", "a:b"}, false},
-		{[]string{"task-list", "propose-dag", "l", "--add", "a:b", "--apply"}, true},
-		{[]string{"task-list", "propose-dag", "l", "--add", "a:b", "--apply=false"}, false},
-		{[]string{"task-list", "propose-dag", "l", "--apply=maybe"}, true},
 		{[]string{"task", "get", "task-1"}, false},
 		{[]string{"task", "list", "--json"}, false},
 		{[]string{"task", "await", "--task-id", "t"}, false},

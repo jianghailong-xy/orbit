@@ -193,7 +193,7 @@ internal object RunnerCopy {
     val ROTATE_TOKEN: String get() = en.t(Settings.runnerRotateToken)
     val ROTATE_TOKEN_FOOTER: String get() = en.t(Settings.runnerRotateTokenFooter)
     val REMOVE: String get() = en.t(Settings.runnerRemove)
-    val REMOVE_FOOTER: String get() = en.t(Settings.runnerRemoveFooter)
+    val REMOVE_FOOTER: String get() = en.t(Settings.runnerRemoveFooterApple)
     fun askAgent(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAskAgent)
     val ASK_AGENT: String get() = askAgent()
     fun askAgentHelp(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAskAgentHelp)
@@ -2040,12 +2040,12 @@ internal object RunnerPage {
     fun versionValue(runner: JsonObject, latest: String?, managed: Boolean = false, l10n: OrbitL10n = en): String? =
         versionParts(runner, latest, managed, l10n)?.let { (version, waiting) -> listOfNotNull(version, waiting).joinToString(l10n.t(Settings.runnerLineSeparator)) }
 
-    /** [versionValue] in two: what the runner runs, and the release that waits for it (`0.1.197 installs when no turn is running`),
-     * which About says on a line of its own. */
+    /** [versionValue] in two: what the runner runs, and the release that waits for it (`0.1.197 installs when no turn is running`) or
+     * that Orbit moves it, which About says on a line of its own. */
     fun versionParts(runner: JsonObject, latest: String?, managed: Boolean = false, l10n: OrbitL10n = en): Pair<String, String?>? {
         val sep = l10n.t(Settings.runnerLineSeparator)
         // Orbit rolls the managed runner's image: its release and that Orbit updates it, or that Orbit keeps it up to date.
-        if (managed) return runner.str("version")?.trim()?.takeIf(::isReleaseVersion)?.let { it + sep + l10n.t(Settings.managedRunnerUpdatedByOrbit) to null }
+        if (managed) return runner.str("version")?.trim()?.takeIf(::isReleaseVersion)?.let { it to l10n.t(Settings.managedRunnerUpdatedByOrbit) }
             ?: managedBuildLine(runner.str("version"), l10n)?.let { it to null }
         val version = runner.str("version")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val newest = latest?.trim()?.takeIf { it.isNotEmpty() } ?: return version to null

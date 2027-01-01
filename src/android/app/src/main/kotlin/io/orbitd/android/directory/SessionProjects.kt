@@ -755,21 +755,22 @@ object ProjectRowActions {
     const val fullSwipeFires = false
 
     /** The state change: Complete for a finished project in Open, Resume for a paused one, Pause for a started one that runs; none for
-     * a project nobody has started, which opens a card and spends money, so it stays in the conversation. */
-    fun stateAction(row: SessionProjectRow, view: SessionView): ProjectRowAction? = when {
+     * a project nobody has started, which opens a card and spends money, so it stays in the conversation. Nor a Resume for a team's
+     * viewer ([mayWork] false), whom the server refuses it. */
+    fun stateAction(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true): ProjectRowAction? = when {
         row.offersComplete(view) -> ProjectRowAction.COMPLETE
         row.status != "OPEN" -> null
-        row.pause.paused -> ProjectRowAction.RESUME
+        row.pause.paused -> ProjectRowAction.RESUME.takeIf { mayWork }
         row.started -> ProjectRowAction.PAUSE
         else -> null
     }
     private fun pin(row: SessionProjectRow) = row.coordinator?.let { if (it.pinnedAt != null) ProjectRowAction.UNPIN else ProjectRowAction.PIN }
 
-    fun swipeRight(row: SessionProjectRow, view: SessionView) = listOfNotNull(stateAction(row, view), pin(row))
+    fun swipeRight(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true) = listOfNotNull(stateAction(row, view, mayWork), pin(row))
     fun swipeLeft(row: SessionProjectRow) = listOfNotNull(if (row.coordinator != null) ProjectRowAction.MOVE else null)
     /** The long press's Pin and Move group, led by Pause or Resume; Complete leads the whole menu apart, as before. */
-    fun menuGroup(row: SessionProjectRow, view: SessionView) =
-        listOfNotNull(stateAction(row, view)?.takeIf { it != ProjectRowAction.COMPLETE }, pin(row), if (row.coordinator != null) ProjectRowAction.MOVE else null)
+    fun menuGroup(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true) =
+        listOfNotNull(stateAction(row, view, mayWork)?.takeIf { it != ProjectRowAction.COMPLETE }, pin(row), if (row.coordinator != null) ProjectRowAction.MOVE else null)
 }
 
 /** A write this device made to a project the rail draws (Pause, Resume) reads the sidebar again at once, rather than waiting on the

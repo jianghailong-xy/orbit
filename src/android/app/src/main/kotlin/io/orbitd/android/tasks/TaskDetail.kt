@@ -124,7 +124,6 @@ internal class TaskDetailData {
     var graph by mutableStateOf<JsonObject?>(null)
     var watches by mutableStateOf<List<JsonObject>?>(null)
     var watchesFailed by mutableStateOf(false)
-    var lists by mutableStateOf<List<JsonObject>>(emptyList())
     var share by mutableStateOf<JsonObject?>(null)
     var runner by mutableStateOf<JsonObject?>(null)
     /** Every runner of the account: whether Cursor CLI is offered as a pin at all (ProviderEngines.androidShowsEngine). */
@@ -187,7 +186,6 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                 val graph = async { runCatching { api.dependencyGraph(id) }.getOrNull() }
                 val evidence = async { runCatching { api.evidence(id) }.getOrNull() }
                 val watches = async { runCatching { api.watches() } }
-                val lists = async { runCatching { api.lists() }.getOrNull() }
                 val share = async { runCatching { api.share(id) }.getOrNull() }
                 val runnerId = workspaces.firstOrNull { ObjectId.same(it.text("id"), task.obj("assignee")?.text("id")) }?.text("runnerId")
                 val runner = async { runnerId?.let { runCatching { api.read(listOf("runners", it)) as? JsonObject }.getOrNull() } }
@@ -202,7 +200,6 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                 graph.await()?.let { data.graph = it }
                 evidence.await()?.let { data.evidence = it }
                 watches.await().onSuccess { data.watches = it; data.watchesFailed = false }.onFailure { data.watchesFailed = true }
-                lists.await()?.let { data.lists = it }
                 share.await()?.let { data.share = it }
                 runner.await()?.let { data.runner = it }
                 runners.await()?.let { data.runners = it }
@@ -841,14 +838,11 @@ private fun envelopeLine(task: JsonObject, pins: RunPins, muted: Color, l10n: Or
     }
 }
 
-/** Under the line: the list, the schedule when there is one, and the inputs. */
+/** Under the line: the schedule when there is one, and the inputs. */
 private fun envelopeNote(task: JsonObject, data: TaskDetailData, l10n: OrbitL10n): String {
     val detailWords = TaskDetailWords(l10n)
-    val listWords = TaskListWords(l10n)
-    val list = data.lists.firstOrNull { ObjectId.same(it.text("id"), task.text("listId")) }?.text("title")
     val inputs = task.objects("attachments").size
-    return listOfNotNull(list?.let { detailWords.listNamed(it) } ?: listWords.noList,
-        task.text("runAt")?.let { "${detailWords.startAtLabel} ${TaskDetailLogic.scheduleValue(it, l10n = l10n)}" },
+    return listOfNotNull(task.text("runAt")?.let { "${detailWords.startAtLabel} ${TaskDetailLogic.scheduleValue(it, l10n = l10n)}" },
         if (inputs == 0) detailWords.noInputFiles else detailWords.inputFiles(inputs)).joinToString(" · ")
 }
 
@@ -897,11 +891,6 @@ private fun RunsWithSheet(app: OrbitApplication, handle: SessionHandle, task: Js
                 listOf<Pair<String?, String>>(null to pins.unpinned) + pins.models.map { it.text("value") to (it.text("label") ?: it.text("value").orEmpty()) } +
                     listOfNotNull(task.text("model")?.takeIf { m -> pins.models.none { it.text("value") == m } }?.let { it to it }), tag = "task-model") {
                 patch(buildJsonObject { put("model", it?.let(::JsonPrimitive) ?: JsonNull) })
-            }
-            PickerRow(detailWords.listLabel, data.lists.firstOrNull { ObjectId.same(it.text("id"), task.text("listId")) }?.text("title")
-                ?: task.text("listId")?.let { listWords.untitledList } ?: listWords.noList, enabled,
-                listOf<Pair<String?, String>>(null to listWords.noList) + data.lists.map { it.text("id") to (it.text("title") ?: listWords.untitledList) }, tag = "task-list") {
-                patch(buildJsonObject { put("listId", it?.let(::JsonPrimitive) ?: JsonNull) })
             }
             DetailRow(detailWords.startAtLabel, TaskDetailLogic.scheduleValue(task.text("runAt"), l10n = l10n), "⌄", enabled, "task-start-at") { edit("schedule") }
             // The coordinator's reason for the suggested tier, in grey under the fields.

@@ -72,12 +72,14 @@ struct SessionHeaderShareIcon: View {
 
 #if os(macOS)
 /// The chat panel header's glyphs (`docs/mocks/macos-chat-header-icons`): web's `HeaderNewIcon`, `HeaderArrowIcon`
-/// and `HeaderCloseIcon`, in the session header's stroke. Named by the SF Symbol each stands in for.
+/// and `HeaderCloseIcon`, and the assistant's `HeaderHistoryIcon` and `HeaderBackIcon`, in the session header's stroke. Named by the SF Symbol each stands in for.
 struct SessionHeaderLineIcon: View {
     enum Glyph: String {
         case new = "plus"
         case open = "arrow.right"
         case close = "xmark"
+        case history = "clock.arrow.circlepath"
+        case back = "chevron.left"
     }
 
     let glyph: Glyph
@@ -111,6 +113,17 @@ struct SessionHeaderLineIcon: View {
             case .close:
                 path.addLines([p(3.2, 3.2), p(12.8, 12.8)])
                 path.addLines([p(12.8, 3.2), p(3.2, 12.8)])
+            case .back:
+                path.addLines([p(10.2, 2.8), p(5, 8), p(10.2, 13.2)])
+            case .history:
+                // M2 8a6 6 0 1 0 6-6 6.5 6.5 0 0 0-4.5 1.83L2 5.33: the long way round from the left to the top, then
+                // back along the 6.5 arc to the arrow's tip.
+                path.move(to: p(2, 8))
+                path.addArc(center: p(8, 8), radius: 6 * s, startAngle: .degrees(180), endAngle: .degrees(-90), clockwise: true)
+                path.addArc(center: p(8, 8.5), radius: 6.5 * s, startAngle: .degrees(-90), endAngle: .degrees(-134), clockwise: true)
+                path.addLine(to: p(2, 5.33))
+                path.addLines([p(2, 2), p(2, 5.33), p(5.33, 5.33)])
+                path.addLines([p(8, 4.7), p(8, 8), p(10.4, 9.35)])
             }
             return path
         }

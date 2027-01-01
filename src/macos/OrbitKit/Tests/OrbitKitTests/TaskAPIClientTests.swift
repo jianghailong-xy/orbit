@@ -106,23 +106,6 @@ final class TaskAPIClientTests: XCTestCase {
         XCTAssertEqual(recorder.urls.map(\.path), ["/api/tasks/t1/row"])
     }
 
-    func testTaskListHeaderExplicitlyOmitsEmbeddedTasks() async throws {
-        let recorder = TaskRequestRecorder()
-        TaskAPIURLProtocol.handler = { request in
-            recorder.append(request)
-            return (200, Data(#"{"id":"l1","title":"Release"}"#.utf8))
-        }
-
-        let header = try await client().taskListHeader("l1")
-
-        XCTAssertEqual(header.id, "l1")
-        XCTAssertNil(header.counts)
-        let url = try XCTUnwrap(recorder.urls.first)
-        XCTAssertEqual(url.path, "/api/task-lists/l1")
-        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-                       [URLQueryItem(name: "tasks", value: "none")])
-    }
-
     func testTaskPageSendsReducedCountsModeAndDecodesRowsOnlyResponse() async throws {
         let recorder = TaskRequestRecorder()
         TaskAPIURLProtocol.handler = { request in
@@ -170,13 +153,13 @@ final class TaskAPIClientTests: XCTestCase {
             return (200, Data(#"{"total":0,"open":0,"inProgress":0,"done":0,"failed":0,"cancelled":0,"running":0,"queued":0,"runnable":0}"#.utf8))
         }
 
-        let counts = try await client().taskCounts(listId: "none")
+        let counts = try await client().taskCounts(projectId: "none")
 
         XCTAssertEqual(counts.total, 0)
         let url = try XCTUnwrap(recorder.urls.first)
         XCTAssertEqual(url.path, "/api/tasks/counts")
         XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-                       [URLQueryItem(name: "listId", value: "none")])
+                       [URLQueryItem(name: "projectId", value: "none")])
     }
 
     /// A session's "Tasks created here" card reads its own route, and leaves `limit` to the server
@@ -200,8 +183,8 @@ final class TaskAPIClientTests: XCTestCase {
                        [URLQueryItem(name: "limit", value: "50")])
     }
 
-    /// View all: the page and its counts are both scoped to the session, the way `listId` scopes
-    /// both — so the tab badges count that session's tasks, not the account's.
+    /// View all: the page and its counts are both scoped to the session, the way `projectId`
+    /// scopes both — so the tab badges count that session's tasks, not the account's.
     func testTaskPageAndCountsCarryTheCreatorSessionScope() async throws {
         let recorder = TaskRequestRecorder()
         TaskAPIURLProtocol.handler = { request in
@@ -238,7 +221,7 @@ final class TaskAPIClientTests: XCTestCase {
             return (200, Data(#"{"items":[],"nextCursor":null,"total":0,"counts":{"total":0,"open":0,"inProgress":0,"done":0,"failed":0,"cancelled":0,"running":0,"queued":0,"runnable":0}}"#.utf8))
         }
 
-        let page = try await client().taskPage(limit: 1, listId: "none")
+        let page = try await client().taskPage(limit: 1, projectId: "none")
 
         XCTAssertEqual(page.total, 0)
         XCTAssertEqual(page.counts?.total, 0)

@@ -54,6 +54,11 @@ test('off, and on without a usable environment, the pass reads nothing and makes
   assert.equal(await new ManagedRunnerService(prisma as never, { enabled: false, problem: null }, runtime(kicks)).provisionSignedIn(), 0);
   assert.equal(await new ManagedRunnerService(prisma as never, ON, { available: false, problems: ['no profile'] }).provisionSignedIn(), 0);
   assert.equal(await new ManagedRunnerService(prisma as never, ON, null).provisionSignedIn(), 0);
+  for (const [gate, rt] of [[{ enabled: false, problem: null }, runtime(kicks)], [ON, { available: false, problems: ['no profile'] }], [ON, null]] as const) {
+    const service = new ManagedRunnerService(prisma as never, gate, rt as never);
+    assert.equal(await service.provisionTeams(), 0);
+    await service.teamMade(id(1), id(2));
+  }
   assert.equal(calls.length, 0, calls.join(', '));
   assert.equal(kicks.n, 0);
 });
@@ -133,9 +138,11 @@ test('the service starts the pass beside the worker only when on with an environ
   const on = new ManagedRunnerService(prisma as never, ON, rt);
   let passes = 0;
   on.provisionSignedIn = async () => (passes += 1);
+  let teamPasses = 0;
+  on.provisionTeams = async () => (teamPasses += 1);
   on.onModuleInit();
   await sleep(5);
   await on.onModuleDestroy();
-  assert.equal(passes, 1, 'one pass at start; the next is minutes away');
+  assert.deepEqual([passes, teamPasses], [1, 1], 'one pass at start, over the people and then the teams; the next is minutes away');
   assert.deepEqual(worker, { started: 1, stopped: 2 }, 'started only when on; stopped at every destroy, as before');
 });

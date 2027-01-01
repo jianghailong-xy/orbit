@@ -10,7 +10,8 @@ team's (§6.1), a member's own subscription on a team runner stays that member's
 (§8.1). Revision 5 records the answers given on the board: sign-in, team colour and "Waiting on you" (§3.1), moving
 work out of a team (§7.4), and who sets the visibility default (§7.2, Q10). Revision 6 records the last two (Q11,
 Q12): a leaving member's private work passes to the OWNERs (§7.4), and a personal runner added to a team serves
-only its own person until they open it (§6.1). No question in §10 is open.
+only its own person until they open it (§6.1). On 2027-01-01 the owner gave every team a Cloud Machine of its own beside
+the members' (§6.1, Q13), which is not built yet. No question in §10 is open.
 
 ## 1. Where Orbit stands today
 
@@ -61,7 +62,7 @@ the public statement of scope, so the design has to deliver each line:
 | Shared projects, runners, approvals | §3, §5, §6.1 |
 | AI models: shared pools, $0 markup | team pools; Orbit still never meters tokens (§6.2) |
 | Your machines: unlimited, shared fleet | team runners (§6.1) |
-| Cloud Machine: 4 cores, 8 GiB, 512 GiB disk per seat | one managed runner per seat, not one per team (§6.1) |
+| Cloud Machine: 4 cores, 8 GiB, 512 GiB disk per seat | one managed runner per seat, and the Team Cloud Machine beside them (§6.1) |
 | Sandboxes: 200 core-hours per seat, pooled, then $0.04 per core-hour | one monthly allowance for the account (§8.1) |
 | Sandbox cap: up to 16 cores, kept 30 days | a limit on each sandbox, the same as Pro's (§8.1) |
 | Orbit Drive: 1 TiB per seat, shared pool | one Drive quota for the account (§8.1) |
@@ -334,8 +335,11 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   own logins on it are signed out (§6.2). A member's personal Cloud Machine is a separate machine in their personal
   account and is not changed by joining a team. In detail (`managed-runners/team-machines.ts`):
   - **How many.** As many as the team has seats (§8.1): `Account.seats` or, while nobody has set it, the members who take
-    one. A member asks for theirs (`POST /managed-runner/ensure`), as a person does in their own account. None is made
-    because somebody joined, and a viewer has none. One whose member left still counts, so once every seat has its machine
+    one. The first is made without anybody asking (owner's decision, 2027-01-01): when the team is made, for the owner who
+    made it, and by the pass that gives signed-in people theirs (every 5 minutes) for a team that never had one, for the
+    owner longest in it. One that was deleted is not made again, and a team whose plan has not started gets its first
+    once it has. Every other member asks for theirs (`POST /managed-runner/ensure`). None is made because somebody
+    joined, and a viewer has none. One whose member left still counts, so once every seat has its machine
     the next member is refused (409 `MANAGED_RUNNER_SEATS_TAKEN`) and told that an ADMIN can assign one to them. Taking
     seats away removes no machine.
   - **Whose it is.** One member's or nobody's, and a member has at most one in a team. An ADMIN changes it at
@@ -356,6 +360,34 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
     it to somebody.
   - A session there that waits for its requester to sign in (§6.2) keeps the machine awake, as one held back for any other
     reason does. A team's machines take stable releases only: Beta updates are a person's own setting.
+- **The Team Cloud Machine** (owner's decision, 2027-01-01, §10 Q13; not built yet). Every team has one Cloud Machine that
+  is the whole team's, beside the one each seat may have. Where this differs from the point above, this is what to build.
+  Board 14 of `docs/mocks/team-accounts` draws it.
+  - **When it is made.** With the team, a team of one person included, without anybody asking. It takes the place of the
+    first machine that is made for an owner today: an owner then asks for theirs as every member does. The pass makes it
+    for the teams there are already. One that was deleted is not made again, and a team whose plan has not started gets it
+    once it has.
+  - **Machines there are already stay as they are**, assigned to who has them. None is turned into the team's: its disk
+    holds its member's logins and files.
+  - **It is marked as the team's own.** A machine assigned to nobody is a different thing, a seat's that waits for its next
+    member. The Team Cloud Machine takes no seat, is never assigned (409), and does not count in
+    `MANAGED_RUNNER_SEATS_TAKEN`. A team has at most one.
+  - **Whose work starts there.** A new agent, a Drive chat or a GitHub clone of a member is made on the member's own Cloud
+    Machine when they have one, and on the team's when they do not. Among the machines of an agent the requester's own
+    still comes first. A viewer starts nothing there.
+  - **Who runs it.** Work for it wakes it, whoever asked, and a MEMBER may wake it by hand. Sleep, retry, Update Now,
+    renaming and deleting are an ADMIN's.
+  - **Only the team's keys.** No member signs an engine in there, and dispatch uses no member's login there, because every
+    member's agents run under its one machine account (§6.2). A session whose team has no key for its engine waits and says
+    so. While the team has no key for any engine, its OWNERs and ADMINs see "Add a team key" under the machine in the list. It offers no browser, which would keep one person signed in to web sites for everybody.
+  - **Private sessions.** They may run there, and its page carries the `sharedNotice` of every shared runner (§7.3). A new private
+    session there says so before it is sent, and offers the member a Cloud Machine of their own while a seat is left. It
+    stops nothing.
+  - **Names.** It is called "Team Cloud Machine". A seat's is called after its member, "Mei's Cloud Machine", and follows
+    the member when it is assigned to another. One that is nobody's is "Cloud Machine 3", by its number. A name somebody
+    gave stays. The names "Cloud Machine N" that Orbit gave before count as not given by anybody.
+  - **In lists** it comes after the reader's own Cloud Machine and before the other members', and reads "Shared by the team"
+    where a seat's says whom it is assigned to.
 - A team runner is shared capacity, so the queue takes turns between requesters when it is full. One member's batch
   of forty tasks must not hold every slot until it ends. The next free slot goes to whoever has the fewest turns running
   there, and between two with as many, to whoever was served longest ago; each member's own work keeps its order. A
@@ -580,7 +612,9 @@ Standalone badge counts use Mine in a team. A personal account keeps its ordinar
   It is the team's `team.*` rows of `activity`, each written in the transaction of the change it records
   (`accounts/team-audit.ts`): also invitations, handovers of responsibility, and work moved into and out of the team.
   An OWNER or ADMIN reads it, newest first and a page at a time, at `GET /account/audit-log` and in Settings → Team →
-  Audit log on web; a MEMBER or VIEWER is refused. A change an agent made carries the person who allowed it. What a
+  Audit log on web; a MEMBER or VIEWER is refused. With `ORBIT_BILLING_ENABLED` on, only an OWNER reads an
+  amount of money in it: an ADMIN reads the same entry without one ("changed the spend cap").
+  A change an agent made carries the person who allowed it. What a
   runner does with its own token and nobody asked for (removing itself with `orbit unregister`, a call from no session)
   carries the member who registered it, or whose own runner it is, and says that the runner did it. A runner registered
   before the log is its team's first owner's to answer for. Signing an engine's account in or out on a runner is a change
@@ -606,7 +640,7 @@ Account.seats  Int                    TEAM only: the seats paid for
   VIEWER to MEMBER takes a seat, like an invitation. An invitation that would
   exceed the seats is refused until an OWNER adds one.
 - **Allowances are computed, not stored**: sandbox core-hours = 200 × seats, Drive = 1 TiB × seats, Cloud Machines =
-  seats, running sandboxes = 2 × seats. Each is one number for the account. Nothing is tracked per member, so a
+  seats + the Team Cloud Machine (§6.1), which the plan includes, running sandboxes = 2 × seats. Each is one number for the account. Nothing is tracked per member, so a
   heavy member can use a light member's share. That is what "pooled" means on the pricing page.
 - **Each sandbox has its own cap**, the same as Pro's: up to 16 cores, and kept 30 days after it stops (owner's
   decision, 2026-12-28). It is not pooled and does not grow with seats.
@@ -614,11 +648,17 @@ Account.seats  Int                    TEAM only: the seats paid for
   can see who used what, and can set an optional cap per member, like `ProviderPoolPerson` caps today.
   On the web that is the page Usage in the team's part of Settings (board 13 of `docs/mocks/team-accounts`), read from
   `GET /account/usage?month=YYYY-MM` (a month in UTC). It shows the shared allowances and each member's amounts, and no
-  title of any work. Core-hours of an earlier month are shown against today's allowance, since none is stored.
-- **Past the limit** is the same rule as a personal account: new cloud runs wait, files stay readable. The spend
+  title of any work. Core-hours of an earlier month are shown against today's allowance, since none is stored. With
+  `ORBIT_BILLING_ENABLED` on, a month's core-hours are shown against no allowance: theirs is a billing period's, which the
+  page Billing shows.
+- **Past the limit** is the same rule as a personal account: new cloud runs wait, running sandboxes and hosted services
+  stop after a warning ([account-balance-design.md](account-balance-design.md) §5), Drive files stay readable. The spend
   cap that turns overage on is the account's, and only an OWNER sets it.
 - **A self-hosted server has no billing.** Its administrator sets a team's seats and quotas, as they set a
   person's Drive quota today.
+- **With `ORBIT_BILLING_ENABLED` on**, seats and the spend cap come from the period of a plan that an administrator
+  started, not from `Account.seats`, and an OWNER sets neither. A team without a current period has none of these
+  allowances ([account-balance-design.md](account-balance-design.md) §3 and §9, step 1).
 
 `user.driveQuotaBytes` and `driveQuotaUnlimited` move to `account` in phase 2. Their meaning does not change.
 
@@ -701,3 +741,5 @@ product change, so they can land and soak behind the current single-account beha
 11. ~~A leaving member's private work.~~ Answered 2026-12-21: it passes to the OWNERs (§7.4).
 12. ~~A personal runner added to a team.~~ Answered 2026-12-21: it takes only its own person's work unless they
     open it to the team (§6.1).
+13. ~~A Cloud Machine for the whole team.~~ Answered 2027-01-01: every team has one from when it is made, beside each
+    seat's (§6.1).

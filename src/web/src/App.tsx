@@ -36,6 +36,7 @@ import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
 import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
 import { TeamAuditLogPage } from './pages/settings/TeamAuditLogPage';
 import { ServicesSettingsPage } from './pages/settings/ServicesPage';
+import { BillingSettingsPage } from './pages/settings/BillingPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
 import { TeamUsagePage } from './pages/settings/TeamUsagePage';
@@ -166,6 +167,18 @@ function ServicesGate({ children, notFound }: { children: ReactNode; notFound: R
     );
   }
   return me.data?.servicesAvailable === true ? <>{children}</> : <>{notFound}</>;
+}
+
+function BillingGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
+  const me = useQuery(meQuery());
+  if (!me.isFetched) {
+    return (
+      <div className="settings-page" style={{ padding: 48, textAlign: 'center' }}>
+        <Spinner aria-busy="true" />
+      </div>
+    );
+  }
+  return me.data?.billingAvailable === true ? <>{children}</> : <>{notFound}</>;
 }
 
 function DriveGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
@@ -467,6 +480,7 @@ export function App() {
             {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
             <Route path="apps" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
+            <Route path="billing" element={<BillingGate notFound={notFound}><BillingSettingsPage /></BillingGate>} />
             <Route path="profile" element={<ProfilePage />} />
             {/* Old account-settings link, now Profile. Keep the redirect so existing
                 bookmarks/deep links don't 404. */}
@@ -526,10 +540,11 @@ export function App() {
             <Route path="get-started" element={<DocView><GetStartedPage /></DocView>} />
             <Route path="invite" element={<DocView><InvitePage /></DocView>} />
             <Route path="welcome" element={<DocView><WelcomePage /></DocView>} />
-            {/* One element for all three, so the list is one instance across them (TaskRoute). */}
+            {/* One element for both, so the list is one instance across them (TaskRoute). */}
             <Route path="tasks" element={<TaskRoute />} />
             <Route path="tasks/:id" element={<TaskRoute />} />
-            <Route path="lists/:key" element={<TaskRoute />} />
+            {/* Task lists are gone; an old link to one opens the tasks. */}
+            <Route path="lists/:key" element={<Navigate to="/tasks" replace />} />
             {/* Machines are Settings' now: /infrastructure opens one (InfrastructureRoute), its #keys and
                 #pools, and the old /providers addresses, land on Settings' Providers pages. */}
             <Route path="infrastructure" element={<InfrastructureRoute />} />

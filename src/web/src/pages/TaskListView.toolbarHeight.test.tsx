@@ -40,7 +40,7 @@ function answer(path: string): Promise<unknown> {
   if (path.startsWith('/tasks/counts')) return Promise.resolve(counts);
   if (path.startsWith('/tasks/active')) return Promise.resolve({ items: [], total: 0, truncated: false });
   if (path.startsWith('/tasks/labels')) return Promise.resolve({ items: [], labelTotal: 0, truncated: false });
-  if (path === '/task-lists' || path === '/workspaces') return Promise.resolve([]);
+  if (path === '/workspaces') return Promise.resolve([]);
   return new Promise(() => {});
 }
 

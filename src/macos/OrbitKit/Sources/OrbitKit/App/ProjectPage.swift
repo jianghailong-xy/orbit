@@ -1181,12 +1181,13 @@ public enum ProjectPage {
         }
     }
 
-    /// The press a row leads with: the first the server listed that this client can carry out.
-    public static func primaryAction(_ row: ProjectOpenItemRow) -> ProjectOpenItemAction? {
+    /// The press a row leads with: the first the server listed that this client can carry out, which for a
+    /// team's viewer (`mayWork` false) is never Resume.
+    public static func primaryAction(_ row: ProjectOpenItemRow, mayWork: Bool = true) -> ProjectOpenItemAction? {
         row.actions.first { action in
             switch action {
             case .review, .answer, .openCoordinator: return true
-            case .resume: return row.fuseEpisodeId != nil
+            case .resume: return mayWork && row.fuseEpisodeId != nil
             case .openTaskSession: return row.sessionId != nil || row.taskId != nil
             default: return false
             }

@@ -244,9 +244,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         app.setMacProjectColumnFolded(false)
     } }
 
-    private static let tasks = Page(name: "tasks", heads: [
-        Head("All tasks", .orbitPageTitle, icon: .trailing, iconRoom: 24),
-    ]) { $0.selectedSection = .tasks }
+    private static let tasks = Page(name: "tasks", heads: [Head("Tasks", .orbitPageTitle)]) { $0.selectedSection = .tasks }
 
     private static let projects = Page(name: "projects", heads: [Head("Projects", .orbitPageTitle)]) { app in
         app.selectedSection = .projects

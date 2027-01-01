@@ -81,7 +81,6 @@ export interface FakePreviewService {
   health: 'starting' | 'healthy' | 'unhealthy';
   consecutiveFailures: number;
   lastExit?: { code?: number; signal?: number };
-  logs: string;
 }
 
 /** The supervisor's `ctl status` (T4, T5), as a run Pod's would answer. */
@@ -104,6 +103,8 @@ export interface FakeSupervisorStatus {
   exposeRefusal?: { exitCode: number; stderr: string };
   /** Set: `ctl configure-service` starts a process that exits or never binds its port instead of becoming healthy. */
   previewStartFailure?: { exitCode?: number; signal?: number; neverListens?: boolean; logs?: string };
+  /** What a newly configured service that does start writes to its log. */
+  previewLogs?: string;
   /** Number of `ctl status` polls a newly configured service spends in `starting` before turning `healthy`. */
   previewStartPolls?: number;
   /** Optional hook fired on each `ctl status` poll of a configured service (`poll` is 1-based for the current release). */
@@ -201,6 +202,8 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const unmounts: Array<{ pod: string; mountId: string }> = [];
   /** The ports and supervised service each run Pod's preview forwarder holds, by the Pod's uid: a new run has none. */
   const forwarders = new Map<string, { ports: Set<number>; service: FakePreviewService | null; serviceStarts: number; pollsLeft: number; pollsSeen: number; maxGeneration: number }>();
+  /** Each sandbox's supervised-app log, by its run Pod's name: as the supervisor's, on the volume, it goes on across starts and wakes. */
+  const appLogs = new Map<string, string>();
   const forwarderOf = (pod: string) => {
     const uid = cluster.object<Pod>('pods', pod)?.metadata.uid ?? pod;
     if (!forwarders.has(uid)) forwarders.set(uid, { ports: new Set(), service: null, serviceStarts: 0, pollsLeft: 0, pollsSeen: 0, maxGeneration: 0 });
@@ -333,10 +336,14 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
             const startFailure = played?.previewStartFailure;
             const startPolls = played?.previewStartPolls ?? 0;
             forwarder.noteStart(startPolls);
+            // The start script's own first lines, one on each stream, then what the app says.
+            const [, mark] = /^echo '([^']*)'; echo '\1' >&2; /.exec(web.command[2]) ?? [];
+            const said = startFailure ? startFailure.logs : played?.previewLogs;
+            appLogs.set(exec.pod, (appLogs.get(exec.pod) ?? '') + (mark ? `${mark}\n${mark}\n` : '') + (said ? `${said}\n` : ''));
             if (startFailure?.neverListens) {
               forwarder.service = {
                 release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
-                state: 'running', health: 'starting', consecutiveFailures: 0, logs: startFailure.logs ?? '',
+                state: 'running', health: 'starting', consecutiveFailures: 0,
               };
             } else if (startFailure) {
               forwarder.service = {
@@ -346,12 +353,11 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
                   ...(startFailure.exitCode !== undefined ? { code: startFailure.exitCode } : {}),
                   ...(startFailure.signal !== undefined ? { signal: startFailure.signal } : {}),
                 },
-                logs: startFailure.logs ?? '',
               };
             } else {
               forwarder.service = {
                 release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
-                state: 'running', health: startPolls > 0 ? 'starting' : 'healthy', consecutiveFailures: 0, logs: '',
+                state: 'running', health: startPolls > 0 ? 'starting' : 'healthy', consecutiveFailures: 0,
               };
             }
           } else {
@@ -368,9 +374,10 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
       }
       if (exec.command[2] === 'service-logs') {
         assert.deepEqual(exec.command.slice(0, 3), ['/.orbit/init', 'ctl', 'service-logs']);
-        const logs = forwarderOf(exec.pod).service?.logs ?? '';
-        const len = Buffer.byteLength(logs);
-        exec.stdout(JSON.stringify({ data: logs, startOffset: 0, nextOffset: len, oldestOffset: 0, endOffset: len, truncated: false }));
+        assert.equal(exec.command[3], '--tail-bytes');
+        const all = Buffer.from(appLogs.get(exec.pod) ?? '');
+        const data = all.subarray(Math.max(0, all.length - Number(exec.command[4])));
+        exec.stdout(JSON.stringify({ data: data.toString('utf8'), startOffset: all.length - data.length, nextOffset: all.length, oldestOffset: 0, endOffset: all.length, truncated: false }));
         return exec.exit(0);
       }
       if (exec.command[2] === 'unmount') {
@@ -402,6 +409,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         exposeRefusal: _exposeRefusal,
         previewStartFailure: _previewStartFailure,
         previewStartPolls: _previewStartPolls,
+        previewLogs: _previewLogs,
         onServiceStatusPoll,
         configureDelayMs: _configureDelayMs,
         onConfigureService: _onConfigureService,
@@ -478,7 +486,11 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     error: (message: string) => void logs.push({ level: 'error', message }),
   };
   const told: Array<{ accountId: string; sessionId: string; key: string; text: string }> = [];
-  const notifier: SandboxNotifier = { tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }) };
+  const ownerNotices: Array<{ accountId: string; userId: string; title: string; message: string }> = [];
+  const notifier: SandboxNotifier = {
+    tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }),
+    tellOwner: async (accountId, userId, { title, message }) => void ownerNotices.push({ accountId, userId, title, message }),
+  };
   const now = () => clock.now;
   const macs = new MacHosts(sandbox.macos, { now, log });
   const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), windowsCanaryPod: buildWindowsCanaryPod, macs }) : null;
@@ -522,7 +534,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     return report;
   };
   return {
-    db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, endCanary, logs, told, readiness, lifecycle, sweep,
+    db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, endCanary, logs, told, ownerNotices, readiness, lifecycle, sweep,
     account, session, row, drive, running, later, runPodOf, sweepNow, forwarderOf,
   };
 }

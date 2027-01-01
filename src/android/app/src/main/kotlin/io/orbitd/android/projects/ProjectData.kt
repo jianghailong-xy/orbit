@@ -228,8 +228,6 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     /** One press, one name: the same `triggerId` rides every resend. */
     suspend fun run(taskId: String, triggerId: String, revision: String) = send(revision, listOf("tasks", taskId, "execute"),
         body = buildJsonObject { put("triggerId", triggerId) }, resends = 3)
-    suspend fun resumeList(listId: String) = send("resume", listOf("task-lists", listId), HttpMethod.PATCH,
-        buildJsonObject { put("paused", false); put("note", ProjectPage.resumeListNote) })
     /** Resolve-or-create: the same conversation every time, so it is asked directly. */
     suspend fun openCoordinator(id: String): JsonObject {
         if (!writable()) throw FeatureWriteRefused()

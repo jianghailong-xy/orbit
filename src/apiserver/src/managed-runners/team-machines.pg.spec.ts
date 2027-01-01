@@ -20,7 +20,9 @@
  *   (8) an Update Now that is refused for the work there does not say what another member's private session is;
  *   (9) when its member leaves, is removed, closes their account or only views the team from then on, it stays the team's,
  *       disk and all, and is nobody's until an admin assigns it; a leaver is signed out there;
- *  (10) a person's own Cloud Machine is as it was.
+ *  (10) a person's own Cloud Machine is as it was;
+ *  (11) a team has its first without anybody asking: at once when it is made, and from the pass when it was there before,
+ *       for the owner longest in it, once, and never again after it was deleted.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -50,6 +52,7 @@ import {
   bootstrapCredentialOf, GENERATION_ANNOTATION, MANAGED_RUNNER_NAME, managedPodName, managedSecretName,
 } from './managed-runner-resources';
 import { MANAGED_RUNNER_KUBE_CLIENT_FACTORY, MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
+import { ManagedRunnerService } from './managed-runner.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -482,5 +485,33 @@ test('a team has a Cloud Machine for each of its seats, and each is one memberâ€
     // Leaving the team takes nothing of it.
     ok(await api(inTeam(own), 'POST', '/api/account/leave'), 'Dana leaves');
     assert.deepEqual([await theirs(own), (await db.runner.findUniqueOrThrow({ where: { id: runnerId } })).browserClearRequestedAt], [runnerId, null]);
+  });
+
+  await t.test('(11) a team has its first machine without anybody asking, once', async () => {
+    const service = app.get(ManagedRunnerService, { strict: false });
+    const machinesOf = async (accountId: string) => (await db.managedRunner.findMany({
+      where: { ownerId: accountId }, orderBy: { seat: 'asc' }, include: { runner: true },
+    })).map((each) => [each.seat, each.assignedToId, each.runner.displayName]);
+
+    // Made just now: it is there when the answer is.
+    const pier = idOf(await api(people.quinn, 'POST', '/api/accounts', { name: `Pier ${RUN}` }), 'a team');
+    assert.deepEqual(await machinesOf(pier), [[1, people.quinn.userId, 'Cloud Machine 1']]);
+
+    // There before: the pass gives it to the owner longest in it, never to somebody who is no owner.
+    const wharf = await team('wharf', [[people.alice, 'ADMIN'], [people.olga, 'OWNER'], [people.quinn, 'OWNER']]);
+    await db.accountMember.update({ where: { accountId_userId: { accountId: wharf, userId: people.quinn.userId } }, data: { addedAt: new Date('2026-01-01T00:00:00Z') } });
+    const closed = await team('closed', [[people.quinn, 'OWNER']]);
+    await db.account.update({ where: { id: closed }, data: { closedAt: new Date() } });
+    const harbors = await machinesOf(harbor);
+    assert.deepEqual(await machinesOf(quay), []);
+    assert.ok(await service.provisionTeams() >= 2);
+    for (const id of [quay, wharf]) assert.deepEqual(await machinesOf(id), [[1, people.quinn.userId, 'Cloud Machine 1']]);
+    assert.deepEqual([await machinesOf(closed), await machinesOf(harbor)], [[], harbors], 'none for a closed team, and none more for one that has some');
+
+    // Another member still asks for their own, and a machine that was deleted is not made again.
+    ok(await ensure(inTeam(people.olga, wharf)), "Olga's own");
+    await db.managedRunner.updateMany({ where: { ownerId: quay }, data: { desiredState: 'DELETED', managementState: 'DELETED' } });
+    assert.equal(await service.provisionTeams(), 0);
+    assert.deepEqual([(await machinesOf(quay)).length, (await machinesOf(wharf)).length], [1, 2]);
   });
 });

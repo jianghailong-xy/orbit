@@ -132,12 +132,12 @@ struct SettingsChangeCardView: View {
                     Text(l10n.t(OrbitL10n.Sessions.approvalSaveChanges)).bold().approvalActionLabel()
                     #if os(macOS)
                     // The key that presses it, as web's button says.
-                    if !busy { Text(StartProject.enterHint).font(.orbitCardFoot).opacity(0.8) }
+                    if !busy { CardKeyMark() }
                     #endif
                 }
             }
             .cardAction(.primary)
-            .keyboardShortcut(.defaultAction)
+            .cardKey { save() }
             .disabled(busy)
             .accessibilityIdentifier("settings-change-save")
             Button { declining = true } label: {

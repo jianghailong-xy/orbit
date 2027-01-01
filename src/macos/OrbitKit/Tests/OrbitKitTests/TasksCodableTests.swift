@@ -91,7 +91,7 @@ final class TasksCodableTests: XCTestCase {
         let set = try jsonObject(UpdateTaskRequest(assigneeId: .set("a1"), dueDate: .set("2026-07-01")))
         XCTAssertEqual(set["assigneeId"] as? String, "a1")     // set → value
         XCTAssertEqual(set["dueDate"] as? String, "2026-07-01")
-        XCTAssertFalse(set.keys.contains("listId"))            // untouched stays omitted
+        XCTAssertFalse(set.keys.contains("providerId"))        // untouched stays omitted
 
         let status = try jsonObject(UpdateTaskRequest(status: .done))
         XCTAssertEqual(status["status"] as? String, "DONE")    // enum → wire string
@@ -197,21 +197,6 @@ final class TasksCodableTests: XCTestCase {
         XCTAssertEqual(row.runnable, false)
         XCTAssertFalse(TaskListLogic.canStart(row),
                        "the server predicate includes dispatch gates the compact DTO cannot derive")
-    }
-
-    func testTaskListSummaryAndDetailDecode() throws {
-        let summaryJSON = """
-        {"id":"l1","title":"Release","runningTasks":2,"completed":false,"_count":{"tasks":4}}
-        """
-        let summary = try JSONDecoder().decode(TaskListSummary.self, from: Data(summaryJSON.utf8))
-        XCTAssertEqual(summary.taskCount, 4)
-        XCTAssertEqual(summary.runningTasks, 2)
-
-        let detailJSON = """
-        {"id":"l1","title":"Release","tasks":[{"id":"t1","title":"Ship","status":"OPEN"}]}
-        """
-        let detail = try JSONDecoder().decode(TaskListDetail.self, from: Data(detailJSON.utf8))
-        XCTAssertEqual(detail.tasks.map(\.id), ["t1"])
     }
 }
 

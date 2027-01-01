@@ -247,11 +247,17 @@ class OrbitNavigationTest {
         }
     }
 
+    @Test fun aLinkToATaskListOpensTheTasks() {
+        listOf("orbit-list:$publicId", "orbit://list/$publicId", "https://orbitd.io/lists/$publicId", "https://orbitd.io/lists/none").forEach {
+            assertEquals(it, OrbitRoute(Destination.TASKS, origin = Origin.LINK), OrbitLinks.parse(it, "https://orbitd.io"))
+        }
+    }
+
     @Test fun rejectsForeignInstancePrivilegedPathsMalformedIdsAndUnsupportedIosSchemes() {
         listOf("https://other.test/tasks/$publicId", "https://orbitd.io:444/tasks/$publicId",
             "https://orbitd.io/api/sessions/$publicId", "https://orbitd.io/s/$publicId",
             "orbit://projects/$publicId", "orbit://session/../x",
-            "orbit-task:invalid!", "orbit://watch/zzzzzzzzzzzzzzzzzzzzzz", "https://orbitd.io/lists/none").forEach {
+            "orbit-task:invalid!", "orbit://watch/zzzzzzzzzzzzzzzzzzzzzz").forEach {
             assertNull(it, OrbitLinks.parse(it, "https://orbitd.io"))
         }
         assertEquals(uuid, OrbitLinks.parse("https://orbitd.io:443/tasks/$publicId", "https://orbitd.io")!!.id)
@@ -376,7 +382,9 @@ class OrbitNavigationTest {
                 val raw = (card["url"] ?: card["ref"])!!.jsonPrimitive.content
                 val result = OrbitLinks.parse(raw, if (host.contains("://")) host else "https://$host")
                 assertNotNull(raw, result)
-                assertEquals(raw, card.getValue("id").jsonPrimitive.content, result!!.id)
+                // Task lists are gone: a link to one opens Tasks, which names no object.
+                if (card.getValue("kind").jsonPrimitive.content == "list") assertEquals(raw, Destination.TASKS to null, result!!.let { it.destination to it.id })
+                else assertEquals(raw, card.getValue("id").jsonPrimitive.content, result!!.id)
                 checked++
             }
         }

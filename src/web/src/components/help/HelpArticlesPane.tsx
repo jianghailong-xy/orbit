@@ -84,7 +84,8 @@ function ArticleRow({ article, icon, warn }: { article: HelpArticleMeta; icon: R
 
 /** For this page (articles about a visible error first, then the route's), and Get started. */
 function ArticleGroups() {
-  const { t } = useLocale();
+  const locale = useLocale();
+  const { t } = locale;
   const { pathname } = useLocation();
   const errors = useVisibleHelpErrors();
   const { language } = useHelpLanguage();
@@ -98,7 +99,7 @@ function ArticleGroups() {
       {page.length > 0 && (
         <section aria-label={t('common.helpDrawerForThisPage')}>
           <h3 className="help-group">
-            {t('common.helpDrawerForThisPage')} <span className="help-group-ctx">{routeLabel(pathname)}</span>
+            {t('common.helpDrawerForThisPage')} <span className="help-group-ctx">{routeLabel(pathname, locale)}</span>
           </h3>
           <ul className="help-drawer-list">
             {page.map(({ article, pinned }) => (

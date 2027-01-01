@@ -25,8 +25,8 @@ import (
 const envSandbox = "ORBIT_SANDBOX"
 const envPreview = "ORBIT_PREVIEW"
 
-// sandboxExposeTimeout gives clear headroom above the apiserver's 45s preview startup budget (DEFAULT_START_TIMEOUT_MS)
-// plus 15s supervisor ctl overhead, while staying below the 120s gateway read timeout.
+// sandboxExposeTimeout gives clear headroom above the 60s after which the apiserver answers an expose whose app is still
+// starting with state STARTING (EXPOSE_ANSWER_MS), while staying below the 120s gateway read timeout.
 const sandboxExposeTimeout = 90 * time.Second
 
 // sandboxesOffMessage is what a sandbox call says on a server without sandboxes, from the switch or from the
@@ -148,6 +148,10 @@ const cloudLocalhostInstructionLine = "This session runs on an Orbit Cloud runne
 
 // previewCommandSecretAdvice says where an app's secrets go, in every text that offers a preview's start command.
 const previewCommandSecretAdvice = "The command is stored as plain text and shown to the owner: keep secrets out of it, in a file inside the sandbox that the app reads."
+
+// previewSlowStartAdvice is what an expose answers for an app that is not up yet, and how long the app has.
+const previewSlowStartAdvice = "An app that exits answers PREVIEW_START_FAILED. One still starting after 60 seconds answers state STARTING and keeps starting, for up to 180 seconds: " +
+	"read sandbox_list until its preview is LIVE, or FAILED with the reason."
 
 // previewPublicAdvice is what an agent may say about public access to a preview.
 const previewPublicAdvice = "Call a link public only when a tool result says its visibility is public. The server may refuse public access altogether (PREVIEW_PUBLIC_OFF); " +
@@ -318,14 +322,14 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	view := map[string]interface{}{
 		"id":            str,
 		"purpose":       map[string]interface{}{"type": []string{"string", "null"}, "description": "What the sandbox is for, as whoever created it said; null on one made before create asked."},
-		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, PROVISIONING, UNPACKING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, QUEUED, CANCELLED, FAILED or PURGED. QUEUED: Orbit Cloud has no room for it yet. CANCELLED: stopped on purpose before its first run; nothing is kept and it cannot be woken."},
+		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, PROVISIONING, UNPACKING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, QUEUED, CANCELLED, FAILED or PURGED. QUEUED: Orbit Cloud has no room for it yet, or `message` says what else holds it. CANCELLED: stopped on purpose before its first run; nothing is kept and it cannot be woken."},
 		"stopsAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When this run stops by its TTL."},
 		"purgeAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When a stopped sandbox's storage is deleted."},
 		"failure":       map[string]interface{}{"type": []string{"string", "null"}},
 		"seedFailure":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
 		"queuePosition": map[string]interface{}{"type": []string{"integer", "null"}, "description": "A queued sandbox's place in the order of asking; a smaller request behind it may still start first."},
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
-		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
+		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; while a team's plan has not started, that this is what holds it; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
 	}
 	previewObj := obj(map[string]interface{}{
 		"id":                    str,
@@ -462,8 +466,8 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				},
 				"command": map[string]interface{}{
 					"type": "string",
-					"description": "Optional shell command that starts the app on port, such as `python3 -m http.server 8080 --directory /work/dist`. It must stay in the foreground and listen within 45 seconds, " +
-						"or the call answers PREVIEW_START_FAILED. A sandbox supervises one preview command: start several programs from one script. " + previewCommandSecretAdvice,
+					"description": "Optional shell command that starts the app on port, such as `python3 -m http.server 8080 --directory /work/dist`. It must stay in the foreground and listen on port. " +
+						previewSlowStartAdvice + " A sandbox supervises one preview command: start several programs from one script. " + previewCommandSecretAdvice,
 				},
 				"cwd": map[string]interface{}{
 					"type":        "string",

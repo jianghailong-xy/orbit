@@ -145,9 +145,7 @@ final class ListHeaderEdgeWiringTests: XCTestCase {
     func testBareBarTitlesAreBodyMedium() throws {
         let identity = try source(views + "AgentIdentity.swift")
         XCTAssertTrue(identity.contains("static let barTitle = Font.body.weight(.medium)"))
-        let title = section(identity, from: "struct WorkspaceTitle: View {", to: "struct WorkspaceTitleSwitcher")
+        let title = section(identity, from: "struct WorkspaceTitle: View {", to: "\n}\n")
         XCTAssertTrue(title.contains(".font(.barTitle)"), "WorkspaceTitle")
-        let switcher = section(identity, from: "struct WorkspaceTitleSwitcher: View {", to: ".accessibilityLabel(")
-        XCTAssertTrue(switcher.contains(".font(.barTitle)"), "WorkspaceTitleSwitcher")
     }
 }

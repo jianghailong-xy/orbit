@@ -154,12 +154,12 @@ struct ProjectReopenCardView: View {
                     Text(ProjectReopenCopy.Words(l10n).reopen).bold().approvalActionLabel()
                     #if os(macOS)
                     // The key that presses it, as web's button says.
-                    if !busy { Text(StartProject.enterHint).font(.orbitCardFoot).opacity(0.8) }
+                    if !busy { CardKeyMark() }
                     #endif
                 }
             }
             .cardAction(.primary)
-            .keyboardShortcut(.defaultAction)
+            .cardKey { reopen() }
             .disabled(busy)
             .accessibilityIdentifier("project-reopen-reopen")
             Button {

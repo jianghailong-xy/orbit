@@ -231,9 +231,9 @@ func TestMCPTaskListSendsMinPriorityOnlyWhenNamed(t *testing.T) {
 		args map[string]interface{}
 		want []string // nil = the parameter must be absent
 	}{
-		{name: "absent", args: map[string]interface{}{"listId": "L1"}},
-		{name: "null", args: map[string]interface{}{"listId": "L1", "minPriority": nil}},
-		{name: "raised only", args: map[string]interface{}{"listId": "L1", "minPriority": float64(1)}, want: []string{"1"}},
+		{name: "absent", args: map[string]interface{}{"projectId": "P1"}},
+		{name: "null", args: map[string]interface{}{"projectId": "P1", "minPriority": nil}},
+		{name: "raised only", args: map[string]interface{}{"projectId": "P1", "minPriority": float64(1)}, want: []string{"1"}},
 		{name: "zero is a floor", args: map[string]interface{}{"minPriority": float64(0)}, want: []string{"0"}},
 		{name: "negative", args: map[string]interface{}{"minPriority": float64(-5)}, want: []string{"-5"}},
 	} {
@@ -291,7 +291,7 @@ func TestTaskCLIListSendsMinPriorityOnEveryPage(t *testing.T) {
 		srv, queries := captureTaskListQueries(t)
 		configureCLITestRunner(t, srv.URL)
 		var out bytes.Buffer
-		if err := cmdTaskCLI([]string{"list", "--list-id", "L1", "--status", "OPEN", "--min-priority", "1", "--json"}, strings.NewReader(""), &out); err != nil {
+		if err := cmdTaskCLI([]string{"list", "--project-id", "P1", "--status", "OPEN", "--min-priority", "1", "--json"}, strings.NewReader(""), &out); err != nil {
 			t.Fatal(err)
 		}
 		if len(*queries) != 1 || strings.Join((*queries)[0]["minPriority"], ",") != "1" {
@@ -302,7 +302,7 @@ func TestTaskCLIListSendsMinPriorityOnEveryPage(t *testing.T) {
 		srv, queries := captureTaskListQueries(t)
 		configureCLITestRunner(t, srv.URL)
 		var out bytes.Buffer
-		if err := cmdTaskCLI([]string{"list", "--list-id", "L1", "--min-priority", "0", "--all"}, strings.NewReader(""), &out); err != nil {
+		if err := cmdTaskCLI([]string{"list", "--project-id", "P1", "--min-priority", "0", "--all"}, strings.NewReader(""), &out); err != nil {
 			t.Fatal(err)
 		}
 		if len(*queries) != 2 {
@@ -321,7 +321,7 @@ func TestTaskCLIListSendsMinPriorityOnEveryPage(t *testing.T) {
 		srv, queries := captureTaskListQueries(t)
 		configureCLITestRunner(t, srv.URL)
 		var out bytes.Buffer
-		if err := cmdTaskCLI([]string{"list", "--list-id", "L1", "--json"}, strings.NewReader(""), &out); err != nil {
+		if err := cmdTaskCLI([]string{"list", "--project-id", "P1", "--json"}, strings.NewReader(""), &out); err != nil {
 			t.Fatal(err)
 		}
 		if _, present := (*queries)[0]["minPriority"]; present {

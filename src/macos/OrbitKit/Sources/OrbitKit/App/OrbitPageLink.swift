@@ -18,7 +18,7 @@ public enum OrbitPage: Equatable, Sendable {
     /// `/` — the app's own landing.
     case home
     /// A section's own page: `/projects`, `/tasks`, `/wiki`, `/scheduled`, `/drive`,
-    /// and Machines & models (`/runners`, `/infrastructure`).
+    /// and Machines & models (`/runners`, `/infrastructure`, `/settings/machines`).
     case section(AppSection)
     /// One machine's page: `/runners/<id>`, `/settings/machines/<id>`. The id as the link spelled it.
     case machine(String)
@@ -102,6 +102,7 @@ public enum OrbitPageLink {
         case ["providers"]:                   return .settings(.providers)
         case ["providers", "routing"], ["providers", "tiers"], ["routing-report"]:
             return .settings(.modelRouting)
+        case ["machines"]:                    return .section(.runners)
         case let path where path.count == 2 && path[0] == "machines" && path[1] != "new" && path[1] != "managed":
             return .machine(path[1])
         default:                              return nil

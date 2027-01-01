@@ -263,6 +263,12 @@ public func tableCellLinksFile(_ cell: String) -> Bool {
     return !MarkdownFileRef.matches(in: cell).isEmpty || !DriveLogic.linkMatches(in: cell).isEmpty
 }
 
+/// Whether a table cell links an Orbit object (`orbit-task:`, `orbit-session:`, …). `SelectableText` draws that link's icon
+/// and the room beside it, as it does in a paragraph; a plain `Text` has neither.
+public func tableCellLinksReference(_ cell: String) -> Bool {
+    cell.range(of: #"\]\(orbit-(session|task|project|list|workspace|machine):"#, options: .regularExpression) != nil
+}
+
 /// Flatten a (possibly nested) list into `.list` blocks, splitting out any embedded images as
 /// standalone `.image` blocks so they render as pictures rather than falling back to alt-text
 /// filenames in `AttributedString(markdown:)`. A list with no images produces one `.list(items:)`.

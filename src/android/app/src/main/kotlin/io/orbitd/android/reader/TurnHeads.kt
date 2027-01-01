@@ -78,7 +78,7 @@ internal fun TurnHeadLine(head: TurnHead, ticking: Boolean) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     if (ticking && !head.closed) LaunchedEffect(head) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
     val text = TurnHeads.label(head, ticking, now, LocalOrbitL10n.current) ?: return
-    Text(text, Modifier.padding(horizontal = 10.dp).testTag("turn-head"),
+    Text(text, Modifier.testTag("turn-head"),
         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

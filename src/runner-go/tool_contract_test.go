@@ -21,7 +21,7 @@ import (
 //
 //   - strict input: an unknown field, a wrong type, a missing required field and a mutually
 //     exclusive pair are refused with INVALID_ARGUMENTS, naming the field, and no request is made;
-//   - the receipt: the creates and updates of tasks, projects, task lists, sessions and agents
+//   - the receipt: the creates and updates of tasks, projects, sessions and agents
 //     answer with one document whose id is the entity's — no prose to parse;
 //   - refusal, decline, timeout, duplicate submission and non-idempotent retry each have the
 //     outcome, the error code and the retry rule the contract states.
@@ -201,8 +201,6 @@ func entityAnswer(r *http.Request, _ map[string]interface{}) (int, string) {
 		return 200, `{"id":"t1","status":"OPEN","title":"Fix login"}`
 	case strings.Contains(r.URL.Path, "/projects"):
 		return 200, `{"id":"p1","status":"OPEN","title":"Checkout"}`
-	case strings.Contains(r.URL.Path, "/task-lists"):
-		return 200, `{"id":"l1","title":"Release","paused":false}`
 	case strings.Contains(r.URL.Path, "/sessions"):
 		return 200, `{"id":"s1","status":"PENDING"}`
 	case strings.Contains(r.URL.Path, "/workspaces") || strings.Contains(r.URL.Path, "/agents"):
@@ -211,7 +209,7 @@ func entityAnswer(r *http.Request, _ map[string]interface{}) (int, string) {
 	return 200, `{"id":"x1","status":"OPEN"}`
 }
 
-// The four mistakes, on the creates and updates of the five objects: each is refused before any
+// The four mistakes, on the creates and updates of the four objects: each is refused before any
 // request — no approval card, no write — with the field named.
 func TestContractStrictInputIsRefusedBeforeAnyRequest(t *testing.T) {
 	cases := []struct {
@@ -226,8 +224,9 @@ func TestContractStrictInputIsRefusedBeforeAnyRequest(t *testing.T) {
 		{"task_create_batch", map[string]interface{}{"tasks": []interface{}{map[string]interface{}{"title": "a", "completionCriterion": "EVIDENCE_JUDGMENT", "dependsOn": []interface{}{"t0"}}}}, "tasks[0].dependsOn", violationUnknownField},
 		{"project_create", map[string]interface{}{"title": "P", "goals": "x"}, "goals", violationUnknownField},
 		{"project_update", map[string]interface{}{"projectId": "p1", "titel": "x"}, "titel", violationUnknownField},
-		{"tasklist_create", map[string]interface{}{"title": "L", "paused": true}, "paused", violationUnknownField},
-		{"tasklist_update", map[string]interface{}{"listId": "l1", "maxConcurent": 2}, "maxConcurent", violationUnknownField},
+		// Task lists are gone: a caller that still files a task in one is told so, not filed without it.
+		{"task_create", map[string]interface{}{"title": "a", "completionCriterion": "EVIDENCE_JUDGMENT", "listId": "l1"}, "listId", violationUnknownField},
+		{"task_update", map[string]interface{}{"taskId": "t1", "listId": "l1"}, "listId", violationUnknownField},
 		{"session_create", map[string]interface{}{"prompt": "go", "agent": "reviewer"}, "agent", violationUnknownField},
 		{"agent_create", map[string]interface{}{"name": "r", "systemprompt": "x"}, "systemprompt", violationUnknownField},
 		{"agent_update", map[string]interface{}{"agentId": "a1", "workdir": "/tmp"}, "workdir", violationUnknownField},
@@ -236,8 +235,6 @@ func TestContractStrictInputIsRefusedBeforeAnyRequest(t *testing.T) {
 		{"task_update", map[string]interface{}{"taskId": "t1", "priority": 1.5}, "priority", violationWrongType},
 		{"task_create_batch", map[string]interface{}{"tasks": map[string]interface{}{"title": "a"}}, "tasks", violationWrongType},
 		{"project_create", map[string]interface{}{"title": 7}, "title", violationWrongType},
-		{"tasklist_create", map[string]interface{}{"title": []interface{}{"L"}}, "title", violationWrongType},
-		{"tasklist_update", map[string]interface{}{"listId": "l1", "paused": "true"}, "paused", violationWrongType},
 		{"session_create", map[string]interface{}{"prompt": "go", "worktree": "false"}, "worktree", violationWrongType},
 		{"agent_create", map[string]interface{}{"name": "r", "env": map[string]interface{}{"A": 1}}, "env.A", violationWrongType},
 		{"agent_update", map[string]interface{}{"agentId": "a1", "enableWorktree": "on"}, "enableWorktree", violationWrongType},
@@ -246,8 +243,6 @@ func TestContractStrictInputIsRefusedBeforeAnyRequest(t *testing.T) {
 		{"task_create_batch", map[string]interface{}{"tasks": []interface{}{map[string]interface{}{"completionCriterion": "EVIDENCE_JUDGMENT"}}}, "tasks[0].title", violationMissingRequired},
 		{"project_create", map[string]interface{}{"goal": "g"}, "title", violationMissingRequired},
 		{"project_update", map[string]interface{}{"title": "x"}, "projectId", violationMissingRequired},
-		{"tasklist_create", map[string]interface{}{}, "title", violationMissingRequired},
-		{"tasklist_update", map[string]interface{}{"paused": true}, "listId", violationMissingRequired},
 		{"session_create", map[string]interface{}{"title": "t"}, "prompt", violationMissingRequired},
 		{"agent_create", map[string]interface{}{"description": "d"}, "name", violationMissingRequired},
 		{"agent_update", map[string]interface{}{"name": "r"}, "agentId", violationMissingRequired},
@@ -311,7 +306,7 @@ func TestContractUnknownFieldNamesTheNearestFieldAndWhatTheToolTakes(t *testing.
 	}
 }
 
-// Success: every create and update of the five objects answers with the receipt, whose id is the
+// Success: every create and update of the four objects answers with the receipt, whose id is the
 // entity's own and whose entity is the server's document as sent.
 func TestContractCreatesAndUpdatesOfTheFiveObjectsAnswerWithTheReceipt(t *testing.T) {
 	cases := []struct {
@@ -332,10 +327,6 @@ func TestContractCreatesAndUpdatesOfTheFiveObjectsAnswerWithTheReceipt(t *testin
 			"project", "create", "p1", "OPEN", []string{"goal", "title"}, approvalOutcomeApproved},
 		{"project_update", map[string]interface{}{"projectId": "p1", "goal": "two pages", "instructions": nil},
 			"project", "update", "p1", "OPEN", []string{"goal", "instructions"}, approvalOutcomeNotRequired},
-		{"tasklist_create", map[string]interface{}{"title": "Release"},
-			"task_list", "create", "l1", "", []string{"title"}, approvalOutcomeNotRequired},
-		{"tasklist_update", map[string]interface{}{"listId": "l1", "paused": true, "maxConcurrent": 2},
-			"task_list", "update", "l1", "", []string{"maxConcurrent", "paused"}, approvalOutcomeNotRequired},
 		{"session_create", map[string]interface{}{"prompt": "Review the change", "title": "Review"},
 			"session", "create", "s1", "PENDING", []string{"agentId", "prompt", "title"}, approvalOutcomeNotRequired},
 		{"agent_create", map[string]interface{}{"name": "reviewer", "systemPrompt": "Review carefully."},
@@ -462,7 +453,7 @@ func TestContractCreateAndStartNoteSaysWhoStartedItAndOnlyWhenItStarted(t *testi
 }
 
 // A declined card is a refusal with its own outcome, never a success, and nothing is written.
-// cardWrites are the creates of the five objects that ask on a card first, with arguments that fit.
+// cardWrites are the creates of the four objects that ask on a card first, with arguments that fit.
 var cardWrites = []struct {
 	tool string
 	args map[string]interface{}
@@ -737,7 +728,7 @@ func TestContractNonIdempotentRetryWritesAgainAndTheReceiptSaysSo(t *testing.T) 
 	}
 }
 
-// Every catalogued tool that writes answers with the receipt — not only the five objects' — and
+// Every catalogued tool that writes answers with the receipt — not only the four objects' — and
 // every read carries it beside its text. The arguments are the smallest the schema accepts, so a
 // handler that refuses them for a reason of its own still has to answer in the receipt's shape.
 func TestContractEveryCataloguedToolAnswersWithAReceipt(t *testing.T) {
@@ -896,7 +887,7 @@ func TestEveryAdvertisedObjectSchemaIsClosed(t *testing.T) {
 	}
 }
 
-// The creates and updates of the five objects, and the start, advertise the receipt's schema; no
+// The creates and updates of the four objects, and the start, advertise the receipt's schema; no
 // other tool's own outputSchema is replaced. The tools that answer with a document of their own — the
 // wiki's, the guide's (OrbitGuideV1) and the browser's status (browser_tools.go) — keep it.
 func TestReceiptOutputSchemaIsAdvertisedOnTheFiveObjectsWrites(t *testing.T) {

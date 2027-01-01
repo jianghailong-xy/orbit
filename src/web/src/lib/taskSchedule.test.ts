@@ -302,7 +302,7 @@ describe('refreshTaskScheduleViews — what a change to when a task runs refresh
     const qc = new QueryClient();
     qc.setQueryData(['task', 'task62'], { id: 'task62' });
     qc.setQueryData(['tasks', 'page', null], { items: [] });
-    qc.setQueryData(['tasks', 'counts', null, []], { open: 1 });
+    qc.setQueryData(['tasks', 'counts', []], { open: 1 });
     qc.setQueryData(['project', 'proj62'], { id: 'proj62' });
     qc.setQueryData(['project', 'proj62', 'tasks', 'root'], { items: [] });
     qc.setQueryData(['project', 'proj62', 'tasks', 'children', 'parent62'], { items: [] });
@@ -323,7 +323,7 @@ describe('refreshTaskScheduleViews — what a change to when a task runs refresh
     const invalidated = invalidatedIn(qc);
     expect(invalidated(['task', 'task62'])).toBe(true);
     expect(invalidated(['tasks', 'page', null])).toBe(true);
-    expect(invalidated(['tasks', 'counts', null, []])).toBe(true);
+    expect(invalidated(['tasks', 'counts', []])).toBe(true);
     // The project document and BOTH levels of its tree — the root page and an opened subtask
     // page — which is what stops a Project row showing a start that is gone. One prefix reaches
     // all three, so a level nobody thought of is covered too.
@@ -401,8 +401,8 @@ describe('refreshManyTaskScheduleViews — the same rule for a whole batch at on
     const qc = new QueryClient();
     for (const id of ['t1', 't2', 't3']) qc.setQueryData(['task', id], { id });
     qc.setQueryData(['tasks', 'page', null], { items: [] });
-    qc.setQueryData(['tasks', 'counts', null, []], { open: 3 });
-    qc.setQueryData(['tasks', 'active', null], { items: [] });
+    qc.setQueryData(['tasks', 'counts', []], { open: 3 });
+    qc.setQueryData(['tasks', 'active'], { items: [] });
     qc.setQueryData(['project', 'projA'], { id: 'projA' });
     qc.setQueryData(['project', 'projA', 'tasks', 'root'], { items: [] });
     qc.setQueryData(['project', 'projA', 'tasks', 'children', 'parent62'], { items: [] });
@@ -432,8 +432,8 @@ describe('refreshManyTaskScheduleViews — the same rule for a whole batch at on
     const invalidated = invalidatedIn(qc);
     for (const id of ['t1', 't2', 't3']) expect(invalidated(['task', id])).toBe(true);
     expect(invalidated(['tasks', 'page', null])).toBe(true);
-    expect(invalidated(['tasks', 'counts', null, []])).toBe(true);
-    expect(invalidated(['tasks', 'active', null])).toBe(true);
+    expect(invalidated(['tasks', 'counts', []])).toBe(true);
+    expect(invalidated(['tasks', 'active'])).toBe(true);
     // Both projects, each through the prefix that reaches the document, the root page and every
     // opened subtask level below it.
     expect(invalidated(['project', 'projA'])).toBe(true);
@@ -566,8 +566,8 @@ describe('refreshManyTaskScheduleViews — the same rule for a whole batch at on
       [
         ['task', 't1'],
         ['tasks', 'page', null],
-        ['tasks', 'counts', null, []],
-        ['tasks', 'active', null],
+        ['tasks', 'counts', []],
+        ['tasks', 'active'],
         ['project', 'projA'],
         ['project', 'projA', 'tasks', 'root'],
         ['project', 'projA', 'tasks', 'children', 'parent62'],

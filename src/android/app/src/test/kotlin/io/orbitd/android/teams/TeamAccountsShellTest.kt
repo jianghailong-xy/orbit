@@ -13,6 +13,9 @@ import io.orbitd.android.awaitSignedIn
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.ApiResponse
+import io.orbitd.android.core.net.HttpMethod
+import io.orbitd.android.core.teams.TeamLink
+import io.orbitd.android.core.teams.TeamPage
 import io.orbitd.android.hasRowMenu
 import io.orbitd.android.navigation.ObjectId
 import java.util.concurrent.CopyOnWriteArrayList
@@ -60,6 +63,7 @@ class TeamAccountsShellTest {
     private val move = "34A05cMoveRequest00001"
     @Volatile private var taskShared = false
     @Volatile private var moves = false
+    @Volatile private var asking = false
 
     @Before fun start() { NavShell.reset() }
 
@@ -77,7 +81,101 @@ class TeamAccountsShellTest {
         compose.onNode(hasText("Create a team") and hasClickAction()).performScrollTo().performClick()
         await { exists(hasTestTag("team-name")) }
         compose.onNodeWithText("Cancel").performClick()
-        await { !exists(hasTestTag("account-switcher")) }
+        await { !exists(hasTestTag("team-pages")) }
+        compose.onNode(hasText("Create a team") and hasClickAction()).assertExists()
+    }
+
+    /** A team made here opens on what it needs next, and one key makes one team however often it is sent. */
+    @Test fun aNewTeamOpensOnGetStarted() {
+        var tries = 0
+        var made = false
+        NavShell.inAccount = { account, api ->
+            val path = api.path.joinToString("/")
+            asked += "${api.method} $path" + api.body?.let { " " + it.decodeToString() }.orEmpty()
+            when {
+                path == "accounts" && api.method == HttpMethod.POST -> if (tries++ == 0) ApiResponse(500, ByteArray(0)) else { made = true; ok(harbor()) }
+                path == "accounts" -> ok(if (made) "[${own()},${harbor()}]" else "[${own()}]")
+                account == null -> null
+                path == "account/members" -> ok("""{"members":[{"userId":"u1","role":"OWNER","name":"Owner"}],"invites":[]}""")
+                path == "account/join-link" -> ok(if (api.method == HttpMethod.POST) """{"link":"https://orbit.example/join#l1"}""" else """{"link":null}""")
+                path == "workspaces" || path == "sessions" || path == "projects" -> ok("[]")
+                path == "tasks/page" -> ok("""{"items":[],"nextCursor":null}""")
+                path == "account/invites" -> if ("full" in api.body!!.decodeToString()) ApiResponse(409, """{"code":"TEAM_SEATS_FULL","message":"Full"}""".encodeToByteArray())
+                    else ok("""{"email":"lee@acme.test","emailQueued":false,"link":"https://orbit.example/team-invite#t1"}""")
+                else -> null
+            }
+        }
+        signIn()
+        await { app().accounts.state.value.all.size == 1 }
+        compose.runOnIdle { app().accounts.open(TeamPage.CREATE) }
+        await { exists(hasTestTag("team-name")) }
+        compose.onNodeWithTag("team-name").performTextInput("Harbor")
+        compose.onNodeWithTag("create-team-send").performClick()
+        await { exists(hasText("Couldn't create the team"), true) }
+        compose.onNodeWithTag("create-team-send").performClick()
+        await { app().accounts.state.value.team?.name == "Harbor" && exists(hasText("Get Harbor started")) }
+        val sent = asked.filter { it.startsWith("POST accounts ") }
+        assertEquals("$sent", 2, sent.size)
+        assertEquals("the same key both times", 1, sent.toSet().size)
+        await { app().accounts.state.value.joinLinkRead }
+        compose.onNodeWithTag("copy-team-link").performScrollTo().performClick()
+        await { exists(hasText("https://orbit.example/join#l1")) }
+        // Several at once: the one that was sent leaves the field, the rest say why they stay.
+        compose.onNodeWithText("Invite by email").performScrollTo().performClick()
+        await { exists(hasTestTag("invite-emails")) }
+        compose.onNodeWithTag("invite-emails").performTextInput("lee@acme.test, nobody, full@acme.test")
+        compose.onNodeWithTag("invite-send").performScrollTo().performClick()
+        await { exists(hasTestTag("invite-links")) && exists(hasText("nobody is not a full email address.")) && exists(hasText("1 invitation was not sent.")) }
+        compose.onNodeWithTag("invite-emails").assertTextContains("nobody, full@acme.test")
+        compose.onNodeWithText("Done").performScrollTo().performClick()
+        await { exists(hasText("Get Harbor started")) }
+        compose.onNodeWithTag("team-page-close").performClick()
+        await { !exists(hasTestTag("team-pages")) }
+        openDrawer()
+        compose.onNodeWithTag("drawer:get-started").performClick()
+        await { exists(hasText("Get Harbor started")) }
+    }
+
+    /** A team's own link: signed out it says what it is for, signed in it asks, and it tells what came of it. */
+    @Test fun somebodyAsksToJoinByTheTeamsLink() {
+        var request: String? = null
+        NavShell.inAccount = { _, api -> when (api.path.joinToString("/")) {
+            "accounts" -> ok("[${own()}]")
+            "accounts/join/view" -> ok("""{"teamName":"Acme","invitedBy":"Mei"}""")
+            "accounts/join/mine" -> ok("""{"account":null,"request":$request}""")
+            "accounts/join" -> { request = """{"id":"q1","state":"PENDING","teamName":"Acme"}"""; ok("""{"account":null,"request":$request}""") }
+            "accounts/join/q1" -> { request = null; ok("{}") }
+            else -> null
+        } }
+        signIn()
+        compose.runOnIdle { app().accounts.open(TeamLink.Join("tok")) }
+        await { exists(hasText("Ask to join Acme")) && exists(hasText("Mei invited you.")) }
+        compose.onNodeWithTag("team-link-action").performScrollTo().performClick()
+        await { exists(hasText("You asked to join Acme")) }
+        compose.onNodeWithText("Withdraw request").performScrollTo().performClick()
+        await { exists(hasText("Ask to join Acme")) }
+        compose.onNodeWithText("Not now").performScrollTo().performClick()
+        await { !exists(hasTestTag("team-pages")) }
+    }
+
+    /** An Admin lets in somebody who asked, as a Viewer. */
+    @Test fun anAdminLetsSomebodyIn() {
+        asking = true
+        NavShell.inAccount = ::answer
+        signIn()
+        await { app().accounts.state.value.all.size == 3 }
+        compose.runOnIdle { app().accounts.switchTo(app().accounts.state.value.all.first { it.name == "Acme" }) }
+        await { app().accounts.state.value.joinRequests.size == 1 }
+        openDrawer()
+        compose.onNodeWithTag("account-row").performClick()
+        await { exists(hasText("Waiting on you") and hasClickAction()) }
+        compose.onNode(hasText("Waiting on you") and hasClickAction()).performClick()
+        await { exists(hasTestTag("join-request:q1")) }
+        compose.onNodeWithText("lee@acme.test asks to join Acme").assertExists()
+        compose.onNodeWithContentDescription("Role for lee@acme.test: Member").performClick()
+        compose.onNodeWithText("Viewer").performClick()
+        compose.onNodeWithText("Let in").performScrollTo().performClick()
+        await { asked.any { it == """POST account/join-requests/q1/approve $acme {"role":"VIEWER"}""" } && !exists(hasTestTag("join-request:q1")) }
     }
 
     /** Nor on a task's page: its run still waits for them, in the words it always had. */
@@ -99,7 +197,9 @@ class TeamAccountsShellTest {
     @Test fun theAccountRowSwitchesAndTheTeamsListSaysWhoseWorkItIs() {
         NavShell.inAccount = ::answer
         signIn()
-        await { exists(hasTestTag("account-chip"), true) }
+        await { app().accounts.state.value.all.size == 3 && exists(hasRowMenu("Options for Plain notes")) }
+        // The list's bar does not say whose account it is: the drawer does.
+        compose.onAllNodesWithTag("account-chip", useUnmergedTree = true).assertCountEquals(0)
         openDrawer()
         compose.onNodeWithTag("account-row-waiting", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("account-row").performClick()
@@ -229,24 +329,38 @@ class TeamAccountsShellTest {
     @Test fun anInvitationForAnotherAddressLeadsToTheSignIn() {
         NavShell.inAccount = { _, api -> when (api.path.joinToString("/")) {
             "accounts" -> ok("[${own()}]")
+            "accounts/invites/view" -> ok("""{"teamName":"Acme","invitedBy":"Mei","role":"MEMBER","email":"o…@acme.test"}""")
             "accounts/invites/accept" -> ApiResponse(409, """{"code":"TEAM_INVITE_OTHER_EMAIL","message":"Refused"}""".encodeToByteArray())
             else -> null
         } }
         signIn()
-        compose.runOnIdle { app().accounts.invite = "tok" }
-        await { exists(hasText("Join the team")) }
-        compose.onAllNodesWithText("Use another account").assertCountEquals(0)
-        compose.onNodeWithText("Join the team").performScrollTo().performClick()
+        compose.runOnIdle { app().accounts.open(TeamLink.Invitation("tok")) }
+        await { exists(hasText("Join Acme on Orbit")) }
+        compose.onNodeWithTag("team-link-action").performScrollTo().performClick()
         await { exists(hasText("This invitation is for another address")) }
         compose.onNodeWithText("Not now").assertExists()
         compose.onNodeWithText("Use another account").performScrollTo().performClick()
-        await { app().session.state.value is AuthState.SignedOut && exists(hasText("Sign in to join the team")) }
-        assertEquals("tok", app().accounts.invite)
+        await { app().session.state.value is AuthState.SignedOut && exists(hasText("Sign in to join")) && !exists(hasTestTag("team-pages")) }
+        assertEquals(TeamLink.Invitation("tok"), app().accounts.link)
+    }
+
+    /** Before any sign-in an invitation says what it is for, and to which address it was sent. */
+    @Test fun anInvitationIsReadBeforeAnySignIn() {
+        NavShell.inAccount = { _, api -> if (api.path.joinToString("/") == "accounts/invites/view")
+            ok("""{"teamName":"Acme","invitedBy":"Mei","role":"MEMBER","email":"o…@acme.test"}""") else null }
+        compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedOut }
+        compose.runOnIdle { app().accounts.open(TeamLink.Invitation("tok")) }
+        await { exists(hasText("Join Acme on Orbit")) }
+        compose.onNodeWithText("Sign in with the address it was sent to: o…@acme.test.").assertExists()
+        compose.onNodeWithTag("team-link-action").performScrollTo().performClick()
+        await { !exists(hasTestTag("team-pages")) }
+        assertEquals(TeamLink.Invitation("tok"), app().accounts.link)
     }
 
     // The server.
 
     private fun own() = """{"id":"u1","kind":"PERSONAL","name":"Owner","slug":"owner","role":"OWNER","memberCount":1,"waitingCount":0}"""
+    private fun harbor() = """{"id":"34A05cAccountHarbor001","kind":"TEAM","name":"Harbor","slug":"harbor","role":"OWNER","memberCount":1,"waitingCount":0}"""
     private fun ok(body: String) = ApiResponse(200, body.encodeToByteArray())
     private fun standing(id: String) = if (id == hers) ""","visibility":"TEAM","requestedById":"$mei","responsibleId":"$mei","handedOverToOwners":false"""
         else ""","visibility":"${if (id == mine && !shared) "PRIVATE" else "TEAM"}","requestedById":"u1","responsibleId":"u1","handedOverToOwners":false"""
@@ -271,6 +385,8 @@ class TeamAccountsShellTest {
             path == "account/work/session/$mine/visibility" -> { shared = true; ok("""{"visibility":"TEAM"}""") }
             path == "account/work/task/$myTask/visibility" -> { taskShared = "TEAM" in api.body!!.decodeToString(); ok("{}") }
             path == "account/move-requests" -> ok(if (moves) """[{"id":"$move","kind":"task","requestedById":"$mei","createdAt":"2026-10-09T01:00:00Z","state":"PENDING"}]""" else "[]")
+            path == "account/join-requests" -> ok(if (asking && team == acme) """[{"id":"q1","name":"Lee","email":"lee@acme.test"}]""" else "[]")
+            path.startsWith("account/join-requests/") -> { asking = false; ok("{}") }
             path.startsWith("account/move-requests/") -> { moves = false; ok("{}") }
             path.startsWith("account/work/") -> ok("{}")
             path == "sessions" && view == "open" -> ok(when {

@@ -313,6 +313,7 @@ model User {
   personalAccount  Account?   @relation("PersonalAccountUser")
   accountMemberships      AccountMember[] @relation("AccountMemberUser") // the accounts this user is in, their own included (2342)
   accountMembershipsAdded AccountMember[] @relation("AccountMemberAddedBy") // the members this user added
+  billingEntries        BillingEntry[] // the amounts this administrator granted and adjusted (2501)
   feishuMembers           FeishuMember[] // this user's Feishu identity in each team's app (2370)
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
@@ -615,6 +616,23 @@ enum AccountPlan {
   @@map("account_plan")
 }
 
+/// The currencies Orbit has a price list for (docs/account-balance-design.md §3.1, migration 2500).
+enum BillingCurrency {
+  USD
+  CNY
+
+  @@map("billing_currency")
+}
+
+/// Why an account's balance changed (docs/account-balance-design.md §6.1, migration 2501).
+enum BillingEntryKind {
+  GRANT
+  CHARGE
+  ADJUSTMENT
+
+  @@map("billing_entry_kind")
+}
+
 enum AccountRole {
   OWNER
   ADMIN
@@ -669,6 +687,9 @@ model Account {
 
   members         AccountMember[]
   invites         AccountInvite[]
+  billing         BillingAccount? // what it pays in and up to how much, and its paid periods (2500)
+  billingLimitRecords BillingLimitRecord[] // what its limits would have held, refused, warned or stopped (2502, 2503)
+  billingLimitState   BillingLimitState? // which running-limit crossings have already fired (2503)
   joinLinks       AccountJoinLink[]
   joinRequests    AccountJoinRequest[]
   workMoveRequests WorkMoveRequest[]
@@ -790,6 +811,138 @@ model Account {
   conditions            Condition[]
 
   @@map("account")
+}
+
+/// How an account is billed (docs/account-balance-design.md §6.1, migration 2500), made when an administrator starts its
+/// first plan or first changes its balance, and read only while ORBIT_BILLING_ENABLED is on. Amounts are whole millionths of the currency. Erasing the
+/// account clears `accountId` and leaves the row and its periods, which then name nobody.
+model BillingAccount {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  accountId      String?         @unique @map("account_id") @db.Uuid
+  currency       BillingCurrency
+  // The most extra usage may cost in each period. Null: no cap was set. 0: no extra usage.
+  spendCapMicros BigInt?         @map("spend_cap_micros")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  periods BillingPeriod[]
+  entries BillingEntry[]
+
+  @@map("billing_account")
+}
+
+/// One period of a paid plan, or of Free for a person who has had a balance, with the terms it was sold on
+/// (docs/account-balance-design.md §3), which limits and charges read and never the current price list. `billing_period_terms_chk` lives only in the migration.
+model BillingPeriod {
+  id                  String          @id @default(uuid(7)) @db.Uuid
+  billingAccountId    String          @map("billing_account_id") @db.Uuid
+  startsAt            DateTime        @map("starts_at") @db.Timestamptz(3)
+  // Moved to the moment an administrator ends the plan.
+  endsAt              DateTime        @map("ends_at") @db.Timestamptz(3)
+  // The day of the month the plan was started on, so that Jan 31, Feb 28 is followed by Mar 31.
+  anchorDay           Int             @map("anchor_day")
+  plan                AccountPlan
+  // TEAM only. More seats change it at once.
+  seats               Int?
+  // Fewer seats, from the next period on; null when it starts with as many.
+  nextSeats           Int?            @map("next_seats")
+  // The plan's core-hours in whole millicore-milliseconds, with those of seats added since the start.
+  includedMillicoreMs BigInt          @map("included_millicore_ms")
+  currency            BillingCurrency
+  // The price of a month of the plan (of one seat of it, for TEAM), and of an extra core-hour.
+  priceMicros         BigInt          @map("price_micros")
+  coreHourPriceMicros BigInt          @map("core_hour_price_micros")
+  // An administrator's period, which the renewal job follows with the next. False once it has, or once the plan was ended.
+  // Always false on FREE, which billing.ts#isFollowed says is followed.
+  renews              Boolean
+  // When its last charge was written, 72 hours after it ended (2501). Nothing is charged for it after that.
+  closedAt            DateTime?       @map("closed_at") @db.Timestamptz(3)
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([billingAccountId, startsAt])
+  @@map("billing_period")
+}
+
+/// One change to an account's balance, which is the sum of these and is stored nowhere (docs/account-balance-design.md §6.1,
+/// migration 2501). Append-only: the trigger `billing_entry_append_only` refuses a delete and any update but the one that
+/// erases the account, which clears who acted and what they wrote. `billing_entry_cause_chk` lives only in the migration.
+model BillingEntry {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  billingAccountId String           @map("billing_account_id") @db.Uuid
+  kind             BillingEntryKind
+  // Whole millionths of `currency`, signed as they change the balance: a CHARGE is negative, and positive when it gives back.
+  amountMicros     BigInt           @map("amount_micros")
+  currency         BillingCurrency
+  // A CHARGE's cause: the period (history, no foreign key) and the moment its extra usage is charged through.
+  periodId         String?          @map("period_id") @db.Uuid
+  through          DateTime?        @db.Timestamptz(3)
+  // A GRANT's or an ADJUSTMENT's cause: why, and the administrator who made it.
+  reason           String?
+  actorId          String?          @map("actor_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
+  actor          User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([billingAccountId, periodId, through])
+  @@index([actorId])
+  @@map("billing_entry")
+}
+
+/// What a limit would have held, refused, warned or stopped while limits are only recorded (docs/account-balance-design.md
+/// §5, migrations 2502, 2503): one row for each decision. None is written while limits are enforced.
+model BillingLimitRecord {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  // 'SANDBOX' | 'MORE_TIME' | 'SERVICE' | 'CLOUD_MACHINE'.
+  asked             String
+  // The sandbox, hosted service or Cloud Machine runner (history, no foreign key).
+  sandboxId         String?  @map("sandbox_id") @db.Uuid
+  serviceId         String?  @map("service_id") @db.Uuid
+  runnerId          String?  @map("runner_id") @db.Uuid
+  // 'HELD' | 'REFUSED' | 'WARNED' | 'WARNED_3D' | 'STOPPED', and why: a managed_sandbox.allowance_hold, or 'OVER_PLAN'.
+  outcome           String
+  reason            String
+  cpu               Int
+  // What starting it needed and what was left, where that decided it.
+  neededMillicoreMs BigInt?  @map("needed_millicore_ms")
+  leftMillicoreMs   BigInt?  @map("left_millicore_ms")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@map("billing_limit_record")
+}
+
+/// Which running-compute warning and stop crossings have fired for an account (docs/account-balance-design.md §5,
+/// migration 2503), keeping record-only crossings distinct from enforced notices so turning enforcement on still warns and
+/// notifies owners once before or upon stopping. Cleared once what is left rises above the threshold again.
+model BillingLimitState {
+  accountId                  String    @id @map("account_id") @db.Uuid
+  sandboxWarnedAt            DateTime? @map("sandbox_warned_at") @db.Timestamptz(3)
+  sandboxWarnedCpu           Int?      @map("sandbox_warned_cpu")
+  sandboxStoppedAt           DateTime? @map("sandbox_stopped_at") @db.Timestamptz(3)
+  sandboxRecordedWarnedAt    DateTime? @map("sandbox_recorded_warned_at") @db.Timestamptz(3)
+  sandboxRecordedWarnedCpu   Int?      @map("sandbox_recorded_warned_cpu")
+  sandboxRecordedStoppedAt   DateTime? @map("sandbox_recorded_stopped_at") @db.Timestamptz(3)
+  serviceWarned3dAt          DateTime? @map("service_warned_3d_at") @db.Timestamptz(3)
+  serviceWarned3dCpu         Int?      @map("service_warned_3d_cpu")
+  serviceWarned30mAt         DateTime? @map("service_warned_30m_at") @db.Timestamptz(3)
+  serviceWarned30mCpu        Int?      @map("service_warned_30m_cpu")
+  serviceStoppedAt           DateTime? @map("service_stopped_at") @db.Timestamptz(3)
+  serviceRecordedWarned3dAt  DateTime? @map("service_recorded_warned_3d_at") @db.Timestamptz(3)
+  serviceRecordedWarned3dCpu Int?      @map("service_recorded_warned_3d_cpu")
+  serviceRecordedWarned30mAt DateTime? @map("service_recorded_warned_30m_at") @db.Timestamptz(3)
+  serviceRecordedWarned30mCpu Int?     @map("service_recorded_warned_30m_cpu")
+  serviceRecordedStoppedAt   DateTime? @map("service_recorded_stopped_at") @db.Timestamptz(3)
+  machineStoppedAt           DateTime? @map("machine_stopped_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("billing_limit_state")
 }
 
 /// A person in an account, and their role there (docs/team-design.md §4, migration 2342). A PERSONAL account has one:
@@ -4962,9 +5115,8 @@ model Project {
   /// against a stated condition. Migration 0229 removed the compatibility text column and its
   /// parser: `acceptanceCriterionDefinitions` is now the only representation.
   /// How this project's work is to be done, as opposed to which item is being done. The project
-  /// counterpart of `TaskList.instructions`, and — importantly for this phase — NOT wired into
-  /// any run prompt: nothing assembles it into a dispatch today. It is recorded so a coordinator
-  /// can be given it later, not so a task silently starts inheriting it now.
+  /// counterpart of `TaskList.instructions`, and spliced into every task run's prompt the same way
+  /// (tasks/task-execution-prompt.ts; docs/task-list-removal-design.md §3).
   instructions       String?
 
   status ProjectStatus @default(OPEN)
@@ -13142,6 +13294,11 @@ enum ManagedSandboxStopReason {
   /// §3): every sandbox of the account still running or on its way stops, its volume kept for the usual 30 days
   /// (migration 2200).
   TURNED_OFF_IN_SETTINGS
+  /// Nothing is left of the account's core-hours (or of its extra-usage balance or spend cap) while billing limits
+  /// are enforced (docs/account-balance-design.md §5; migration 2503).
+  PLAN_LIMIT
+  /// The team has no paid period while billing limits are enforced (migration 2503).
+  PLAN_NOT_STARTED
 
   @@map("managed_sandbox_stop_reason")
 }
@@ -13313,7 +13470,7 @@ model ManagedSandbox {
   queuedMs              Int                        @default(0) @map("queued_ms")
   /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2223).
   queueCause            ManagedSandboxQueueCause?  @map("queue_cause")
-  /// Why it is held by its account's or member's allowance ('RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP'); null unless QUEUED (2433).
+  /// Why it is held by its account's or member's allowance (accounts/allowances.ts#SandboxAllowanceHold); null unless QUEUED (2433).
   allowanceHold         String?                    @map("allowance_hold")
   /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
   /// cleared by any other outcome.
@@ -13611,6 +13768,8 @@ enum ManagedServiceStopReason {
   ACCOUNT_DELETED
   TURNED_OFF_IN_SETTINGS
   SWITCHED_OFF
+  PLAN_LIMIT
+  PLAN_NOT_STARTED
 
   @@map("managed_service_stop_reason")
 }

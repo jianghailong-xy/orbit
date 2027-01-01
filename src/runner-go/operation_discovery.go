@@ -278,8 +278,8 @@ func cliOrchestrationGated(op *operation) bool {
 	return false
 }
 
-// family is the CLI family an operation's command belongs to: its command group (`orbit task-list …` is
-// task-list), and account for the person's own commands. An operation with no command has none.
+// family is the CLI family an operation's command belongs to: its command group (`orbit task …` is
+// task), and account for the person's own commands. An operation with no command has none.
 func (op *operation) family() string {
 	if op.CLI == nil || len(op.CLI.Argv) < 2 {
 		return ""
@@ -331,7 +331,10 @@ func (d *cliDiscovery) summary() capabilitySummaryDocument {
 	for _, op := range d.cliOperations() {
 		capability, offered := d.offered[op.Tool]
 		if !offered {
-			withheld.add(cliWithheldReason(op, d.facts), op.Tool)
+			// A switched-off reason opens with the command it is about, which would put every command in a group
+			// of its own; the group's ids already name them.
+			command := "orbit " + strings.Join(op.CLI.Argv[1:], " ")
+			withheld.add(strings.TrimPrefix(cliWithheldReason(op, d.facts), command+": "), op.Tool)
 			continue
 		}
 		if !capability.Available {

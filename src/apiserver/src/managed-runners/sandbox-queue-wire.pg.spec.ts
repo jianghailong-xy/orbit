@@ -336,6 +336,10 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
 
     // On a clock that ends a few minutes ago, so the server's own reads (the month's figure) meet it in the present.
     const real = Date.now();
+    // The usage is read in a zone where it is the middle of the day, so a run of these last three hours is this month's
+    // also when the spec runs as a UTC month begins.
+    const hour = new Date(real).getUTCHours();
+    const usageRoute = `/api/sandboxes/usage?tz=${encodeURIComponent(hour >= 6 && hour < 18 ? 'UTC' : 'Etc/GMT+12')}`;
     const at = async (ago: number) => {
       w.clock.now = new Date(real - ago);
       await w.sweepNow();
@@ -412,7 +416,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     captured.listQueued = both;
     assert.deepEqual(places(both), { [ran.id]: 2, [waiting.id]: 3 });
     captured.accountQueued = await get<View[]>('/api/sandboxes/account');
-    const usage = await get<Usage>('/api/sandboxes/usage');
+    const usage = await get<Usage>(usageRoute);
     captured.usageQueued = usage;
     const shares = usage.sandboxes.map((share) => toUuid(share.sandboxId));
     assert.deepEqual([shares.includes(ran.id), shares.includes(waiting.id)], [true, false]);
@@ -435,7 +439,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     captured.listRunningAndQueued = mixed;
     assert.deepEqual(places(mixed), { [ran.id]: 2 });
     captured.accountRunningAndQueued = await get<View[]>('/api/sandboxes/account');
-    captured.usageRunningAndQueued = await get<Usage>('/api/sandboxes/usage');
+    captured.usageRunningAndQueued = await get<Usage>(usageRoute);
 
     // The histories, one for each way a wait ends (the timed-out one written as before S35), and one still waiting.
     const history: Record<string, Line[]> = {};

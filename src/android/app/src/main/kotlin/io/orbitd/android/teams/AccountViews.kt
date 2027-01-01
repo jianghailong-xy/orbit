@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,8 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -35,9 +31,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,26 +39,28 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.cards.ToolCallBody
 import io.orbitd.android.core.auth.AuthState
-import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.cards.InteractionCard
 import io.orbitd.android.core.cards.ToolCalls
 import io.orbitd.android.core.cards.approvalFamily
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.core.teams.AccountKind
 import io.orbitd.android.core.teams.AccountMember
 import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.core.teams.PushAsMeAnswer
 import io.orbitd.android.core.teams.MoveRequest
 import io.orbitd.android.core.teams.TeamAccounts
-import io.orbitd.android.core.teams.TeamAccounts.InviteCopy
 import io.orbitd.android.core.teams.TeamAccounts.PushAsMeCopy
+import io.orbitd.android.core.teams.TeamJoinRequest
+import io.orbitd.android.core.teams.TeamLink
+import io.orbitd.android.core.teams.TeamPage
 import io.orbitd.android.core.teams.WaitingApproval
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.AccountAvatar
 import io.orbitd.android.management.LocalSignedInUser
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.rememberAccountPhoto
 import io.orbitd.android.management.text
-import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
-import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -88,7 +83,7 @@ fun teamInk(name: String): Color = TeamAccounts.palette[TeamAccounts.colorIndex(
 internal val LocalOwnPhoto = compositionLocalOf<Bitmap?> { null }
 
 /** The accounts of the signed-in person for everything under it, and what an account puts over the whole app: the sheet that switches
- * it, and an invitation a link opened. Both outlive the shell, which is rebuilt with each change of account. */
+ * it, and the pages that make a team or lead into one. Both outlive the shell, which is rebuilt with each change of account. */
 @Composable
 fun TeamAccountsHost(app: OrbitApplication, logout: () -> Unit, content: @Composable () -> Unit) {
     val store = app.accounts
@@ -99,11 +94,12 @@ fun TeamAccountsHost(app: OrbitApplication, logout: () -> Unit, content: @Compos
         rememberAccountPhoto(remember(it) { ManagementApi(app.session, it, app.processScope) }, LocalSignedInUser.current)
     }
     CompositionLocalProvider(LocalAccountsStore provides store, LocalAccounts provides accounts, LocalOwnPhoto provides photo) {
-        content()
-        if (handle != null) {
-            if (store.switching) AccountSwitcher(store)
-            store.invite?.let { token -> key(token) { TeamInviteSheet(store, token, logout) } }
+        Box(Modifier.fillMaxSize()) {
+            // The pages cover the app, for a screen reader too.
+            Box(if (store.showsPages(auth)) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) { content() }
+            if (store.showsPages(auth)) TeamPagesLayer(app, store, auth, logout)
         }
+        if (handle != null && store.switching) AccountSwitcher(store)
     }
 }
 
@@ -161,12 +157,12 @@ fun PageAccountChip(modifier: Modifier = Modifier, maxWidth: Dp = 120.dp, /** Wh
 @Composable
 fun AccountSwitchRow(account: AccountSummary, modifier: Modifier = Modifier) {
     val store = LocalAccountsStore.current
-    val waiting = LocalAccounts.current.waitingElsewhere > 0
+    val waiting = LocalAccounts.current.calls
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { store?.switching = true }
         .semantics(mergeDescendants = true) {
             contentDescription = "Account: ${account.name}, ${if (account.isTeam) "team" else "personal"}"
-            if (waiting) stateDescription = "Something is waiting on you in another account"
+            if (waiting) stateDescription = "Something is waiting on you there"
         }
         .testTag("account-row").heightIn(min = 44.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -187,29 +183,27 @@ fun WaitingCount(count: Int, modifier: Modifier = Modifier) {
         color = amber, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
 }
 
-private enum class SwitcherPage { ACCOUNTS, CREATE, WAITING }
+private enum class SwitcherPage { ACCOUNTS, WAITING }
 
-/** Every account with what waits on the person in each. Create a team and Waiting on you open in the same place. */
+/** Every account with what waits on the person in each, and the teams that invited them. Waiting on you opens in the same place. */
 @Composable
 private fun AccountSwitcher(store: AccountsStore) {
-    // Somebody in no team opens this from Settings, for Create a team alone.
-    val several = LocalAccounts.current.several
-    var page by rememberSaveable { mutableStateOf(if (several) SwitcherPage.ACCOUNTS else SwitcherPage.CREATE) }
+    var page by rememberSaveable { mutableStateOf(SwitcherPage.ACCOUNTS) }
     val close = { store.switching = false }
     LaunchedEffect(Unit) { store.load() }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background, modifier = Modifier.testTag("account-switcher")) {
         when (page) {
-            SwitcherPage.ACCOUNTS -> AccountList(store, close, create = { page = SwitcherPage.CREATE }) { page = SwitcherPage.WAITING }
-            SwitcherPage.CREATE -> CreateTeamForm(store) { if (several) page = SwitcherPage.ACCOUNTS else close() }
+            SwitcherPage.ACCOUNTS -> AccountList(store, close) { page = SwitcherPage.WAITING }
             SwitcherPage.WAITING -> WaitingOnYou(store, back = { page = SwitcherPage.ACCOUNTS }, close = close)
         }
     }
 }
 
 @Composable
-private fun AccountList(store: AccountsStore, close: () -> Unit, create: () -> Unit, waiting: () -> Unit) {
+private fun AccountList(store: AccountsStore, close: () -> Unit, waiting: () -> Unit) {
     val accounts = LocalAccounts.current
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp).padding(bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Accounts", Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
@@ -228,13 +222,27 @@ private fun AccountList(store: AccountsStore, close: () -> Unit, create: () -> U
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (current) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                else if (account.waitingCount > 0) WaitingCount(account.waitingCount)
+                else if (account.waiting > 0) WaitingCount(account.waiting)
+            }
+        }
+        // An invitation to the reader's own address: a team they are not in yet.
+        accounts.myInvites.forEach { invite ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { store.open(TeamLink.Mine(invite)) }
+                .semantics(mergeDescendants = true) {}.testTag("invitation-${invite.id}").padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AccountMark(teamNamed(invite.teamName), 32.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(l10n.t(Settings.teamJoinAction, mapOf("team" to invite.teamName)), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(invite.invitedBy?.let { l10n.t(Settings.teamInvitedBy, mapOf("name" to it)) } ?: l10n.t(Settings.teamInvitedYou),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(Modifier.size(7.dp).background(LocalOrbitColors.current.needsYou, CircleShape))
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 6.dp))
         // Somebody in no team decides nothing outside their conversations, as before there were teams.
         if (accounts.several) SwitcherAction("Waiting on you", accounts.waitingCount, waiting)
-        SwitcherAction("Create a team", 0, create)
+        SwitcherAction(l10n.t(Settings.teamCreateTitle), 0) { store.open(TeamPage.CREATE) }
     }
 }
 
@@ -247,48 +255,8 @@ private fun SwitcherAction(title: String, count: Int, press: () -> Unit) {
     }
 }
 
-/** Name a team and be its owner. The app opens it. */
-@Composable
-private fun CreateTeamForm(store: AccountsStore, back: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    val trimmed = name.trim()
-    val ready = trimmed.isNotEmpty() && trimmed.length <= 80 && !busy
-    fun create() {
-        if (!ready) return
-        busy = true; failure = null
-        scope.launch {
-            when (val made = store.createTeam(trimmed)) {
-                is TeamResult.Done -> {
-                    store.switching = false
-                    store.switchTo(made.value, route = OrbitRoute(Destination.SETTINGS, TEAM_MEMBERS))
-                }
-                is TeamResult.Refused -> { failure = made.message; busy = false }
-            }
-        }
-    }
-    Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Create a team", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        Text("A team has its own projects, workspaces and machines, beside your own account. Your own work stays yours, and nobody in the team can see it.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().focusRequester(focus).testTag("team-name"), label = { Text("Team name") },
-            singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions { create() })
-        failure?.let { FailureLine(it) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = back) { Text("Cancel") }
-            Spacer(Modifier.weight(1f))
-            Button(onClick = ::create, enabled = ready) { BusyLabel(busy, "Create team") }
-        }
-    }
-}
-
-/** What waits on the person that has no conversation of theirs to be answered in: may the team push under their name, and the cards of
- * work they answer for and do not see. Under them, the other accounts with something waiting (boards ⑩ and ㉗). */
+/** What waits on the person that has no conversation of theirs to be answered in: may the team push under their name, the cards of work they
+ * answer for and do not see, the people who ask to join, and the requests to take work out of the team. Under them, the other accounts with something waiting (boards ⑩ and ㉗). */
 @Composable
 private fun ColumnScope.WaitingOnYou(store: AccountsStore, back: () -> Unit, close: () -> Unit) {
     val accounts = LocalAccounts.current
@@ -303,15 +271,16 @@ private fun ColumnScope.WaitingOnYou(store: AccountsStore, back: () -> Unit, clo
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         accounts.team?.takeIf { accounts.pushAsMe?.ask == true }?.let { PushAsMeCard(it, store) }
         accounts.waitingOutOfSight.forEach { card -> key(card.id) { WaitingApprovalCard(card, store) } }
+        accounts.team?.let { team -> accounts.joinRequests.forEach { request -> key(request.id) { JoinRequestCard(request, team, store) } } }
         accounts.team?.let { team -> accounts.moveRequests.forEach { request -> key(request.id) { MoveRequestCard(request, team, store) } } }
         if (accounts.waitingCount == 0) Text("Nothing here${accounts.current?.let { " in ${it.name}" }.orEmpty()} outside your conversations",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TeamAccounts.waitingElsewhere(accounts.all, accounts.current)?.let { line ->
             Text(line, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TeamAccounts.others(accounts.all, accounts.current).filter { it.waitingCount > 0 }.forEach { account ->
+            TeamAccounts.others(accounts.all, accounts.current).filter { it.waiting > 0 }.forEach { account ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AccountChip(account, Modifier.weight(1f, fill = false))
-                    WaitingCount(account.waitingCount)
+                    WaitingCount(account.waiting)
                     Spacer(Modifier.weight(1f))
                     OutlinedButton(onClick = { close(); store.switchTo(account) }) { Text("Open") }
                 }
@@ -368,6 +337,17 @@ private fun WaitingApprovalCard(waiting: WaitingApproval, store: AccountsStore) 
     }
 }
 
+/** Somebody who asks to join by the team's link. It leads with the address: anybody can choose their name. */
+@Composable
+private fun JoinRequestCard(request: TeamJoinRequest, team: AccountSummary, store: AccountsStore) {
+    val l10n = LocalOrbitL10n.current
+    TeamCard(Modifier.testTag("join-request:${request.id}")) {
+        Text(l10n.t(Settings.teamAskCard, mapOf("email" to request.email, "team" to team.name)), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Text(l10n.t(Settings.teamAskCardText, mapOf("name" to request.name)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        JoinRequestAnswer(request, store)
+    }
+}
+
 /** Taking a task out of the team (web `MoveRequestCard`): an Admin sees who asks and not what is in it. */
 @Composable
 private fun MoveRequestCard(request: MoveRequest, team: AccountSummary, store: AccountsStore) {
@@ -405,46 +385,8 @@ internal fun BusyLabel(busy: Boolean, label: String) {
     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(label)
 }
 
-/** The invitation a link opened (boards ㉓ and ㉔): signed in it is accepted here, signed out it waits for the sign-in. */
-@Composable
-private fun TeamInviteSheet(store: AccountsStore, token: String, logout: () -> Unit) {
-    var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    var refusal by remember { mutableStateOf<Pair<String, String>?>(null) }
-    // It was sent to an address other than the one signed in.
-    var isAnothers by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val close = { store.invite = null }
-    fun join() {
-        busy = true; failure = null
-        scope.launch {
-            val error = store.acceptInvite(token)
-            if (error == null) close()
-            else {
-                refusal = InviteCopy.refusal(error); isAnothers = (error as? ApiError)?.code == "TEAM_INVITE_OTHER_EMAIL"
-                if (refusal == null) failure = teamSentence(error); busy = false
-            }
-        }
-    }
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.background, modifier = Modifier.testTag("team-invite")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(painterResource(if (refusal == null) R.drawable.ic_people else R.drawable.ic_mail), null, Modifier.padding(top = 12.dp).size(48.dp),
-                tint = MaterialTheme.colorScheme.primary)
-            Text(refusal?.first ?: InviteCopy.TITLE, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Text(refusal?.second ?: InviteCopy.body(LocalAccounts.current.user?.email), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            failure?.let { FailureLine(it) }
-            if (refusal == null) Button(onClick = ::join, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { BusyLabel(busy, InviteCopy.JOIN) }
-            // Out to the sign-in with the invitation kept: it opens again once somebody is in.
-            if (isAnothers) Button(onClick = logout, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(InviteCopy.USE_ANOTHER_ACCOUNT) }
-            OutlinedButton(onClick = close, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) {
-                Text(if (refusal == null || isAnothers) InviteCopy.NOT_NOW else "Close")
-            }
-        }
-    }
-}
+/** A team known by its name alone, as its mark needs it. */
+internal fun teamNamed(name: String) = AccountSummary("", AccountKind.TEAM, name)
 
 internal const val TEAM_MEMBERS = "team-members"
 internal const val TEAM_VISIBILITY = "team-visibility"

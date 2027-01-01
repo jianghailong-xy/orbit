@@ -81,7 +81,7 @@ func renderOperationCatalogMarkdown() string {
 	b.WriteString("\n## Writes Plan mode runs\n\n")
 	b.WriteString("Plan reads, waits and asks the owner, and refuses every other write. These are the writes it runs, ")
 	b.WriteString("and the operations whose own gate decides there; a preview (`task_create_batch` with `dryRun`, ")
-	b.WriteString("`orbit task create-batch --dry-run`, `orbit task-list propose-dag` without `--apply`) writes nothing ")
+	b.WriteString("`orbit task create-batch --dry-run`) writes nothing ")
 	b.WriteString("and runs like a read.\n\n")
 	b.WriteString("| Operation | Plan | Why |\n| --- | --- | --- |\n")
 	for _, op := range built.Ops {

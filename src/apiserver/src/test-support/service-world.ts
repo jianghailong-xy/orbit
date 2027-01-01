@@ -354,7 +354,7 @@ export async function serviceWorld(t: TestContext) {
     if (folder) volume.data[folder.name][path.slice(folder.path.length)] = content;
     else volume.roots[root][path] = content;
   };
-  const view = (id: string) => new ServiceControl(prisma, server.lifecycle).get({ accountId: owner.id, runnerId: null }, id);
+  const view = (id: string, accountId = owner.id) => new ServiceControl(prisma, server.lifecycle).get({ accountId, runnerId: null }, id);
   const drop = async (id: string) => {
     await server.lifecycle.delete(caller, id);
     await until(id, (row) => row.state === 'DELETED' && row.deletedAt !== null);

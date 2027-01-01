@@ -267,7 +267,7 @@ private struct CompactSections: View {
     var body: some View {
         @Bindable var model = model
         switch model.selectedSection {
-        // TASKS — task list → detail, or the directory of every named list
+        // TASKS — task list → detail
         //
         // Same shape as Agents below, for the same reason: the path here IS the section's stack, so
         // the row that draws as selected and the page that is showing are one value. The collapsed
@@ -280,13 +280,10 @@ private struct CompactSections: View {
                     .refreshable {
                         await model.tasks?.refresh()
                     }
-                    // One destination per frame type. The list directory is the second page this
-                    // section pushes, and it used to be a boolean destination (`isPresented`) raised
-                    // over the list — a navigation mechanism of its own on the same private stack.
+                    // One destination per frame type.
                     .navigationDestination(for: NavNode.self) { node in
                         switch node {
                         case .taskDetail(let taskID): TaskDetailPage(taskID: taskID)
-                        case .taskListsDirectory:     TaskListsDirectoryPage()
                         // The other sections' pages ride their own stacks, not this one.
                         default:                      EmptyView()
                         }
@@ -743,12 +740,18 @@ private struct DrawerCircleGlyph: View {
     /// instead of the header search's flat grey chip. See `drawerRaisedChip` for why the two differ.
     var raised = false
 
-    @ViewBuilder
     var body: some View {
-        let disc = Image(systemName: systemName)
+        Image(systemName: systemName)
             .font(.orbitDiscGlyph)
             .foregroundStyle(.primary)
-            .frame(width: 44, height: 44)
+            .drawerDisc(raised: raised)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func drawerDisc(raised: Bool) -> some View {
+        let disc = frame(width: 44, height: 44)
             .background(raised ? drawerRaisedChip : drawerChip, in: Circle())
             .contentShape(Circle())
         if raised {
@@ -801,6 +804,7 @@ struct NavigationDrawer: View {
                 // second ForEach under it is the shape the source list's reload aborted on.
                 ForEach(DrawerWorkLogic.rows(
                     AppSection.workSections,
+                    getStarted: model.teamProgress?.unfinished == true,
                     wiki: model.wiki?.shown == true,
                     // Scheduled (board 01 ①): account-wide, here and nowhere in a workspace's list; away while
                     // the server predates scheduled tasks.
@@ -808,6 +812,7 @@ struct NavigationDrawer: View {
                     // Documents under the Wiki, no count (documents board 01-ios ①), only while the server has it on.
                     drive: model.drive?.shown == true)) { row in
                     switch row {
+                    case .getStarted:     getStartedRow
                     case .projects:       projectsRow
                     case .wiki:           wikiRow
                     case .scheduled:      scheduledRow
@@ -828,9 +833,6 @@ struct NavigationDrawer: View {
             // Agents are always shown now, so load the list when the drawer mounts (mirrors the macOS
             // sidebar), then land on the first agent. It's light; the heavy session list loads separately.
             .task { await model.loadAgentsThenLand() }
-            // Task-list summaries and the No-list count are navigation data, so fetch them with the
-            // drawer rather than waiting until the user opens one list.
-            .task { await model.tasks?.loadNavigation() }
             // The rail's first row counts the projects waiting on you, and its last rows are the
             // open projects: fetch them with the drawer rather than waiting for the section.
             .task { await model.projects?.load() }
@@ -932,7 +934,7 @@ struct NavigationDrawer: View {
         HStack(spacing: 10) {
             HStack(spacing: 0) {
                 drawerTitle.fixedSize().padding(.leading, DrawerMetrics.padH)
-                if model.accounts.several { AccountSwitchRow() } else { Spacer() }
+                if model.accounts.several || !model.accounts.myInvites.isEmpty { AccountSwitchRow() } else { Spacer() }
             }
             searchButton {
                 DrawerCircleGlyph(systemName: "magnifyingglass")
@@ -971,7 +973,7 @@ struct NavigationDrawer: View {
     /// The header, on the iPad column's bar: the title drawn on the bar itself — off the shared glass
     /// (iOS 26), as the session list's workspace title is — and the search button beside the system's
     /// sidebar toggle. `.fixedSize()` because iOS 26 proposes a leading item far less than its width,
-    /// which drew the title as "Or…" (see `WorkspaceTitleSwitcher`).
+    /// which drew the title as "Or…" (see `WorkspaceTitle`).
     @ToolbarContentBuilder
     private var columnBar: some ToolbarContent {
         if #available(iOS 26.0, *) {
@@ -1005,16 +1007,13 @@ struct NavigationDrawer: View {
                 model.newSessionInCurrentAgent()
                 close()
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "square.and.pencil")
-                    Text(l10n.t(OrbitL10n.Common.newSession))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                // The largest that fits beside the discs: a large text size, or the iPad's narrow column, takes a smaller one.
+                ViewThatFits(in: .horizontal) {
+                    newSessionLabel(spacing: 8, padding: 18)
+                    newSessionLabel(spacing: 6, padding: 14).dynamicTypeSize(.large)
+                    newSessionLabel(spacing: 6, padding: 12).dynamicTypeSize(.xSmall)
                 }
-                .font(.orbitControl.weight(.semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 11)
                 .background(Color.accentColor.opacity(canCompose ? 1 : 0.35), in: Capsule())
                 .contentShape(Capsule())
                 // Only the capsule gets the lift. Casting the same shadow around the Settings disc
@@ -1025,8 +1024,13 @@ struct NavigationDrawer: View {
             }
             .buttonStyle(.plain)
             .disabled(!canCompose)
+            .layoutPriority(1)
 
             Spacer(minLength: 12)
+
+            if model.assistantAvailable {
+                assistantButton.padding(.trailing, 10)
+            }
 
             Button {
                 close()
@@ -1039,6 +1043,36 @@ struct NavigationDrawer: View {
         }
         .padding(.horizontal, DrawerMetrics.hInset)
         .padding(.bottom, 8)
+    }
+
+    private func newSessionLabel(spacing: CGFloat, padding: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            Image(systemName: "square.and.pencil")
+            Text(l10n.t(OrbitL10n.Common.newSession))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .font(.orbitControl.weight(.semibold))
+        .padding(.horizontal, padding)
+        .padding(.vertical, 11)
+    }
+
+    /// ✦, the Orbit Assistant (docs/mocks/assistant-native, section 2), only where the server has one.
+    private var assistantButton: some View {
+        Button {
+            close()
+            model.openAssistant()
+        } label: {
+            AssistantMark(side: 26)
+                .drawerDisc(raised: true)
+                .overlay(alignment: .topTrailing) {
+                    if model.assistant?.panel.unread.isEmpty == false { AssistantUnreadDot().padding(4) }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(model.assistant?.panel.entranceLabel(l10n) ?? l10n.t(OrbitL10n.Common.guideTitle))
+        .accessibilityIdentifier("assistant-entrance")
+        .task { await model.followAssistantUpdates() }
     }
 
     /// Why New session is greyed out, over the bar — a disabled button with no reason reads as broken.
@@ -1088,6 +1122,26 @@ struct NavigationDrawer: View {
         }
         .buttonStyle(.plain)
         .drawerRow()
+    }
+
+    /// What the team still needs, until all of it is there. Its page covers the app, so the row is never the selected one.
+    private var getStartedRow: some View {
+        Button {
+            close()
+            model.open(.getStarted)
+        } label: {
+            pill(selected: false) {
+                HStack(spacing: 12) {
+                    Image(systemName: "flag").frame(width: 24)
+                    Text(l10n.t(OrbitL10n.Settings.teamStartNav))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.primary)
+            }
+        }
+        .buttonStyle(.plain)
+        .drawerRow()
+        .accessibilityIdentifier("drawer-get-started")
     }
 
     // MARK: Projects

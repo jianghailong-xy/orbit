@@ -147,7 +147,7 @@ func TestReceiptNoteForTheOrchestrationOffRefusal(t *testing.T) {
 	}
 }
 
-// A receipt whose answer is a task, a session, a project or a task list carries the link a reply names it by, and
+// A receipt whose answer is a task, a session or a project carries the link a reply names it by, and
 // a batch carries one per item. An answer that is not that object (a comment on a task) carries none.
 func TestReceiptCarriesAReadyMadeLink(t *testing.T) {
 	_, srv := newContractServer(t, `{"status":"ALLOWED"}`, func(r *http.Request, body map[string]interface{}) (int, string) {
@@ -168,7 +168,6 @@ func TestReceiptCarriesAReadyMadeLink(t *testing.T) {
 		{"task_create", map[string]interface{}{"title": "a", "completionCriterion": "EVIDENCE_JUDGMENT"}, "orbit-task:t1"},
 		{"task_get", map[string]interface{}{"taskId": "t1"}, "orbit-task:t1"},
 		{"project_create", map[string]interface{}{"title": "P"}, "orbit-project:p1"},
-		{"tasklist_create", map[string]interface{}{"title": "Release"}, "orbit-list:l1"},
 		{"task_start", map[string]interface{}{"taskId": "t1"}, "orbit-session:s7"},
 		{"task_comment", map[string]interface{}{"taskId": "t1", "body": "done"}, ""},
 	} {

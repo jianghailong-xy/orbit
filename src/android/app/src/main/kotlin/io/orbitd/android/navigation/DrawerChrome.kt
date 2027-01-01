@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import io.orbitd.android.R
+import io.orbitd.android.assistant.AssistantMark
 import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.directory.QueuedDiskLow
 import io.orbitd.android.teams.AccountSwitchRow
@@ -296,9 +297,10 @@ fun DrawerHeader(account: AccountSummary?, onSearch: () -> Unit) {
     }
 }
 
-/** iOS `actionBar`: a prominent New session capsule and, trailing it, the round Settings button. */
+/** iOS `actionBar`: a prominent New session capsule and, trailing it, the Orbit Assistant's ✦ (none where the server has no
+ * assistant) and the round Settings button. */
 @Composable
-fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit) {
+fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit, onAssistant: (() -> Unit)? = null) {
     val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().padding(start = DrawerMetrics.hInset, end = DrawerMetrics.hInset, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -309,6 +311,13 @@ fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit) {
             Text(l10n.t(Common.newSession), fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+        if (onAssistant != null) {
+            val assistant = l10n.t(Common.guideTitle)
+            DrawerDisc(raised = true, onClick = onAssistant, modifier = Modifier.semantics { contentDescription = assistant }.testTag("drawer:assistant")) {
+                AssistantMark(26.dp)
+            }
+            Spacer(Modifier.width(10.dp))
+        }
         DrawerDisc(R.drawable.ic_settings, l10n.t(Settings.title), raised = true, onClick = onSettings, modifier = Modifier.testTag("drawer:settings"))
     }
 }
@@ -316,7 +325,11 @@ fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit) {
 /** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one
  * (`drawerRaisedChip`: white in light, a lighter step above the drawer in dark). */
 @Composable
-private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    DrawerDisc(raised, onClick, modifier) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
+
+@Composable
+private fun DrawerDisc(raised: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val fill = when {
         !raised -> colors.onSurface.copy(alpha = 0.08f)
@@ -326,7 +339,7 @@ private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick:
     Surface(onClick = onClick, modifier = modifier.size(44.dp), shape = CircleShape,
         color = fill, contentColor = colors.onSurface,
         shadowElevation = if (raised) 4.dp else 0.dp) {
-        Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
+        Box(contentAlignment = Alignment.Center) { glyph() }
     }
 }
 

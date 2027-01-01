@@ -80,16 +80,20 @@ final class AttachmentImageStore {
     /// Set on the store a guest view makes for a session shared with this account: its files are read
     /// through the guest door, since the owner's `attachments/:id` answers a guest 404.
     private let guestSessionID: String?
+    /// Set on the assistant's store: its images are the person's own, whichever account the app is in.
+    private let personal: Bool
 
-    init(baseURL: URL, tokenStore: TokenStore, guestSessionID: String? = nil) {
+    init(baseURL: URL, tokenStore: TokenStore, guestSessionID: String? = nil, personal: Bool = false) {
         self.api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
         self.cache = PinnedCache(totalCostLimit: Self.byteLimit, countLimit: Self.entryLimit)
         self.guestSessionID = guestSessionID
+        self.personal = personal
     }
 
-    /// `id`'s bytes, through the guest door when this store is a guest view's.
+    /// `id`'s bytes, through the guest door when this store is a guest view's and the person's own when the assistant's.
     private func download(_ id: String) async throws -> Data {
         if let guestSessionID { return try await api.guestAttachment(guestSessionID, id: id) }
+        if personal { return try await api.helpAskImage(id) }
         return try await api.downloadAttachment(id)
     }
 

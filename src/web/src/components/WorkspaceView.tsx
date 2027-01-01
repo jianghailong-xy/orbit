@@ -917,7 +917,7 @@ import {
   type PromptOptimizerTarget,
 } from './PromptOptimizer';
 import { useProjectIntegration } from '../lib/pollOwner';
-import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
+import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useMayWork, useSeveralAccounts } from '../lib/accounts';
 import { useListScope, type ListScope } from '../lib/listScope';
 import { waitsOnAnother, type Visibility } from '../lib/teamAccount';
 import { PageAccountChip } from './accounts/AccountMark';
@@ -2079,6 +2079,7 @@ function SessionProjectPausedRow({ line, pause, resuming, onResume }: {
   onResume: () => void;
 }) {
   const { t } = useLocale();
+  const mayWork = useMayWork();
   const copy = sessionProjectCopy(t);
   return (
     <div className="session-project-start is-paused">
@@ -2092,9 +2093,9 @@ function SessionProjectPausedRow({ line, pause, resuming, onResume }: {
           <div className="session-project-start-suggestion">{copy.pausedStill(0)}</div>
         ) : null}
       </div>
-      <button type="button" className="session-project-start-press is-primary" disabled={resuming} onClick={onResume}>
+      {mayWork && <button type="button" className="session-project-start-press is-primary" disabled={resuming} onClick={onResume}>
         {copy.resume}
-      </button>
+      </button>}
     </div>
   );
 }
@@ -2600,7 +2601,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   const { t } = useLocale();
   const copy = sessionProjectCopy(t);
   const coordinator = s.coordinator;
-  const stateAction = projectStateAction(s, view);
+  const stateAction = projectStateAction(s, view, useMayWork());
   const runStateAction = (): void => {
     if (stateAction) actions.current.projectState(s, stateAction);
   };
@@ -14054,17 +14055,20 @@ export function WorkspaceView({
   // The workspace's list and a folder's page share this layout. Bulk actions replace the search row.
   const compactHeader = !isMobile && pickedIds.length === 0;
   const newSessionButton = (
-    <button
-      type="button"
-      className="session-new"
-      onClick={goNew}
-      aria-label={t('sessions.newSession')}
-      title={isStandalone ? `${t('sessions.newSession')} (${NEW_SESSION_HINT})` : t('sessions.newSession')}
-    >
-      <PlusOutlined />
-      <span className="session-new-label">{t('sessions.newSession')}</span>
-      {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
-    </button>
+    <Tooltip content={isStandalone
+      ? <span className="card-key-tip">{t('sessions.newSession')}<kbd>{NEW_SESSION_HINT}</kbd></span>
+      : t('sessions.newSession')}>
+      <button
+        type="button"
+        className="session-new"
+        onClick={goNew}
+        aria-label={t('sessions.newSession')}
+      >
+        <PlusOutlined />
+        <span className="session-new-label">{t('sessions.newSession')}</span>
+        {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
+      </button>
+    </Tooltip>
   );
   // Keep the current view visible even when a tag narrows the list.
   const scopeMenu = (

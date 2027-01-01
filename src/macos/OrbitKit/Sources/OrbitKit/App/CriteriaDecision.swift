@@ -874,7 +874,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     }
 }
 
-/// `_count` on the project document, decoded the way `TaskListSummary` decodes its own.
+/// `_count` on the project document.
 public struct ProjectTaskCounts: Codable, Equatable, Sendable {
     public let tasks: Int?
 
