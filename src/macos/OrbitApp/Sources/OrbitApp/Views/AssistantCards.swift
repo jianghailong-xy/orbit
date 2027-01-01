@@ -597,20 +597,25 @@ struct AssistantFeedbackCard: View {
             .accessibilityLabel(l10n.t(label))
     }
 
-    /// The report as plain text, the headings the server writes in it bold. The sender's language may be another one than
-    /// the reader's.
+    /// The report as plain text, the headings the server writes in it small grey labels, with a short gap for the empty
+    /// line between two sections (the web's layout). The sender's language may be another one than the reader's.
     private func report(_ text: String) -> some View {
         let keys = [OrbitL10n.Server.feedbackDid, OrbitL10n.Server.feedbackHappened, OrbitL10n.Server.feedbackExpected,
                     OrbitL10n.Server.feedbackWhere, OrbitL10n.Server.feedbackOften, OrbitL10n.Server.feedbackDifficulty,
                     OrbitL10n.Server.feedbackWish]
         let english = OrbitL10n(.en)
         let headings = Set(keys.flatMap { [l10n.t($0), english.t($0)] })
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
-                Text(line).font(headings.contains(line) ? AssistantType.card.weight(.semibold) : AssistantType.card)
+                if line.isEmpty {
+                    Color.clear.frame(height: 6)
+                } else if headings.contains(line) {
+                    Text(line).font(AssistantType.note.weight(.semibold)).foregroundStyle(AssistantInk.text2)
+                } else {
+                    Text(line).font(AssistantType.card).foregroundStyle(AssistantInk.text1)
+                }
             }
         }
-        .foregroundStyle(AssistantInk.text1)
         .textSelection(.enabled)
     }
 
