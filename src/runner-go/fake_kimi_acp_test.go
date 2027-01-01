@@ -330,6 +330,16 @@ func (f *fakeKimiEngine) withMissingLookups(n int) *fakeKimiEngine {
 	return f
 }
 
+// withSignedOutAt has the fake (kimi server) answer 40101, as with no sign-in it accepts, to the request that opens a
+// session ("session") or to every prompt ("prompt").
+func (f *fakeKimiEngine) withSignedOutAt(request string) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "signed-out-at"), []byte(request), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
 // fakeKimiPromptEnd is how every prompt ends instead of completing (promptEnd.json): StopReason is the ACP prompt's
 // stop reason, Error a JSON-RPC error the ACP answers the prompt with, EndReason the end_reason of the kimi server's
 // turn.
@@ -543,6 +553,17 @@ func runFakeKimiServer(dir string) int {
 	if data, err := os.ReadFile(filepath.Join(dir, "missing.json")); err == nil {
 		_ = json.Unmarshal(data, &missing)
 	}
+	signedOutAt, _ := os.ReadFile(filepath.Join(dir, "signed-out-at"))
+	refusedSignedOut := func(w http.ResponseWriter, request string) bool {
+		if string(signedOutAt) != request {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"code": 40101, "msg": "Login required", "data": nil, "request_id": "fake-req",
+		})
+		return true
+	}
 	bump := func(name string) int {
 		n := 0
 		if data, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
@@ -609,6 +630,9 @@ func runFakeKimiServer(dir string) int {
 	// first was, and runs nothing. True when the request is a new one.
 	attempts := map[string]string{}
 	beginPrompt := func(w http.ResponseWriter, r *http.Request, route string, into interface{}) bool {
+		if refusedSignedOut(w, "prompt") {
+			return false
+		}
 		raw, _ := io.ReadAll(r.Body)
 		if len(raw) > bodyLimit {
 			w.Header().Set("Content-Type", "application/json")
@@ -1047,6 +1071,9 @@ func runFakeKimiServer(dir string) int {
 		}
 	})
 	mux.HandleFunc("/api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		if refusedSignedOut(w, "session") {
+			return
+		}
 		mu.Lock()
 		writeFakeKimiACPWire(home, []map[string]interface{}{})
 		mu.Unlock()

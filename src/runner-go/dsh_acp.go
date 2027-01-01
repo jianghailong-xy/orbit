@@ -132,7 +132,7 @@ func (a *dshACPClient) readLoop(r io.Reader) {
 	for sc.Scan() {
 		var msg dshRPCMessage
 		if err := json.Unmarshal(sc.Bytes(), &msg); err != nil || msg.JSONRPC != "2.0" {
-			a.fail(fmt.Errorf("dsh emitted invalid JSON-RPC"))
+			a.fail(withErrorCode(failureCodeEngineProtocol, fmt.Errorf("dsh emitted invalid JSON-RPC")))
 			return
 		}
 		if msg.Method != "" {
@@ -159,7 +159,7 @@ func (a *dshACPClient) readLoop(r io.Reader) {
 			continue
 		}
 		if msg.ID == nil || (msg.Error == nil && len(msg.Result) == 0) || (msg.Error != nil && len(msg.Result) > 0) {
-			a.fail(fmt.Errorf("dsh emitted invalid ACP response"))
+			a.fail(withErrorCode(failureCodeEngineProtocol, fmt.Errorf("dsh emitted invalid ACP response")))
 			return
 		}
 		a.mu.Lock()
@@ -170,11 +170,12 @@ func (a *dshACPClient) readLoop(r io.Reader) {
 		}
 		a.mu.Unlock()
 	}
-	err := sc.Err()
-	if err == nil {
-		err = io.EOF
+	if err := sc.Err(); err != nil {
+		a.fail(fmt.Errorf("dsh ACP transport closed: %w", err))
+		return
 	}
-	a.fail(fmt.Errorf("dsh ACP transport closed: %w", err))
+	// dsh speaks to nobody but Orbit here: it closes its output by exiting.
+	a.fail(withErrorCode(failureCodeEngineExited, fmt.Errorf("dsh ACP transport closed: %w", io.EOF)))
 }
 
 func (a *dshACPClient) fail(err error) {
@@ -295,7 +296,7 @@ func (a *dshACPClient) initialize(ctx context.Context) error {
 		"clientInfo": map[string]interface{}{"name": "orbit", "version": version},
 	})
 	if err == nil && toInt(result["protocolVersion"]) != 1 {
-		err = fmt.Errorf("dsh negotiated unsupported ACP protocol version")
+		err = withErrorCode(failureCodeEngineProtocol, fmt.Errorf("dsh negotiated unsupported ACP protocol version"))
 	}
 	return err
 }
@@ -545,10 +546,11 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		req.UsageUnknown = true
 		return completeTurn(req, providerContexts...)
 	}
-	fail := func(message string) (string, bool, bool) {
-		p.emit(evError, map[string]interface{}{"message": message})
+	failCoded := func(message, code string) (string, bool, bool) {
+		p.emit(evError, errorEvent(message, code))
 		return stFailed, true, false
 	}
+	fail := func(message string) (string, bool, bool) { return failCoded(message, "") }
 	// What dsh cannot enforce is refused before anything is prepared or started.
 	policy, err := dshPermissionPolicyFor(p.job.Agent.PermissionMode)
 	if err == nil {
@@ -572,11 +574,11 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	}
 	// One canonical cwd for the launch, new/resume and the identity P2 persisted.
 	if cwd, err := dshCanonicalDir(p.execDir); err != nil || spec.Cwd != cwd {
-		return fail("dsh launch cwd differs from the session workspace")
+		return failCoded("dsh launch cwd differs from the session workspace", failureCodeWorkDirUnusable)
 	}
 	ledger, err := loadDshTurnLedger(spec.DshHome)
 	if err != nil {
-		return fail(err.Error())
+		return failCoded(err.Error(), failureCodeEngineStateUnusable)
 	}
 	handoff := newSessionHandoff(p.ctx, p.t, p.job, p.emit)
 	runtimeID := p.job.RuntimeSessionID
@@ -587,14 +589,14 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		runtimeID = ""
 		if ledger.RuntimeSessionID != "" {
 			if err := ledger.update(func() { ledger.RuntimeSessionID = "" }); err != nil {
-				return fail("DSH_CONFIG_CONFLICT: cannot reset the runtime session id: " + err.Error())
+				return failCoded("DSH_CONFIG_CONFLICT: cannot reset the runtime session id: "+err.Error(), failureCodeEngineStateUnusable)
 			}
 		}
 	} else if runtimeID == "" {
 		// Opened before Orbit heard the id: the retained state still names it.
 		runtimeID = ledger.RuntimeSessionID
 	} else if ledger.RuntimeSessionID != "" && ledger.RuntimeSessionID != runtimeID {
-		return fail("DSH_CONFIG_CONFLICT: Orbit's runtime session id differs from the retained Harness state; recovery data retained")
+		return failCoded("DSH_CONFIG_CONFLICT: Orbit's runtime session id differs from the retained Harness state; recovery data retained", failureCodeEngineStateUnusable)
 	}
 	mapper := newDshEventMapper(runtimeID, p.emitFor)
 	mapper.onTool = func(turnID, toolID string, done bool) {
@@ -640,18 +642,18 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	permissions.uploads = uploadsDir(p.job.SessionID)
 	app, err := startDshACP(p.ctx, *spec, mapper, permissions, p.emit)
 	if err != nil {
-		return fail("failed to start DeepSeek Harness: " + err.Error())
+		return failCoded("failed to start DeepSeek Harness: "+err.Error(), failureCodeEngineStartFailed)
 	}
 	defer app.dispose()
 	initCtx, initCancel := context.WithTimeout(p.ctx, 60*time.Second)
 	defer initCancel()
 	if err := app.initialize(initCtx); err != nil {
-		return fail(err.Error())
+		return failCoded(err.Error(), handshakeErrorCode(err))
 	}
 	// Seal the profile the pinned CLI generated before any session is opened or resumed.
 	if prepared {
 		if err := SealDshProfile(*spec); err != nil {
-			return fail(err.Error())
+			return failCoded(err.Error(), failureCodeEngineStateUnusable)
 		}
 	}
 	sessionID := runtimeID
@@ -663,7 +665,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		return fail("DeepSeek Harness could not resume session " + sessionID + ": " + err.Error())
 	}
 	if err := ledger.update(func() { ledger.RuntimeSessionID = sessionID }); err != nil {
-		return fail("DSH_CONFIG_CONFLICT: cannot persist the runtime session id: " + err.Error())
+		return failCoded("DSH_CONFIG_CONFLICT: cannot persist the runtime session id: "+err.Error(), failureCodeEngineStateUnusable)
 	}
 	p.job.RuntimeSessionID = sessionID
 	mapper.mu.Lock()

@@ -16,6 +16,10 @@
  *   (4) a runner's code on a failed finalize    → on the session and the carrying turn; the owner's revive clears the
  *                                                  session's code with its error, the turn keeps its own, and
  *                                                  failureReason goes
+ *   (5) failures once UNCLASSIFIED              → what the runner sends for each (testdata/failure-reason-wire.json, which
+ *                                                  its Go tests hold it to) has a class; the same report without the code
+ *                                                  and the kind, as an older runner sent it, has none. A message the
+ *                                                  engine never took is classed by its subtype, so for that runner too
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/failure-code.pg.spec.ts
  *
@@ -23,6 +27,8 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
@@ -290,5 +296,37 @@ test('a failed turn and its session carry the failure code, and a revive clears 
     assert.equal(revived.session_code, null, 'and the code with it');
     assert.equal(revived.turn_code, 'ENGINE_START_TIMEOUT', 'the turn keeps the code it failed with');
     assert.equal(await reasonOf(run.id), null, 'a revived session carries no failure');
+  });
+
+  await t.test('(5) every failure the runner names the cause of carries a class', async () => {
+    const wire = JSON.parse(readFileSync(
+      path.resolve(__dirname, '../../../runner-go/testdata/failure-reason-wire.json'), 'utf8',
+    )) as Record<string, Record<string, unknown>>;
+    const cases = [
+      { name: 'unconfirmedDelivery', finalize: false, class: 'HARNESS', code: 'ENGINE_EXITED' },
+      { name: 'engineSignedOut', finalize: true, class: 'AUTH', code: 'CREDENTIAL_REFUSED' },
+      { name: 'poolAccountSignedOut', finalize: false, class: 'AUTH', code: 'CREDENTIAL_REFUSED' },
+      { name: 'poolWithoutAccount', finalize: false, class: 'AUTH', code: 'CREDENTIAL_REFUSED' },
+      { name: 'undeliveredMessage', finalize: false, class: 'HARNESS', code: 'ENGINE_PROTOCOL', fromSubtype: true },
+      { name: 'engineNotStarted', finalize: true, class: 'HARNESS', code: 'ENGINE_START_FAILED' },
+      { name: 'engineExitedUnderTurn', finalize: false, class: 'HARNESS', code: 'ENGINE_EXITED' },
+    ];
+    assert.deepEqual(Object.keys(wire), cases.map((c) => c.name));
+    const w = await world(s.db, 'three-failures');
+    for (const c of cases) {
+      const report = async (body: Record<string, unknown>) => {
+        const run = await runningSession(s.db, w);
+        if (c.finalize) await s.api.finalize({ id: w.runnerId }, run.id, body as never);
+        else await s.api.turnComplete({ id: w.runnerId }, run.id, { turnId: run.turnId, ...body } as never);
+        assert.equal((await codeRow(sql, run.id, run.turnId)).status, 'FAILED');
+        return reasonOf(run.id);
+      };
+      const { failureCode: _code, failure, ...before } = wire[c.name]!;
+      const said = (failure as { said?: string } | undefined)?.said ?? null;
+      if (!c.fromSubtype) {
+        assert.deepEqual(await report(before), { class: null, code: 'UNCLASSIFIED', said: null, canRetry: true }, `${c.name}, before`);
+      }
+      assert.deepEqual(await report(wire[c.name]!), { class: c.class, code: c.code, said, canRetry: true }, c.name);
+    }
   });
 });

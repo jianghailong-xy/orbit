@@ -483,6 +483,9 @@ func TestCursorACPSettlement(t *testing.T) {
 			!strings.Contains(turn[0].Error, "not sent again") {
 			t.Fatalf("completions = %+v, want the turn failed once on the exit", run.completions)
 		}
+		if got := turn[0]; got.FailureCode != "ENGINE_EXITED" || got.NothingRan == nil || *got.NothingRan {
+			t.Errorf("completion = %+v, want ENGINE_EXITED and not that nothing ran", got)
+		}
 		if run.status != stFailed || !run.ended || run.reload {
 			t.Fatalf("run = (%s, ended=%v, reload=%v)", run.status, run.ended, run.reload)
 		}
@@ -570,6 +573,16 @@ func TestCursorACPErrorClassification(t *testing.T) {
 		run := runCursorSession(t, cursorRunOptions{recording: "signed-out-handshake/acp"})
 		if message := startError(t, run); !isAuthError(message) || !strings.Contains(message, "Authentication required") {
 			t.Fatalf("error = %q, want a sign-in failure", message)
+		}
+		if kind := run.of("", evError)[0][failureKindKey]; kind != failureCredentialRefused {
+			t.Fatalf("failure kind = %v, want %s", kind, failureCredentialRefused)
+		}
+	})
+	t.Run("no-credential", func(t *testing.T) {
+		run := runCursorSession(t, cursorRunOptions{recording: "signed-out-handshake/acp", env: map[string]string{}})
+		errors := run.of("", evError)
+		if run.status != stFailed || len(errors) != 1 || errors[0]["message"] != cursorSignedOutMessage() || errors[0][failureKindKey] != failureCredentialRefused {
+			t.Fatalf("run = %s, errors %v: want the sign-in sentence with kind %s", run.status, errors, failureCredentialRefused)
 		}
 	})
 	t.Run("credential-expired", func(t *testing.T) {

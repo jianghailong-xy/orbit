@@ -183,7 +183,7 @@ func (b *sessionEventBuffer) at() int {
 // Wait between crash respawns, escalating with the attempt number (5s, 10s, 15s at the
 // cap of 3). Long enough to outlast a transient hiccup, short enough not to park the
 // user's turn behind a dead engine.
-const crashRespawnBackoff = 5 * time.Second
+var crashRespawnBackoff = 5 * time.Second
 
 // Consecutive 500s on the same event batch before it is given up as unacceptable. Retries cap at
 // idempotentRetryMaxDelay, so this is roughly a minute of a server that keeps throwing — far
@@ -1050,13 +1050,28 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// The code the last ERROR was decided with (failure_code.go), "" when it named none: finalize sends it beside the
 	// message. Under lastErrMu.
 	lastFailureCode := ""
-	// What the run's last FAILED turn failed with, as its adapter classified it, and its admission (§5.1):
-	// finalize carries both on a FAILED end. Under lastErrMu.
+	// The failure kind the last ERROR was decided with (failureKindKey), "" when it named none. Under lastErrMu.
+	lastErrorKind := ""
+	// What the run's last FAILED turn failed with, as its adapter classified it, its admission (§5.1) and whether
+	// nothing ran: finalize carries them on a FAILED end, which is all the control plane has when the turn's own
+	// report was never accepted. Under lastErrMu.
 	var lastTurnFailure *RunFailure
-	var lastTurnAdmission *bool
+	var lastTurnAdmission, lastTurnNothingRan *bool
 	// Whether the engine produced anything (a reply, thinking, a tool call or its result) since the last turn ended:
 	// what a run that ends on a failed start reports as its admission (runStartAdmission). Under lastErrMu.
 	producedSinceTurnEnd := false
+	// Whether a message was handed to an engine, or one produced anything, since the last turn ended
+	// (runStartNothingRan). Under lastErrMu.
+	handedSinceTurnEnd := false
+	// noteLinkFailed records the code of a run that ends because the control plane refused its inbox generation. Such a
+	// run sends no message, so one that has an error to say ends on that instead, and keeps its code or its lack of one.
+	noteLinkFailed := func() {
+		lastErrMu.Lock()
+		if lastErrorMessage == "" {
+			lastFailureCode = failureCodeRunnerLinkFailed
+		}
+		lastErrMu.Unlock()
+	}
 	// Baseline for the main-checkout card below, taken before this session runs anything so
 	// pre-existing changes are never blamed on it. Nil unless the session is isolated.
 	mainCheckout := watchMainCheckout(job.WT)
@@ -1090,14 +1105,20 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		if eventType == evError {
 			if msg, ok := payload["message"].(string); ok && strings.TrimSpace(msg) != "" {
 				code, _ := payload[failureCodeKey].(string)
+				kind, _ := payload[failureKindKey].(string)
 				lastErrMu.Lock()
-				lastErrorMessage, lastFailureCode = msg, code
+				lastErrorMessage, lastFailureCode, lastErrorKind = msg, code, kind
 				lastErrMu.Unlock()
 			}
 		}
 		if engineProduced(eventType) || eventType == evTurnEnd {
 			lastErrMu.Lock()
 			producedSinceTurnEnd = eventType != evTurnEnd
+			lastErrMu.Unlock()
+		}
+		if engineProduced(eventType) || eventType == evUser || eventType == evUserDelivery || eventType == evTurnEnd {
+			lastErrMu.Lock()
+			handedSinceTurnEnd = eventType != evTurnEnd
 			lastErrMu.Unlock()
 		}
 		admitted := gate.run(func() {
@@ -1418,10 +1439,10 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		// A classification and an admission belong to a FAILED turn only (engine_failure.go); the last one is the
 		// run's, for finalize.
 		if req.Status != stFailed {
-			req.Failure, req.Admission, req.FailureCode = nil, nil, ""
+			req.Failure, req.Admission, req.NothingRan, req.FailureCode = nil, nil, nil, ""
 		} else {
 			lastErrMu.Lock()
-			lastTurnFailure, lastTurnAdmission = req.Failure, req.Admission
+			lastTurnFailure, lastTurnAdmission, lastTurnNothingRan = req.Failure, req.Admission, req.NothingRan
 			lastErrMu.Unlock()
 		}
 		// Every engine's completion of a turn in a worktree passes here, so this is where it names the default target.
@@ -1717,10 +1738,12 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				}
 				if releaseErr != nil && !isRetryableTransportError(releaseErr) {
 					status = stFailed
+					noteLinkFailed()
 				}
 			} else if sessionCtx.Err() == nil && shutdownCtx.Err() == nil {
 				logln("failed to activate inbox generation for", sessionID+":", activateErr)
 				status = stFailed
+				noteLinkFailed()
 			}
 			break
 		}
@@ -1881,6 +1904,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			logln("inbox generation cleanup after process stop failed for", sessionID+":", releaseErr)
 			if sessionCtx.Err() == nil && shutdownCtx.Err() == nil {
 				status = stFailed
+				noteLinkFailed()
 			}
 			break
 		}
@@ -1966,6 +1990,12 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		respawns++
 		if respawns > maxRespawns {
 			status = stFailed
+			// The engine exited under the turn each time. An error it was ended with that has a code or kind says more.
+			lastErrMu.Lock()
+			if lastFailureCode == "" && lastErrorKind == "" && lastTurnFailure == nil {
+				lastFailureCode = failureCodeEngineExited
+			}
+			lastErrMu.Unlock()
 			break
 		}
 		emit(evSystem, map[string]interface{}{"subtype": "resumed", "attempt": respawns})
@@ -1989,7 +2019,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		lastErrMu.Lock()
 		lastErrorMessage = (*givenUp).Error()
 		// The run ends on the runner's reason, not the engine's: no turn's classification describes it.
-		lastTurnFailure, lastTurnAdmission, lastFailureCode = nil, nil, ""
+		lastTurnFailure, lastTurnAdmission, lastTurnNothingRan = nil, nil, nil
+		lastFailureCode, lastErrorKind = failureCodeEventsGivenUp, ""
 		lastErrMu.Unlock()
 	}
 	// Stop and join runner-owned background work before the final event drain and
@@ -2090,8 +2121,16 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		finalizeRequest.Error = lastErrorMessage
 		finalizeRequest.FailureCode = lastFailureCode
 		finalizeRequest.Failure, finalizeRequest.Admission = lastTurnFailure, lastTurnAdmission
-		if finalizeRequest.Admission == nil {
+		if finalizeRequest.Failure == nil && lastErrorKind != "" {
+			finalizeRequest.Failure = &RunFailure{Kind: lastErrorKind}
+		}
+		if runtimeProvider(job) != providerCodex || lastFailureCode != failureCodeEngineStartTimeout {
+			finalizeRequest.NothingRan = runStartNothingRan(lastFailureCode, handedSinceTurnEnd)
+		} else if finalizeRequest.Admission == nil {
 			finalizeRequest.Admission = runStartAdmission(lastFailureCode, producedSinceTurnEnd)
+		}
+		if lastTurnNothingRan != nil {
+			finalizeRequest.NothingRan = lastTurnNothingRan
 		}
 		lastErrMu.Unlock()
 		finalizeRequest.Subtype = finalizeSubtype
@@ -2279,7 +2318,11 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 	if msg := ensureEngine(ctx, provider, func(note string) {
 		emit(evAssistant, map[string]interface{}{"text": note})
 	}); msg != "" {
-		emit(evError, errorEvent(msg, failureCodeEngineNotInstalled))
+		if msg == engineSignedOutMessage(provider) { // installed just now, and nobody has signed it in
+			emit(evError, signedOutEvent(msg))
+		} else {
+			emit(evError, errorEvent(msg, failureCodeEngineNotInstalled))
+		}
 		return stFailed, true, false
 	}
 	// Signed out is the other way a session can't run, and the engine's own report of it
@@ -2306,7 +2349,7 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 		preflightEnv = codexSessionAccountEnv(job.Agent.Env, scratchDir)
 	}
 	if msg := engineAuthPreflight(provider, preflightEnv); msg != "" {
-		emit(evError, map[string]interface{}{"message": msg})
+		emit(evError, signedOutEvent(msg))
 		// The engine probe the Providers page reads can be minutes old and still say Signed in. Re-probe
 		// and beat now (noteEngineSignedOut), as for an Antigravity sign-in agy refuses, rather than leave
 		// the page contradicting this refusal until the next refresh.
@@ -2479,7 +2522,7 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	defer pollCancel()
 	proc, err := spawnClaude(procCtx, job, execDir, args)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to spawn claude: " + err.Error()})
+		emit(evError, errorEvent("failed to spawn claude: "+err.Error(), failureCodeEngineStartFailed))
 		return stFailed, true, false // a spawn failure won't be fixed by respawning
 	}
 	writeClaudeSessionMeta(scratchDir, job, execDir)
@@ -3565,7 +3608,7 @@ scanLoop:
 	}
 	if readErr := sc.Err(); readErr != nil {
 		logln("claude stdout read failed for", job.SessionID, "on", rt.String()+":", readErr)
-		emit(evError, map[string]interface{}{"message": "claude stdout read failed: " + readErr.Error()})
+		emit(evError, errorEvent("claude stdout read failed: "+readErr.Error(), failureCodeEngineProtocol))
 		procCancel()
 		go io.Copy(io.Discard, stdout)
 	}
@@ -3594,7 +3637,11 @@ scanLoop:
 	settleUndeliveredMessages(deliveries, job, owed, reportDelivery)
 	if stoppedWith != "" {
 		// The sentence goes into the transcript as the refusals' does: a stopped turn has no card of its own.
-		emit(evError, map[string]interface{}{"message": stoppedWith})
+		stoppedCode := ""
+		if forDrive {
+			stoppedCode = failureCodeWorkDirUnusable
+		}
+		emit(evError, errorEvent(stoppedWith, stoppedCode))
 		if stoppedTurn != "" && forDrive {
 			stopDriveTurn(stoppedTurn, job, completeTurn)
 		} else if stoppedTurn != "" {
