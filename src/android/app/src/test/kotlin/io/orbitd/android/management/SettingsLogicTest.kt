@@ -130,12 +130,25 @@ class SettingsLogicTest {
         assertEquals("Sep 30", ShareCopy.shortDate("2026-09-30T23:00:00Z", ZoneOffset.UTC))
     }
 
+    /** An assistant conversation's link: its own path, the word "Assistant" and no status, and one layer that is always on. */
+    @Test fun anAssistantConversationsLinkIsSharedAndListed() {
+        assertEquals("help/ask/a1/share", sharingPath("ASK", "a1"))
+        assertEquals("Share conversation", ShareCopy.title("ASK"))
+        assertEquals(ShareCopy.publicDetail("SESSION"), ShareCopy.publicDetail("ASK"))
+        assertEquals("Assistant", ShareCopy.whereLine(buildJsonObject {
+            put("kind", "ASK"); put("state", "ACTIVE"); put("root", buildJsonObject { put("id", "a1"); put("title", "How do I add a machine?") })
+        }))
+        val layer = ShareCopy.layers("ASK", JsonObject(emptyMap()), buildJsonObject { put("messages", 4) }).single()
+        assertEquals(listOf("Questions, answers and images", "4 messages"), listOf(layer.name, layer.count))
+        assertTrue(layer.on && !layer.editable)
+    }
+
     /** A wiki space's link (iOS 2ba6765d9, SharePanelTests / SharedLinksList): its own path, the kinds the list asks for, the
      * word "Wiki" and no status, and its two layers — Documents always, Footnotes off until it is turned on, its risk said
      * only then. */
     @Test fun aWikiLinkIsSharedAndListedAsIosSaysIt() {
         assertEquals("wiki/spaces/w1/share", sharingPath("WIKI", "w1"))
-        assertEquals("SESSION,TASK,PROJECT,WIKI,PREVIEW", sharingKinds.joinToString(","))
+        assertEquals("SESSION,TASK,PROJECT,WIKI,ASK,PREVIEW", sharingKinds.joinToString(","))
         assertEquals("Preview", ShareCopy.kindWord("PREVIEW"))
         assertEquals(
             "Preview · Port 3000",

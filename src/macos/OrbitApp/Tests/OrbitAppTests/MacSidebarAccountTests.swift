@@ -33,10 +33,11 @@ final class MacSidebarAccountTests: XCTestCase {
             try picture("no-team-menu", window)
 
             try await press("Create a team", in: menu)
-            let form = try XCTUnwrap(popover(), "Create a team opens its form")
-            XCTAssertTrue(form.contains { $0.text == "Create team" && $0.button }, "\(form)")
-            try await press("Cancel", in: form)
-            XCTAssertNil(popover(), "Cancel closes the form: there is no list of accounts behind it")
+            XCTAssertNil(popover(), "a page, not a form over the menu")
+            XCTAssertTrue(nodes(window).contains { $0.text == "Create team" && $0.button }, "\(nodes(window))")
+            try picture("create-team", window)
+            try await press("Cancel", in: nodes(window))
+            XCTAssertFalse(app.showsTeamPages)
         }
     }
 
@@ -79,6 +80,27 @@ final class MacSidebarAccountTests: XCTestCase {
             try await press("Personal · only you", in: menu)
             XCTAssertNil(app.accounts.team)
             XCTAssertEqual(try foot(window).text, "Account: Hailong, personal. \(Self.elsewhere)")
+        }
+    }
+
+    /// The pages of a team on the Mac: the whole window, over the shell.
+    func testTheTeamsPagesFillTheWindow() async throws {
+        try await shell(accounts: Self.teams, in: "Acme") { app, window in
+            for (name, page, title) in [("get-started", .getStarted, "Get Acme started"), ("invite-people", .invite, "Invite people to Acme"),
+                                        ("welcome", .welcome, "Welcome to Acme")] as [(String, TeamPage, String)] {
+                app.teamPages = [page]
+                try await pump(1.5)
+                XCTAssertTrue(nodes(window).contains { $0.text == title }, "\(name): \(nodes(window))")
+                try picture(name, window)
+            }
+            app.teamPages = []
+            app.open(.mine(try JSONDecoder().decode(TeamInvitation.self, from: Data(
+                #"{"id":"i1","teamName":"Gamma","invitedBy":"Mei","role":"MEMBER","email":"hailong@acme.test"}"#.utf8))))
+            try await pump(1)
+            XCTAssertTrue(nodes(window).contains { $0.text == "Join Gamma" && $0.button }, "\(nodes(window))")
+            try picture("invitation", window)
+            try await press("Not now", in: nodes(window))
+            XCTAssertFalse(app.showsTeamPages)
         }
     }
 
@@ -255,7 +277,7 @@ final class MacSidebarAccountTests: XCTestCase {
         XCTAssertEqual(app.accounts.all.count, accounts.count)
         if let team { app.switchAccount(to: try XCTUnwrap(app.accounts.all.first { $0.name == team })) }
 
-        let controller = NSHostingController(rootView: MainView().environment(app).frame(minWidth: 820, minHeight: 520))
+        let controller = NSHostingController(rootView: MainView().teamPages(app).environment(app).frame(minWidth: 820, minHeight: 520))
         controller.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentRect: NSRect(x: 60, y: 40, width: 1100, height: 720),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

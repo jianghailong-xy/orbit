@@ -374,7 +374,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  vi.useRealTimers();
   if (root) {
     const mounted = root;
     await act(async () => mounted.unmount());
@@ -384,6 +383,7 @@ afterEach(async () => {
   root = null;
   document.body.innerHTML = '';
   clearToasts();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.mocked(api).mockReset();
   vi.mocked(authedFetch).mockReset();
@@ -1272,8 +1272,6 @@ describe('Trash', () => {
   });
 
   it('lists Trash one row per deletion under day headings; several items open under a chevron and restore one by one', async () => {
-    // Only the clock's date is held: a date of another year is written with its year.
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-02T12:00:00.000Z') });
     const actor = { kind: 'AGENT', sessionId: null, runnerId: null };
     groups = [
       {
@@ -1301,6 +1299,8 @@ describe('Trash', () => {
         version: null,
       },
     ];
+    // A day in another year is drawn with its year, so the clock stays in the year of these days.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(AT) });
     await visit('/drive/trash');
     await until(() => expect(document.querySelectorAll('.files-trash-list tbody')).toHaveLength(2));
     expect(document.querySelector('.files-list-wrap')!.classList.contains('autohide-scrollbar')).toBe(true);

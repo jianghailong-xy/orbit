@@ -86,6 +86,7 @@ import io.orbitd.android.tasks.OfflineNote
 import io.orbitd.android.teams.AnsweredBy
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.LocalWorkScope
+import io.orbitd.android.teams.OpensShared
 import io.orbitd.android.teams.TeamRowLine
 import io.orbitd.android.teams.TeamRowMark
 import io.orbitd.android.teams.WorkScopeBar
@@ -176,6 +177,7 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
     var team by remember(handle) { mutableStateOf<List<JsonObject>?>(null) }
     // Which of the two is listed. It opens on Mine.
     var workScope by rememberSaveable { mutableStateOf(WorkScope.MINE) }
+    OpensShared { workScope = WorkScope.TEAM }
     val projects = if (workScope == WorkScope.MINE) mine else team
     val accounts = LocalAccounts.current
     var failed by remember(handle) { mutableStateOf(false) }

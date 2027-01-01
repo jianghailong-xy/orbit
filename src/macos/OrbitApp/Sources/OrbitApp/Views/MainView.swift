@@ -761,6 +761,7 @@ struct SectionSidebar: View {
             VStack(spacing: 0) {
             // The fixed rows and their line stay pinned under the brand row; only the groups below them scroll.
             VStack(spacing: 0) {
+                if model.teamProgress?.unfinished == true { getStartedRow }
                 ForEach(sections) { row in
                     sectionRow(row)
                 }
@@ -947,6 +948,17 @@ struct SectionSidebar: View {
         }
         .sidebarRow(tag, selection: $selection, frames: rowFrames)
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")
+    }
+
+    /// What the team still needs, until all of it is there. Its page covers the window, so the row is never the selected one.
+    private var getStartedRow: some View {
+        HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+            SidebarIcon(systemImage: "flag", selected: false)
+            Text(l10n.t(OrbitL10n.Settings.teamStartNav)).lineLimit(1)
+            Spacer(minLength: 6)
+        }
+        .modifier(SidebarRowChrome(selected: false) { model.open(.getStarted) })
+        .accessibilityIdentifier("sidebar-get-started")
     }
 
     /// Trash or Storage, indented under Drive.
@@ -1867,14 +1879,14 @@ struct AccountFooter: View {
     var collapsed: Bool = false
     @State private var hovering = false
     @State private var addingRunner = false
-    /// What Create a team or Waiting on you opened, over the footer.
+    /// What Waiting on you opened, over the footer.
     @State private var form: AccountForm?
 
     var body: some View {
         let accounts = model.accounts
         let person = model.user?.name ?? model.user?.email
         let display = accounts.team?.name ?? person ?? l10n.t(OrbitL10n.Common.account)
-        let waiting = accounts.waitingElsewhere > 0
+        let waiting = accounts.calls
         // The assistant's ✦ stands beside the account, under it in the icon rail (docs/mocks/assistant-native, section 1).
         let row = collapsed ? AnyLayout(VStackLayout(spacing: OrbitTextScale.points(4)))
             : AnyLayout(HStackLayout(spacing: OrbitTextScale.points(4)))
@@ -2347,9 +2359,9 @@ struct MacPagePanel: View {
             if taskBesideTable && !model.macAssistantOpen { taskSplit } else { page }
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { windowWidth = $0 }
-        // Esc closes the assistant ahead of the panel under it.
+        // Esc closes the assistant, its card of past conversations first, ahead of the panel under it.
         .onMacEscape(isEnabled: { model.macAssistantOpen && !model.searchOpen },
-                     onEscape: { _ in model.closeMacAssistant(); return true })
+                     onEscape: { _ in model.escapeMacAssistant(); return true })
         // Drive opened after the window was resized on another page: its chat takes the window's width now, not the
         // one it kept from Drive's last visit, so it docks (or stays closed) as the web's at this width.
         .onChange(of: section) { _, section in

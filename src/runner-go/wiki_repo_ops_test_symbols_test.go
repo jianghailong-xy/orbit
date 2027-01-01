@@ -27,6 +27,9 @@ func TestWikiRepoOpSnapshotIndexesWhatTestFilesDeclare(t *testing.T) {
 		f.write(t, "src/web/a.spec.ts", "export function specHelperOne() {}\n")
 	})
 	outcome := runWikiRepoOp(f.command(t, "snapshot", map[string]interface{}{}), nil)
+	if outcome.state != "succeeded" {
+		t.Fatalf("the snapshot failed: %s", outcome.err)
+	}
 	var index wikiRepoOpIndex
 	if err := json.Unmarshal([]byte(outcome.result["index"].(string)), &index); err != nil {
 		t.Fatalf("the index did not read back: %v (%+v)", err, outcome)

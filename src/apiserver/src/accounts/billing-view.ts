@@ -1,10 +1,11 @@
-import type { AccountBillingView, BillingEntryPage, BillingLimitView } from '@orbit/shared';
+import { type AccountBillingView, type BillingEntryPage, type BillingLimitView, PRICE_LIST } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 
-import { coreHoursOf, currentPeriod, MICROS, MILLICORE_MS_PER_CORE_HOUR } from './billing';
+import { beforeBalance, billingView, coreHoursOf, currentPeriod, MICROS, MILLICORE_MS_PER_CORE_HOUR, periodAt } from './billing';
 import { availableBalance } from './billing-ledger';
 import { type AccountReading, BILLING_WARN_30M_MS, readAccountBilling, remainingMinutes } from './billing-running';
 import { billingLimitsEnforced } from './billing-switch';
+import { billedUsage } from './billing-usage';
 
 /**
  * What Settings → Billing and the notice on Settings → Sandboxes read (docs/account-balance-design.md §6.5, §6.6). Nothing
@@ -26,32 +27,38 @@ export async function accountBilling(db: PrismaClient, accountId: string, money:
     db.managedSandbox.groupBy({ by: ['allowanceHold'], where: { accountId, state: 'QUEUED', allowanceHold: { not: null } }, _count: true }),
     db.managedSandbox.groupBy({ by: ['kind'], where: { accountId, state: { in: ['RUNNING', 'SEEDING'] } } }),
   ]);
-  const { billing, period, usage } = reading;
+  const { billing, usage } = reading;
   const paid = currentPeriod(billing, at);
+  const { plan, seats, nextSeats, period } = billingView(reading.kind, billing, at);
+  // On Free, what the month used before there was a balance, or all of it without one: nothing beyond the included is charged.
+  const own = periodAt(billing, at);
+  const before = own?.plan === 'FREE' ? beforeBalance(billing, own.startsAt) : null;
+  const earlier = before && await billedUsage(db, accountId, before, before.endsAt);
+  const [extra, uncharged] = own ? [usage?.extra ?? 0n, earlier?.extra ?? 0n] : [0n, usage?.extra ?? 0n];
   const view: AccountBillingView = {
-    plan: paid?.plan ?? (period ? 'FREE' : null),
-    seats: paid?.seats ?? null,
-    nextSeats: paid?.nextSeats ?? null,
+    plan,
+    seats,
+    nextSeats,
     // A person's Free period follows whatever ends. A team's paid one is followed only by another.
     renews: reading.kind === 'PERSONAL' || paid?.renews === true,
-    period: period && {
-      startsAt: period.startsAt.toISOString(), endsAt: period.endsAt.toISOString(), includedCoreHours: coreHoursOf(period.includedMillicoreMs),
-    },
-    usedCoreHours: coreHoursOf(usage?.total ?? 0n),
-    extraCoreHours: coreHoursOf(usage?.extra ?? 0n),
-    limit: limitView(reading, paid !== null),
+    period,
+    usedCoreHours: coreHoursOf((earlier?.total ?? 0n) + (usage?.total ?? 0n)),
+    extraCoreHours: coreHoursOf(extra),
+    unchargedCoreHours: coreHoursOf(uncharged),
+    limit: limitView(reading),
     held: held.map(({ allowanceHold, _count }) => ({ reason: allowanceHold as AccountBillingView['held'][number]['reason'], sandboxes: _count })),
     runningKinds: running.map(({ kind }) => kind).sort(),
   };
   if (!money) return view;
   if (!billing) return { ...view, money: null };
+  const coreHourPriceMicros = own?.coreHourPriceMicros ?? (plan === 'FREE' ? PRICE_LIST[billing.currency].CORE_HOUR : null);
   const { availableMicros } = reading.balance ?? await availableBalance(db, accountId, at);
   return {
     ...view,
     money: {
       currency: billing.currency,
       planPrice: paid && amountOf(paid.priceMicros),
-      coreHourPrice: paid && amountOf(paid.coreHourPriceMicros),
+      coreHourPrice: coreHourPriceMicros === null ? null : amountOf(coreHourPriceMicros),
       extraCost: amountOf(usage?.extraCostMicros ?? 0n),
       available: amountOf(availableMicros),
       spendCap: billing.spendCapMicros === null ? null : amountOf(billing.spendCapMicros),
@@ -60,15 +67,15 @@ export async function accountBilling(db: PrismaClient, accountId: string, money:
 }
 
 /** What an account is told of its limit. While limits are only recorded nothing is held or stopped but for want of a plan. */
-function limitView(reading: AccountReading, paid: boolean): BillingLimitView | null {
+function limitView(reading: AccountReading): BillingLimitView | null {
   const { leftMillicoreMs: left, rateCpu, depletionReason: reason } = reading;
   if (reading.unstarted) return { state: 'PLAN_NOT_STARTED', minutes: null, reason, remedy: 'PLAN', ...(reading.planEnded ? { planEnded: true as const } : {}) };
   if (!billingLimitsEnforced()) return null;
   const low = rateCpu > 0 && left <= BigInt(rateCpu) * BigInt(BILLING_WARN_30M_MS);
   if (left > 0n && !low) return null;
-  // Free is sold no extra usage, and a cap of 0 lets a balance pay for none.
+  // A cap of 0 lets a balance pay for nothing.
   const capped = reason === 'SPEND_CAP' || reading.billing?.spendCapMicros === 0n;
-  const remedy = !paid ? null : capped ? 'CAP' : 'BALANCE';
+  const remedy = capped ? 'CAP' : 'BALANCE';
   return left <= 0n
     ? { state: 'EMPTY', minutes: null, reason, remedy }
     : { state: 'LOW', minutes: remainingMinutes(left, rateCpu), reason, remedy };

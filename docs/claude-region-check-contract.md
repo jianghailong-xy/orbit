@@ -113,8 +113,8 @@ unknown, and the production rollout has to confirm orbitd.io sends it.
 ## 4. Storage: `runner.region`
 
 `runner.region` (Json, nullable) holds a `RunnerRegion`:
-`{ verdict, country, regionCode, name, viaProxy, decidedAt, checkedAt, blockedChecks }`. The check route is its
-only writer.
+`{ verdict, country, regionCode, name, viaProxy, decidedAt, checkedAt, blockedChecks }`, and `notifiedAt` once
+the owner has been told of a confirmed flip (§10). The check route is its only writer.
 
 | Result of a check | No row yet | A row |
 | --- | --- | --- |
@@ -123,9 +123,10 @@ only writer.
 | `unknown` | Write nothing. | `checkedAt = now`, and nothing else. |
 
 So a stored verdict is always a decided one (`ClaudeRegionDecidedVerdict`). `blockedChecks` counts consecutive
-blocked results: an allowed one resets it and an unknown one leaves it.
+blocked results: an allowed one resets it and an unknown one leaves it. `notifiedAt` is set by the blocked result the
+push announces (§10), and every other result keeps it, an allowed one included.
 
-- **Never an address.** The row holds the eight fields above and nothing else: no IP, no `X-Real-IP` or
+- **Never an address.** The row holds the fields above and nothing else: no IP, no `X-Real-IP` or
   `X-Forwarded-For`, no city, no coordinates.
 - **The runner does not report its verdict on the heartbeat.** The server's verdict comes from this route alone.
 
@@ -311,11 +312,13 @@ The stopped `session.error`, from board 04:
 CLAUDE_REGION_UNSUPPORTED: Claude Code stopped on {machine}: its connection to Anthropic is now in {region}, where Anthropic doesn’t offer Claude.
 ```
 
-**The push** (board 04, "push (flip)") goes out once per confirmed flip: when a blocked result takes
-`blockedChecks` to 2.
+**The push** (board 04, "push (flip)") goes out for a confirmed flip, when a blocked result takes
+`blockedChecks` to 2, and at most once in 24 hours for a machine (`REGION_FLIP_QUIET_MS`, counted from `notifiedAt`): a
+VPN or proxy whose exit goes back and forth confirms a flip every few minutes, and each would say the same thing. Only
+the push is quiet; the holds, the refusals and the stops follow every flip.
 
 The check route sends it (`PushService.notifyClaudeRegionBlocked`) when the check it just recorded answered blocked and
-left `blockedChecks` at 2 (`regionFlipConfirmed`): an unknown check right after a flip leaves the count at 2 and is not
+left `blockedChecks` at 2 with `notifiedAt` set by that same check (`regionFlipToAnnounce`): an unknown check right after a flip leaves the count at 2 and is not
 the flip again. It is about the machine, as the sign-out push is: title the runner's name, body board 04's push
 sentence, `kind: 'claude-region-blocked'`, `runnerID`, `engine: 'claude'`, no `sessionID` and no badge. Android opens
 the runner on a tap and keeps the notification while `GET /runners` reads the runner's `region.verdict` blocked.
@@ -488,7 +491,8 @@ The project's twelve items leave these open. They are settled here so the parall
    §10). A stopped turn is not replayed.
 5. Check again is `regionCheckRequest: { requestedAt }`, sent until a check at or after it is recorded (§7), on
    `RunnerHeartbeatResponse` in `dto.ts`.
-6. The 409 body is `ClaudeRegionRefusal` (§12), and the push goes out when `blockedChecks` reaches 2 (§10).
+6. The 409 body is `ClaudeRegionRefusal` (§12), and the push goes out when `blockedChecks` reaches 2, at most once in
+   24 hours for a machine (§10).
 7. A key on the `anthropic` preset whose base URL was edited to another host counts as Anthropic-bound for the server
    and the web (§8), while the runner, which reads the environment, runs it. The runner keeps its verdict per proxy
    and the server keeps one per runner, so the two can disagree for a moment. The server and runner tasks decide how

@@ -124,6 +124,7 @@ class TaskCopyParityTest {
             assertEquals(l10n.t(Settings.shareTitleTask), SharePanelCopy.title(ShareRootKind.TASK, l10n))
             assertEquals(l10n.t(Settings.shareTitleProject), SharePanelCopy.title(ShareRootKind.PROJECT, l10n))
             assertEquals(l10n.t(Settings.shareTitleWiki), SharePanelCopy.title(ShareRootKind.WIKI, l10n))
+            assertEquals(l10n.t(Settings.shareTitleAsk), SharePanelCopy.title(ShareRootKind.ASK, l10n))
         }
         for (key in listOf(
             "OrbitL10n.Settings.shareOnlyYou",

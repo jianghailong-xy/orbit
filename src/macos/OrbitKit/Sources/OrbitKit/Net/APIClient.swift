@@ -1006,13 +1006,80 @@ public final class APIClient: @unchecked Sendable {
                            from: await send(aboutPerson("accounts", method: "GET", body: Optional<Empty>.none)))
     }
 
-    public func createTeam(name: String) async throws -> AccountSummary {
-        try decoder.decode(AccountSummary.self, from: await send(aboutPerson("accounts", method: "POST", body: ["name": name])))
+    /// `key` is one press's own: sent again after a lost answer it brings back the same team.
+    public func createTeam(name: String, key: String) async throws -> AccountSummary {
+        try decoder.decode(AccountSummary.self,
+                           from: await send(aboutPerson("accounts", method: "POST", body: ["name": name, "key": key])))
     }
 
     public func acceptTeamInvite(token: String) async throws -> AccountSummary {
         try decoder.decode(AccountSummary.self,
                            from: await send(aboutPerson("accounts/invites/accept", method: "POST", body: ["token": token])))
+    }
+
+    /// What an invitation's link is for. Answered signed out too.
+    public func viewTeamInvite(token: String) async throws -> TeamInvitation {
+        try decoder.decode(TeamInvitation.self,
+                           from: await send(aboutPerson("accounts/invites/view", method: "POST", body: ["token": token])))
+    }
+
+    /// The invitations sent to the reader's own address.
+    public func myTeamInvites() async throws -> [TeamInvitation] {
+        try decoder.decode([TeamInvitation].self,
+                           from: await send(aboutPerson("accounts/invites", method: "GET", body: Optional<Empty>.none)))
+    }
+
+    public func acceptMyTeamInvite(_ id: String) async throws -> AccountSummary {
+        try decoder.decode(AccountSummary.self,
+                           from: await send(aboutPerson("accounts/invites/\(id)/accept", method: "POST", body: Optional<Empty>.none)))
+    }
+
+    /// What a team's own link is for. Answered signed out too.
+    public func viewTeamLink(token: String) async throws -> TeamLinkView {
+        try decoder.decode(TeamLinkView.self,
+                           from: await send(aboutPerson("accounts/join/view", method: "POST", body: ["token": token])))
+    }
+
+    public func teamJoinStanding(token: String) async throws -> TeamJoinStanding {
+        try decoder.decode(TeamJoinStanding.self,
+                           from: await send(aboutPerson("accounts/join/mine", method: "POST", body: ["token": token])))
+    }
+
+    public func askToJoinTeam(token: String) async throws -> TeamJoinStanding {
+        try decoder.decode(TeamJoinStanding.self,
+                           from: await send(aboutPerson("accounts/join", method: "POST", body: ["token": token])))
+    }
+
+    public func withdrawTeamJoin(_ id: String) async throws {
+        _ = try await send(aboutPerson("accounts/join/\(id)", method: "DELETE", body: Optional<Empty>.none))
+    }
+
+    private struct TeamLinkAnswer: Decodable { let link: String? }
+
+    /// The link of the team this client is in, or nil while there is none.
+    public func teamLink() async throws -> String? {
+        let answer: TeamLinkAnswer = try await get("account/join-link")
+        return answer.link
+    }
+
+    /// The team's link, made if there is none. `replace` makes another, and the one people have stops working.
+    public func makeTeamLink(replace: Bool = false) async throws -> String? {
+        let answer: TeamLinkAnswer = try await post("account/join-link", body: replace ? ["replace": true] : [:])
+        return answer.link
+    }
+
+    public func endTeamLink() async throws { try await deleteRaw("account/join-link") }
+
+    /// Who asks to join. An Owner's or Admin's to read and answer.
+    public func teamJoinRequests() async throws -> [TeamJoinRequest] { try await get("account/join-requests") }
+
+    /// Lets somebody in with `role`; with none, declines.
+    public func answerTeamJoin(_ id: String, role: AccountRole?) async throws {
+        if let role {
+            _ = try await postRaw("account/join-requests/\(id)/approve", body: ["role": role.rawValue])
+        } else {
+            _ = try await postRaw("account/join-requests/\(id)/decline", body: Optional<Empty>.none)
+        }
     }
 
     public func accountMembers() async throws -> AccountMembers { try await get("account/members") }

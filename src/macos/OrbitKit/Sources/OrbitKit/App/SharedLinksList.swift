@@ -95,8 +95,8 @@ public enum SharedLinksList {
     }
 
     /// The line under a link's title: what it is and where it stands. "Session · Completed Sep 22",
-    /// "Task · Done", "Paused · in Trash — …", "Project · Turned off Sep 24". A wiki has no status:
-    /// "Wiki".
+    /// "Task · Done", "Paused · in Trash — …", "Project · Turned off Sep 24". A wiki and an
+    /// assistant conversation have no status: "Wiki", "Assistant".
     public static func whereLine(_ link: ShareLink) -> String {
         whereLine(link, l10n: en)
     }
@@ -118,7 +118,7 @@ public enum SharedLinksList {
                     "\(kind) · \(l10n.t(OrbitL10n.Settings.shareLayerPreviewPort, ["port": .text(String($0))]))"
                 } ?? kind
             }
-            return link.kind == .wiki ? kind : "\(kind) · \(rootStatus(link, l10n: l10n))"
+            return link.kind == .wiki || link.kind == .ask ? kind : "\(kind) · \(rootStatus(link, l10n: l10n))"
         }
     }
 
@@ -132,6 +132,7 @@ public enum SharedLinksList {
         case .task:    return l10n.t(OrbitL10n.Settings.sharedLinksKindTask)
         case .project: return l10n.t(OrbitL10n.Settings.sharedLinksKindProject)
         case .wiki:    return l10n.t(OrbitL10n.Settings.sharedLinksKindWiki)
+        case .ask:     return l10n.t(OrbitL10n.Settings.sharedLinksKindAsk)
         case .preview: return l10n.t(OrbitL10n.Settings.sharedLinksKindPreview)
         }
     }
@@ -152,7 +153,7 @@ public enum SharedLinksList {
                 return "\(label) \(day)"
             }
             return label
-        case .wiki:
+        case .wiki, .ask:
             return ""
         case .preview:
             return link.root.port.map {

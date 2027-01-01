@@ -267,6 +267,21 @@ final class HelpAskPanelModelTests: XCTestCase {
         XCTAssertEqual(model.text, "half a follow-up")
     }
 
+    /// The past conversations are a card over the one shown, which goes on being read under it.
+    func testTheConversationIsStillReadUnderThePastOnes() async {
+        let api = FakeHelpAsk([conversation("working"), conversation("working"), answered])
+        let model = model(api)
+        await model.open()
+        await model.showHistory(true)
+        await model.pick("s1")
+        await model.showHistory(true)
+        await until("the answer") { model.conversation == answered }
+        XCTAssertTrue(model.showsHistory)
+        XCTAssertEqual(model.history?.map(\.id), ["s2"])
+        model.close()
+        XCTAssertFalse(model.showsHistory, "the card is up again when the panel opens")
+    }
+
     func testWhatWasTypedIsThereWhenThePanelIsOpenedAgain() async {
         let api = FakeHelpAsk([answered])
         let model = model(api)

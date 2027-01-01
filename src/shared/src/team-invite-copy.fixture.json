@@ -1,27 +1,5 @@
 {
   "_comment": "English literals match InviteCopy on main before the catalogue move; zh-Hans matches settings.json. TeamInviteCopyParityTests, TeamInviteCopyParityTest, and TeamInvitePage.test.tsx read this file.",
-  "sampleEmail": "you@example.com",
-  "sampleTeam": "Acme",
-  "sheet": {
-    "en": {
-      "title": "Join a team on Orbit",
-      "body": "Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it.",
-      "join": "Join the team",
-      "notNow": "Not now",
-      "signIn": "Sign in to join the team",
-      "useAnotherAccount": "Use another account",
-      "joined": "Joined Acme"
-    },
-    "zhHans": {
-      "title": "在 Orbit 上加入团队",
-      "body": "加入后，团队会出现在你的账号旁边。你自己的工作仍归你所有，团队里的人都看不到。",
-      "join": "加入团队",
-      "notNow": "暂不加入",
-      "signIn": "登录后加入团队",
-      "useAnotherAccount": "使用其他账号",
-      "joined": "已加入 Acme"
-    }
-  },
   "refusals": {
     "TEAM_INVITE_OTHER_EMAIL": {
       "en": {

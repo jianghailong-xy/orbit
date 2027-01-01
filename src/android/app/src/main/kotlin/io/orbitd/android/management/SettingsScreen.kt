@@ -58,6 +58,7 @@ import io.orbitd.android.composer.rememberManagedRunner
 import androidx.compose.runtime.saveable.rememberSaveable
 import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.core.teams.TeamPage
 import io.orbitd.android.navigation.*
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.LocalAccountsStore
@@ -463,7 +464,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             SettingsLink(l10n.t(Settings.pageSharedLinks), R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(l10n.t(Settings.pageAccessTokens), R.drawable.ic_key, accessTokens) { page("access-tokens") }
             // In a team the drawer's account switcher has it.
-            if (accounts.all.size == 1) SettingsLink(l10n.t(Settings.teamCreateTitle), R.drawable.ic_people) { accountsStore?.switching = true }
+            if (accounts.all.size == 1) SettingsLink(l10n.t(Settings.teamCreateTitle), R.drawable.ic_people) { accountsStore?.open(TeamPage.CREATE) }
         }
         if (team != null) SettingsGroup(team.name) {
             SettingsLink("Members", R.drawable.ic_people) { page(TEAM_MEMBERS) }

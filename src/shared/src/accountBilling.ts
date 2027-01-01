@@ -13,8 +13,8 @@ export interface BillingLimitView {
   /** With LOW, how long what runs now can go on. */
   minutes: number | null;
   reason: BillingHoldReason;
-  /** What an administrator of the server can change to help, or null where only the next period does. */
-  remedy: 'BALANCE' | 'CAP' | 'PLAN' | null;
+  /** What an administrator of the server can change to help. */
+  remedy: 'BALANCE' | 'CAP' | 'PLAN';
   /** With PLAN_NOT_STARTED, when the team had a plan before and it has ended. */
   planEnded?: true;
 }
@@ -23,7 +23,7 @@ export interface BillingMoneyView {
   currency: 'USD' | 'CNY';
   /** A month of the plan, or of one seat of it. Null without a paid plan. */
   planPrice: number | null;
-  /** An extra core-hour. Null without a paid plan, which has none. */
+  /** An extra core-hour. Null for a team without a plan, which has none. */
   coreHourPrice: number | null;
   /** What this period's extra usage costs so far. */
   extraCost: number;
@@ -42,9 +42,11 @@ export interface AccountBillingView {
   /** Whether another period with core-hours follows this one: Free's always does. */
   renews: boolean;
   period: { startsAt: string; endsAt: string; includedCoreHours: number } | null;
-  /** Used in the period, and the part of it beyond the included core-hours. */
+  /** Used in the period, and the part of it beyond the included core-hours that is charged. */
   usedCoreHours: number;
   extraCoreHours: number;
+  /** The part beyond them that is not: on Free, what was used before the account first had a balance. */
+  unchargedCoreHours: number;
   limit: BillingLimitView | null;
   /** The sandboxes that wait on the account's plan, by why. */
   held: Array<{ reason: BillingHoldReason; sandboxes: number }>;

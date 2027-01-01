@@ -2,7 +2,6 @@ package io.orbitd.android.core.teams
 
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
-import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -16,7 +15,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.io.path.readText
 
-/** Invitation copy on Android matches main's English and zh-Hans (`team-invite-copy.fixture.json`). */
+/** Why an invitation is refused matches main's English and zh-Hans (`team-invite-copy.fixture.json`). */
 class TeamInviteCopyParityTest {
 
     private val fx: JsonObject by lazy {
@@ -36,36 +35,9 @@ class TeamInviteCopyParityTest {
     }
 
     @Test
-    fun inviteCopySaysWhatMainSaidInEnglishAndChinese() {
+    fun aRefusalSaysWhatTheWebSaysInEnglishAndChinese() {
         val en = OrbitL10n(UiLanguage.EN)
         val zh = OrbitL10n(UiLanguage.ZH_HANS)
-        val sheetEn = fx["sheet"]!!.jsonObject["en"]!!.jsonObject
-        val sheetZh = fx["sheet"]!!.jsonObject["zhHans"]!!.jsonObject
-        val email = fx["sampleEmail"]!!.jsonPrimitive.content
-        val team = fx["sampleTeam"]!!.jsonPrimitive.content
-
-        assertEquals(sheetEn["title"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.title(en))
-        assertEquals(sheetZh["title"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.title(zh))
-
-        assertEquals(sheetEn["body"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.body(null, en))
-        assertEquals(sheetZh["body"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.body(null, zh))
-
-        val signedEn = "You are signed in as $email. " + sheetEn["body"]!!.jsonPrimitive.content
-        assertEquals(signedEn, TeamAccounts.InviteCopy.body(email, en))
-        val signedZh = zh.t(Settings.teamInviteSheetSignedIn, mapOf("email" to email)) + " " +
-            sheetZh["body"]!!.jsonPrimitive.content
-        assertEquals(signedZh, TeamAccounts.InviteCopy.body(email, zh))
-
-        assertEquals(sheetEn["join"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.join(en))
-        assertEquals(sheetZh["join"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.join(zh))
-        assertEquals(sheetEn["notNow"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.notNow(en))
-        assertEquals(sheetZh["notNow"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.notNow(zh))
-        assertEquals(sheetEn["signIn"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.signIn(en))
-        assertEquals(sheetZh["signIn"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.signIn(zh))
-        assertEquals(sheetEn["useAnotherAccount"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.useAnotherAccount(en))
-        assertEquals(sheetZh["useAnotherAccount"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.useAnotherAccount(zh))
-        assertEquals(sheetEn["joined"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.joined(team, en))
-        assertEquals(sheetZh["joined"]!!.jsonPrimitive.content, TeamAccounts.InviteCopy.joined(team, zh))
 
         for ((code, status) in listOf(
             "TEAM_INVITE_OTHER_EMAIL" to 403,

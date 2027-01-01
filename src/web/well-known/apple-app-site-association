@@ -35,7 +35,8 @@
           { "/": "/settings/machines/managed", "exclude": true },
           { "/": "/settings/machines/*" },
           { "/": "/a/*", "comment": "a team's pages: any of the above with the team in front" },
-          { "/": "/team-invite", "comment": "an invitation to a team" }
+          { "/": "/team-invite", "comment": "an invitation to a team" },
+          { "/": "/join", "comment": "a team's own link" }
         ]
       }
     ]

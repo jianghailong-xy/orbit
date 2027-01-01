@@ -1166,6 +1166,7 @@ export interface MessageParams {
   "settings.billingEndsOn": { date: string };
   "settings.billingFreeLine": { hours: string };
   "settings.billingBalance": undefined;
+  "settings.billingBalanceFree": { price: string };
   "settings.billingBalanceHours": { hours: string };
   "settings.billingBalanceNone": undefined;
   "settings.billingBalanceUnused": undefined;
@@ -1181,6 +1182,7 @@ export interface MessageParams {
   "settings.billingIncludedTeam": { hours: string };
   "settings.billingExtra": { hours: string };
   "settings.billingExtraCost": { hours: string; price: string; cost: string };
+  "settings.billingUncharged": { hours: string };
   "settings.billingOwnersSee": { names: string };
   "settings.billingHeldLine": { count: number; reason: string };
   "settings.billingUsedBy": undefined;
@@ -3238,12 +3240,6 @@ export interface MessageParams {
   "settings.teamJoinRefuseExpiredText": undefined;
   "settings.teamJoinRefuseNotFoundTitle": undefined;
   "settings.teamJoinRefuseNotFoundText": undefined;
-  "settings.teamInviteSheetTitle": undefined;
-  "settings.teamInviteSheetBody": undefined;
-  "settings.teamInviteSheetSignedIn": { email: string };
-  "settings.teamInviteSheetJoin": undefined;
-  "settings.teamInviteSheetSignIn": undefined;
-  "settings.teamInviteSheetJoined": { team: string };
   "settings.teamLink": undefined;
   "settings.teamLinkText": undefined;
   "settings.teamLinkFailed": undefined;

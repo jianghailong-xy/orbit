@@ -198,6 +198,7 @@ final class AppModel {
                 closeMacSessionSettings()
             }
             #endif
+            leaveTeamPages(from: oldValue)
             let screen = UsageAnalytics.screenName(nav)
             if screen != UsageAnalytics.screenName(oldValue) { UsageAnalytics.screen(screen) }
             let key = nav.highlightedSessionID.map(PublicID.storageKey)
@@ -598,7 +599,7 @@ final class AppModel {
     let tokenStore: TokenStore
     let notifications = NotificationManager()
     private(set) var baseURL: URL?
-    private var api: APIClient?
+    private(set) var api: APIClient?
     /// The cards for the Orbit links the open conversations are showing — read through one store for
     /// the whole app, so two conversations showing the same object ask for it once. Built where the
     /// API client is (see `configure`), and nil before that or after a sign-out.
@@ -1686,6 +1687,7 @@ final class AppModel {
     private func refreshAccountsIfDue(force: Bool = false) async {
         let was = accounts.team
         if force { await accounts.load() } else { await accounts.refreshIfDue() }
+        offerTeamHome()
         guard accounts.actingID != nil, let own = accounts.all.first(where: { !$0.isTeam }),
               !accounts.all.contains(where: { $0.isAccount(accounts.actingID) }) else { return }
         leaveLostTeam(for: own, named: was?.name)
@@ -1714,20 +1716,39 @@ final class AppModel {
         return nil
     }
 
-    /// Join the team an invitation link is for, and open it. Answers what went wrong.
-    func acceptInvite(_ token: String) async -> Error? {
-        guard let api else { return APIError.notConfigured }
-        do {
-            let team = try await api.acceptTeamInvite(token: token)
-            await accounts.load()
-            switchAccount(to: accounts.all.first { $0.id == team.id } ?? team,
-                          say: TeamAccounts.InviteCopy.joined(team: team.name, l10n))
-            return nil
-        } catch { return error }
+    /// The pages that make a team or welcome somebody to one, over the whole app (`TeamPages.swift`): the last is on screen.
+    var teamPages: [TeamPage] = []
+    /// The link somebody opened to get into a team, over the whole app until it is answered. It is kept through a sign-in.
+    var teamLink: TeamLink?
+    /// Signed out, that link's page gave way to the sign-in, and comes back after it.
+    var teamLinkSigningIn = false
+    /// The next session's draft starts shared with the team: Get started's third line.
+    var sharesNextDraft = false
+    /// Set while the app itself moves (a landing, another account): only somebody going elsewhere leaves those pages.
+    @ObservationIgnored private var movesByItself = false
+    /// The landing found no workspace: the team's own first page is the place to be, once the team is known.
+    @ObservationIgnored private var landedWithNoWorkspace = false
+
+    private func byItself(_ move: () -> Void) {
+        let was = movesByItself
+        movesByItself = true
+        defer { movesByItself = was }
+        move()
     }
 
-    /// The invitation a link opened, on screen as a sheet until it is answered.
-    var teamInvite: TeamInviteLink?
+    private func leaveTeamPages(from was: NavState) {
+        guard !movesByItself, nav.section != was.section || nav.path != was.path else { return }
+        landedWithNoWorkspace = false
+        if !teamPages.isEmpty { teamPages = [] }
+        if signedIn, teamLink != nil { teamLink = nil }
+    }
+
+    /// A team with no workspace opens on what it needs next, or, for who cannot give it that, on what it shares.
+    private func offerTeamHome() {
+        guard landedWithNoWorkspace, accounts.team != nil else { return }
+        landedWithNoWorkspace = false
+        if teamPages.isEmpty { teamPages = [accounts.manages ? .getStarted : .welcome] }
+    }
 
     /// Reset navigation to the signed-out baseline. Navigation itself is one value, so this is
     /// `NavState()` and then only what is *not* a page: the agent the pane is on (whose memory
@@ -1738,6 +1759,10 @@ final class AppModel {
     /// it is not a no-op: the write lands in the Tasks model's single detail slot, which would
     /// otherwise go on serving the task that was on screen before the sign-out.
     private func resetNavigation() {
+        movesByItself = true
+        defer { movesByItself = false }
+        teamPages = []
+        landedWithNoWorkspace = false
         selectedSection = .agents      // runs the section switch's own housekeeping first
         nav = NavState()               // then clears every section's stack with it
         didResolveDefaultLanding = false
@@ -3014,10 +3039,12 @@ final class AppModel {
         }
         guard let newest = SessionFilter.forAgent(sessions, agentID: agentID, view: .open).first else { return }
         landsOnNewestSession = false
-        if newest.projectMembership?.role == .coordinator, let projectID = newest.projectMembership?.projectId {
-            nav.enterProjectSessions(SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open))
+        byItself {
+            if newest.projectMembership?.role == .coordinator, let projectID = newest.projectMembership?.projectId {
+                nav.enterProjectSessions(SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open))
+            }
+            selectedAgentSessionID = newest.id
         }
-        selectedAgentSessionID = newest.id
     }
     #endif
 
@@ -6537,6 +6564,8 @@ final class AppModel {
         guard !didResolveDefaultLanding, let agents else { return }
         let onProvisionalLanding = nav.sectionAtRoot
             || (provisionalLandingSessionID != nil && selectedAgentSessionID == provisionalLandingSessionID)
+        movesByItself = true
+        defer { movesByItself = false }
         let landing = LoadFailureLogic.defaultLanding(
             agents: agents.loadState,
             orderedAgentIDs: orderedAgents.map(\.id),
@@ -6565,6 +6594,11 @@ final class AppModel {
             selectedSection = .runners
         }
         didResolveDefaultLanding = true
+        switch landing {
+        case .machine, .runners: landedWithNoWorkspace = true
+        default: break
+        }
+        offerTeamHome()
         #if os(macOS)
         // …on the newest session of the workspace it landed on, once its Open list is in (`landOnNewestSession`).
         switch landing {
@@ -6790,8 +6824,8 @@ final class AppModel {
     ///
     /// The number is what waits on the person in every account they are in, as the server's push says it.
     private func syncOSBadge(_ here: String?, needsYou: Set<String>? = nil) {
-        let waiting = (Int(here ?? "") ?? 0) + accounts.waitingElsewhere
-        let badge = accounts.waitingElsewhere == 0 ? here : String(waiting)
+        let waiting = (Int(here ?? "") ?? 0) + accounts.badgeElsewhere
+        let badge = accounts.badgeElsewhere == 0 ? here : String(waiting)
         if !didWriteBadge || lastBadge != badge {
             didWriteBadge = true
             lastBadge = badge
@@ -6816,12 +6850,6 @@ final class AppModel {
         UNUserNotificationCenter.current().setBadgeCount(Int(badge ?? "") ?? 0)
         #endif
     }
-}
-
-/// `https://<server>/team-invite#<token>`, as a sheet's item.
-struct TeamInviteLink: Identifiable, Equatable {
-    let token: String
-    var id: String { token }
 }
 
 /// The project a new-session draft starts the next coordinator for (``AppModel/coordinatorDraftIntent``).

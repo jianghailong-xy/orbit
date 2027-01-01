@@ -57,9 +57,11 @@ const STORED: RunnerRegion = {
   blockedChecks: 2,
 };
 
-test('runner.region reads back only as the eight fields of a decided check', () => {
+test('runner.region reads back only as the fields of a decided check', () => {
   assert.deepEqual(parseRunnerRegion(STORED), STORED);
   assert.deepEqual(parseRunnerRegion({ ...STORED, ip: '203.0.113.24' }), STORED, 'nothing else is carried out of the row');
+  const told = { ...STORED, notifiedAt: '2026-11-01T08:00:00.000Z' };
+  assert.deepEqual(parseRunnerRegion(told), told);
   for (const bad of [
     null, undefined, 'CN', [], {},
     { ...STORED, verdict: 'unknown' },
@@ -70,6 +72,7 @@ test('runner.region reads back only as the eight fields of a decided check', () 
     { ...STORED, checkedAt: 7 },
     { ...STORED, blockedChecks: -1 },
     { ...STORED, blockedChecks: 1.5 },
+    { ...STORED, notifiedAt: 7 },
   ]) {
     assert.equal(parseRunnerRegion(bad), null, JSON.stringify(bad));
   }
