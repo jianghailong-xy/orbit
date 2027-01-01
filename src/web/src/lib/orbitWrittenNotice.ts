@@ -15,7 +15,7 @@
  */
 
 import type { SandboxView } from '@orbit/shared';
-import { STOP_WORDS } from './sandboxRows';
+import { stopReasonWord } from './sandboxRows';
 
 export type OrbitEventTone = 'neutral' | 'ok' | 'warn' | 'error';
 
@@ -46,6 +46,7 @@ export type SandboxLiveStatus = {
   state: SandboxView['state'];
   kind?: SandboxView['kind'];
   stopReason?: SandboxView['stopReason'];
+  planEnded?: SandboxView['planEnded'];
   failure?: string | null;
 };
 
@@ -136,7 +137,7 @@ export function parseSandboxNotice(
 
     const live = lookupSandbox?.(id);
     if (live && !RUNNING_SANDBOX_STATES.has(live.state)) {
-      const stopWord = live.stopReason ? (STOP_WORDS[live.stopReason] ?? live.stopReason) : null;
+      const stopWord = live.stopReason ? stopReasonWord(live) : null;
       const failureReason = (live.failure ?? '').replace(/^[A-Z_]+:\s*/, '').trim();
       let title: string;
       let tone: OrbitEventTone = 'neutral';
@@ -222,7 +223,7 @@ export function parseSandboxNotice(
   if (queued) {
     const live = lookupSandbox?.(id);
     if (live && live.state !== 'QUEUED') {
-      const stopWord = live.stopReason ? (STOP_WORDS[live.stopReason] ?? live.stopReason) : null;
+      const stopWord = live.stopReason ? stopReasonWord(live) : null;
       const failureReason = (live.failure ?? '').replace(/^[A-Z_]+:\s*/, '').trim();
       let title: string;
       let summary: string;

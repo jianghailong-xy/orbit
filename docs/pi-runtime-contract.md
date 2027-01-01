@@ -37,7 +37,7 @@ Measured in `bgj_ef2ceb04041d`, `bgj_16202be9de31`, `bgj_1dd60d9f41ea`, `bgj_407
 | Tarball SRI (`dist.integrity`) | `sha512-IAzHs+gTRro5W8vYKXeiP2MX6XgfjcTdTO/bflQQRRdlYz5j3cQHAS1wpJne1/kBCOyTxnGMxqmk5DpQHZkmLw==` |
 | Tarball `shasum` / size | `c6fd37caed21aeeba7b13591f0f56ccfe6f5ec93` / 1,355 files, 25,354,951 bytes unpacked |
 | Pinned `package.json` SHA-256 | `ab13d26fa42ad4d2f4978721f876434718579663886621e22127303908c5e29e` |
-| Pinned `package-lock.json` SHA-256 | `944bd88ce40cde3237ad2b12234faabca95841c70adb5a1bd0fd45cd4817de49` (122 locked packages) |
+| Pinned `package-lock.json` SHA-256 | `c55c45028edc2d46b114bd41595f286fa2d44f0123e083c2271c08572028c0bd` (122 locked packages) |
 | CLI binary entry (`bin.pi`) | `dist/bundle/cli.js` (also exports `./rpc-entry` → `dist/bundle/rpc-entry.js`) |
 | `pi --version` output | `1.9.1` (exact semver line, exit code 0) |
 

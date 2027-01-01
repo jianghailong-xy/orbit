@@ -129,6 +129,41 @@ final class TeamAccountsRequestTests: XCTestCase {
         ])
     }
 
+    func testAskingToJoinIsAboutThePerson() async throws {
+        store.setActingAccount(team, for: server)
+        let log = answering(#"{"teamName":"Acme","invitedBy":null,"role":"MEMBER","email":"l•@acme.com","expiresAt":"2027-01-07T00:00:00.000Z","account":null,"request":{"id":"r","state":"PENDING","teamName":"Acme"}}"#)
+        let api = client()
+        let invite = try await api.viewTeamInvite(token: "t")
+        XCTAssertEqual([invite.teamName, invite.email], ["Acme", "l•@acme.com"])
+        XCTAssertNil(invite.id)
+        let link = try await api.viewTeamLink(token: "t")
+        XCTAssertNil(link.invitedBy)
+        _ = try await api.teamJoinStanding(token: "t")
+        let asked = try await api.askToJoinTeam(token: "t")
+        XCTAssertEqual(asked.request?.teamName, "Acme")
+        XCTAssertEqual(asked.request?.declined, false)
+        try await api.withdrawTeamJoin("r")
+        XCTAssertEqual(log.all, ["POST /api/accounts/invites/view -", "POST /api/accounts/join/view -", "POST /api/accounts/join/mine -",
+                                 "POST /api/accounts/join -", "DELETE /api/accounts/join/r -"])
+    }
+
+    func testTheTeamsLinkAndWhoAsks() async throws {
+        store.setActingAccount(team, for: server)
+        let log = answering(#"{"link":null}"#)
+        let api = client()
+        let none = try await api.teamLink()
+        XCTAssertNil(none)
+        _ = try await api.makeTeamLink()
+        _ = try await api.makeTeamLink(replace: true)
+        try await api.endTeamLink()
+        try await api.answerTeamJoin("r", role: .viewer)
+        try await api.answerTeamJoin("q", role: nil)
+        XCTAssertEqual(log.all.map { $0.replacingOccurrences(of: " \(team)", with: "") }, [
+            "GET /api/account/join-link", "POST /api/account/join-link", "POST /api/account/join-link", "DELETE /api/account/join-link",
+            "POST /api/account/join-requests/r/approve", "POST /api/account/join-requests/q/decline",
+        ])
+    }
+
     #if os(macOS) || os(iOS)
     func testBothStreamsNameTheAccount() async throws {
         let log = answering("")
@@ -382,11 +417,13 @@ final class TeamAccountsCopyTests: XCTestCase {
         XCTAssertTrue(TeamAccounts.manages(.admin, .admin))
     }
 
-    func testAnInvitationLink() {
-        let token = { (url: String) in TeamAccounts.inviteToken(URL(string: url)!) }
-        XCTAssertEqual(token("https://orbit.example/team-invite#abc-1"), "abc-1")
-        XCTAssertNil(token("https://orbit.example/team-invite"))
-        XCTAssertNil(token("https://orbit.example/sessions#abc"))
+    func testALinkIntoATeam() {
+        let link = { (url: String) in TeamAccounts.link(URL(string: url)!) }
+        XCTAssertEqual(link("https://orbit.example/team-invite#abc-1"), .invitation(token: "abc-1"))
+        XCTAssertEqual(link("https://orbit.example/join#abc-2"), .join(token: "abc-2"))
+        XCTAssertNil(link("https://orbit.example/join"))
+        XCTAssertNil(link("https://orbit.example/docs/join#abc"), "a page of something else")
+        XCTAssertNil(link("https://orbit.example/sessions#abc"))
     }
 
     func testATeamsPageNamesTheTeamAndTheAddressInsideIt() {

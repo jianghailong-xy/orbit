@@ -47,6 +47,8 @@ internal object NavShell {
     /** A read of Completed or Trash waits for this, and is then answered with [scopeStatus] if there is one. */
     @Volatile var holdScope: CompletableDeferred<Unit>? = null
     @Volatile var scopeStatus: Int? = null
+    /** The assistant's first question waits for this. */
+    @Volatile var holdAsk: CompletableDeferred<Unit>? = null
     /** More rows than the two sessions, by view, as [row] spells them; the account's folders and tags; a read of the workspaces that fails. */
     @Volatile var extra: Map<String, List<String>> = emptyMap()
     @Volatile var scheduleHistory = false
@@ -72,7 +74,7 @@ internal object NavShell {
         // An earlier test's held request is dropped, never answered: answered now, it would write into this test's server state
         // and post its toast here.
         holdDelete = null; holdOpen = null; holdDeletes.clear()
-        holdScope = null; scopeStatus = null; extra = emptyMap(); scheduleHistory = false
+        holdScope = null; scopeStatus = null; holdAsk = null; extra = emptyMap(); scheduleHistory = false
         folders = "[]"; filedIn = emptyMap(); tags = "[]"; failWorkspaces = null; routes = null; inAccount = null
     }
 
@@ -130,6 +132,7 @@ internal object NavShell {
         val query = api.query.joinToString("&") { (k, v) -> "$k=$v" }
         calls += "$method $path" + if (query.isEmpty()) "" else "?$query"
         bodies += ("$method $path" to (api.body?.decodeToString() ?: ""))
+        if (method == "POST" && path == "help/ask") holdAsk?.await()
         routes?.invoke(api)?.let { return@HttpTransport it }
         inAccount?.invoke(request.accountId, api)?.let { return@HttpTransport it }
         val id = api.path.getOrNull(1)?.let { part -> listOf(SESSION, PLAIN, RUN).firstOrNull { ObjectId.same(it, part) } }

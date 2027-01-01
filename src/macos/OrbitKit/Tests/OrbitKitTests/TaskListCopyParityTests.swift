@@ -70,20 +70,26 @@ final class TaskListCopyParityTests: XCTestCase {
         }
     }
 
-    func testTheViewsAreNamedAsTheWebNamesThem() throws {
-        try assertSharedKeys(["projects.listAllTasks", "projects.taskNoList", "sessions.transcriptTasks",
-                              "projects.listBatches", "projects.listSearch"])
+    /// One title and no menu behind it: both ends say "Tasks", each from the key its navigation reads.
+    func testThePageIsNamedAsTheWebNamesIt() throws {
+        try assertSharedKeys(["projects.listSearch"])
         let page = try source(Self.webPage)
-        XCTAssertTrue(page.contains("{ label: t('sessions.transcriptTasks'), value: 'tasks' }"))
-        XCTAssertTrue(page.contains("{ label: t('projects.listBatches'), value: 'batches' }"))
+        XCTAssertTrue(page.contains("<h1 className=\"page-title\">{t('sessions.transcriptTasks')}</h1>"))
         XCTAssertTrue(page.contains("placeholder={t('projects.listSearch')}"))
-        XCTAssertEqual([TaskListCopy.allTasks, TaskListCopy.noList, TaskListCopy.tasksView, TaskListCopy.batchesView,
-                        TaskListCopy.searchTasks], ["All tasks", "No list", "Tasks", "Batches", "Search tasks"])
+        for language in [UiLanguage.en, .zhHans] {
+            let l10n = OrbitL10n(language)
+            XCTAssertEqual(l10n.t(OrbitL10n.Common.navTasks), l10n.t(OrbitL10n.Sessions.transcriptTasks))
+        }
+        XCTAssertEqual(TaskListCopy.searchTasks, "Search tasks")
+        for view in ["TasksView.swift", "MacTasksTable.swift"] {
+            XCTAssertTrue(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/\(view)")
+                .contains("l10n.t(OrbitL10n.Common.navTasks)"), "\(view) titles the page")
+        }
     }
 
     func testThePinnedSectionAndTheLineAboutProjectsAreTheWebs() throws {
         try assertSharedKeys(["projects.listHappeningNow", "projects.listOutsideProjects", "projects.listProjectsLink",
-                              "projects.listConsole", "projects.listDoneOf"])
+                              "projects.listDoneOf"])
         XCTAssertEqual(TaskListCopy.happeningNow, "Happening now")
         XCTAssertEqual(TaskListCopy.scopeNoteLead, "Tasks outside projects.")
         let note = TaskListCopy.scopeNote(tasks: 111_233, projects: 71)
@@ -92,7 +98,6 @@ final class TaskListCopyParityTests: XCTestCase {
         let done = TaskListCopy.doneOfTotal(done: 3, total: 9)
         XCTAssertEqual([done.lead, done.done, done.tail], ["Done", "3", "/ 9"])
         XCTAssertEqual(TaskListCopy.projectsLink, "Projects ›")
-        XCTAssertEqual(TaskListCopy.steeringSession, "Steering session ›")
     }
 
     func testALockedRowSaysWhatTheWebRowsTooltipSays() throws {
@@ -106,20 +111,18 @@ final class TaskListCopyParityTests: XCTestCase {
     }
 
     func testTheEmptyStatesAreTheWebsSentences() throws {
-        try assertSharedKeys(["projects.listEmptyReady", "projects.listEmptyRunning", "projects.listEmptyList",
-                              "projects.listEmptyUnlisted", "projects.listEmpty", "projects.listNoMatch"])
+        try assertSharedKeys(["projects.listEmptyReady", "projects.listEmptyRunning",
+                              "projects.listEmpty", "projects.listNoMatch"])
         let page = try source(Self.webPage)
         XCTAssertTrue(page.contains("t('projects.listNoMatch', { query: query.trim() })"))
         XCTAssertEqual(TaskListCopy.noneMatch("x"), "No tasks match “x”.")
         XCTAssertEqual(TaskListCopy.noneYet, "No tasks yet.")
     }
 
-    func testTheBatchTableAndTheBulkBarAreTheWebsWords() throws {
-        try assertSharedKeys(["projects.listLabelsTruncated", "projects.listSelected", "projects.taskRunRun",
-                              "sessions.transcriptStop", "projects.listSetAssignee", "common.delete", "projects.listNoLabels"])
+    func testTheBulkBarIsTheWebsWords() throws {
+        try assertSharedKeys(["projects.listSelected", "projects.taskRunRun",
+                              "sessions.transcriptStop", "projects.listSetAssignee", "common.delete"])
         let page = try source(Self.webPage)
-        XCTAssertTrue(page.contains("t('projects.listLabelsTruncated', { shown: rows.length.toLocaleString(), total: labelTotal.toLocaleString() })"))
-        XCTAssertEqual(TaskListCopy.showingLargest(30, of: 63), "Showing the 30 largest of 63 labels.")
         XCTAssertTrue(page.contains("t('projects.listSelected', { count: String(selectedRows.length) })"))
         XCTAssertEqual(TaskListCopy.selected(2), "2 selected")
         XCTAssertEqual([TaskListCopy.run, TaskListCopy.stop, TaskListCopy.setAssignee, TaskListCopy.delete],
@@ -129,16 +132,16 @@ final class TaskListCopyParityTests: XCTestCase {
     func testTheListRendersInSimplifiedChinese() {
         let l10n = OrbitL10n(.zhHans)
         let zh = l10n.taskList
-        XCTAssertEqual(zh.allTasks, l10n.t(OrbitL10n.Projects.listAllTasks))
+        XCTAssertEqual(zh.happeningNow, l10n.t(OrbitL10n.Projects.listHappeningNow))
         XCTAssertEqual(zh.noneMatch("x"), l10n.t(OrbitL10n.Projects.listNoMatch, ["query": "x"]))
         XCTAssertEqual(zh.starts("9:00"), l10n.t(OrbitL10n.Projects.taskStartsAt, ["time": "9:00"]))
         XCTAssertEqual(zh.doneOfTotal(done: 3, total: 9).done, "3")
         XCTAssertEqual(zh.scopeNote(tasks: 5, projects: 2).count, "5")
-        for (chinese, english) in [(zh.allTasks, TaskListCopy.allTasks), (zh.happeningNow, TaskListCopy.happeningNow),
+        for (chinese, english) in [(zh.happeningNow, TaskListCopy.happeningNow),
                                    (zh.noneYet, TaskListCopy.noneYet), (zh.selected(2), TaskListCopy.selected(2)),
                                    (zh.restHeader(sort: .created, descending: false),
                                     TaskListCopy.restHeader(sort: .created, descending: false)),
-                                   (zh.left(3), TaskListCopy.left(3)), (zh.scopeNote(tasks: 5, projects: 2).lead, TaskListCopy.scopeNoteLead)] {
+                                   (zh.scopeNote(tasks: 5, projects: 2).lead, TaskListCopy.scopeNoteLead)] {
             XCTAssertNotEqual(chinese, english)
         }
     }

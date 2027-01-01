@@ -1,7 +1,9 @@
 import { Logger } from '@nestjs/common';
 import { ManagedSandboxState, Prisma, type PrismaClient } from '@prisma/client';
 
+import { billingEnabled } from '../accounts/billing-switch';
 import type { FilesConfig } from '../files/file-store';
+import { NO_STORAGE_LIMIT_BYTES } from '../managed-runners/managed-runner-capacity';
 import type { ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import type { ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import { SANDBOX_KEPT_CAP } from '../managed-runners/managed-sandbox-capacity';
@@ -20,7 +22,8 @@ import { SANDBOX_KEPT_CAP } from '../managed-runners/managed-sandbox-capacity';
  *   the two gauges above. It is what the alerts read: a sum over hosts would hide the one host that is full.
  * - `orbit_managed_runner_storage_usable_bytes`, `_headroom_bytes`, `_reserved_bytes` and
  *   `orbit_managed_runner_storage_volumes`: the runners' storage pool. Admission stops at usable less headroom;
- *   volumes are the mappings holding a storage share, asleep or not.
+ *   volumes are the mappings holding a storage share, asleep or not. Where the profile sets no storage limit, usable,
+ *   headroom and the `storage` ratio have no sample.
  * - `orbit_sandboxes{state}`: Orbit Cloud sandboxes by state. `orbit_sandbox_reserved{resource}` is what they hold
  *   together (`disk` in bytes beside the compute resources). Orbit keeps no total for them: that is the namespace's
  *   ResourceQuota, which it never reads (managed-runners/managed-sandbox-capacity.ts). The limits it does know are
@@ -370,6 +373,20 @@ async function readSandboxQueueNow(db: GaugeReader): Promise<SandboxQueueNow> {
   };
 }
 
+/** The seats of team `ac` as allowances.ts#teamTerms reads them: set on it, while billing is off. */
+const SET_SEATS = Prisma.sql`GREATEST(COALESCE(ac.seats, (
+  SELECT count(*)::int FROM account_member am
+   WHERE am.account_id = ac.id AND am.removed_at IS NULL AND am.role <> 'VIEWER'
+)), 1)`;
+
+/** The same with billing on: its paid period's, the next one's once that is due, and 0 without one. */
+const PAID_SEATS = Prisma.sql`COALESCE((
+  SELECT CASE WHEN p.ends_at <= now() THEN COALESCE(p.next_seats, p.seats) ELSE p.seats END
+    FROM billing_account b JOIN billing_period p ON p.billing_account_id = b.id
+   WHERE b.account_id = ac.id AND (p.renews OR p.ends_at > now())
+   ORDER BY p.starts_at DESC LIMIT 1
+), 0)`;
+
 /** Open accounts against the quota that applies to each (DriveQuotaService.quotaOf), from the stored Drive figure. */
 async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | undefined): Promise<CapacityGauges['drive']> {
   const [row] = await db.$queryRaw<Array<{ at_80: number; at_100: number; max_ratio: number }>>(Prisma.sql`
@@ -384,10 +401,7 @@ async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | un
          CROSS JOIN LATERAL (
            SELECT CASE WHEN ac.drive_quota_unlimited THEN NULL
                        WHEN ac.drive_quota_bytes IS NOT NULL THEN ac.drive_quota_bytes
-                       WHEN ac.kind = 'TEAM' THEN GREATEST(COALESCE(ac.seats, (
-                         SELECT count(*)::int FROM account_member am
-                          WHERE am.account_id = ac.id AND am.removed_at IS NULL AND am.role <> 'VIEWER'
-                       )), 1)::bigint * (1024::bigint * 1024 * 1024 * 1024)
+                       WHEN ac.kind = 'TEAM' THEN ${billingEnabled() ? PAID_SEATS : SET_SEATS}::bigint * (1024::bigint * 1024 * 1024 * 1024)
                        ELSE ${defaultQuotaBytes ?? null}::bigint END AS quota) q
          WHERE u.closed_at IS NULL AND ac.closed_at IS NULL AND q.quota > 0
       ) a`);
@@ -506,14 +520,15 @@ export async function renderCapacityMetrics(db?: GaugeReader, sources: CapacityS
       'What managed runners have reserved of the compute budget, in the units of orbit_managed_runner_pool_limit.',
       POOL_RESOURCES.map((resource) => [`{resource="${resource}"}`, pool.reserved[resource]]),
     );
+    const limited = pool.storage.usableBytes < NO_STORAGE_LIMIT_BYTES;
     gauge(
       lines,
       'orbit_managed_runner_pool_fullest_ratio',
       'Reserved over limit in the fullest single pool; storage is reserved bytes over usable less headroom.',
-      POOL_RATIO_RESOURCES.map((resource) => [`{resource="${resource}"}`, pool.fullestRatio[resource]]),
+      POOL_RATIO_RESOURCES.filter((resource) => limited || resource !== 'storage').map((resource) => [`{resource="${resource}"}`, pool.fullestRatio[resource]]),
     );
-    gauge(lines, 'orbit_managed_runner_storage_usable_bytes', "The runner storage pool's safe usable bytes, summed over the pools.", [['', pool.storage.usableBytes]]);
-    gauge(lines, 'orbit_managed_runner_storage_headroom_bytes', 'Bytes of the runner storage pool kept free: admission stops at usable less headroom.', [['', pool.storage.headroomBytes]]);
+    gauge(lines, 'orbit_managed_runner_storage_usable_bytes', "The runner storage pool's safe usable bytes, summed over the pools.", limited ? [['', pool.storage.usableBytes]] : []);
+    gauge(lines, 'orbit_managed_runner_storage_headroom_bytes', 'Bytes of the runner storage pool kept free: admission stops at usable less headroom.', limited ? [['', pool.storage.headroomBytes]] : []);
     gauge(lines, 'orbit_managed_runner_storage_reserved_bytes', "Bytes reserved for managed runners' data volumes, asleep or not.", [['', pool.storage.reservedBytes]]);
     gauge(lines, 'orbit_managed_runner_storage_volumes', 'Managed runner data volumes holding a share of the storage pool.', [['', pool.storage.volumes]]);
   }

@@ -332,6 +332,9 @@ struct WikiActivityView: View {
         guard let chat = model.wikiChat, let space = wiki.currentSpace, (space.chatWaiting ?? 0) > 0 else { return }
         Task {
             await chat.load(spaceID: space.id)
+            #if os(macOS)
+            model.closeMacAssistant()
+            #endif
             chat.openFromButton(spaceID: space.id)
         }
     }

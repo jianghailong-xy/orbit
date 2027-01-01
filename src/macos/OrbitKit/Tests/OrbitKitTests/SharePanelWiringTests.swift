@@ -76,7 +76,7 @@ final class SharePanelWiringTests: XCTestCase {
 
     private static let appFiles = ["Views/Console/ConsoleView.swift", "Views/TasksView.swift",
                                    "Views/ProjectsView.swift", "Views/AgentsView.swift", "Views/WikiScreens.swift",
-                                   "Views/ShareSheet.swift"]
+                                   "Views/AssistantViews.swift", "Views/ShareSheet.swift"]
 
     // MARK: one panel
 
@@ -96,6 +96,9 @@ final class SharePanelWiringTests: XCTestCase {
             // A wiki's opens from its home's bar (share-links §10).
             ("Views/WikiScreens.swift", ".sheet(isPresented: $sharing)",
              "ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore)", []),
+            // An assistant conversation's opens from the panel's head (share-links §11).
+            ("Views/AssistantViews.swift", ".sheet(isPresented: Binding(get: { store.sharing }",
+             "ShareSheet(kind: .ask, rootID: ask, baseURL: baseURL, tokenStore: model.tokenStore)", []),
         ]
         var built = 0
         for file in Self.appFiles {

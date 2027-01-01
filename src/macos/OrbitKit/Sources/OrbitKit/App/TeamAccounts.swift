@@ -46,7 +46,7 @@ public enum TeamAccounts {
 
     /// "3 waiting in other accounts:", or nil where nothing waits elsewhere.
     public static func waitingElsewhere(_ accounts: [AccountSummary], current: AccountSummary?) -> String? {
-        let waiting = others(accounts, current: current).reduce(0) { $0 + $1.waitingCount }
+        let waiting = others(accounts, current: current).reduce(0) { $0 + $1.waiting }
         return waiting > 0 ? "\(waiting) waiting in other accounts:" : nil
     }
 
@@ -407,49 +407,47 @@ public enum TeamAccounts {
         return parts.url.map { (slug, $0) }
     }
 
-    /// The token of `https://<server>/team-invite#<token>`, on any host: a self-hosted server sends its own.
-    public static func inviteToken(_ url: URL) -> String? {
-        guard ["http", "https"].contains(url.scheme?.lowercased()), url.pathComponents.last == "team-invite",
+    /// `https://<server>/team-invite#<token>` or `/join#<token>`, on any host: a self-hosted server sends its own.
+    public static func link(_ url: URL) -> TeamLink? {
+        guard ["http", "https"].contains(url.scheme?.lowercased()), url.pathComponents.count == 2,
               let token = url.fragment, !token.isEmpty else { return nil }
-        return token
+        switch url.pathComponents.last {
+        case "team-invite": return .invitation(token: token)
+        case "join": return .join(token: token)
+        default: return nil
+        }
     }
 
-    /// The invitation as the app shows it (board 7, ㉓ and ㉔).
+    /// Why an invitation cannot be accepted (board ㉔).
     public enum InviteCopy {
-        public static let title = "Join a team on Orbit"
-        public static func body(email: String?) -> String {
-            (email.map { "You are signed in as \($0). " } ?? "")
-                + "Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it."
-        }
-        public static let join = "Join the team"
-        public static let notNow = "Not now"
-        public static let signIn = "Sign in to join the team"
-        public static let useAnotherAccount = "Use another account"
-
         /// Why it cannot be accepted, or nil for a failure worth trying again.
-        public static func refusal(_ error: Error) -> (title: String, body: String)? {
+        public static func refusal(_ error: Error, _ l10n: OrbitL10n) -> (title: String, body: String)? {
             switch APIClient.refusalCode(error) {
             case "TEAM_INVITE_OTHER_EMAIL":
-                return ("This invitation is for another address",
-                        "It was sent to a different email than the one you are signed in with. Sign in with that address, "
-                            + "or ask for a new invitation.")
+                return (l10n.t(OrbitL10n.Settings.teamJoinRefuseOtherTitle),
+                        l10n.t(OrbitL10n.Settings.teamJoinRefuseOtherText))
             case "TEAM_INVITE_EXPIRED":
-                return ("This invitation has expired",
-                        "Invitations last 7 days. Ask an owner or admin of the team for a new one.")
+                return (l10n.t(OrbitL10n.Settings.teamJoinRefuseExpiredTitle),
+                        l10n.t(OrbitL10n.Settings.teamJoinRefuseExpiredText))
             case "TEAM_INVITE_NOT_FOUND":
-                return ("This invitation is no longer valid",
-                        "It was used or withdrawn. Ask an owner or admin of the team for a new one.")
+                return (l10n.t(OrbitL10n.Settings.teamJoinRefuseNotFoundTitle),
+                        l10n.t(OrbitL10n.Settings.teamJoinRefuseNotFoundText))
             default:
                 return nil
             }
         }
     }
 
-    /// "expires in 6 days", "expires within a day", "expired".
-    public static func expiry(_ expiresAt: String?, now: Date) -> String {
+    /// "expires in 6 days", "expires within a day", "expired yesterday".
+    public static func expiry(_ expiresAt: String?, now: Date, l10n: OrbitL10n) -> String {
         guard let at = expiresAt.flatMap(RelativeTime.parse) else { return "invited" }
         let days = Int((at.timeIntervalSince(now) / 86_400).rounded(.up))
-        return days <= 0 ? "expired" : days == 1 ? "expires within a day" : "expires in \(days) days"
+        if days <= 0 { return l10n.t(OrbitL10n.Settings.teamInviteExpired, ["count": .number(-days)]) }
+        return days == 1 ? "expires within a day" : "expires in \(days) days"
+    }
+
+    public static func expired(_ invite: AccountInvite, now: Date) -> Bool {
+        invite.expiresAt.flatMap(RelativeTime.parse).map { $0 <= now } ?? false
     }
 
     /// The roles `role` may give or invite: only an Owner makes an Owner.

@@ -8,7 +8,7 @@ import { BatchGraph } from './BatchGraph';
 import { CardActionButton, CardActions } from './CardAction';
 import { ReviewCard } from './ReviewCard';
 import { useIsMobile } from '../lib/useMediaQuery';
-import { ENTER_HINT, SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
+import { useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { buildBatchGraph, validBatchTasks, type BatchGraph as BatchGraphData } from '../lib/batchGraph';
 import { localizedAgo } from '../lib/cardAgo';
 import { rehypeCodeWords } from '../lib/codeWords';
@@ -1218,6 +1218,7 @@ function ApprovalCard({
         <CardActionButton
           tone="primary"
           disabled={!answerable}
+          hotkey={keys ? 'enter' : null}
           onClick={() => onDecide(approval.id, 'allow')}
         >
           {isPlan(approval)
@@ -1244,17 +1245,16 @@ function ApprovalCard({
                               ? t(PROVIDER_WORDS[provider.verb].action)
                               : app ? app.confirm
                               : t('sessions.approvalApprove')}
-          {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         {rules.length > 0 && (
           <CardActionButton
             tone="accent"
             disabled={!answerable}
             title={t('sessions.approvalAlwaysAllowHint', { rules: allRuleNames.join(', ') })}
+            hotkey={keys ? 'chord' : null}
             onClick={() => onDecide(approval.id, 'allow', undefined, undefined, rules)}
           >
             {t('sessions.approvalAlwaysAllow')}
-            {keys && <span className="approval-kbd">{SHORTCUT_HINT}</span>}
           </CardActionButton>
         )}
         <CardActionButton

@@ -53,7 +53,6 @@ import AppKit
 // orbitHeroFigure  a single-value sheet's centerpiece numeral        56 bold (static)      44 bold
 // orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
 // orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
-// orbitBatchLabel  a Batches row's label (macOS only)               —                     12.5 mono
 // orbitCountFigure the menu bar card's waiting count (macOS only)    —                     22 bold
 // orbitTooltipText(Mono) the hover tooltip's text (macOS only)       —                     OrbitTooltipMetrics 14 / 12.5 mono
 // orbitViewer*Glyph the Drive viewer's fixed-button glyphs (macOS)   —                     44/15 semi/16 semi/15 (static)
@@ -121,7 +120,7 @@ extension Font {
     static var orbitTableCell: Font { .system(size: OrbitTextScale.points(13)) }
     /// `**bold**` inside a table cell: web's `<strong>` (700 bold) at 13pt, contrasting crisply against
     /// semibold (600) headers and regular body text.
-    static var orbitTableCellStrong: Font { .system(size: OrbitTextScale.points(13), weight: .bold) }
+    static var orbitTableCellStrong: Font { .system(size: OrbitTextScale.points(13), weight: .semibold) }
     static var orbitControl: Font { .system(size: OrbitTextScale.points(14)) }
     static var orbitSubtext: Font { .system(size: OrbitTextScale.points(13)) }
     // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
@@ -222,7 +221,6 @@ extension Font {
     /// A group's note, a meter's figures: 11.5.
     static var orbitFine: Font { .system(size: OrbitTextScale.points(11.5)) }
     /// A batch's label on the Tasks page's Batches table (`.batch-name`): 12.5 monospaced.
-    static var orbitBatchLabel: Font { .system(size: OrbitTextScale.points(12.5), design: .monospaced) }
     /// A row's badge and its task count: 11.
     static var orbitBadge: Font { .system(size: OrbitTextScale.points(11)) }
     // Web `.orbit-menu` type ramp (`Floating.css` & `index.css`): 15pt labels, 16pt icons, 13pt trailing values.
@@ -336,7 +334,7 @@ extension NSFont {
     static var orbitProseStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(14), weight: .semibold) }
     static var orbitProseAside: NSFont { .systemFont(ofSize: OrbitTextScale.points(13)) }
     static var orbitProseAsideStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(13), weight: .semibold) }
-    static var orbitTableCellStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(13), weight: .bold) }
+    static var orbitTableCellStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(13), weight: .semibold) }
     static var orbitLabel: NSFont { .systemFont(ofSize: OrbitTextScale.points(12)) }
     static var orbitLabelStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(12), weight: .semibold) }
     static var orbitBilingual: NSFont { .systemFont(ofSize: OrbitTextScale.points(12.5)) }
@@ -467,11 +465,15 @@ enum ProseLayout {
     static let lineSpacing: CGFloat = 4.5
     static let bilingualLineSpacing: CGFloat = 4
     static let recapLineSpacing: CGFloat = 4.5
+    /// A wrapped table cell's 15pt lines, about Android's 23sp.
+    static let tableLineSpacing: CGFloat = 3
     #else
     static let lineSpacing: CGFloat = 6
     /// Additive leading for 12.5pt bilingual originals toward web's `line-height: 1.55`.
     static let bilingualLineSpacing: CGFloat = 5
     /// Additive leading for 13pt recap lines toward web's `line-height: 1.55`.
     static let recapLineSpacing: CGFloat = 4
+    /// Additive leading for 13pt table cells toward web's `line-height: 1.5`.
+    static let tableLineSpacing: CGFloat = 3.5
     #endif
 }

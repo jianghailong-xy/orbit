@@ -157,15 +157,26 @@ export function signPreviewTarget(key: Buffer, target: {
   return `${payload}.${mac}`;
 }
 
-/** `startAgain`: the session lists the preview's sandbox, with its Start again button. */
-export function stoppedPreviewHtml(sessionUrl: string, startAgain: boolean): string {
+/**
+ * How often an open stopped or could-not-start page asks again, so that it notices a start made elsewhere. The request
+ * only reads what the preview is doing: it starts and wakes nothing.
+ */
+const SETTLED_REFRESH_SECONDS = 15;
+
+/**
+ * `startAgain`: the session lists the preview's sandbox, with its Start again button; `sessionEnded`: it was
+ * deliberately ended, so its row offers that only once it is reopened.
+ */
+export function stoppedPreviewHtml(sessionUrl: string, startAgain: boolean, sessionEnded = false): string {
   const href = escapeHtml(sessionUrl);
   const how = startAgain
-    ? 'The sandbox is not running. Open its session in Orbit on the web, then choose Start again under Sandboxes.'
+    ? sessionEnded
+      ? 'This session was ended. Open it in Orbit on the web and send it a message to reopen it (restore it first if it is in Trash), then choose Start again under Sandboxes.'
+      : 'The sandbox is not running. Open its session in Orbit on the web, then choose Start again under Sandboxes.'
     : 'It is not running. Ask an agent in Orbit to start it again.';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow,noarchive"><title>Preview stopped · Orbit</title>
+<meta http-equiv="refresh" content="${SETTLED_REFRESH_SECONDS}"><meta name="robots" content="noindex,nofollow,noarchive"><title>Preview stopped · Orbit</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f5;color:#20211f;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:32rem;padding:3rem;text-align:center}h1{font-size:1.75rem;line-height:1.2}p{color:#62655f}a{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border-radius:.6rem;background:#20211f;color:#fff;text-decoration:none}</style>
 </head><body><main><h1>This preview is stopped</h1><p>${how}</p><a href="${href}">Open the session</a></main></body></html>`;
 }
@@ -184,7 +195,7 @@ export function failedPreviewHtml(sessionUrl: string): string {
   const href = escapeHtml(sessionUrl);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow,noarchive"><title>Preview could not start · Orbit</title>
+<meta http-equiv="refresh" content="${SETTLED_REFRESH_SECONDS}"><meta name="robots" content="noindex,nofollow,noarchive"><title>Preview could not start · Orbit</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f5;color:#20211f;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:32rem;padding:3rem;text-align:center}h1{font-size:1.75rem;line-height:1.2}p{color:#62655f}a{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border-radius:.6rem;background:#20211f;color:#fff;text-decoration:none}</style>
 </head><body><main><h1>This preview could not start</h1><p>Open its session in Orbit to see why and try again.</p><a href="${href}">Open the session</a></main></body></html>`;
 }

@@ -86,6 +86,43 @@ final class SessionProjectPauseTests: XCTestCase {
         XCTAssertEqual(try row(started: nil).menuGroup(in: .open), [.pin, .move])
     }
 
+    /// Resuming needs a MEMBER of the team (apiserver auth/team-role-cases.ts): a viewer's paused row has Pin and Move alone.
+    func testAViewersPausedRowOffersNoResume() throws {
+        for r in [try row(pausedAt: ago(120)), try row(fuse: fuseOpen), try row(pausedAt: ago(5), fuse: fuseOpen)] {
+            XCTAssertEqual(r.leadingActions(in: .open, mayWork: true), [.resume, .pin])
+            XCTAssertEqual(r.menuGroup(in: .open, mayWork: true), [.resume, .pin, .move])
+            XCTAssertEqual(r.leadingActions(in: .open, mayWork: false), [.pin])
+            XCTAssertEqual(r.menuGroup(in: .open, mayWork: false), [.pin, .move])
+        }
+    }
+
+    /// Every place the apps draw a project's Resume asks the reader's role in the account.
+    func testEveryResumeInTheAppsAsksTheReadersRole() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        func source(_ path: String) throws -> String {
+            try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/\(path)"), encoding: .utf8)
+        }
+        func count(_ text: String, in source: String) -> Int { source.components(separatedBy: text).count - 1 }
+
+        let row = try source("SessionProjectPage.swift")
+        XCTAssertEqual(count("row.leadingActions(in: view, mayWork: app.accounts.mayWork)", in: row), 1, "the swipe")
+        XCTAssertEqual(count("row.menuGroup(in: view, mayWork: app.accounts.mayWork)", in: row), 2, "the menu, and the Mac's")
+        XCTAssertEqual(count("Actions(in: view)", in: row) + count("menuGroup(in: view)", in: row), 0)
+        XCTAssertTrue(row.contains("if app.accounts.mayWork {\n                    Button { resume(project, calls: calls) }"), "the sessions page")
+
+        let project = try source("ProjectsView.swift")
+        XCTAssertTrue(project.contains("if !paused || model.accounts.mayWork {\n                Button(paused ? RunSettings.resume : RunSettings.pause) {"),
+                      "How it runs")
+        XCTAssertEqual(count("ProjectPage.primaryAction(row, mayWork: model.accounts.mayWork)", in: project), 1, "Open items")
+        XCTAssertEqual(count("ProjectPage.primaryAction(", in: project), 1)
+
+        let card = try source("ApprovalCards.swift")
+        XCTAssertTrue(card.contains("private var mayWork: Bool { app?.accounts.mayWork ?? true }"))
+        XCTAssertEqual(count("ExceptionCards.resumable(row, mayWork: mayWork)", in: card), 3, "the card's door, its quiet row and the press")
+        XCTAssertEqual(count("ExceptionCards.resumable(", in: card), 3)
+    }
+
     // MARK: the second line
 
     func testOwnerPausedLineIsGreyWithAGlyph() throws {

@@ -757,6 +757,8 @@ export interface ServiceView {
   /** Whether a restore is allowed now; matches what the restore endpoint accepts before caller checks. */
   canRestore: boolean;
   stopReason: string | null;
+  /** With `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
   failure: string | null;
   createdBySessionId: string | null;
   runStartedAt: string | null;
@@ -2967,19 +2969,6 @@ export const getSession = (idOrPublicId: string, signal?: AbortSignal) =>
 /** One session request as it stands now — the state a request card shows (lib/sessionRequest). */
 export const getSessionRequest = (requestId: string) =>
   api<SessionRequestView>(`/session-requests/${encodeURIComponent(requestId)}`);
-
-/**
- * Open (or return) the conversation a task list is steered from.
- *
- * `created` distinguishes the two: the caller can drop the user straight into an existing
- * conversation, or say "opened a new one" when there wasn't one to return to. Calling it twice
- * yields the same session rather than a second one.
- */
-export const openTaskListConsole = (idOrPublicId: string, workspaceId?: string) =>
-  api<{ sessionId: string; created: boolean }>(`/task-lists/${idOrPublicId}/console`, {
-    method: 'POST',
-    body: workspaceId ? { workspaceId } : {},
-  });
 
 /** One changed file's full unified-diff text (git diff vs base). `patch` is absent for a
  *  binary file (shown via the stat instead) or one dropped for size; `truncated` marks the

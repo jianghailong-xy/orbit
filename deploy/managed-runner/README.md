@@ -23,7 +23,7 @@ or infer permission from available credentials. Local fixtures are preparation e
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
 package snapshot and every engine Orbit runs: Codex 0.180.0, Claude Code 2.1.358 (which also runs
-Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.7.0, Kimi Code 2.12.0, Antigravity CLI 1.6.6,
+Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.7.0, Kimi Code 2.12.0, Antigravity CLI 1.6.7,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
 the SHA-256/SHA-512 their publishers' manifests give; Codex, Claude Code and OpenCode are their npm
@@ -269,7 +269,9 @@ A runner's volume follows its CPU: `storage.diskGiBPerCore` GiB for each core of
 Cloud Runner size, or the profile's default, the runner container's CPU limit), **128** unless the profile says
 otherwise, rounded up to a whole GiB and never less than `storage.capacity`, which is now the floor. So 1 core is
 128 GiB and 2 cores 256 GiB. Capacity admission reserves that size for each runner from `capacity.storage`, and the
-profile is refused when `usable` less `headroom` cannot hold one volume of the default size.
+profile is refused when `usable` less `headroom` cannot hold one volume of the default size. These are the volumes' full
+sizes, not what is written to them. Leave `capacity.storage` out to set no limit: no runner then waits for storage and no
+resize is refused for it, and you watch how full Ceph itself is, which stops every write once it is full.
 
 **A resize to more cores grows the volume.** The administrator's size write (Admin → Users) reserves the extra
 storage in the same transaction that stores the size; when the pool has no room for it, the size is refused (409,

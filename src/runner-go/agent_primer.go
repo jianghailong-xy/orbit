@@ -33,11 +33,11 @@ package main
 // a change to a word is a new agentPrimerVersion, reviewed as a diff.
 
 // agentPrimerVersion is the version of the primer's text. Any change to it is a new version.
-const agentPrimerVersion = "1.8.4"
+const agentPrimerVersion = "1.8.5"
 
 // agentContractVersion is the Agent Contract version the primer was written from: the header of
 // docs/orbit-agent-contract.md and contractVersion in contracts/orbit-agent.contract.json.
-const agentContractVersion = "1.17.0"
+const agentContractVersion = "1.18.0"
 
 // agentPrimerLeadMaxChars is the most the first paragraph may take. It is read on its own: by a
 // client that shows only the beginning of a server's instructions, and by a model skimming them.
@@ -71,8 +71,8 @@ const (
 		"around a card or a refusal. No returned id, no claim."
 
 	agentPrimerObjects = "Pick the object by the question it answers. Project: the whole goal and what settles it. " +
-		"Task: one durable piece of work. Task list: how a class of work is dispatched, " +
-		"not a plan or a folder. Session: one execution running now. Agent: where work runs and under which identity. " +
+		"Task: one durable piece of work. " +
+		"Session: one execution running now. Agent: where work runs and under which identity. " +
 		"Never file what this session is already doing as another task or session. Unsure which fits, or how to call " +
 		"it? Call guide: no arguments for the routes, a topic for the recipe."
 

@@ -316,7 +316,7 @@ struct ConsoleView: View {
     /// docs/mocks/session-settings-column ③) and looks the same hovered as at rest (docs/mocks/session-title-hover).
     @ViewBuilder private func macHeaderTitle(_ session: Session?) -> some View {
         // Brand blue while its settings are open beside it (③-c), as the Project sessions button is.
-        let open = session != nil && appModel.macSessionSettingsID == session?.id
+        let open = session != nil && !appModel.macAssistantOpen && appModel.macSessionSettingsID == session?.id
         let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name,
                                             l10n: l10n))
             .font(.orbitHeader)
@@ -2343,7 +2343,8 @@ struct TranscriptView: View {
         #if os(macOS)
         // The person's message stands under the turn foot above it with the web's room: the foot keeps 16 under
         // itself, and the bubble's taller box (`UserBubbleView`) takes the rest (board row A8).
-        case .item(.user): return EdgeInsets(top: 0, leading: leading, bottom: 6, trailing: trailing)
+        // Nothing under it: its meta row's own height is the gap to the answer, which stays nearer than the turn before.
+        case .item(.user): return EdgeInsets(top: 0, leading: leading, bottom: 0, trailing: trailing)
         #endif
         default:         return EdgeInsets(top: 6, leading: leading, bottom: 6, trailing: trailing)
         }

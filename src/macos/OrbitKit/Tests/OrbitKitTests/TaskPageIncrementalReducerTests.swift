@@ -6,16 +6,14 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
                       title: String = "Task",
                       status: String = "OPEN",
                       createdAt: String,
-                      listID: String? = nil,
                       runnable: Bool = false,
                       creatorSessionID: String? = nil) -> TaskItem {
-        let list = listID.map { ",\"listId\":\"\($0)\"" } ?? ""
         let assignee = runnable
             ? ",\"assignee\":{\"id\":\"agent\",\"runner\":{\"id\":\"runner\"}}"
             : ""
         let creator = creatorSessionID.map { ",\"creatorSessionId\":\"\($0)\"" } ?? ""
         let json = "{\"id\":\"\(id)\",\"title\":\"\(title)\",\"status\":\"\(status)\"," +
-            "\"createdAt\":\"\(createdAt)\"\(list)\(assignee)\(creator)}"
+            "\"createdAt\":\"\(createdAt)\"\(assignee)\(creator)}"
         return try! JSONDecoder().decode(TaskItem.self, from: Data(json.utf8))
     }
 
@@ -30,7 +28,7 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
 
         let result = TaskPageIncrementalReducer.reduce(
             items: [old, first], changed: changed, taskID: "a",
-            scope: .all, filter: .all, search: "", hasMore: false
+            filter: .all, search: "", hasMore: false
         )
 
         XCTAssertEqual(result.items.map(\.id), ["z", "a"])
@@ -45,7 +43,7 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
 
         let result = TaskPageIncrementalReducer.reduce(
             items: [old], changed: changed, taskID: "a",
-            scope: .all, filter: .ongoing, search: "", hasMore: true
+            filter: .ongoing, search: "", hasMore: true
         )
 
         XCTAssertTrue(result.items.isEmpty)
@@ -55,21 +53,20 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
     func testAuthoritative404RemovesALoadedRow() {
         let result = TaskPageIncrementalReducer.reduce(
             items: [task("a", createdAt: newest), task("b", createdAt: middle)],
-            changed: nil, taskID: "a", scope: .all, filter: .all, search: "", hasMore: true
+            changed: nil, taskID: "a", filter: .all, search: "", hasMore: true
         )
 
         XCTAssertEqual(result.items.map(\.id), ["b"])
         XCTAssertEqual(result.filteredTotalDelta, -1)
     }
 
-    func testMissingRowEnteringACompleteFilteredScopeIsInserted() {
-        let listID = "11111111-1111-1111-1111-111111111111"
+    func testMissingRowEnteringACompleteFilteredPageIsInserted() {
         let changed = task("b", title: "Needle task", status: "OPEN", createdAt: middle,
-                           listID: listID, runnable: true)
+                           runnable: true)
         let result = TaskPageIncrementalReducer.reduce(
             items: [task("a", title: "Needle first", createdAt: newest,
-                         listID: listID, runnable: true)],
-            changed: changed, taskID: "b", scope: .list(listID), filter: .runnable,
+                         runnable: true)],
+            changed: changed, taskID: "b", filter: .runnable,
             search: "  needle  ", hasMore: false
         )
 
@@ -86,7 +83,7 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
         let mine = task("a", createdAt: middle, creatorSessionID: sessionUUID)
         let inserted = TaskPageIncrementalReducer.reduce(
             items: [task("z", createdAt: newest, creatorSessionID: sessionID)],
-            changed: mine, taskID: "a", scope: .all, filter: .all, search: "", hasMore: false,
+            changed: mine, taskID: "a", filter: .all, search: "", hasMore: false,
             creatorSessionID: sessionID
         )
         XCTAssertEqual(inserted.items.map(\.id), ["z", "a"])
@@ -94,14 +91,14 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
 
         let elsewhere = task("b", createdAt: newest, creatorSessionID: "34TcwNgAIo6tGUiIKjqnQ")
         let kept = TaskPageIncrementalReducer.reduce(
-            items: [mine], changed: elsewhere, taskID: "b", scope: .all, filter: .all, search: "",
+            items: [mine], changed: elsewhere, taskID: "b", filter: .all, search: "",
             hasMore: false, creatorSessionID: sessionID
         )
         XCTAssertEqual(kept.items.map(\.id), ["a"], "another session's task is not on this page")
         XCTAssertEqual(kept.filteredTotalDelta, 0)
 
         let unattributed = TaskPageIncrementalReducer.reduce(
-            items: [mine], changed: task("a", createdAt: middle), taskID: "a", scope: .all,
+            items: [mine], changed: task("a", createdAt: middle), taskID: "a",
             filter: .all, search: "", hasMore: false, creatorSessionID: sessionID
         )
         XCTAssertTrue(unattributed.items.isEmpty, "a row no session created leaves the page")
@@ -109,7 +106,7 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
 
         // Unscoped, the creator is nobody's business: the same row belongs.
         let unscoped = TaskPageIncrementalReducer.reduce(
-            items: [], changed: elsewhere, taskID: "b", scope: .all, filter: .all, search: "",
+            items: [], changed: elsewhere, taskID: "b", filter: .all, search: "",
             hasMore: false
         )
         XCTAssertEqual(unscoped.items.map(\.id), ["b"])
@@ -124,7 +121,7 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
 
         let result = TaskPageIncrementalReducer.reduce(
             items: current, changed: changed, taskID: "c",
-            scope: .all, filter: .all, search: "", hasMore: true
+            filter: .all, search: "", hasMore: true
         )
 
         XCTAssertEqual(result.items, current)
@@ -141,7 +138,7 @@ final class TaskPageIncrementalReducerTests: XCTestCase {
 
         let result = TaskPageIncrementalReducer.reduce(
             items: current, changed: changed, taskID: "a",
-            scope: .all, filter: .all, search: "", hasMore: true
+            filter: .all, search: "", hasMore: true
         )
 
         XCTAssertEqual(result.items, current, "the opaque old cursor must remain paired with its window")

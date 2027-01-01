@@ -109,6 +109,9 @@ func TestGradedViewsAnswerForExactlyWhatTheFullDocumentOffers(t *testing.T) {
 				if strings.TrimSpace(group.Reason) == "" {
 					t.Errorf("withheld %v with no reason", group.IDs)
 				}
+				if strings.HasPrefix(group.Reason, "orbit ") {
+					t.Errorf("withheld %v for a reason about one command, so no other shares its group: %s", group.IDs, group.Reason)
+				}
 				for _, id := range group.IDs {
 					withheld[id] = group.Reason
 				}
@@ -505,7 +508,7 @@ func TestCapabilitiesViewFlagsAreRoutedAndExclusive(t *testing.T) {
 		{[]string{"capabilities", "--summary", "--id", "task_create"}, "pass one of them"},
 		{[]string{"capabilities", "--family", "task", "--id", "task_create"}, "pass one of them"},
 		{[]string{"capabilities", "--id", "no_such_operation", "--json"}, "capabilities --summary --json"},
-		{[]string{"capabilities", "--family", "no-such-family", "--json"}, "task-list"},
+		{[]string{"capabilities", "--family", "no-such-family", "--json"}, "project"},
 		{[]string{"capabilities", "--family", "", "--json"}, "--family needs a family name"},
 		{[]string{"guide", "no-such-topic", "--json"}, "task-create"},
 		{[]string{"guide", "task-create", "task-batch"}, "unexpected arguments"},

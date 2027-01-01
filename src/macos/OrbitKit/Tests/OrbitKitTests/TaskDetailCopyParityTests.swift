@@ -120,7 +120,7 @@ final class TaskDetailCopyParityTests: XCTestCase {
                         TaskDetailCopy.evidenceHeading],
                        ["Now", "Done means", "In the plan", "Runs with", "Activity", "Delivered", "Evidence"])
         XCTAssertEqual([TaskDetailCopy.assigneeLabel, TaskDetailCopy.providerLabel, TaskDetailCopy.modelLabel,
-                        TaskDetailCopy.listLabel, TaskDetailCopy.runNow], ["Assignee", "Provider", "Model", "List", "Run now"])
+                        TaskDetailCopy.runNow], ["Assignee", "Provider", "Model", "Run now"])
         XCTAssertEqual(TaskDetailCopy.nothingStartsThisTask,
                        "Nothing starts this task by itself: auto-run needs a prerequisite or a project, and it has neither.")
     }

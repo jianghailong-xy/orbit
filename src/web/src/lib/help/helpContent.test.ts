@@ -48,6 +48,16 @@ describe('resolveOrbitLink: an orbit:/ link for the reader', () => {
     expect(resolveOrbitLink('orbit:/download', null)).toBe('/download');
   });
 
+  it('answers null for a link that would leave this server', () => {
+    for (const href of ['orbit://other.example/x', 'orbit:/\\other.example/x', 'orbit:/\\/other.example/x', 'orbit://:id']) {
+      expect([resolveOrbitLink(href, account), resolveOrbitLink(href, null)], href).toEqual([null, null]);
+    }
+    // An encoded slash or backslash stays part of the path.
+    for (const href of ['orbit:/%2Fother.example/x', 'orbit:/%5Cother.example/x']) {
+      expect(new URL(resolveOrbitLink(href, account)!, 'https://orbit.example/').host, href).toBe('orbit.example');
+    }
+  });
+
   it('is not fooled by other schemes', () => {
     expect(resolveOrbitLink('https://example.com/settings', account)).toBeNull();
   });

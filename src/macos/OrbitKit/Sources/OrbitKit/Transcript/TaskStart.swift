@@ -47,8 +47,10 @@ public struct TaskStart: Sendable, Equatable, Codable {
     public let completionCriterion: TaskStartCriterion?
     public let acceptanceCommand: String?
     public let acceptanceExpectedExitCode: Int?
-    /// The list's standing instructions, when the brief carried them.
+    /// The task list's standing instructions, on a card stored before task lists went.
     public let listInstructions: String?
+    /// The project's standing instructions, when the brief carried them.
+    public let projectInstructions: String?
     public let project: TaskStartProject?
     /// Started by a schedule, a prerequisite finishing or a first run, rather than by a request.
     public let auto: Bool
@@ -56,7 +58,8 @@ public struct TaskStart: Sendable, Equatable, Codable {
     public init(taskId: String, title: String, description: String? = nil,
                 acceptanceCriteria: String? = nil, completionCriterion: TaskStartCriterion? = nil,
                 acceptanceCommand: String? = nil, acceptanceExpectedExitCode: Int? = nil,
-                listInstructions: String? = nil, project: TaskStartProject? = nil, auto: Bool = false) {
+                listInstructions: String? = nil, projectInstructions: String? = nil,
+                project: TaskStartProject? = nil, auto: Bool = false) {
         self.taskId = taskId
         self.title = title
         self.description = description
@@ -65,6 +68,7 @@ public struct TaskStart: Sendable, Equatable, Codable {
         self.acceptanceCommand = acceptanceCommand
         self.acceptanceExpectedExitCode = acceptanceExpectedExitCode
         self.listInstructions = listInstructions
+        self.projectInstructions = projectInstructions
         self.project = project
         self.auto = auto
     }
@@ -91,6 +95,7 @@ public struct TaskStart: Sendable, Equatable, Codable {
             acceptanceCommand: nonEmptyString(card["acceptanceCommand"]),
             acceptanceExpectedExitCode: card["acceptanceExpectedExitCode"]?.intValue,
             listInstructions: nonEmptyString(card["listInstructions"]),
+            projectInstructions: nonEmptyString(card["projectInstructions"]),
             project: project(card["project"]),
             auto: card["auto"]?.boolValue == true)
     }
@@ -123,6 +128,7 @@ public enum TaskStartCard {
         public var showDetails: String { l10n.t(OrbitL10n.Projects.taskStartShowDetails) }
         public var hideDetails: String { l10n.t(OrbitL10n.Projects.taskStartHideDetails) }
         public var criteriaHeading: String { l10n.t(OrbitL10n.Projects.taskStartCriteria) }
+        public var projectInstructionsHeading: String { l10n.t(OrbitL10n.Projects.taskStartProjectInstructions) }
         public var instructionsHeading: String { l10n.t(OrbitL10n.Projects.taskStartInstructions) }
         public var showCommand: String { l10n.t(OrbitL10n.Projects.taskStartShowCommand) }
         public var hideCommand: String { l10n.t(OrbitL10n.Common.showLess) }
@@ -155,6 +161,7 @@ public enum TaskStartCard {
     public static let showDetails = en.showDetails
     public static let hideDetails = en.hideDetails
     public static let criteriaHeading = en.criteriaHeading
+    public static let projectInstructionsHeading = en.projectInstructionsHeading
     public static let instructionsHeading = en.instructionsHeading
     public static let showCommand = en.showCommand
     public static let hideCommand = en.hideCommand
@@ -211,10 +218,11 @@ public enum TaskStartCard {
         return description.contains("\n") || description.count > descriptionFoldChars
     }
 
-    /// Whether anything is behind "Show details": the criteria and the list's instructions are only
+    /// Whether anything is behind "Show details": the criteria and the instructions are only
     /// drawn open, a command is clamped until then, and a long description is folded.
     public static func hasDetails(_ card: TaskStart) -> Bool {
         card.acceptanceCriteria != nil
+            || card.projectInstructions != nil
             || card.listInstructions != nil
             || command(card) != nil
             || foldsDescription(card)

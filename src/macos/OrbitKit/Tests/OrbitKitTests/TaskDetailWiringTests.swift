@@ -174,7 +174,7 @@ final class TaskDetailWiringTests: XCTestCase {
         let fieldRows = try section(view, from: "private func envelopeRow(",
                                     to: "private var envelopeSheet: some View {")
         let order = try positions(["assigneePicker(task)", "suggestedPicker(task)", "enginePicker(task)",
-                                   "providerPicker(task)", "modelPicker(task)", "listPicker(task)",
+                                   "providerPicker(task)", "modelPicker(task)",
                                    "l10n.taskDetail.startAtLabel"],
                                   in: fieldRows)
         XCTAssertEqual(order, order.sorted(), "the browser's field order")
@@ -190,8 +190,8 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(filed.contains("openRoute(.session(source.id))"))
         let pickers = try section(view, from: "private func assigneePicker(_ task: TaskItem)",
                                   to: "// MARK: dependencies")
-        XCTAssertEqual(pickers.components(separatedBy: ".pickerStyle(.menu)").count - 1, 5,
-                       "Assignee, Engine, Provider, Model and List are the platform's menu pickers")
+        XCTAssertEqual(pickers.components(separatedBy: ".pickerStyle(.menu)").count - 1, 4,
+                       "Assignee, Engine, Provider and Model are the platform's menu pickers")
     }
 
     // MARK: smart model selection (docs/model-routing-design.md §9)
@@ -214,7 +214,7 @@ final class TaskDetailWiringTests: XCTestCase {
                                   to: "private func detailRow(")
         XCTAssertTrue(details.contains("TaskDetailLogic.modelHintNote(task, l10n: l10n)"), "the coordinator's reason under the card")
         let model = try section(view, from: "private func modelPicker(_ task: TaskItem) -> some View {",
-                                to: "private func listPicker(")
+                                to: "private func planSection(")
         XCTAssertFalse(model.contains("modelRouting"), "no per-Agent flag: the account's switch alone decides")
         XCTAssertTrue(model.contains("l10n.taskDetail.smartSelectionPlaceholder"))
         XCTAssertTrue(model.contains("pin.runsWithModel"))
@@ -310,7 +310,7 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(details.contains("if smartSelection, let note = TaskDetailLogic.modelHintNote(task, l10n: l10n) {"),
                       "no coordinator's reason")
         let model = try section(view, from: "private func modelPicker(_ task: TaskItem) -> some View {",
-                                to: "private func listPicker(")
+                                to: "private func planSection(")
         XCTAssertTrue(model.contains("let unpinned = smartSelection\n"),
                       "no ✦ Smart selection placeholder, and no per-Agent flag behind it")
         let runs = try section(view, from: "private func runEntry(_ session: SessionRef, _ task: TaskItem) -> some View {",

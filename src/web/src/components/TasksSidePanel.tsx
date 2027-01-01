@@ -476,6 +476,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     drive: drive.enabled,
     sandboxes: me.data?.sandboxesAvailable === true,
     services: me.data?.servicesAvailable === true,
+    billing: me.data?.billingAvailable === true,
   });
 
   // The open workspace comes from /workspaces/<id>; behind a /sessions/<id> link, resolve
@@ -582,9 +583,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             // The Drive page and its Trash are Drive.
             : loc.pathname === '/drive' || loc.pathname.startsWith('/drive/')
               ? 'drive'
-            // Every task route — all tasks, one task, a list, the tasks in none — is the Tasks
-            // page, whose title picks among them.
-            : loc.pathname.startsWith('/tasks/') || loc.pathname.startsWith('/lists/')
+            // Every task route is the Tasks page.
+            : loc.pathname.startsWith('/tasks/')
               ? 'tasks'
               : loc.pathname.slice(1);
   const [sel, setSel] = useState(routeKey);

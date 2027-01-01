@@ -9,20 +9,19 @@ import { TaskListView } from './TaskListView';
 import { taskDocumentReach, type SessionReachDeclaration } from '../lib/sessionReach';
 
 /**
- * The Tasks page's routes — `/tasks`, `/tasks/:id`, `/lists/:key` — and the one place a task's
+ * The Tasks page's routes — `/tasks` and `/tasks/:id` — and the one place a task's
  * address decides which page it opens over.
  *
  * Every link to a task in the app arrives at `/tasks/:id`: a chat reference, a notification, a card
  * in a conversation, a pasted URL. A task filed under a project is sent to its project's page
- * (lib/projectTaskRoute). The Tasks page's browsing views are the tasks outside projects — it says
+ * (lib/projectTaskRoute). The Tasks page browses the tasks outside projects — it says
  * so above its rows — so opening a project's task over them opens it over a list it is not in, with
  * ✕ landing on that list.
  *
- * A scope somebody picked is another matter: a named list, or one conversation's tasks
- * (`?createdIn=`), shows its members whoever filed them, and a task opened from it stays over it.
- * "No list" (`?list=none`) is a browsing view like every task, so it is not one of those.
+ * A scope somebody picked is another matter: one conversation's tasks (`?createdIn=`) shows them
+ * wherever they are filed, and a task opened from it stays over it.
  *
- * All three routes render this same component, so the list underneath is one instance across them:
+ * Both routes render this same component, so the list underneath is one instance across them:
  * opening and closing a task does not remount it (TaskListView's own panel rule). Only an arrival —
  * the page mounted on a task's address — waits for that task's read before drawing, or the list
  * would flash and then give way to the project's page. The read is the panel's own (`['task', id]`),
@@ -32,8 +31,7 @@ export function TaskRoute() {
   const { id } = useParams();
   const [search] = useSearchParams();
   const taskId = routeId(id);
-  const list = search.get('list');
-  const browsing = !((list != null && list !== 'none') || search.has('createdIn'));
+  const browsing = !search.has('createdIn');
   const task = useQuery({
     queryKey: ['task', taskId],
     // The panel's own read, under its own key: one cache entry with TaskDetailPanel's and

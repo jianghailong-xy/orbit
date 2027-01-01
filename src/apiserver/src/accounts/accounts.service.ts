@@ -6,6 +6,7 @@ import {
   GoneException,
   HttpException,
   HttpStatus,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -32,7 +33,7 @@ import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { takeRunnersBack } from '../runners/added-runners.service';
-import { giveBackMachine } from '../managed-runners/team-machines';
+import { giveBackMachine, TEAM_FIRST_MACHINE, type TeamFirstMachine } from '../managed-runners/team-machines';
 import { signOutLeaver } from '../runners/team-logins';
 import { ACCOUNT_PURGE_DAYS, endAccountCredentials, purgeByOf } from '../users/account-closure';
 import { handoverMemberWork } from '../auth/work-people';
@@ -42,7 +43,13 @@ import {
   effectiveTeamSeats,
   MILLICORE_MS_PER_CORE_HOUR,
   roleTakesSeat,
+  seatsInUse,
+  teamTerms,
 } from './allowances';
+import { BILLED, BILLING_ADMIN_ONLY, billingView } from './billing';
+import { endBilling, extraAllowed } from './billing-ledger';
+import { billingEnabled } from './billing-switch';
+import { accountBilling, billingEntries } from './billing-view';
 import { ClosedTeamWork } from './closed-team-work';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 import { movePool, poolMoveCard } from './pool-move';
@@ -69,7 +76,7 @@ export const TEAM_INVITE_EXPIRED = 'TEAM_INVITE_EXPIRED';
 export const TEAM_INVITE_OTHER_EMAIL = 'TEAM_INVITE_OTHER_EMAIL';
 export const TEAM_INVITE_LIMIT = 'TEAM_INVITE_LIMIT';
 export const TEAM_SEATS_FULL = 'TEAM_SEATS_FULL';
-export const TEAM_SEATS_IN_USE = 'TEAM_SEATS_IN_USE';
+export { TEAM_SEATS_IN_USE } from './allowances';
 export const FREE_PLAN_NO_OVERAGE = 'FREE_PLAN_NO_OVERAGE';
 export const TEAM_VIEWER_NOT_IN_CHARGE = 'TEAM_VIEWER_NOT_IN_CHARGE';
 export const WORK_PART_OF_OTHER_WORK = 'WORK_PART_OF_OTHER_WORK';
@@ -103,6 +110,7 @@ export class AccountsService {
     /** Stops the work of a team that was deleted, and has its keys and gateways refused; optional for the specs. */
     @Optional() private readonly closedWork?: ClosedTeamWork,
     @Optional() private readonly disabledAccounts?: DisabledAccounts,
+    @Optional() @Inject(TEAM_FIRST_MACHINE) private readonly firstMachine?: TeamFirstMachine,
   ) {}
 
   /**
@@ -138,6 +146,7 @@ export class AccountsService {
           return made;
         }, loggedRetry(this.log, 'accounts.create'));
         this.memberships.changed(userId);
+        await this.firstMachine?.teamMade(id, userId);
         return viewOf(account, 'OWNER');
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
@@ -184,6 +193,7 @@ export class AccountsService {
       if (team.name !== name) {
         throw new ConflictException({ code: TEAM_NAME_MISMATCH, message: "That is not the team's name, so nothing was deleted" });
       }
+      await endBilling(tx, accountId, new Date());
       await tx.account.update({ where: { id: accountId }, data: { closedAt } });
       const back = await takeRunnersBack(tx, null, actorId, [accountId]);
       await tx.accountMember.updateMany({
@@ -215,8 +225,8 @@ export class AccountsService {
     return { id: accountId, closed: true, purgeBy: purgeByOf(closedAt).toISOString() };
   }
 
-  auditLog(accountId: string, before?: string) {
-    return readTeamAudit(this.prisma, accountId, before);
+  auditLog(accountId: string, reader: AccountRole | undefined, before?: string) {
+    return readTeamAudit(this.prisma, accountId, reader, before);
   }
 
   /**
@@ -676,19 +686,14 @@ export class AccountsService {
     return { id, responsibleId: userId };
   }
 
-  /** Set a team's paid seats (OWNER only, docs/team-design.md §8.1). */
+  /** Set a team's paid seats (OWNER only, docs/team-design.md §8.1). With billing on only an administrator does (users/admin.controller.ts). */
   async setSeats(accountId: string, actorId: string, seats: number) {
     const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'OWNER');
+      if (billingEnabled()) throw administratorOnly("a team's seats");
       const seatedMembers = [...team.members.values()].filter(roleTakesSeat).length;
-      if (seats < seatedMembers) {
-        throw new ConflictException({
-          code: TEAM_SEATS_IN_USE,
-          seatsUsed: seatedMembers,
-          message: `This team has ${seatedMembers} member${seatedMembers === 1 ? '' : 's'} taking seats; remove or change members to viewer before setting seats to ${seats}.`,
-        });
-      }
+      if (seats < seatedMembers) throw seatsInUse(seatedMembers, seats);
       const before = await tx.account.findUniqueOrThrow({
         where: { id: accountId },
         select: {
@@ -696,6 +701,7 @@ export class AccountsService {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
         },
@@ -723,12 +729,16 @@ export class AccountsService {
     };
   }
 
-  /** Set the account's monthly overage spend cap in USD (OWNER only, docs/team-design.md §8.1). */
+  /**
+   * Set the account's monthly overage spend cap in USD (OWNER only, docs/team-design.md §8.1). With billing on only an
+   * administrator does (users/admin-billing.controller.ts), in the account's own currency.
+   */
   async setSpendCap(accountId: string, actorId: string, spendCapUsd: number | null) {
     const spendCapCents = spendCapUsd === null ? null : Math.round(spendCapUsd * 100);
     const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'OWNER', { personal: true });
+      if (billingEnabled()) throw administratorOnly('the spend cap');
       const before = await tx.account.findUniqueOrThrow({
         where: { id: accountId },
         select: {
@@ -736,6 +746,7 @@ export class AccountsService {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
         },
@@ -795,18 +806,41 @@ export class AccountsService {
   }
 
   /**
+   * The account's billing for a member of it (docs/account-balance-design.md §6.5): with amounts of money for an OWNER, which
+   * a person is in their own account, and without any for everybody else.
+   */
+  async billing(accountId: string, actorId: string) {
+    return accountBilling(this.prisma, accountId, roleCovers(await this.roleOf(accountId, actorId), 'OWNER'));
+  }
+
+  /** The account's billing as its agents read it, on anybody's runner: never with an amount. */
+  billingForAgent(accountId: string) {
+    return accountBilling(this.prisma, accountId, false);
+  }
+
+  /** What changed the balance, for an OWNER. */
+  async billingEntries(accountId: string, actorId: string, before?: string) {
+    const role = await this.roleOf(accountId, actorId);
+    if (!roleCovers(role, 'OWNER')) throw teamRoleRefusal(role, 'OWNER');
+    return billingEntries(this.prisma, accountId, before);
+  }
+
+  /** The caller's role in the account as it is now, or 404 for somebody who is not in it. */
+  private async roleOf(accountId: string, actorId: string): Promise<AccountRole> {
+    const caller = await this.prisma.accountMember.findFirst({ where: { accountId, userId: actorId, ...LIVE }, select: { role: true } });
+    if (!caller) throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
+    return caller.role;
+  }
+
+  /**
    * Computed pooled allowances and per-member usage totals for an OWNER (docs/team-design.md §8.1).
    * Counts all work of the account, shared and private alike, and returns numeric totals only — never titles, prompts,
    * filenames or session ids.
    */
   async usage(accountId: string, actorId: string, month?: string, now = new Date()) {
     const range = parseUsageMonth(month, now);
-    const caller = await this.prisma.accountMember.findFirst({
-      where: { accountId, userId: actorId, ...LIVE },
-      select: { role: true },
-    });
-    if (!caller) throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
-    if (!roleCovers(caller.role, 'OWNER')) throw teamRoleRefusal(caller.role, 'OWNER');
+    const role = await this.roleOf(accountId, actorId);
+    if (!roleCovers(role, 'OWNER')) throw teamRoleRefusal(role, 'OWNER');
 
     const [
       account,
@@ -827,6 +861,7 @@ export class AccountsService {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
         },
@@ -885,9 +920,11 @@ export class AccountsService {
     ]);
 
     const seatedMembers = liveMembers.filter((m) => roleTakesSeat(m.role)).length;
-    const effectiveSeats = account.kind === 'TEAM' ? effectiveTeamSeats(account.seats, seatedMembers) : 1;
+    const effectiveSeats = account.kind === 'TEAM' ? teamTerms(account, seatedMembers).seats : 1;
+    const billing = billingEnabled() ? billingView(account.kind, account.billing) : null;
     const allowances = computeAccountAllowances({
       ...account,
+      extraAllowed: await extraAllowed(this.prisma, accountId),
       seatedMembers,
       defaultPersonalDriveBytes: this.driveQuota?.defaultBytes ?? null,
     });
@@ -1004,12 +1041,14 @@ export class AccountsService {
     return {
       accountId: account.id,
       kind: account.kind,
-      plan: account.plan,
+      plan: billing ? billing.plan ?? account.plan : account.plan,
       month: range.month,
-      seats: account.seats,
+      seats: billing ? billing.seats : account.seats,
       effectiveSeats,
       seatsUsed: seatedMembers,
-      spendCapUsd: account.spendCapCents === null ? null : account.spendCapCents / 100,
+      spendCapUsd: billing ? (billing.currency === 'USD' ? billing.spendCap : null)
+        : account.spendCapCents === null ? null : account.spendCapCents / 100,
+      ...(billing ? { billing } : {}),
       allowances,
       totals: {
         sandboxCoreHours: roundCoreHours(totalSandboxMillicoreMs),
@@ -1098,16 +1137,23 @@ export function viewOf({ _count, ...account }: Prisma.AccountGetPayload<{ select
   return { ...account, role, memberCount: _count.members };
 }
 
-/** 409 TEAM_SEATS_FULL when adding a seated member or invitation would exceed `Account.seats` (§8.1). */
+/** 403 for an OWNER while billing is on: `what` is set by an administrator of this server (docs/account-balance-design.md §9). */
+const administratorOnly = (what: string) => new ForbiddenException({
+  code: BILLING_ADMIN_ONLY,
+  message: `Billing is on for this Orbit server, so only an administrator of it sets ${what}. Ask one to change it. Nothing was changed.`,
+});
+
+/** 409 TEAM_SEATS_FULL when adding a seated member or invitation would exceed the team's seats (§8.1). */
 export async function assertSeatAvailable(
   tx: Tx,
   accountId: string,
   members: ReadonlyMap<string, AccountRole>,
   options: { now?: Date; excludingInviteEmail?: string } = {},
 ): Promise<void> {
-  const { seats } = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { seats: true } });
-  if (seats === null) return;
+  const team = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { seats: true, ...BILLED } });
   const seatedMembers = [...members.values()].filter(roleTakesSeat).length;
+  const { seatLimit: seats } = teamTerms(team, seatedMembers);
+  if (seats === null) return;
   const openSeatedInvites = options.excludingInviteEmail === undefined
     ? 0
     : await tx.accountInvite.count({
@@ -1124,7 +1170,7 @@ export async function assertSeatAvailable(
       code: TEAM_SEATS_FULL,
       seats,
       seatsUsed: seatedMembers,
-      message: 'Every seat in this team is taken. An owner can add a seat, or invite them as a viewer.',
+      message: `Every seat in this team is taken. ${billingEnabled() ? 'An administrator of this Orbit server' : 'An owner'} can add a seat, or invite them as a viewer.`,
     });
   }
 }

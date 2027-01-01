@@ -19,6 +19,15 @@ final class AccountsModel {
     private(set) var waiting: [WaitingApproval] = []
     /// The requests to take work out of the team, for an Owner or Admin to answer.
     private(set) var moveRequests: [MoveRequest] = []
+    /// The people who ask to join the team by its link, for an Owner or Admin to answer.
+    private(set) var joinRequests: [TeamJoinRequest] = []
+    /// The team's own link, as an Owner or Admin last read or made it; `joinLinkRead` tells none from not read yet.
+    private(set) var joinLink: String?
+    private(set) var joinLinkRead = false
+    /// Whether anything at all is shared with the team. Asked for an Owner or Admin, until it is.
+    private(set) var anyShared: Bool?
+    /// The invitations sent to the reader's own address.
+    private(set) var myInvites: [TeamInvitation] = []
     /// The switch sheet (a phone and an iPad); the Mac's is in the menu at the sidebar's foot.
     var switching = false
     /// Whose sessions the workspaces' lists show, in a team. Every list opens on Mine.
@@ -43,12 +52,16 @@ final class AccountsModel {
         scope == .team ? team.map { TeamAccounts.nothingShared(noun, team: $0.name) } : nil
     }
     /// The accounts beside this one with something waiting.
-    var waitingElsewhere: Int { TeamAccounts.others(all, current: current).reduce(0) { $0 + $1.waitingCount } }
+    var waitingElsewhere: Int { TeamAccounts.others(all, current: current).reduce(0) { $0 + $1.waiting } }
+    /// What the app's badge adds for them, as the server's push counts it: the conversations alone.
+    var badgeElsewhere: Int { TeamAccounts.others(all, current: current).reduce(0) { $0 + $1.waitingCount } }
+    /// Whether the way to the accounts says something is waiting there: in another, or somebody to let in, or an invitation.
+    var calls: Bool { waitingElsewhere > 0 || (current?.joinRequests ?? 0) > 0 || !myInvites.isEmpty }
 
     /// The cards that have nowhere else to be answered: the reader does not see their conversation.
     var waitingOutOfSight: [WaitingApproval] { waiting.filter { $0.sessionTitle == nil } }
     /// What Waiting on you holds in a team. A viewer decides nothing, so nothing waits on them.
-    var waitingCount: Int { (pushAsMe?.ask == true ? 1 : 0) + waitingOutOfSight.count + moveRequests.count }
+    var waitingCount: Int { (pushAsMe?.ask == true ? 1 : 0) + waitingOutOfSight.count + moveRequests.count + joinRequests.count }
 
     func reader(_ user: User?) -> TeamAccounts.Reader? {
         team.map { TeamAccounts.Reader(userID: user?.id, teamName: $0.name, members: members, role: $0.role) }
@@ -58,27 +71,31 @@ final class AccountsModel {
     func enter(_ api: APIClient) {
         self.api = api
         actingID = api.account
-        members = nil
-        visibilityDefault = nil
-        pushAsMe = nil
-        waiting = []
-        moveRequests = []
-        sessionScope = .mine
+        forgetTeam()
         readNotBefore = .distantPast
     }
 
     /// Signed out: the next person here may be somebody else.
     func clear() {
         all = []
+        myInvites = []
         actingID = nil
         switching = false
+        forgetTeam()
+        api = nil
+    }
+
+    private func forgetTeam() {
         members = nil
         visibilityDefault = nil
         pushAsMe = nil
         waiting = []
         moveRequests = []
+        joinRequests = []
+        joinLink = nil
+        joinLinkRead = false
+        anyShared = nil
         sessionScope = .mine
-        api = nil
     }
 
     /// What the last launch knew, until this one's read answers.
@@ -97,7 +114,12 @@ final class AccountsModel {
             return false
         }
         if all != read { all = read }
-        if team != nil { await loadTeam() }
+        // A server from before these answers 404, and the last answer stays.
+        if let invites = try? await api.myTeamInvites(), self.api === api, invites != myInvites { myInvites = invites }
+        if team != nil {
+            await loadTeam()
+            await loadAnyShared()
+        }
         return true
     }
 
@@ -116,10 +138,43 @@ final class AccountsModel {
         let push = try? await api.pushAsMe()
         let cards = try? await api.approvalsWaitingOnYou()
         let moves = manages ? try? await api.moveRequests() : []
+        let asking = manages ? try? await api.teamJoinRequests() : []
         guard self.api === api else { return }
+        if let asking, asking != joinRequests { joinRequests = asking }
         if let moves, moves != moveRequests { moveRequests = moves }
         if let push, push != pushAsMe { pushAsMe = push }
         if let cards, cards != waiting { waiting = cards }
+    }
+
+    func loadJoinLink() async {
+        guard let api, manages, team != nil, let link = try? await api.teamLink(), self.api === api else { return }
+        joinLink = link
+        joinLinkRead = true
+    }
+
+    /// A kind at a time, so a team at work answers with its first; once something is, it is not asked again.
+    func loadAnyShared() async {
+        guard let api, manages, team != nil, anyShared != true else { return }
+        do {
+            var shared = try await !api.listSessions(view: .all, limit: 1, scope: .team).isEmpty
+            if !shared { shared = try await !api.taskPage(limit: 1, counts: .none, scope: .team).items.isEmpty }
+            if !shared { shared = try await !api.projects(scope: .team).isEmpty }
+            if self.api === api { anyShared = shared }
+        } catch {}
+    }
+
+    /// The newest of what the members shared, `limit` of each kind: projects, sessions, tasks. Nil where it could not be read.
+    func sharedWork(_ limit: Int) async -> [WorkRef]? {
+        guard let api, team != nil else { return nil }
+        do {
+            async let projects = api.projects(scope: .team)
+            async let sessions = api.listSessions(view: .all, limit: limit, scope: .team)
+            async let tasks = api.taskPage(limit: limit, counts: .none, scope: .team)
+            let read = try await (projects, sessions, tasks.items)
+            return read.0.prefix(limit).compactMap { work in work.standing.map { WorkRef(kind: .project, id: work.id, title: work.title, standing: $0) } }
+                + read.1.compactMap { work in work.standing.map { WorkRef(kind: .session, id: work.id, title: work.title ?? "", standing: $0) } }
+                + read.2.compactMap { work in work.standing.map { WorkRef(kind: .task, id: work.id, title: work.title, standing: $0) } }
+        } catch { return nil }
     }
 
     func loadVisibilityDefault() async {
@@ -129,12 +184,63 @@ final class AccountsModel {
 
     // MARK: writes — each answers nil once done, else why it was not
 
-    func createTeam(_ name: String) async -> Result<AccountSummary, TeamError> {
-        await attempt { api in
-            let made = try await api.createTeam(name: name)
-            _ = await self.load()
-            return made
+    func createTeam(_ name: String, key: String) async -> Result<AccountSummary, TeamError> {
+        await attempt { try await $0.createTeam(name: name, key: key) }
+    }
+
+    /// What came of inviting several people at once.
+    struct Invited: Equatable {
+        var sent = 0
+        /// Invited, but Orbit could not email them: whoever invites sends the link, which is shown this once.
+        var links: [AccountInviteSent] = []
+        var refused: [String] = []
+        var stopped: String?
+        /// The addresses that were not invited, for another try.
+        var left: [String] = []
+    }
+
+    /// Invites one address after another. One refused does not stop the rest; what would refuse them all does.
+    func invite(_ emails: [String], role: AccountRole) async -> Invited {
+        var outcome = Invited()
+        guard let api else { return Invited(stopped: "You're signed out.", left: emails) }
+        for (index, email) in emails.enumerated() {
+            do {
+                let sent = try await api.inviteMember(email: email, role: role)
+                if sent.emailQueued { outcome.sent += 1 } else { outcome.links.append(sent) }
+            } catch {
+                if TeamSetup.stopsAll(error) {
+                    outcome.stopped = Self.sentence(error)
+                    outcome.left += emails[index...]
+                    break
+                }
+                outcome.refused.append("\(email): \(Self.sentence(error))")
+                outcome.left.append(email)
+            }
         }
+        await loadTeam()
+        return outcome
+    }
+
+    /// The team's link, made the first time it is asked for. Nil with a reason where it could not be.
+    func makeJoinLink(replace: Bool = false) async -> String? {
+        await write {
+            self.joinLink = try await $0.makeTeamLink(replace: replace)
+            self.joinLinkRead = true
+        }
+    }
+
+    func endJoinLink() async -> String? {
+        await write {
+            try await $0.endTeamLink()
+            self.joinLink = nil
+        }
+    }
+
+    /// Lets somebody in with `role`; with none, declines. The first answer counts, so the list is read again either way.
+    func answer(_ request: TeamJoinRequest, role: AccountRole?) async -> String? {
+        let failure = await write { try await $0.answerTeamJoin(request.id, role: role) }
+        await load()
+        return failure
     }
 
     func setVisibilityDefault(_ visibility: WorkVisibility, userID: String?) async -> String? {
@@ -210,7 +316,7 @@ final class AccountsModel {
     }
 
     /// What a team says of a refusal, else the server's own sentence as it wrote it, and a reason of the client's as one.
-    private static func sentence(_ error: Error) -> String {
+    static func sentence(_ error: Error) -> String {
         if let said = TeamAccounts.refusal(error) { return said }
         let reason = APIClient.failureReason(error)
         let start = reason.prefix(1).uppercased() + reason.dropFirst()

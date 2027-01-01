@@ -71,6 +71,8 @@ const EXEMPT: Record<string, string> = {
   'src/pages/settings/SandboxesPage.tsx#2': "an account's sandbox usage is polled; no control-plane event announces a sandbox change",
   'src/pages/settings/SandboxesPage.tsx#3': "how many sandboxes of the picked type an account has is polled; no control-plane event announces a sandbox change",
   'src/pages/settings/SandboxesPage.tsx#4': "an account's paginated sandbox history is read on demand when All sandboxes opens; no control-plane event announces a sandbox change",
+  'src/pages/settings/billing.tsx#1': "an account's plan, balance and core-hours are polled; no control-plane event announces them",
+  'src/pages/settings/BillingPage.tsx#1': "what changed an account's balance, read as the page opens; no control-plane event announces an entry",
   'src/pages/settings/ServicesPage.tsx#1': "an account's hosted services are polled; no control-plane event announces a service state change",
   'src/pages/settings/ServicesPage.tsx#2': "an account's hosted service usage is polled; no control-plane event announces usage",
   'src/pages/settings/AppDialogs.tsx#1': "an account's app backups are read when its restore dialog opens; no control-plane event announces a copy",

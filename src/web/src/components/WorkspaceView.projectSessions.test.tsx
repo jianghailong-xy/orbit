@@ -13,6 +13,8 @@ import { ControlPlaneProvider } from '../lib/useControlPlane';
 import { SessionSearch } from './SessionSearch';
 import { projectSessionsQuery } from '../lib/queries';
 import { hoverTooltip } from '../test/tooltipHover';
+import { enterAccount, setAccounts } from '../lib/accounts';
+import { acme, OWN } from '../test/teamAccount';
 
 // Exercise navigation, menus and both list scopes through the real WorkspaceView. Named API reads
 // call api() within api.ts, so stub them separately from the query factories' api export.
@@ -439,6 +441,8 @@ afterEach(async () => {
       mountedClient.clear();
     }
     node?.remove();
+    setAccounts(null);
+    enterAccount(null);
     document.body.innerHTML = '';
     delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
     delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
@@ -2272,6 +2276,42 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     expect([...entry.querySelectorAll('.session-swipe-actions.leading button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Resume', 'Pin']);
     expect(entry.querySelector('.session-preview.tone-paused')?.textContent).toMatch(/^Paused · /);
     expect(entry.querySelector('.session-project-progress.paused')).not.toBeNull();
+  });
+
+  describe.each([['MEMBER', ['Resume']], ['VIEWER', []]] as const)('a paused project, to a %s of the team', (role, resume) => {
+    const pauses = [
+      { how: 'the owner', extra: { pausedAt: '2026-10-04T08:00:00Z', pausedReason: 'OWNER' } },
+      { how: 'the daily limit', extra: { fuse: { paused: true, episodeId: 'episode-1', observed: 12, limit: 10 } } },
+    ];
+    const open = async (extra: object) => {
+      setAccounts([OWN, acme(role)]);
+      enterAccount(acme(role));
+      projects = [project({ startedAt: '2026-10-01T00:00:00Z', ...extra } as never)];
+      await mount();
+    };
+
+    it.each(pauses)(`offers ${resume[0] ?? 'no Resume'} in the row’s swipe, paused by $how`, async ({ extra }) => {
+      mobile = true;
+      await open(extra);
+      expect([...projectRow().querySelectorAll('.session-swipe-actions.leading button')].map((b) => b.getAttribute('aria-label')))
+        .toEqual([...resume, 'Pin']);
+    });
+
+    it.each(pauses)(`offers ${resume[0] ?? 'no Resume'} in the row’s menu, paused by $how`, async ({ extra }) => {
+      await open(extra);
+      await hoverProjectMenu();
+      await until(() => expect(menuItems().map((item) => item.textContent?.trim()))
+        .toEqual(['Open Session', 'Sessions', 'Open Project', ...resume, 'Pin', 'Move…']));
+    });
+
+    it.each(pauses)(`offers ${resume[0] ?? 'no Resume'} on the sessions page, paused by $how`, async ({ extra }) => {
+      await open(extra);
+      await openSessions();
+      const paused = (): HTMLElement | null => page()!.querySelector<HTMLElement>('.session-project-start.is-paused');
+      await until(() => expect(paused()).not.toBeNull());
+      expect(paused()!.textContent, 'it still says it is paused').toMatch(/^Paused/);
+      expect([...paused()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(resume);
+    });
   });
 
   it('gives a plain session row keyboard focus, Enter and a right-click menu, as a project row has', async () => {

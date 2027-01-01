@@ -86,7 +86,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual(labels('managed_sandbox_mount_mode'), ['READ_WRITE', 'READ_ONLY']);
     assert.deepEqual(labels('managed_sandbox_stop_reason'), [
       'AGENT', 'OWNER', 'ADMIN', 'SESSION_ENDED', 'TTL', 'IDLE', 'ACCOUNT_DISABLED', 'SWITCHED_OFF', 'LOST', 'OUT_OF_MEMORY', 'NETWORK_UNCONFINED', 'NO_CAPACITY',
-      'TURNED_OFF_IN_SETTINGS',
+      'TURNED_OFF_IN_SETTINGS', 'PLAN_LIMIT', 'PLAN_NOT_STARTED',
     ]);
     assert.deepEqual(labels('managed_sandbox_event_kind'), ['CREATED', 'STOPPED', 'WOKEN', 'FAILED', 'PURGED', 'QUEUED', 'QUEUE_ENDED']);
     assert.deepEqual(labels('managed_sandbox_queue_outcome'), ['STARTED', 'TIMED_OUT', 'CANCELLED', 'CANNOT_FIT']);

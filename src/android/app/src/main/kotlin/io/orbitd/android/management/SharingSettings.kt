@@ -51,12 +51,13 @@ internal fun sharingPath(kind: String, id: String): String = when (kind) {
     "TASK" -> "tasks"
     "PROJECT" -> "projects"
     "WIKI" -> "wiki/spaces"
+    "ASK" -> "help/ask"
     else -> throw IllegalArgumentException("Unknown share kind")
 } + "/$id/share"
 
 /** The kinds of link Shared links draws, named in its read: a server lists only the kinds a client names (and SESSION, TASK and
  * PROJECT when it names none), so a kind added later never reaches a build that cannot draw it (iOS `APIClient.shareLinks`). */
-internal val sharingKinds = listOf("SESSION", "TASK", "PROJECT", "WIKI", "PREVIEW")
+internal val sharingKinds = listOf("SESSION", "TASK", "PROJECT", "WIKI", "ASK", "PREVIEW")
 
 /** `GET share-links?kind=…`: every link this account has made, of each kind in [sharingKinds] — what Settings' row counts and its
  * page lists. */
@@ -122,11 +123,12 @@ internal object ShareCopy {
         "TASK" -> l10n.t(Settings.shareTitleTask)
         "PROJECT" -> l10n.t(Settings.shareTitleProject)
         "WIKI" -> l10n.t(Settings.shareTitleWiki)
+        "ASK" -> l10n.t(Settings.shareTitleAsk)
         else -> "Share ${kind.lowercase()}"
     }
 
     fun publicDetail(kind: String, l10n: OrbitL10n = en) =
-        if (kind == "SESSION") l10n.t(Settings.sharePublicDetailSession)
+        if (kind == "SESSION" || kind == "ASK") l10n.t(Settings.sharePublicDetailSession)
         else l10n.t(Settings.sharePublicDetailOther)
 
     fun countOf(n: Int, noun: String) = "$n $noun${if (n == 1) "" else "s"}"
@@ -163,6 +165,7 @@ internal object ShareCopy {
         "TASK" -> l10n.t(Settings.sharedLinksKindTask)
         "PROJECT" -> l10n.t(Settings.sharedLinksKindProject)
         "WIKI" -> l10n.t(Settings.sharedLinksKindWiki)
+        "ASK" -> l10n.t(Settings.sharedLinksKindAsk)
         "PREVIEW" -> l10n.t(Settings.sharedLinksKindPreview)
         else -> kind
     }
@@ -179,7 +182,7 @@ internal object ShareCopy {
         "DONE" to Common.statusCompleted,
         "CANCELLED" to Common.statusCancelled,
     )
-    /** SharedLinksList.whereLine: where the shared thing stands, or why the link stopped. A wiki has no status: "Wiki". */
+    /** SharedLinksList.whereLine: where the shared thing stands, or why the link stopped. A wiki and an assistant conversation have no status. */
     fun whereLine(link: JsonObject, l10n: OrbitL10n = en): String {
         val kind = kindWord(link.text("kind"), l10n)
         val root = link.obj("root") ?: JsonObject(emptyMap())
@@ -192,7 +195,7 @@ internal object ShareCopy {
             }
             else -> when (link.text("kind")) {
                 "PREVIEW" -> root.int("port")?.let { "$kind · ${l10n.t(Settings.shareLayerPreviewPort, mapOf("port" to "$it"))}" } ?: kind
-                "WIKI" -> kind
+                "WIKI", "ASK" -> kind
                 "TASK" -> "$kind · " + root.text("status").let { taskStatusKey[it]?.let(l10n::t) ?: it }
                 "PROJECT" -> "$kind · " + root.text("status").let { projectStatusKey[it]?.let(l10n::t) ?: it }
                 else -> {
@@ -247,6 +250,10 @@ internal object ShareCopy {
                     counts?.let { l10n.t(Settings.shareCountDocuments, mapOf("count" to (it.int("documents") ?: 0))) }, true, false, false, false),
                 Layer("footnotes", l10n.t(Settings.shareLayerFootnotes), "${l10n.t(Settings.shareFootnotesDetail)} $risk",
                     counts?.let { l10n.t(Settings.shareCountFootnotes, mapOf("count" to (it.int("footnotes") ?: 0))) }, true, false, false, true),
+            )
+            "ASK" -> listOf(
+                Layer(null, l10n.t(Settings.shareLayerAsk), l10n.t(Settings.shareLayerAskDetail),
+                    counts?.let { l10n.t(Settings.shareCountMessages, mapOf("count" to (it.int("messages") ?: 0))) }, true, false, false, false),
             )
             else -> {
                 val runs = counts?.int("runs") ?: 0

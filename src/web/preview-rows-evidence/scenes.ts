@@ -26,6 +26,7 @@ export const STRIP_SCENES = {
     { state: 'RUNNING' },
     { state: 'FAILED', filesReason: 'RUNNER_NO_ANSWER', failure: null },
   ),
+  'session-just-ended': sandbox({ state: 'RUNNING', sessionEnded: true }, { state: 'STOPPED', command: 'npx vite --port 3000' }),
 } as const satisfies Record<string, SandboxView>;
 
 export const SETTINGS_SCENE: AccountSandboxView[] = [{

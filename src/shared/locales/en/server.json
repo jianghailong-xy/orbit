@@ -524,5 +524,9 @@
   "errUserFeedbackUpdate": "An update needs a note of at most {max} characters, a changed status, or both.",
   "errFeedbackUpdateLimit": "Agents can add {count} updates a day to one report. Try again tomorrow.",
   "helpAskReplyDraftFailed": "The reply could not be drafted. Ask again to retry.",
-  "errFeedbackReplyLimit": "You can add {count} replies a day to one report. Try again tomorrow."
+  "errFeedbackReplyLimit": "You can add {count} replies a day to one report. Try again tomorrow.",
+  "errFeedbackLinkInvalid": "This token is not valid or has expired. Ask the administrator to attach the report again.",
+  "errFeedbackLinkStoppedAdmin": "Whoever gave you this report is no longer an administrator.",
+  "errFeedbackLinkStoppedSession": "The session this report was given to is completed or deleted.",
+  "errFeedbackLinkStoppedShared": "This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report's page."
 }

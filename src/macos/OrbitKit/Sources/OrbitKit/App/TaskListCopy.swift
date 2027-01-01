@@ -13,16 +13,6 @@ public enum TaskListCopy {
         public init(_ l10n: OrbitL10n) { self.l10n = l10n }
         private func t(_ key: String, _ params: [String: OrbitL10n.Argument] = [:]) -> String { l10n.t(key, params) }
 
-        // MARK: scopes (the title switcher)
-
-        /// Every task outside projects — the web page's title for the same view.
-        public var allTasks: String { t(OrbitL10n.Projects.listAllTasks) }
-        /// The tasks in no list, outside projects.
-        public var noList: String { t(OrbitL10n.Projects.taskNoList) }
-        /// The sheet the title switcher opens: the directory of lists.
-        public var taskListsTitle: String { t(OrbitL10n.Projects.listTaskListsTitle) }
-        public var searchLists: String { t(OrbitL10n.Projects.listSearchLists) }
-
         // MARK: the header
 
         /// The progress line's only words: done of total, split where the web bolds the count. The
@@ -40,9 +30,6 @@ public enum TaskListCopy {
             return (parts.lead, parts.done, parts.tail)
         }
         public var projectsLink: String { t(OrbitL10n.Projects.listProjectsLink) }
-
-        /// What a list's own page offers: the conversation the list is steered from.
-        public var steeringSession: String { t(OrbitL10n.Projects.listConsole) }
 
         // MARK: sections
 
@@ -72,11 +59,6 @@ public enum TaskListCopy {
         // MARK: the one menu (phone-only words, iOS menu grammar)
 
         public var selectTasks: String { t(OrbitL10n.Projects.listSelectTasks) }
-        public var viewAs: String { t(OrbitL10n.Projects.listViewAs) }
-        /// The two views — the web's segmented control, word for word.
-        public var tasksView: String { t(OrbitL10n.Sessions.transcriptTasks) }
-        public var batchesView: String { t(OrbitL10n.Projects.listBatches) }
-        public var groupedByLabel: String { t(OrbitL10n.Projects.listGroupedByLabel) }
         public var sortBy: String { t(OrbitL10n.Projects.listSortBy) }
         public var filterByLabel: String { t(OrbitL10n.Projects.listFilterByLabel) }
 
@@ -85,19 +67,10 @@ public enum TaskListCopy {
         public var searchTasks: String { t(OrbitL10n.Projects.listSearch) }
         public var searchLabels: String { t(OrbitL10n.Projects.listSearchLabels) }
 
-        // MARK: labels and batches
+        // MARK: labels
 
         public var labelsTitle: String { t(OrbitL10n.Sessions.consoleSettingsLabels) }
         public var clearLabels: String { t(OrbitL10n.Common.clear) }
-        public var byLabel: String { t(OrbitL10n.Projects.listByLabel) }
-        /// A batch row's second line: how many are left, or that none are.
-        public func left(_ count: Int) -> String {
-            count == 0 ? t(OrbitL10n.Projects.listAllDone) : t(OrbitL10n.Projects.listLeft, ["count": .text(count.formatted())])
-        }
-        /// Under a capped batch table — the web's sentence.
-        public func showingLargest(_ shown: Int, of total: Int) -> String {
-            t(OrbitL10n.Projects.listLabelsTruncated, ["shown": .text(shown.formatted()), "total": .text(total.formatted())])
-        }
 
         // MARK: selecting
 
@@ -113,12 +86,8 @@ public enum TaskListCopy {
 
         public var noneReady: String { t(OrbitL10n.Projects.listEmptyReady) }
         public var noneRunning: String { t(OrbitL10n.Projects.listEmptyRunning) }
-        public var noneInList: String { t(OrbitL10n.Projects.listEmptyList) }
-        public var noneUnlisted: String { t(OrbitL10n.Projects.listEmptyUnlisted) }
         public var noneYet: String { t(OrbitL10n.Projects.listEmpty) }
         public func noneMatch(_ query: String) -> String { t(OrbitL10n.Projects.listNoMatch, ["query": .text(query)]) }
-        /// Batches with nothing to group — the web table's sentence.
-        public var noLabels: String { t(OrbitL10n.Projects.listNoLabels) }
     }
     private static let en = Words(OrbitL10n(.en))
 
@@ -139,13 +108,6 @@ public enum TaskListCopy {
         return (trim(lead), bold, trim(tail))
     }
 
-    // MARK: scopes (the title switcher)
-
-    public static var allTasks: String { en.allTasks }
-    public static var noList: String { en.noList }
-    public static var taskListsTitle: String { en.taskListsTitle }
-    public static var searchLists: String { en.searchLists }
-
     // MARK: the header
 
     public static func doneOfTotal(done: Int, total: Int) -> (lead: String, done: String, tail: String) {
@@ -157,7 +119,6 @@ public enum TaskListCopy {
         en.scopeNote(tasks: tasks, projects: projects)
     }
     public static var projectsLink: String { en.projectsLink }
-    public static var steeringSession: String { en.steeringSession }
 
     // MARK: sections
 
@@ -174,10 +135,6 @@ public enum TaskListCopy {
     // MARK: the one menu
 
     public static var selectTasks: String { en.selectTasks }
-    public static var viewAs: String { en.viewAs }
-    public static var tasksView: String { en.tasksView }
-    public static var batchesView: String { en.batchesView }
-    public static var groupedByLabel: String { en.groupedByLabel }
     public static var sortBy: String { en.sortBy }
     public static var filterByLabel: String { en.filterByLabel }
 
@@ -186,13 +143,10 @@ public enum TaskListCopy {
     public static var searchTasks: String { en.searchTasks }
     public static var searchLabels: String { en.searchLabels }
 
-    // MARK: labels and batches
+    // MARK: labels
 
     public static var labelsTitle: String { en.labelsTitle }
     public static var clearLabels: String { en.clearLabels }
-    public static var byLabel: String { en.byLabel }
-    public static func left(_ count: Int) -> String { en.left(count) }
-    public static func showingLargest(_ shown: Int, of total: Int) -> String { en.showingLargest(shown, of: total) }
 
     // MARK: selecting
 
@@ -208,11 +162,8 @@ public enum TaskListCopy {
 
     public static var noneReady: String { en.noneReady }
     public static var noneRunning: String { en.noneRunning }
-    public static var noneInList: String { en.noneInList }
-    public static var noneUnlisted: String { en.noneUnlisted }
     public static var noneYet: String { en.noneYet }
     public static func noneMatch(_ query: String) -> String { en.noneMatch(query) }
-    public static var noLabels: String { en.noLabels }
 }
 
 extension OrbitL10n {

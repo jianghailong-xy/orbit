@@ -5,6 +5,7 @@ package io.orbitd.android.teams
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,13 @@ import io.orbitd.android.ui.LocalOrbitColors
 
 /** Whose work the list a row is in shows: it decides what the row's line says. */
 val LocalWorkScope = compositionLocalOf { WorkScope.MINE }
+
+/** The list opens on what the team shares where one of the team's pages asked for that. */
+@Composable
+fun OpensShared(show: () -> Unit) {
+    val store = LocalAccountsStore.current ?: return
+    LaunchedEffect(store.opensShared) { if (store.opensShared) { store.opensShared = false; show() } }
+}
 
 /** Mine | Team under a list's title, with how many each holds where that is known. */
 @Composable

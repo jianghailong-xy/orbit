@@ -29,20 +29,20 @@ const PATH = '/team-invite';
 const dropToken = () => sessionStorage.removeItem(TOKEN_KEY);
 
 /** Why it cannot be accepted (board ㉔). Any other refusal is said as it came, and can be tried again. */
-const REFUSED: Record<string, { title: string; text: string }> = {
+const REFUSED = {
   TEAM_INVITE_OTHER_EMAIL: {
-    title: 'This invitation is for another address',
-    text: 'It was sent to a different email than the one you are signed in with. Sign in with that address, or ask for a new invitation.',
+    title: 'settings.teamJoinRefuseOtherTitle',
+    text: 'settings.teamJoinRefuseOtherText',
   },
   TEAM_INVITE_EXPIRED: {
-    title: 'This invitation has expired',
-    text: 'Invitations last 7 days. Ask an owner or admin of the team for a new one.',
+    title: 'settings.teamJoinRefuseExpiredTitle',
+    text: 'settings.teamJoinRefuseExpiredText',
   },
   TEAM_INVITE_NOT_FOUND: {
-    title: 'This invitation is no longer valid',
-    text: 'It was used or withdrawn. Ask an owner or admin of the team for a new one.',
+    title: 'settings.teamJoinRefuseNotFoundTitle',
+    text: 'settings.teamJoinRefuseNotFoundText',
   },
-};
+} as const;
 
 /** Joining a team from the link in an invitation, or from the account menu, which names it by its id (docs/team-onboarding-design.md §5, docs/mocks/team-accounts ㉔). */
 export function TeamInvitePage() {
@@ -95,21 +95,21 @@ export function TeamInvitePage() {
   if (id && !signedIn) return <Navigate to={loginFor(back)} replace />;
   if (!token && !id) {
     return (
-      <InviteCard title="Open your invitation again" actions={<Button onClick={leave}>Go to Orbit</Button>}>
-        This page needs the link from your invitation email. Open that link again.
+      <InviteCard title={t('settings.teamJoinAgainTitle')} actions={<Button onClick={leave}>{t('settings.teamAskHome')}</Button>}>
+        {t('settings.teamJoinAgainText')}
       </InviteCard>
     );
   }
-  const refused = code ? REFUSED[code] : undefined;
+  const refused = code && code in REFUSED ? REFUSED[code as keyof typeof REFUSED] : undefined;
   if (refused) {
     return (
       <InviteCard
-        title={refused.title}
+        title={t(refused.title)}
         actions={code === 'TEAM_INVITE_OTHER_EMAIL'
-          ? <><Button onClick={leave}>Not now</Button><Button variant="primary" onClick={() => void signInAsAnother(back)}>Use another account</Button></>
-          : <Button onClick={leave}>Go to Orbit</Button>}
+          ? <><Button onClick={leave}>{t('settings.teamJoinNotNow')}</Button><Button variant="primary" onClick={() => void signInAsAnother(back)}>{t('settings.teamJoinOtherAccount')}</Button></>
+          : <Button onClick={leave}>{t('settings.teamAskHome')}</Button>}
       >
-        {refused.text}
+        {t(refused.text)}
       </InviteCard>
     );
   }

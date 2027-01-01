@@ -37,14 +37,9 @@ internal val ENGLISH_TASK_WORDS = OrbitL10n(UiLanguage.EN)
 /** The list's words in [l10n]'s language; [TaskListCopy] is the English set. */
 open class TaskListWords(val l10n: OrbitL10n = ENGLISH_TASK_WORDS) {
     private fun t(key: String, vararg args: Pair<String, Any>) = l10n.t(key, args.toMap())
-    val allTasks get() = t(Projects.listAllTasks)
-    val noList get() = t(Projects.taskNoList)
-    val taskListsTitle get() = t(Projects.listTaskListsTitle)
-    val searchLists get() = t(Projects.listSearchLists)
     /** "Tasks outside projects. 5 tasks in 3 projects are on their project pages." */
     fun scopeNote(tasks: Int, projects: Int) = t(Projects.listOutsideProjects, "tasks" to "$tasks", "projects" to count(projects))
     val projectsLink get() = t(Projects.listProjectsLink)
-    val steeringSession get() = t(Projects.listConsole)
     val happeningNow get() = t(Projects.listHappeningNow)
     fun restHeader(sort: TaskSort, descending: Boolean) = when (sort) {
         TaskSort.CREATED -> if (descending) t(Sessions.transcriptFindNewestFirst) else t(Projects.listOldestFirst)
@@ -58,19 +53,12 @@ open class TaskListWords(val l10n: OrbitL10n = ENGLISH_TASK_WORDS) {
     fun starts(local: String) = t(Projects.taskStartsAt, "time" to local)
     val unassigned get() = t(Sessions.orbitLinkUnassigned)
     val selectTasks get() = t(Projects.listSelectTasks)
-    val viewAs get() = t(Projects.listViewAs)
-    val tasksView get() = t(Common.navTasks)
-    val batchesView get() = t(Projects.listBatches)
-    val groupedByLabel get() = t(Projects.listGroupedByLabel)
     val sortBy get() = t(Projects.listSortBy)
     val filterByLabel get() = t(Projects.listFilterByLabel)
     val searchTasks get() = t(Projects.listSearch)
     val searchLabels get() = t(Projects.listSearchLabels)
     val labelsTitle get() = t(Sessions.consoleSettingsLabels)
     val clearLabels get() = t(Common.clear)
-    val byLabel get() = t(Projects.listByLabel)
-    fun left(n: Int) = if (n == 0) t(Projects.listAllDone) else t(Projects.listLeft, "count" to count(n))
-    fun showingLargest(shown: Int, total: Int) = t(Projects.listLabelsTruncated, "shown" to count(shown), "total" to count(total))
     fun selected(n: Int) = t(Projects.listSelected, "count" to count(n))
     val selectAll get() = t(Projects.listSelectAll)
     val deselectAll get() = t(Projects.listDeselectAll)
@@ -80,11 +68,8 @@ open class TaskListWords(val l10n: OrbitL10n = ENGLISH_TASK_WORDS) {
     val delete get() = t(Common.delete)
     val noneReady get() = t(Projects.listEmptyReady)
     val noneRunning get() = t(Projects.listEmptyRunning)
-    val noneInList get() = t(Projects.listEmptyList)
-    val noneUnlisted get() = t(Projects.listEmptyUnlisted)
     val noneYet get() = t(Projects.listEmpty)
     fun noneMatch(query: String) = t(Projects.listNoMatch, "query" to query)
-    val noLabels get() = t(Projects.listNoLabels)
     // TasksView.swift's own sentences.
     val deleteTitle get() = t(Projects.taskDeleteTitle)
     val deleteMessage get() = t(Projects.taskDeleteMessage)
@@ -105,10 +90,6 @@ open class TaskListWords(val l10n: OrbitL10n = ENGLISH_TASK_WORDS) {
     }
     /** The web's default for one batch: a few at once, never more than the batch. */
     fun batchConcurrency(n: Int) = maxOf(1, minOf(n, 3))
-    val noMatchingLists get() = t(Projects.listNoMatchingLists)
-    fun noListMatches(query: String) = t(Projects.listNoListMatches, "query" to query)
-    /** A list whose title has not come back yet. */
-    val untitledList get() = t(Projects.listUntitledList)
     fun removeLabel(label: String) = t(Projects.listRemoveLabel, "label" to label)
     fun deleteNamed(title: String) = t(Projects.listDeleteNamed, "title" to title)
     val options get() = t(Projects.listOptions)
@@ -117,8 +98,6 @@ open class TaskListWords(val l10n: OrbitL10n = ENGLISH_TASK_WORDS) {
     val refresh get() = t(Settings.refresh)
     /** "Done 648 / 704". */
     fun doneOf(done: Int, total: Int) = t(Projects.listDoneOf, "done" to "$done", "total" to "$total")
-    val activeGroup get() = t(Projects.listGroupActive)
-    val completedGroup get() = t(Common.statusCompleted)
 }
 
 object TaskListCopy : TaskListWords()
@@ -239,16 +218,8 @@ object TaskListLogic {
         return task.text("status") != "DONE" && hasRunner && !isBusy(task) && !isBlocked(task)
     }
 
-    /** `projectId` sent by every read: `none` on the browsing scopes, nothing on a picked list or creator. */
-    fun projectScope(listId: String?, creatorSessionId: String?): String? =
-        if (creatorSessionId != null) null else if (listId == null || listId == "none") "none" else null
-
-    fun isProjectOnlyList(list: JsonObject): Boolean {
-        val outside = list.number("tasksOutsideProjects") ?: return false
-        return taskCount(list) > 0 && outside == 0
-    }
-    fun taskCount(list: JsonObject) = list.obj("_count")?.number("tasks") ?: 0
-    fun listIsCompleted(list: JsonObject) = list.flag("completed") && (list.number("runningTasks") ?: 0) == 0
+    /** `projectId` sent by every read: `none` on the Tasks page, nothing on one conversation's tasks. */
+    fun projectScope(creatorSessionId: String?): String? = if (creatorSessionId != null) null else "none"
 
     fun rowPhrase(task: JsonObject, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault(),
         l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskRowPhrase? {
@@ -288,11 +259,11 @@ object TaskListLogic {
         return TaskTime.relative(stamp, now, l10n = l10n)
     }
 
-    fun emptyTitle(listId: String?, filter: TaskFilter, l10n: OrbitL10n = ENGLISH_TASK_WORDS) = TaskListWords(l10n).run {
+    fun emptyTitle(filter: TaskFilter, l10n: OrbitL10n = ENGLISH_TASK_WORDS) = TaskListWords(l10n).run {
         when (filter) {
             TaskFilter.RUNNABLE -> noneReady
             TaskFilter.RUNNING -> noneRunning
-            else -> when (listId) { null -> noneYet; "none" -> noneUnlisted; else -> noneInList }
+            else -> noneYet
         }
     }
     fun pinsHappeningNow(filter: TaskFilter, creatorSessionId: String?, labels: List<String>) =
@@ -456,13 +427,11 @@ open class TaskDetailWords(val l10n: OrbitL10n = ENGLISH_TASK_WORDS) {
     val providerDefault get() = t(Projects.taskProviderDefault)
     val noInputFiles get() = t(Projects.taskNoInputFiles)
     fun inputFiles(count: Int) = t(Projects.taskInputFiles, "count" to count)
-    fun listNamed(title: String) = t(Projects.taskListNamed, "title" to title)
     val done get() = t(Common.done)
     val nothingStartsThisTask get() = t(Projects.taskHintNothingStarts)
     val assigneeLabel get() = t(Projects.taskAssignee)
     val providerLabel get() = t(Sessions.pickerProvider)
     val modelLabel get() = t(Sessions.pickerModel)
-    val listLabel get() = t(Projects.taskListLabel)
     val startAtLabel get() = t(Projects.scheduleStartAt)
     val projectCancelledNote get() = t(Projects.taskProjectCancelledNote)
     val scheduleNotSet get() = t(Settings.statusNotSet)

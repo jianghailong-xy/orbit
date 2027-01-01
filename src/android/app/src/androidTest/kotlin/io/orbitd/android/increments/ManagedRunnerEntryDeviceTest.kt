@@ -189,15 +189,15 @@ class ManagedRunnerEntryDeviceTest : IncrementDeviceTest() {
         verify("folder name stays enabled", exists(hasTestTag("setup-new-folder-name") and isEnabled(), unmerged = true))
     }
 
-    /** Once it is ready (it has reported its version and engines), its page is the ordinary one, under the banner and its state. */
+    /** Once it is ready (it has reported its version and engines), its page is the ordinary one under its state, with no banner. */
     @Test fun theManagedRunnersPageOnceReady() = journey {
         state = "READY"
         machinesAndModels()
         await("the managed runner's row says Ready") { label("Ready") }
         // The row's own press (its name sits in more than one clickable node: the row and its More menu's label).
         compose.onAllNodes(hasText("managed-runner") and hasClickAction()).onFirst().performClick()
-        awaitText("Managed runner ready")
         await("its engines are listed") { exists(hasText("Claude Code"), unmerged = true) }
+        verify("no banner: the head says Ready", !exists(hasTestTag("managed-runner-notice"), unmerged = true))
         verify("no not-ready lines", !exists(hasText("Available once the runner is ready."), unmerged = true))
         verify("its readings, not Update runner", !exists(hasText("predates", substring = true), unmerged = true))
         capture("08-runner-ready")

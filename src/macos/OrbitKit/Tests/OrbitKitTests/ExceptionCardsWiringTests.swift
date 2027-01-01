@@ -185,9 +185,9 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// from facts this client cannot see, and a button the door would refuse is worse than none.
     func testTheButtonFollowsTheServersOwnList() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("if ExceptionCards.resumable(row) {"),
+        XCTAssertTrue(card.contains("if ExceptionCards.resumable(row, mayWork: mayWork) {"),
                       "which press this card offers is the server's answer, not this client's guess")
-        XCTAssertTrue(card.contains("guard !sending, ExceptionCards.resumable(row) else { return }"),
+        XCTAssertTrue(card.contains("guard !sending, ExceptionCards.resumable(row, mayWork: mayWork) else { return }"),
                       "and the press re-checks it against the row it was rendered from")
         XCTAssertFalse(card.contains(".disabled(false)"),
                        "no control may be pinned open")

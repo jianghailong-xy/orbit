@@ -69,7 +69,8 @@ fun NewSessionComposer(
     val l10n = LocalOrbitL10n.current
     val workspaceId = route.workspaceId
     if (workspaceId == null) {
-        val runnerId = route.id ?: MachineSetup.firstOnlineRunnerId(data.effectiveRunnerRows, managedStatus = LocalManagedRunnerStatus.current) ?: return
+        val runnerId = route.id ?: MachineSetup.firstOnlineRunnerId(data.effectiveRunnerRows, managedStatus = LocalManagedRunnerStatus.current,
+            readerId = handle.account.userId) ?: return
         MachineDraftComposer(app, handle, route, runnerId, data, open, land)
         return
     }

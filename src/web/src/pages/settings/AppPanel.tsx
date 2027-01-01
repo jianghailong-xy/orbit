@@ -16,6 +16,7 @@ import { NARROW_SETTINGS_QUERY } from '../../components/settings/SettingsLayout'
 import { roleAtLeast, useMayWork, useTeam } from '../../lib/accounts';
 import { copyText } from '../../lib/clipboard';
 import { formatBinarySize } from '../../lib/drive';
+import { useLocale } from '../../lib/locale';
 import { PANEL_BREAKPOINT, useSideFit } from '../../lib/panelLayout';
 import { useRightSlot, useSlotOccupant } from '../../lib/rightSlot';
 import { savedSidebarWidth } from '../../lib/sidebarWidth';
@@ -68,7 +69,8 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
     onError: (e: Error) => toast.error('Action failed', e.message),
   });
 
-  const problem = appProblem(service);
+  const { t } = useLocale();
+  const problem = appProblem(service, t);
   const team = useTeam();
   const canManage = !team || roleAtLeast(team.role, 'ADMIN');
   const canWork = useMayWork();

@@ -10,11 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeId } from '../lib/idCodec';
 import { hoverTooltip } from '../test/tooltipHover';
 import { newRunRequestToken } from '../lib/runRequestToken';
-import {
-  ProjectReadyToRun,
-  resumePausedListMutationOptions,
-  runReadyTaskMutationOptions,
-} from './ProjectReadyToRun';
+import { ProjectReadyToRun, runReadyTaskMutationOptions } from './ProjectReadyToRun';
 
 const stylesPath = [
   resolve(process.cwd(), 'src/index.css'),
@@ -36,13 +32,7 @@ const ITEM = (
   title: string,
   downstreamBlocked: number | null,
   i: number,
-  runState: 'READY' | 'QUEUED' | 'RUNNING' | 'PAUSED' = 'READY',
-  pausedList: {
-    id: string;
-    title: string;
-    readyCount: number;
-    autoRunReadyCount: number;
-  } | null = null,
+  runState: 'READY' | 'QUEUED' | 'RUNNING' = 'READY',
   sessionId: string | null = null,
 ) => ({
   taskId: `task-${i}`,
@@ -50,7 +40,6 @@ const ITEM = (
   status: 'OPEN',
   runState,
   sessionId,
-  pausedList,
   downstreamBlocked,
 });
 
@@ -58,7 +47,6 @@ const READY = {
   readyCount: 7,
   queuedCount: 0,
   runningCount: 0,
-  pausedCount: 0,
   items: [
     ITEM('Backend: blocking-root endpoint', 30, 1),
     ITEM('Backend: panorama buckets', 27, 2),
@@ -73,10 +61,9 @@ const ACTIVE = {
   readyCount: 2,
   queuedCount: 1,
   runningCount: 1,
-  pausedCount: 0,
   items: [
-    ITEM('Run in progress', 31, 11, 'RUNNING', null, RUNNING_SESSION_ID),
-    ITEM('Waiting for a runner', 29, 12, 'QUEUED', null, QUEUED_SESSION_ID),
+    ITEM('Run in progress', 31, 11, 'RUNNING', RUNNING_SESSION_ID),
+    ITEM('Waiting for a runner', 29, 12, 'QUEUED', QUEUED_SESSION_ID),
     ITEM('Ready behind both', 18, 13),
   ],
   impactTruncated: null,
@@ -93,7 +80,7 @@ function RouteProbe() {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  // Popconfirm measures its portal before painting; jsdom has no layout observer of its own.
+  // Tooltips measure their anchor; jsdom has no layout observer of its own.
   (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
     observe() {}
     unobserve() {}
@@ -108,7 +95,6 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  // Popconfirm renders outside the component root.
   document.body.innerHTML = '';
 });
 
@@ -244,7 +230,7 @@ describe('ProjectReadyToRun', () => {
       runReason: 'TURN' | 'BACKGROUND_JOB' | 'WAITING',
       runStalled = false,
     ) => ({
-      ...ITEM(title, 0, i, 'RUNNING', null, `00000000-0000-7000-8000-00000000006${i}`),
+      ...ITEM(title, 0, i, 'RUNNING', `00000000-0000-7000-8000-00000000006${i}`),
       runReason,
       runStalled,
     });
@@ -252,14 +238,13 @@ describe('ProjectReadyToRun', () => {
       readyCount: 0,
       queuedCount: 0,
       runningCount: 5,
-      pausedCount: 0,
       items: [
         waiting('Serving a turn', 1, 'TURN'),
         waiting('Waiting on the pg matrix', 2, 'BACKGROUND_JOB'),
         waiting('Waiting on a hung job', 3, 'BACKGROUND_JOB', true),
         waiting('Waiting on a watch', 4, 'WAITING'),
         // An older server says nothing about why, and the row reads as it always has.
-        ITEM('Running on an older server', 0, 5, 'RUNNING', null, RUNNING_SESSION_ID),
+        ITEM('Running on an older server', 0, 5, 'RUNNING', RUNNING_SESSION_ID),
       ],
       impactTruncated: null,
     });
@@ -303,7 +288,6 @@ describe('ProjectReadyToRun', () => {
       ...READY,
       readyCount: 6,
       queuedCount: 1,
-      pausedCount: 0,
       items: [
         {
           ...READY.items[0],
@@ -357,7 +341,6 @@ describe('ProjectReadyToRun', () => {
       readyCount: 1,
       queuedCount: 0,
       runningCount: 0,
-      pausedCount: 0,
       items: [ITEM('Ship the leaf', 0, 8)],
       impactTruncated: null,
     });
@@ -373,7 +356,6 @@ describe('ProjectReadyToRun', () => {
       readyCount: 1,
       queuedCount: 0,
       runningCount: 0,
-      pausedCount: 0,
       items: [ITEM('Ready on a huge project', null, 9)],
       impactTruncated: { reason: 'TOO_MANY_UNFINISHED_TASKS', maxTasks: 2000 },
     });
@@ -384,127 +366,11 @@ describe('ProjectReadyToRun', () => {
     expect(container.querySelector('[aria-label="Run Ready on a huge project"]')).not.toBeNull();
   });
 
-  it('shows the first paused-list candidates with a real resume action instead of an empty state', async () => {
-    const pausedList = {
-      id: 'list-1',
-      title: 'FineWeb downloads',
-      readyCount: 6112,
-      autoRunReadyCount: 0,
-    };
-    const paused = {
-      readyCount: 0,
-      queuedCount: 0,
-      runningCount: 0,
-      pausedCount: 6112,
-      items: Array.from({ length: 5 }, (_, index) =>
-        ITEM(`Download parquet ${index + 1}`, null, 40 + index, 'PAUSED', pausedList),
-      ),
-      impactTruncated: { reason: 'TOO_MANY_UNFINISHED_TASKS', maxTasks: 2000 },
-    };
-    const resumed = {
-      ...paused,
-      readyCount: 6112,
-      pausedCount: 0,
-      items: paused.items.map((item) => ({
-        ...item,
-        runState: 'READY' as const,
-        pausedList: null,
-      })),
-    };
-    let listResumed = false;
-    apiMock.mockImplementation((path: string) => {
-      if (path === '/task-lists/list-1') {
-        listResumed = true;
-        return Promise.resolve({} as never);
-      }
-      return Promise.resolve((listResumed ? resumed : paused) as never);
-    });
-    await mount(<ProjectReadyToRun projectId="p1" />);
-
-    const text = container.textContent ?? '';
-    expect(text).toContain('0 ready · 6112 ready in paused lists');
-    expect(text).toContain('stable order');
-    expect(rows()).toHaveLength(5);
-    expect(text.match(/List paused · FineWeb downloads/g)).toHaveLength(5);
-    expect(text.match(/Ready after resume/g)).toHaveLength(5);
-    expect(
-      container.querySelectorAll(
-        '[aria-label^="Resume list FineWeb downloads for Download parquet"]',
-      ),
-    ).toHaveLength(5);
-    expect(container.querySelector('[aria-label^="Run Download parquet"]')).toBeNull();
-    expect(text).toContain('resume their task list to make Run available');
-
-    const firstResume = container.querySelector<HTMLElement>(
-      '[aria-label="Resume list FineWeb downloads for Download parquet 1"]',
-    );
-    expect(firstResume).not.toBeNull();
-    await click(firstResume!);
-    expect(document.body.textContent).toContain('Resume “FineWeb downloads”?');
-    expect(document.body.textContent).toContain(
-      'This removes the pause from the entire list. 6112 otherwise-ready tasks will become eligible.',
-    );
-    expect(document.body.textContent).toContain(
-      'Other automatic or scheduled work in the list can also dispatch once resumed.',
-    );
-
-    // The question's own confirm, by its name inside the question (the row's press has the same words).
-    const question = [...document.body.querySelectorAll<HTMLElement>('[role="dialog"]')].find((dialog) =>
-      dialog.textContent?.includes('Resume “FineWeb downloads”?'),
-    );
-    const confirm = [...(question?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
-      (button) => button.textContent?.trim() === 'Resume list',
-    );
-    expect(confirm).toBeDefined();
-    await click(confirm!);
-    await tick();
-    await tick();
-
-    expect(apiMock).toHaveBeenCalledWith('/task-lists/list-1', {
-      method: 'PATCH',
-      body: {
-        paused: false,
-        note: 'Resumed from the project Run queue',
-      },
-    });
-    expect(toast.success).toHaveBeenCalledWith('Task list resumed');
-    expect(container.querySelector('[aria-label="Run Download parquet 1"]')).not.toBeNull();
-    expect(container.querySelector('[aria-label^="Resume list FineWeb downloads"]')).toBeNull();
-  });
-
-  it('warns when resuming a paused list can immediately release auto-run work', async () => {
-    apiMock.mockResolvedValue({
-      readyCount: 0,
-      queuedCount: 0,
-      runningCount: 0,
-      pausedCount: 5,
-      items: [
-        ITEM('Merge one WARC', null, 50, 'PAUSED', {
-          id: 'list-auto',
-          title: 'Automatic merge',
-          readyCount: 5,
-          autoRunReadyCount: 5,
-        }),
-      ],
-      impactTruncated: null,
-    });
-    await mount(<ProjectReadyToRun projectId="p1" />);
-
-    const resume = container.querySelector<HTMLElement>(
-      '[aria-label="Resume list Automatic merge for Merge one WARC"]',
-    );
-    await click(resume!);
-    expect(document.body.textContent).toContain(
-      '5 are configured to auto-run and may start immediately.',
-    );
-  });
-
   it('explains an empty ready queue instead of claiming nothing blocks anything', async () => {
     apiMock.mockResolvedValue({
       readyCount: 0,
       queuedCount: 0,
       runningCount: 0,
-      pausedCount: 0,
       items: [],
       impactTruncated: null,
     });
@@ -512,7 +378,7 @@ describe('ProjectReadyToRun', () => {
 
     expect(rows()).toHaveLength(0);
     expect(container.textContent).toContain(
-      'No tasks are ready, running, or otherwise ready inside a paused task list',
+      'No tasks are ready or running',
     );
     expect(container.textContent).toContain('assigned workspace');
   });
@@ -522,7 +388,6 @@ describe('ProjectReadyToRun', () => {
       readyCount: 0,
       queuedCount: 0,
       runningCount: 0,
-      pausedCount: 0,
       items: {},
       impactTruncated: null,
     });
@@ -530,7 +395,7 @@ describe('ProjectReadyToRun', () => {
 
     expect(rows()).toHaveLength(0);
     expect(container.textContent).toContain(
-      'No tasks are ready, running, or otherwise ready inside a paused task list',
+      'No tasks are ready or running',
     );
   });
 
@@ -550,41 +415,8 @@ describe('ProjectReadyToRun', () => {
   });
 });
 
-describe('resumePausedListMutationOptions', () => {
-  it('resumes the whole list with an audit note and refreshes project and task views', async () => {
-    const qc = new QueryClient({
-      defaultOptions: { mutations: { retry: false } },
-    });
-    qc.setQueryData(['project', 'project-1', 'panorama', 'ready', 5], READY);
-    qc.setQueryData(['tasks', 'page'], { items: [] });
-    qc.setQueryData(['task-lists'], []);
-    apiMock.mockResolvedValue({});
-    const message = { success: vi.fn(), error: vi.fn() };
-    const observer = new MutationObserver(qc, {
-      ...resumePausedListMutationOptions(qc, message, 'project-1'),
-      retry: false,
-    });
-
-    await observer.mutate({ listId: 'list-1' });
-
-    expect(apiMock).toHaveBeenCalledWith('/task-lists/list-1', {
-      method: 'PATCH',
-      body: {
-        paused: false,
-        note: 'Resumed from the project Run queue',
-      },
-    });
-    expect(message.success).toHaveBeenCalledWith('Task list resumed');
-    expect(qc.getQueryState(['project', 'project-1', 'panorama', 'ready', 5])?.isInvalidated).toBe(
-      true,
-    );
-    expect(qc.getQueryState(['tasks', 'page'])?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(['task-lists'])?.isInvalidated).toBe(true);
-  });
-});
-
 describe('runReadyTaskMutationOptions', () => {
-  it('uses the supplied trigger and invalidates the task, task lists, and project', async () => {
+  it('uses the supplied trigger and invalidates the task, the task pages, and the project', async () => {
     const qc = new QueryClient({
       defaultOptions: { mutations: { retry: false } },
     });

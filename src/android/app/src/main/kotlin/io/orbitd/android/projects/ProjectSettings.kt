@@ -33,6 +33,7 @@ import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.directory.StatusMessage
 import io.orbitd.android.management.CodexSignInText
 import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.whoeverIsInCharge
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.ui.LocalOrbitColors
@@ -58,6 +59,8 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
     val l10n = LocalOrbitL10n.current
     Column(Modifier.testTag("project-settings"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val policy = state.landingPolicy
+        // The server refuses a team's viewer the resume, so a paused project offers them none.
+        val mayWork = LocalAccounts.current.mayWork
         if (RunSettings.folderNotGit(state.integration)) {
             // The folder is not a git repository: nothing lands, so there is no landing to set.
             SectionHead(l10n.t(Projects.startHowItRuns), l10n.t(Projects.startRunAppliesFromNextTask))
@@ -75,7 +78,7 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
             HorizontalDivider()
             val paused = doc.text("pausedAt") != null
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
+                if (!paused || mayWork) TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
                     contentPadding = PaddingValues(0.dp)) { Text(l10n.t(if (paused) Projects.startRunResume else Projects.startRunPause)) }
                 Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, l10n = l10n, notGit = true))
             }
@@ -87,7 +90,7 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
             HorizontalDivider()
             val paused = doc.text("pausedAt") != null
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
+                if (!paused || mayWork) TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
                     contentPadding = PaddingValues(0.dp)) { Text(l10n.t(if (paused) Projects.startRunResume else Projects.startRunPause)) }
                 Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, policy.targetBranch, l10n))
             }
@@ -112,7 +115,7 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
                     HorizontalDivider()
                     val paused = doc.text("pausedAt") != null
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
+                        if (!paused || mayWork) TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
                             contentPadding = PaddingValues(0.dp)) { Text(l10n.t(if (paused) Projects.startRunResume else Projects.startRunPause)) }
                         Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, main, l10n))
                     }

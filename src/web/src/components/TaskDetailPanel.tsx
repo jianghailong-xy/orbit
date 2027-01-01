@@ -1061,13 +1061,6 @@ export function TaskDetailPanel({
   });
   const workspaceList = useMemo(() => workspacesQ.data ?? [], [workspacesQ.data]);
 
-  // Owner's task lists, to move this task into a list (or detach it to 未分组).
-  const taskListsQ = useQuery({
-    queryKey: ['task-lists'],
-    meta: { entities: ['task'] },
-    queryFn: () => api<{ id: string; title: string }[]>('/task-lists'),
-  });
-
   // The engine/provider/model pins below need the same sources the New Session pickers use: the
   // owner's keys and account pools — the shared pools they are in first, as the composer lists them —
   // and the model catalogue the assignee's runner reported — model ids are per-machine, so they come
@@ -1298,19 +1291,6 @@ export function TaskDetailPanel({
   const reopen = useMutation(
     reopenMutationOptions(qc, message, taskId, q.data?.projectId, () => setReopening(false), t),
   );
-
-  // Move the task into a list (string) or detach it to 未分组 (null). Refresh the panel,
-  // the list rows, and the sidebar's per-list / 未分组 counts.
-  const updateList = useMutation({
-    mutationFn: (listId: string | null) =>
-      api(`/tasks/${taskId}`, { method: 'PATCH', body: { listId } }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['task', taskId] });
-      qc.invalidateQueries({ queryKey: ['tasks'] });
-      qc.invalidateQueries({ queryKey: ['task-lists'] });
-    },
-    onError: (e: Error) => message.error(t('projects.taskChangeListFailed'), e.message),
-  });
 
   const execute = useMutation(runNowMutationOptions(qc, message, taskId, q.data?.projectId, t));
 
@@ -1651,7 +1631,6 @@ export function TaskDetailPanel({
   const runTarget: string | null = liveRun && task?.assignee?.id ? task.assignee.id : null;
   const composeTarget = runTarget ? (composeTo ?? 'run') : 'comment';
   const planSentenceText = planSentence({ dependsOn, dependedOnBy, blocked }, t);
-  const listTitle = (taskListsQ.data ?? []).find((l) => l.id === q.data?.listId)?.title ?? null;
   const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
   const envelopeChips: Array<{ label: string; value: string }> = [
     { label: t('sessions.approvalAgent'), value: task?.assignee?.name ?? t('sessions.orbitLinkUnassigned') },
@@ -1679,7 +1658,6 @@ export function TaskDetailPanel({
   ];
   const inputCount = (q.data?.attachments ?? []).length;
   const envelopeNote = [
-    listTitle ? t('projects.taskListNamed', { title: listTitle }) : t('projects.taskNoList'),
     scheduled ? t('projects.taskStartsAt', { time: scheduled.local }) : null,
     inputCount ? t('projects.taskInputFiles', { count: inputCount }) : t('projects.taskNoInputFiles'),
   ]
@@ -2300,21 +2278,6 @@ export function TaskDetailPanel({
                       <ModelOptionName option={modelOptions.find((o) => o.value === picked.value) ?? picked} />
                     )}
                     onValueChange={(val) => updateRunTarget.mutate({ model: val })}
-                  />
-                </div>
-                <div className="tdp-field">
-                  <span className="tdp-field-label">{t('projects.taskListLabel')}</span>
-                  <Combobox
-                    className="tdp-assignee-select"
-                    variant="borderless"
-                    value={q.data?.listId ?? null}
-                    placeholder={t('projects.taskNoList')}
-                    clearable
-                    loading={taskListsQ.isLoading || updateList.isPending}
-                    disabled={updateList.isPending}
-                    matchTriggerWidth={false}
-                    options={(taskListsQ.data ?? []).map((l) => ({ value: l.id, label: l.title }))}
-                    onValueChange={(val) => updateList.mutate(val)}
                   />
                 </div>
                 {/* Last of the fields that can be changed, before the read-only provenance below.

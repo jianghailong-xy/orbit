@@ -26,9 +26,9 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.5.0"
+const agentGuideVersion = "1.6.0"
 
-// guideObject is one of the contract's five objects (§1.1) and the question it answers.
+// guideObject is one of the contract's four objects (§1.1) and the question it answers.
 type guideObject struct {
 	ID       string `json:"id"`
 	Question string `json:"question"`
@@ -37,7 +37,6 @@ type guideObject struct {
 var guideObjects = []guideObject{
 	{"project", "What is the whole thing for, and what settles it?"},
 	{"task", "What is the one piece of work?"},
-	{"task_list", "How is this class of work dispatched?"},
 	{"session", "What is running right now?"},
 	{"agent", "Where does it run, and under which identity?"},
 }
@@ -65,7 +64,7 @@ var guideRoutes = []guideRoute{
 	{"R1.9", "Wait for it to finish", "watch", "wait", []string{"task_await", "session_await", "watch_create"}},
 	{"R1.10", "Remember this lesson or pitfall about a file or a pattern", "wiki", "wiki", []string{"wiki_search", "wiki_propose", "wiki_note"}},
 	{"R1.11", "Keep this file, or read one back", "file", "files", []string{"file_upload", "file_fetch", "file_list", "drive_put", "drive_get", "drive_list", "drive_move", "drive_delete", "drive_sync"}},
-	{"R1.12", "This class of work needs its own dispatch policy", "task_list", "task-list", []string{"tasklist_create", "tasklist_update"}},
+	{"R1.12", "This work needs its own standing instructions, or a cap on how many of its tasks run at once", "project", "project-create", []string{"project_update", "project_request_start"}},
 	{"R1.13", "Which agent should run this, or change an agent's defaults", "agent", "agent", []string{"agent_list", "agent_create", "agent_update"}},
 	{"R1.14", "Answer, explain, or edit code", "none", "", nil},
 	{"R1.15", "Change a runner's capacity (its Max Concurrent)", "owner_request", "owner-request", []string{"runner_list", "request_owner_action"}},
@@ -166,7 +165,7 @@ var guideTopics = []guideTopic{
 			"Creating is not starting, and autoRunWhenReady is required: true makes an assigned task start by itself once every prerequisite is DONE and, in a project, the project has started; false keeps it recorded until someone starts it, which is what to pass when the person said nothing should run until they say so. To run it now pass startNow: true (task-start); at a set time, runAt (task-schedule).",
 			"Ask the person what would settle the task before you write it, and pass their answer as acceptanceCriteria: the observable result a reader who did not watch the work can verify, where description says what work to perform. If they have not said, ask and end your turn with the question; never file criteria they did not state. Where one command decides it, pass acceptanceCommand with acceptanceExpectedExitCode and the task settles itself; a task filed with neither leaves its run no legal way to finish (ATTEMPT_ENDED_WITHOUT_JUDGMENT_PATH).",
 			"Declare completionCriterion every time. EVIDENCE_JUDGMENT is work a reviewer settles: outside a project each evidence revision its run submits reaches this session as an <orbit-evidence-review> message to decide with task_evidence_decide, and the owner is asked only if you have not decided within 30 minutes. OWNER_CONFIRMED in no project takes ownerConfirmationReason. VERIFICATION with completionPolicy VERIFICATION_PASSED is a pure gate: pass verification: {title, assigneeId} in the same call. If TASK_CRITERION_SHAPE_ADVICE questions the criterion, adopt its suggestedCriterion or retry with completionCriterionOverrideReason.",
-			"projectId files the task under a project (what the work is for) and listId under a dispatch policy; the two are orthogonal. parentTaskId makes it a subtask of a task in the same project. Order work with dependsOnTaskIds naming the subject of the work, never with preconditions written into the description. codeless: true marks work that produces no code.",
+			"projectId files the task under a project: what the work is for. parentTaskId makes it a subtask of a task in the same project. Order work with dependsOnTaskIds naming the subject of the work, never with preconditions written into the description. codeless: true marks work that produces no code.",
 			"Key the create with an idempotencyKey derived from the work, so a retry after a timeout or in a later turn answers with the first task instead of filing a second.",
 		},
 		Done:    "The task_create receipt reads ok: true and outcome: written, with the task's id and status. Name it to the user as [title](orbit-task:<id>).",
@@ -195,7 +194,7 @@ var guideTopics = []guideTopic{
 	},
 	{
 		ID:     "project-create",
-		Asks:   []string{"Set up the billing migration as a project, with what settles it."},
+		Asks:   []string{"Set up the billing migration as a project, with what settles it.", "Run at most two of these at a time."},
 		Intent: "Record a whole body of work with its own goal and acceptance, coordinated from this conversation.",
 		Steps: []guideStep{
 			{Op: "project_create", Why: "Propose it in a sentence or two first; the card is the user's answer, and a yes makes this conversation the project's coordinator.",
@@ -206,6 +205,8 @@ var guideTopics = []guideTopic{
 					},
 				}},
 			{Op: "task_create_batch", Optional: true, Why: "File its worked-out plan under it: give every item the projectId the project's receipt returned."},
+			{Op: "project_update", Optional: true, Why: "Its instructions: standing guidance every run of its tasks is given."},
+			{Op: "project_request_start", Optional: true, Why: "Ask the owner to start it, with maxConcurrentTasks: how many of its tasks may run at once."},
 		},
 		Rules: []string{
 			"A project is the exception to the smaller object (R2): propose one only for a plan already worked out that comes to 3 or more dependent steps, or work that plainly wants several agents over days. If they decline, a task is the right record; do not propose the same body of work twice.",
@@ -360,22 +361,6 @@ var guideTopics = []guideTopic{
 		Related: []string{"finish-task"},
 	},
 	{
-		ID:     "task-list",
-		Asks:   []string{"Run at most two of these at a time."},
-		Intent: "Give a class of work its own dispatch policy: a concurrency cap, a pause, standing instructions.",
-		Steps: []guideStep{
-			{Op: "tasklist_list", Optional: true, Why: "The lists that exist."},
-			{Op: "tasklist_create", Why: "A new list."},
-			{Op: "tasklist_update", Optional: true, Why: "Its maxConcurrent, its pause, or the instructions spliced into each run's prompt."},
-		},
-		Rules: []string{
-			"Most tasks need no list. A list decides when work may run, never what the work is: it is not a plan, a project or a folder.",
-			"Pausing holds dispatch; it does not stop runs already in flight, and a paused list stays paused until someone unpauses it.",
-		},
-		Done:    "The receipt reads ok: true and outcome: written, with the list's id.",
-		Related: []string{"task-create"},
-	},
-	{
 		ID:     "agent",
 		Asks:   []string{"Which agent should run this?"},
 		Intent: "Choose where work runs and under which identity, or change an agent's defaults.",
@@ -422,6 +407,7 @@ var guideTopics = []guideTopic{
 			liveEditRecovery,
 			"In every recipe bind any address including 127.0.0.1 and use a port 1024-65535 (not 7420 or 7421). Pass the command to sandbox_expose rather than starting the app with bg_run, which is stopped 10 minutes after its last client detaches: " +
 				"Orbit keeps the exposed command running and starts it again after each wake. state LIVE says the app answers on its port; FAILED or PREVIEW_START_FAILED says why it does not. " +
+				"STARTING after 60 seconds: it has 180 in all, so read sandbox_list until LIVE or FAILED. " +
 				"To look inside, run `orbit sandbox exec <id> -- curl localhost:<port>`. " + previewCommandSecretAdvice,
 			"Give the user the URL sandbox_expose returned, never a localhost link to an Orbit Cloud runner or a sandbox, and say who can open it: \"" + previewWhoCanOpen + "\" The link is owner-only. " + previewPublicAdvice,
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",

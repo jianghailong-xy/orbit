@@ -88,7 +88,7 @@ final class TaskStartCopyParityTests: XCTestCase {
     func testEveryFieldOfTheCardIsCalledWhatSharedCallsIt() throws {
         let shared = try flat(Self.shared)
         let body = try section(shared, from: "export interface TaskStartCard {", to: "\n}", Self.shared)
-        let theirs = try captures(body, "(?m)^  (\\w+):")
+        let theirs = try captures(body, "(?m)^  (\\w+)\\??:")
         let mine = Mirror(reflecting: TaskStart(taskId: "t", title: "x")).children.compactMap(\.label)
 
         XCTAssertFalse(theirs.isEmpty, "no field of the interface was captured — the check is asleep")
@@ -124,7 +124,7 @@ final class TaskStartCopyParityTests: XCTestCase {
         let web = try flat(Self.webLib) + flat(Self.webCard)
         let swift = try flat(Self.swiftCopy)
         for key in ["taskStartLabel", "taskStartAuto", "taskStartShowDetails", "taskStartHideDetails",
-                    "taskStartCriteria", "taskStartInstructions", "taskStartShowCommand", "taskStartOpenTask",
+                    "taskStartCriteria", "taskStartProjectInstructions", "taskStartInstructions", "taskStartShowCommand", "taskStartOpenTask",
                     "taskStartRaw", "taskStartUndelivered", "taskStartProject", "taskStartTaskId",
                     "taskStartHowCommand", "taskStartHowOwner", "taskStartHowEvidence", "taskStartHowVerification"] {
             XCTAssertTrue(web.contains("'projects.\(key)'"), "the web's task-start card is missing projects.\(key)")
@@ -146,10 +146,10 @@ final class TaskStartCopyParityTests: XCTestCase {
     func testTheCardsEnglishWords() {
         XCTAssertEqual([TaskStartCard.header, TaskStartCard.autoLabel, TaskStartCard.projectLabel,
                         TaskStartCard.showDetails, TaskStartCard.hideDetails, TaskStartCard.criteriaHeading,
-                        TaskStartCard.instructionsHeading, TaskStartCard.showCommand, TaskStartCard.hideCommand,
+                        TaskStartCard.projectInstructionsHeading, TaskStartCard.instructionsHeading, TaskStartCard.showCommand, TaskStartCard.hideCommand,
                         TaskStartCard.openTask, TaskStartCard.rawSummary, TaskStartCard.undelivered],
                        ["Task started", "Auto-started", "Project", "Show details", "Hide details",
-                        "Acceptance criteria", "List instructions", "Show full command", "Show less",
+                        "Acceptance criteria", "Project instructions", "List instructions", "Show full command", "Show less",
                         "Open the task ↗", "What the agent was told", "The session has not confirmed it received this."])
         func how(_ c: TaskStartCriterion) -> String? {
             TaskStartCard.judgedHow(TaskStart(taskId: "t", title: "x", completionCriterion: c, acceptanceExpectedExitCode: 23))
@@ -171,6 +171,7 @@ final class TaskStartCopyParityTests: XCTestCase {
         for (chinese, english) in [(zh.header, TaskStartCard.header), (zh.autoLabel, TaskStartCard.autoLabel),
                                    (zh.showDetails, TaskStartCard.showDetails), (zh.hideDetails, TaskStartCard.hideDetails),
                                    (zh.criteriaHeading, TaskStartCard.criteriaHeading),
+                                   (zh.projectInstructionsHeading, TaskStartCard.projectInstructionsHeading),
                                    (zh.instructionsHeading, TaskStartCard.instructionsHeading),
                                    (zh.showCommand, TaskStartCard.showCommand), (zh.hideCommand, TaskStartCard.hideCommand),
                                    (zh.openTask, TaskStartCard.openTask), (zh.rawSummary, TaskStartCard.rawSummary),

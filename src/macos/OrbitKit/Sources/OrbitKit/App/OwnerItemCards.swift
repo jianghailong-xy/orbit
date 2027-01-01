@@ -1350,9 +1350,9 @@ public enum ExceptionCards {
 
     /// Whether the pause may be lifted: the server lists `RESUME` only while there is an episode to
     /// resume, and the door takes the episode by id — so a card missing either is a card whose press
-    /// the server would refuse.
-    public static func resumable(_ row: ProjectOpenItemRow) -> Bool {
-        row.fuseEpisodeId != nil && row.actions.contains(.resume)
+    /// the server would refuse, as it does a team's viewer (`mayWork` false).
+    public static func resumable(_ row: ProjectOpenItemRow, mayWork: Bool = true) -> Bool {
+        mayWork && row.fuseEpisodeId != nil && row.actions.contains(.resume)
     }
 
     // MARK: - the fact block (§7.5, mock 5)

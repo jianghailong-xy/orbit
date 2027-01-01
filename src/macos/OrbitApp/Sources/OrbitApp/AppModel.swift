@@ -198,6 +198,7 @@ final class AppModel {
                 closeMacSessionSettings()
             }
             #endif
+            leaveTeamPages(from: oldValue)
             let screen = UsageAnalytics.screenName(nav)
             if screen != UsageAnalytics.screenName(oldValue) { UsageAnalytics.screen(screen) }
             let key = nav.highlightedSessionID.map(PublicID.storageKey)
@@ -248,6 +249,10 @@ final class AppModel {
     var settingsPresented: Bool {
         get { nav.settingsPresented }
         set {
+            #if os(iOS)
+            // Whatever goes to a page takes Settings' sheet down by this, and the assistant's covers the page too.
+            closeAssistant()
+            #endif
             if newValue { nav.openSettings() } else { nav.settingsPresented = false }
         }
     }
@@ -286,6 +291,9 @@ final class AppModel {
             // Selecting in a three-column shell replaces the page the detail pane shows; clearing
             // pops the task page that is there — never the directory beneath it.
             if let id = newValue {
+                #if os(macOS)
+                closeMacAssistant()
+                #endif
                 nav.replaceTop(with: .taskDetail(taskID: id))
             } else if case .taskDetail = nav.path.last {
                 nav.pop()
@@ -395,22 +403,6 @@ final class AppModel {
         #else
         return scheduled?.columnSessionID
         #endif
-    }
-    /// iOS only: whether Tasks has pushed the searchable directory of every named task list.
-    /// The drawer shows only a compact preview; the directory is the second page this section
-    /// pushes, and pushing it is what leaves the leading edge to the system back-swipe while it is
-    /// visible (`sectionAtRoot` reads the stack, not this). Kept under its old name because that is
-    /// what its callers write — the drawer row that opens it, and the list pick that closes it.
-    var taskListsDirectoryPresented: Bool {
-        get { nav.taskListsDirectoryOnTop }
-        set {
-            if newValue {
-                nav.push(.taskListsDirectory)
-            } else if case .taskListsDirectory = nav.path.last {
-                nav.pop()
-            }
-            syncTaskDetailStore()
-        }
     }
     /// Written through to `lastAgentKey` on every non-nil set so the launch default can restore your
     /// last agent (see `loadAgentsThenLand`); a nil (navigation reset) must not erase the memory.
@@ -591,7 +583,7 @@ final class AppModel {
     let tokenStore: TokenStore
     let notifications = NotificationManager()
     private(set) var baseURL: URL?
-    private var api: APIClient?
+    private(set) var api: APIClient?
     /// The cards for the Orbit links the open conversations are showing — read through one store for
     /// the whole app, so two conversations showing the same object ask for it once. Built where the
     /// API client is (see `configure`), and nil before that or after a sign-out.
@@ -881,6 +873,8 @@ final class AppModel {
     /// The Scheduled page's chat (board docs/mocks/scheduled-chat/01-board-4.png): the Wiki chat's model and panel,
     /// opened by the page's toolbar button (`ChatOrigin.scheduled`).
     private(set) var scheduledChat: WikiChatModel?
+    /// The Orbit Assistant (`AssistantStore.swift`).
+    private(set) var assistant: AssistantStore?
     /// Warm cache of open consoles + their on-disk transcript store, scoped to this instance.
     private(set) var consoleRegistry: ConsoleRegistry?
     /// What the next cold launch draws first (`persistLaunchSnapshot` / `restoreLaunchSnapshot`),
@@ -1031,6 +1025,13 @@ final class AppModel {
         let scheduledChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .scheduled)
         scheduledChatModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
         scheduledChat = scheduledChatModel
+        assistant?.panel.close()
+        let assistantStore = AssistantStore(api: client, attachments: AttachmentImageStore(baseURL: url, tokenStore: tokenStore, personal: true))
+        assistantStore.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        assistantStore.onProblem = { [weak self] message in self?.showToast(message, tone: .error) }
+        assistantStore.onSettingApproved = { [weak self] in await self?.reloadUser() }
+        assistantStore.undoSetting = { [weak self] values in try await self?.undoSettingsChange(values) }
+        assistant = assistantStore
         consoleRegistry = ConsoleRegistry(baseURL: url, tokenStore: tokenStore,
                                           store: ConsoleRegistry.defaultStore(for: url))
         launchSnapshots = LaunchSnapshotStore.defaultStore(for: url, account: client.account)
@@ -1670,6 +1671,7 @@ final class AppModel {
     private func refreshAccountsIfDue(force: Bool = false) async {
         let was = accounts.team
         if force { await accounts.load() } else { await accounts.refreshIfDue() }
+        offerTeamHome()
         guard accounts.actingID != nil, let own = accounts.all.first(where: { !$0.isTeam }),
               !accounts.all.contains(where: { $0.isAccount(accounts.actingID) }) else { return }
         leaveLostTeam(for: own, named: was?.name)
@@ -1698,19 +1700,39 @@ final class AppModel {
         return nil
     }
 
-    /// Join the team an invitation link is for, and open it. Answers what went wrong.
-    func acceptInvite(_ token: String) async -> Error? {
-        guard let api else { return APIError.notConfigured }
-        do {
-            let team = try await api.acceptTeamInvite(token: token)
-            await accounts.load()
-            switchAccount(to: accounts.all.first { $0.id == team.id } ?? team, say: "Joined \(team.name)")
-            return nil
-        } catch { return error }
+    /// The pages that make a team or welcome somebody to one, over the whole app (`TeamPages.swift`): the last is on screen.
+    var teamPages: [TeamPage] = []
+    /// The link somebody opened to get into a team, over the whole app until it is answered. It is kept through a sign-in.
+    var teamLink: TeamLink?
+    /// Signed out, that link's page gave way to the sign-in, and comes back after it.
+    var teamLinkSigningIn = false
+    /// The next session's draft starts shared with the team: Get started's third line.
+    var sharesNextDraft = false
+    /// Set while the app itself moves (a landing, another account): only somebody going elsewhere leaves those pages.
+    @ObservationIgnored private var movesByItself = false
+    /// The landing found no workspace: the team's own first page is the place to be, once the team is known.
+    @ObservationIgnored private var landedWithNoWorkspace = false
+
+    private func byItself(_ move: () -> Void) {
+        let was = movesByItself
+        movesByItself = true
+        defer { movesByItself = was }
+        move()
     }
 
-    /// The invitation a link opened, on screen as a sheet until it is answered.
-    var teamInvite: TeamInviteLink?
+    private func leaveTeamPages(from was: NavState) {
+        guard !movesByItself, nav.section != was.section || nav.path != was.path else { return }
+        landedWithNoWorkspace = false
+        if !teamPages.isEmpty { teamPages = [] }
+        if signedIn, teamLink != nil { teamLink = nil }
+    }
+
+    /// A team with no workspace opens on what it needs next, or, for who cannot give it that, on what it shares.
+    private func offerTeamHome() {
+        guard landedWithNoWorkspace, accounts.team != nil else { return }
+        landedWithNoWorkspace = false
+        if teamPages.isEmpty { teamPages = [accounts.manages ? .getStarted : .welcome] }
+    }
 
     /// Reset navigation to the signed-out baseline. Navigation itself is one value, so this is
     /// `NavState()` and then only what is *not* a page: the agent the pane is on (whose memory
@@ -1721,6 +1743,10 @@ final class AppModel {
     /// it is not a no-op: the write lands in the Tasks model's single detail slot, which would
     /// otherwise go on serving the task that was on screen before the sign-out.
     private func resetNavigation() {
+        movesByItself = true
+        defer { movesByItself = false }
+        teamPages = []
+        landedWithNoWorkspace = false
         selectedSection = .agents      // runs the section switch's own housekeeping first
         nav = NavState()               // then clears every section's stack with it
         didResolveDefaultLanding = false
@@ -1762,6 +1788,7 @@ final class AppModel {
         // The console, Wiki and sign-in loops pause on this one (`VisibilityGate.pause`).
         VisibilityGate.app.set(visible)
         if visible { pollSleeper?.cancel() }
+        if let panel = assistant?.panel { Task { await panel.setVisible(visible) } }
     }
 
     #if os(macOS)
@@ -2138,8 +2165,7 @@ final class AppModel {
         } else {
             scheduleLibraryRefresh(.agents)
         }
-        // The drawer's task lists, and the Tasks page only while it is the one on screen
-        // (`TasksModel.refresh`).
+        // The Tasks page, only while it is the one on screen (`TasksModel.refresh`).
         scheduleLibraryRefresh(.tasks)
         // `wiki.changed` has no replay either: re-read what the Wiki shows while it is on screen, and
         // otherwise only its spaces — the drawer's number, which is on screen beside every section.
@@ -2240,10 +2266,6 @@ final class AppModel {
                 return
             }
             scheduleTaskRefresh(ids)
-        // List create/rename/delete is deliberately coarse and rare. It can invalidate the
-        // selected scope as well as navigation, so reconcile those surfaces together once.
-        case .taskLists:
-            scheduleLibraryRefresh(.tasks)
         // Workspace runner/enabled changes alter the server's Ready predicate for every assigned
         // task. Agent edits are low-frequency and do not carry that affected set, so reconcile the
         // task page once as well as the agent/session surfaces. A provider-default-only nudge from
@@ -2996,10 +3018,12 @@ final class AppModel {
         }
         guard let newest = SessionFilter.forAgent(sessions, agentID: agentID, view: .open).first else { return }
         landsOnNewestSession = false
-        if newest.projectMembership?.role == .coordinator, let projectID = newest.projectMembership?.projectId {
-            nav.enterProjectSessions(SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open))
+        byItself {
+            if newest.projectMembership?.role == .coordinator, let projectID = newest.projectMembership?.projectId {
+                nav.enterProjectSessions(SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open))
+            }
+            selectedAgentSessionID = newest.id
         }
-        selectedAgentSessionID = newest.id
     }
     #endif
 
@@ -4768,7 +4792,7 @@ final class AppModel {
             selectedSection = section
             guard !inColumn else { return }
             nav.popToRoot()
-            if section == .tasks { tasks?.selectScope(.all) }
+            if section == .tasks { tasks?.showAll() }
             syncTaskDetailStore()
         case .workspace(let agentID):
             selectedSection = .agents
@@ -5293,9 +5317,10 @@ final class AppModel {
 
     /// A click on the conversation's title, or ⋯ Settings…: opens the column, or closes it when open.
     func toggleMacSessionSettings() {
-        if macSessionSettingsID != nil {
+        if macSessionSettingsID != nil, !macAssistantOpen {
             closeMacSessionSettings()
         } else if selectedAgentSessionID != nil {
+            closeMacAssistant()
             closeMacFilePreview()
             macSessionSettingsOpen = true
         }
@@ -5304,6 +5329,7 @@ final class AppModel {
     /// ⋯ Rename…: opens the column with its Name field focused.
     func renameInMacSessionSettings() {
         guard selectedAgentSessionID != nil else { return }
+        closeMacAssistant()
         closeMacFilePreview()
         macSessionSettingsOpen = true
         macSessionSettingsFocusName = true
@@ -5315,7 +5341,7 @@ final class AppModel {
     }
 
     func isMacProjectColumnShowing(_ projectID: String) -> Bool {
-        if macFilePreview != nil { return false }
+        if macFilePreview != nil || macAssistantOpen { return false }
         guard let shown = macProjectColumnAddress else { return false }
         return PublicID.storageKey(shown.projectID) == PublicID.storageKey(projectID)
     }
@@ -5353,10 +5379,11 @@ final class AppModel {
     /// Open `request` in the Mac's right-hand preview column, or close it if the same file is
     /// already open (toggle behavior matching web `PreviewFileChip`).
     func openMacFilePreview(_ request: FilePreviewRequest) {
-        if macFilePreview?.key == request.key {
+        if macFilePreview?.key == request.key, !macAssistantOpen {
             closeMacFilePreview()
             return
         }
+        closeMacAssistant()
         macFilePreview = request
         if taskOverPageID != nil {
             closeTaskOverPage()
@@ -5393,7 +5420,8 @@ final class AppModel {
     /// project column is attached.
     func toggleMacProjectColumn(projectID: String, session: Session?) {
         // The settings hold the slot: the button gives it back to the project's sessions.
-        let wasShowingFile = macFilePreview != nil || macSessionSettingsID != nil
+        let wasShowingFile = macFilePreview != nil || macSessionSettingsID != nil || macAssistantOpen
+        closeMacAssistant()
         closeMacSessionSettings()
         closeMacFilePreview()
         if let current = nav.projectSessionsColumn,
@@ -6165,25 +6193,20 @@ final class AppModel {
         // agent's name. The frame takes the lists' spelling here, once, for everything downstream.
         case .session(let id): openSession(PublicID.toPublic(id))
         case .task(let id):
-            // A deep link or dependency jump may target a task outside the currently selected
-            // named list. Aggregate scope guarantees the row and detail can resolve together.
-            // Both of the next two lines are stack edits now: the directory page comes off, and the
-            // task's own page takes the top — so a route lands one page deep, whatever was showing.
-            taskListsDirectoryPresented = false
-            tasks?.selectScope(.all)
+            // A deep link or dependency jump may target a task outside the session whose tasks the
+            // page is narrowed to. The whole page lets the row and detail resolve together.
+            tasks?.showAll()
             tasks?.filter = .all
             tasks?.searchText = ""
             selectedTaskID = id
             // …and a project's task goes on over its project's page once its row says so.
             rehomeProjectTask(id)
-        case .list(let id):
-            // A named list is a scope of the Tasks page, not a page of its own: the scope follows the
-            // link, and any task page that was open comes off so the list is what is showing. The
-            // filter is opened up the way a task route opens it — somebody following a link to a list
-            // wants the list, not just the part of it that happens to be runnable.
-            taskListsDirectoryPresented = false
-            tasks?.selectScope(.list(id))
+        case .tasks:
+            // Where a link to a task list lands. Any task page that was open comes off, and the tab is
+            // opened up the way a task route opens it, so the list is what is showing.
+            tasks?.showAll()
             tasks?.filter = .all
+            tasks?.searchText = ""
             selectedTaskID = nil
         case .runner(let id):  selectedRunnerID = id
         }
@@ -6321,6 +6344,13 @@ final class AppModel {
     /// detail store follows it, because that one slot is what every detail read loads into.
     func openTaskOverPage(_ id: String) {
         #if os(macOS)
+        closeMacAssistant()
+        #endif
+        showTaskOverPage(id)
+    }
+
+    private func showTaskOverPage(_ id: String) {
+        #if os(macOS)
         closeMacFilePreview()
         #endif
         if selectedSection == .agents, let sid = selectedAgentSessionID,
@@ -6349,6 +6379,9 @@ final class AppModel {
 
     /// Whether the right sidebar is currently open on `session`'s own task.
     func isOwnTaskSidebarOpen(for session: Session) -> Bool {
+        #if os(macOS)
+        if macAssistantOpen { return false }
+        #endif
         guard let taskID = session.taskId, let openID = taskOverPageID else { return false }
         return PublicID.storageKey(openID) == PublicID.storageKey(taskID)
     }
@@ -6390,7 +6423,7 @@ final class AppModel {
     /// - When the conversation stays the same (`sessionChanged == false`, e.g. `taskId` arrived or the
     ///   window became roomy), auto-open only while nothing else is open in the slot.
     /// On the Mac an open project column stays: a run picked from it switches only the conversation
-    /// (`docs/mocks/project-column-member-switch`).
+    /// (`docs/mocks/project-column-member-switch`). A task that comes along like this goes under an open assistant.
     func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {
         let resolved = sessionID.flatMap { session(id: $0) }
         let trashed = resolved?.effectiveLifecycleState == .trash
@@ -6413,7 +6446,7 @@ final class AppModel {
             closeMacFilePreview()
             #endif
             if let taskID = autoTask {
-                openTaskOverPage(PublicID.toPublic(taskID))
+                showTaskOverPage(PublicID.toPublic(taskID))
             } else {
                 closeTaskOverPage()
             }
@@ -6421,7 +6454,7 @@ final class AppModel {
             #if os(macOS)
             guard macFilePreview == nil else { return }
             #endif
-            openTaskOverPage(PublicID.toPublic(taskID))
+            showTaskOverPage(PublicID.toPublic(taskID))
         }
     }
 
@@ -6505,6 +6538,8 @@ final class AppModel {
         guard !didResolveDefaultLanding, let agents else { return }
         let onProvisionalLanding = nav.sectionAtRoot
             || (provisionalLandingSessionID != nil && selectedAgentSessionID == provisionalLandingSessionID)
+        movesByItself = true
+        defer { movesByItself = false }
         let landing = LoadFailureLogic.defaultLanding(
             agents: agents.loadState,
             orderedAgentIDs: orderedAgents.map(\.id),
@@ -6533,6 +6568,11 @@ final class AppModel {
             selectedSection = .runners
         }
         didResolveDefaultLanding = true
+        switch landing {
+        case .machine, .runners: landedWithNoWorkspace = true
+        default: break
+        }
+        offerTeamHome()
         #if os(macOS)
         // …on the newest session of the workspace it landed on, once its Open list is in (`landOnNewestSession`).
         switch landing {
@@ -6758,8 +6798,8 @@ final class AppModel {
     ///
     /// The number is what waits on the person in every account they are in, as the server's push says it.
     private func syncOSBadge(_ here: String?, needsYou: Set<String>? = nil) {
-        let waiting = (Int(here ?? "") ?? 0) + accounts.waitingElsewhere
-        let badge = accounts.waitingElsewhere == 0 ? here : String(waiting)
+        let waiting = (Int(here ?? "") ?? 0) + accounts.badgeElsewhere
+        let badge = accounts.badgeElsewhere == 0 ? here : String(waiting)
         if !didWriteBadge || lastBadge != badge {
             didWriteBadge = true
             lastBadge = badge
@@ -6784,12 +6824,6 @@ final class AppModel {
         UNUserNotificationCenter.current().setBadgeCount(Int(badge ?? "") ?? 0)
         #endif
     }
-}
-
-/// `https://<server>/team-invite#<token>`, as a sheet's item.
-struct TeamInviteLink: Identifiable, Equatable {
-    let token: String
-    var id: String { token }
 }
 
 /// The project a new-session draft starts the next coordinator for (``AppModel/coordinatorDraftIntent``).

@@ -33,10 +33,11 @@ final class MacSidebarAccountTests: XCTestCase {
             try picture("no-team-menu", window)
 
             try await press("Create a team", in: menu)
-            let form = try XCTUnwrap(popover(), "Create a team opens its form")
-            XCTAssertTrue(form.contains { $0.text == "Create team" && $0.button }, "\(form)")
-            try await press("Cancel", in: form)
-            XCTAssertNil(popover(), "Cancel closes the form: there is no list of accounts behind it")
+            XCTAssertNil(popover(), "a page, not a form over the menu")
+            XCTAssertTrue(nodes(window).contains { $0.text == "Create team" && $0.button }, "\(nodes(window))")
+            try picture("create-team", window)
+            try await press("Cancel", in: nodes(window))
+            XCTAssertFalse(app.showsTeamPages)
         }
     }
 
@@ -82,6 +83,27 @@ final class MacSidebarAccountTests: XCTestCase {
         }
     }
 
+    /// The pages of a team on the Mac: the whole window, over the shell.
+    func testTheTeamsPagesFillTheWindow() async throws {
+        try await shell(accounts: Self.teams, in: "Acme") { app, window in
+            for (name, page, title) in [("get-started", .getStarted, "Get Acme started"), ("invite-people", .invite, "Invite people to Acme"),
+                                        ("welcome", .welcome, "Welcome to Acme")] as [(String, TeamPage, String)] {
+                app.teamPages = [page]
+                try await pump(1.5)
+                XCTAssertTrue(nodes(window).contains { $0.text == title }, "\(name): \(nodes(window))")
+                try picture(name, window)
+            }
+            app.teamPages = []
+            app.open(.mine(try JSONDecoder().decode(TeamInvitation.self, from: Data(
+                #"{"id":"i1","teamName":"Gamma","invitedBy":"Mei","role":"MEMBER","email":"hailong@acme.test"}"#.utf8))))
+            try await pump(1)
+            XCTAssertTrue(nodes(window).contains { $0.text == "Join Gamma" && $0.button }, "\(nodes(window))")
+            try picture("invitation", window)
+            try await press("Not now", in: nodes(window))
+            XCTAssertFalse(app.showsTeamPages)
+        }
+    }
+
     /// However many teams, the menu stays in the window, and the arrow keys and a scroll reach every row of it.
     func testTheMenuStaysInTheWindowWithTwoTeamsAndWithSix() async throws {
         for count in [2, 6] {
@@ -120,6 +142,31 @@ final class MacSidebarAccountTests: XCTestCase {
             let card = try card(window)
             for row in rows(menu) { XCTAssertTrue(card.contains(row.frame), "\(row.text) at \(row.frame) in \(card)") }
             XCTAssertLessThanOrEqual(card.maxY, window.frame.maxY)
+        }
+    }
+
+    /// With the Orbit Assistant's ✦ beside the account, or under it in the icon rail, the menu still opens above both
+    /// and inside the window.
+    func testTheMenuOpensInTheWindowWithTheAssistantBesideTheAccount() async throws {
+        for dark in [false, true] {
+            for collapsed in [false, true] {
+                try await shell(accounts: Self.teams, collapsed: collapsed, assistant: true, dark: dark) { _, window in
+                    let account = try XCTUnwrap(nodes(window).first { $0.button && $0.text.hasPrefix("Account: ") })
+                    let assistant = try XCTUnwrap(nodes(window).first { $0.button && $0.text == "Orbit Assistant" })
+                    if collapsed {
+                        XCTAssertLessThanOrEqual(assistant.frame.maxY, account.frame.minY)
+                    } else {
+                        XCTAssertGreaterThanOrEqual(assistant.frame.minX, account.frame.maxX)
+                        XCTAssertEqual(assistant.frame.midY, account.frame.midY, accuracy: 1)
+                    }
+                    XCTAssertTrue(press(account))
+                    try await pump(0.6)
+                    try picture("assistant-\(collapsed ? "rail" : "foot")-menu-\(dark ? "dark" : "light")", window)
+                    let card = try card(window)
+                    XCTAssertTrue(window.frame.contains(card), "\(card) in \(window.frame)")
+                    XCTAssertGreaterThanOrEqual(card.minY, max(account.frame.maxY, assistant.frame.maxY), "the menu covers the foot")
+                }
+            }
         }
     }
 
@@ -200,6 +247,7 @@ final class MacSidebarAccountTests: XCTestCase {
 
     /// The app signed in as Hailong on a stub server, its window up, and `team` on screen.
     private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false, height: CGFloat = 720, runners: String = "[]",
+                       assistant: Bool = false, dark: Bool = false,
                        _ body: (AppModel, NSWindow) async throws -> Void) async throws {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -214,6 +262,7 @@ final class MacSidebarAccountTests: XCTestCase {
             "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"},{"id":"ws2","name":"orbit-ws02","runnerId":"r1"}]"#.utf8),
             "/api/runners": Data(runners.utf8),
             "/api/sessions": Data("[]".utf8),
+            "/api/auth/capabilities": Data(#"{"helpAsk":{"enabled":\#(assistant)}}"#.utf8),
             "/api/accounts": Data("[\(accounts.joined(separator: ","))]".utf8),
         ])
         let url = try await stub.start()
@@ -228,12 +277,13 @@ final class MacSidebarAccountTests: XCTestCase {
         XCTAssertEqual(app.accounts.all.count, accounts.count)
         if let team { app.switchAccount(to: try XCTUnwrap(app.accounts.all.first { $0.name == team })) }
 
-        let controller = NSHostingController(rootView: MainView().environment(app).frame(minWidth: 820, minHeight: 520))
+        let controller = NSHostingController(rootView: MainView().teamPages(app).environment(app).frame(minWidth: 820, minHeight: 520))
         controller.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentRect: NSRect(x: 60, y: 40, width: 1100, height: 720),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        if dark { window.appearance = NSAppearance(named: .darkAqua) }
         window.contentViewController = controller
         window.setContentSize(NSSize(width: 1100, height: height))
         window.makeKeyAndOrderFront(nil)

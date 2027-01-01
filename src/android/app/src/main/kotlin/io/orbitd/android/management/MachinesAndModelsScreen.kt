@@ -138,7 +138,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     // The account's managed runner: nothing is read without the capability (no GET managed-runner), and no section or label without a
     // display for it (docs/managed-runner-existing-account-entry-design.md).
     val managed = rememberManagedRunner(api, ask = true)
-    FollowManagedRunner(managed, follow = resumed && managed.shown != null)
+    FollowManagedRunner(managed, follow = resumed && managed.follows)
     var confirmingSetup by remember { mutableStateOf(false) }
     val managedStatus = managed.shown?.status
     val managedRunnerId = managedStatus?.runnerId?.let { id -> machines.runners.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("id") }
@@ -235,7 +235,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     }
     removing?.let { runner ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text(l10n.t(Projects.runnerRemoveTitle, mapOf("name" to RunnerPage.displayName(runner, l10n = l10n)))) },
-            text = { Text(l10n.t(Settings.runnerRemoveFooter)) }, confirmButton = {
+            text = { Text(l10n.t(Settings.runnerRemoveFooterApple)) }, confirmButton = {
                 TextButton(onClick = { removing = null; scope.launch {
                     machines.press { api.delete("runners/${runner.text("id")}") }?.let { machines.error = it; notice.show(it) }
                 } }) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }

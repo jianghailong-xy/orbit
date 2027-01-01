@@ -199,9 +199,13 @@ struct LoginView: View {
     }
     #endif
 
-    /// An invitation waiting for the sign-in says what it is for (docs/mocks/team-accounts ㉔).
+    /// A team's link waiting for the sign-in says what it is for (docs/mocks/team-accounts ㉔).
     private var signInLine: String {
-        model.teamInvite == nil ? "Sign in to continue to Orbit" : TeamAccounts.InviteCopy.signIn
+        switch model.teamLink {
+        case .join: l10n.t(OrbitL10n.Settings.teamAskSignIn)
+        case .invitation: l10n.t(OrbitL10n.Settings.teamJoinSignIn)
+        case .mine, nil: l10n.t(OrbitL10n.Auth.signInSubtitle)
+        }
     }
 
     @ViewBuilder private var header: some View {
@@ -210,7 +214,7 @@ struct LoginView: View {
                 logo(40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(l10n.t(OrbitL10n.Auth.welcomeBack)).font(.title3.bold())
-                    Text(model.teamInvite == nil ? l10n.t(OrbitL10n.Auth.signInSubtitle) : signInLine).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(signInLine).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -228,7 +232,7 @@ struct LoginView: View {
                     }
                     .padding(.bottom, 20)
                 Text(l10n.t(OrbitL10n.Auth.welcomeBack)).font(.largeTitle.bold())
-                Text(model.teamInvite == nil ? l10n.t(OrbitL10n.Auth.signInSubtitle) : signInLine).foregroundStyle(.secondary).padding(.top, 6)
+                Text(signInLine).foregroundStyle(.secondary).padding(.top, 6)
             }
         }
     }

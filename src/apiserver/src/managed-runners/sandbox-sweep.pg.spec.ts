@@ -269,8 +269,9 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     ], "every stop reason of §6's table");
     const stopReasons = (await sql.query<{ r: string }>(`SELECT unnest(enum_range(NULL::managed_sandbox_stop_reason))::text AS r`)).rows.map((r) => r.r).sort();
     // NO_CAPACITY is not a sweep's stop: the namespace's quota refusing a wake leaves the sandbox STOPPED with it
-    // (sandbox-lifecycle.pg.spec.ts (9)).
-    assert.deepEqual(stopReasons, [...reasons, 'NO_CAPACITY'].sort(), 'and every reason the database knows');
+    // (sandbox-lifecycle.pg.spec.ts (9)). PLAN_LIMIT and PLAN_NOT_STARTED are written only while billing is on
+    // (accounts/billing-running.pg.spec.ts).
+    assert.deepEqual(stopReasons, [...reasons, 'NO_CAPACITY', 'PLAN_LIMIT', 'PLAN_NOT_STARTED'].sort(), 'and every reason the database knows');
 
     // A stopped sandbox is woken with its volume: one stopped for being idle, from another session of its account.
     w.canary.outcome = 'pass';
@@ -677,6 +678,20 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
       await refused(control.wake(owner(s.accountId), s.id, {}), 409, 'SANDBOX_SESSION_ENDED', /Reopen that session by sending it a message/);
       const row = await w.row(s.id);
       assert.deepEqual([row.state, row.stopReason, row.runsForSessionId, row.reservedPods], ['STOPPED', 'OWNER', s.sessionId, 0], how);
+    }
+
+    // Before the next sweep stops it, the list already says so: its preview is stopped, with no reason to try again.
+    for (const [how, ending] of Object.entries(PREVIEW_ENDS_WITH)) {
+      const accountId = await w.account();
+      const sessionId = await w.session(accountId);
+      const { id } = await w.running(accountId, sessionId);
+      await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId, port: 3000, command: 'npm start', cwd: '/mnt/worktree' });
+      await db.session.update({ where: { id: sessionId }, data: ending });
+      const row = await listed({ accountId, sessionId, id });
+      const preview = row?.previews?.[0];
+      assert.deepEqual([row?.state, row?.sessionEnded, preview?.state, preview?.filesReason, preview?.failure], ['RUNNING', true, 'STOPPED', undefined, null], how);
+      await w.sweepNow();
+      await w.drive(id, 'STOPPED');
     }
 
     // No preview, or only one an administrator revoked: the owner's wake runs for no session, whatever its session did.

@@ -88,6 +88,7 @@ export class PreviewController {
     if (answer.kind === 'ALLOW') {
       res.setHeader('X-Orbit-Preview-Target', answer.target);
       res.setHeader('Cookie', answer.cookie);
+      if (answer.public) res.setHeader('X-Orbit-Preview-Public', '1');
       if (answer.indexable) res.setHeader('X-Orbit-Preview-Indexable', '1');
       if (answer.permanent) res.setHeader('X-Orbit-Preview-Permanent', '1');
       res.status(200).end();

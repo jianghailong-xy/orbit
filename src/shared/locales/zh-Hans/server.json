@@ -524,5 +524,9 @@
   "errUserFeedbackUpdate": "一条进展需要不超过 {max} 个字的说明、状态变更，或两者都有。",
   "errFeedbackUpdateLimit": "智能体每天最多可以给一条反馈添加 {count} 条进展。请明天再试。",
   "helpAskReplyDraftFailed": "无法起草回复。请再试一次。",
-  "errFeedbackReplyLimit": "你每天最多可以在一条反馈里回复 {count} 次。请明天再试。"
+  "errFeedbackReplyLimit": "你每天最多可以在一条反馈里回复 {count} 次。请明天再试。",
+  "errFeedbackLinkInvalid": "此令牌无效或已过期。请让管理员重新附上这份报告。",
+  "errFeedbackLinkStoppedAdmin": "把这份报告交给你的那个人已不是管理员。",
+  "errFeedbackLinkStoppedSession": "附上这份报告的那次会话已结束或已删除。",
+  "errFeedbackLinkStoppedShared": "这次会话已分享或有访客，因此无法写入报告。管理员可以在报告页面上撰写进展。"
 }

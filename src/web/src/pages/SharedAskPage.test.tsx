@@ -13,7 +13,7 @@ import { SharedLinkPage } from './SharedLinkPage';
  */
 
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
-const TOKEN = 'nxQG33n2BtxyAMh1D11faZmQKoNUEBfG';
+const TOKEN = 'TestTokenNotARealLinkTestTokenNo';
 const AT = '2026-12-31T06:00:00.000Z';
 let ask: SharedAsk;
 let live = true;

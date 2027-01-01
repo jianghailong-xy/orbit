@@ -39,9 +39,11 @@ public struct AccountSummary: Codable, Equatable, Sendable, Identifiable {
     public let memberCount: Int
     /// The conversations there that need this person's answer.
     public let waitingCount: Int
+    /// The people who ask to join it, for an owner or admin of it. Apart from `waitingCount`, which is what the badge adds up.
+    public let joinRequests: Int
 
     public init(id: String, kind: AccountKind, name: String, slug: String? = nil, role: AccountRole = .owner,
-                memberCount: Int = 1, waitingCount: Int = 0) {
+                memberCount: Int = 1, waitingCount: Int = 0, joinRequests: Int = 0) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -49,6 +51,7 @@ public struct AccountSummary: Codable, Equatable, Sendable, Identifiable {
         self.role = role
         self.memberCount = memberCount
         self.waitingCount = waitingCount
+        self.joinRequests = joinRequests
     }
 
     /// A team just created, renamed or joined comes without `waitingCount`: only `GET /accounts` counts.
@@ -57,8 +60,12 @@ public struct AccountSummary: Codable, Equatable, Sendable, Identifiable {
         self.init(id: try c.decode(String.self, forKey: .id), kind: try c.decode(AccountKind.self, forKey: .kind),
                   name: try c.decode(String.self, forKey: .name), slug: try c.decodeIfPresent(String.self, forKey: .slug),
                   role: try c.decode(AccountRole.self, forKey: .role), memberCount: try c.decode(Int.self, forKey: .memberCount),
-                  waitingCount: try c.decodeIfPresent(Int.self, forKey: .waitingCount) ?? 0)
+                  waitingCount: try c.decodeIfPresent(Int.self, forKey: .waitingCount) ?? 0,
+                  joinRequests: try c.decodeIfPresent(Int.self, forKey: .joinRequests) ?? 0)
     }
+
+    /// Everything there that waits on this person.
+    public var waiting: Int { waitingCount + joinRequests }
 
     public var isTeam: Bool { kind == .team }
 
@@ -121,6 +128,44 @@ public struct AccountInviteSent: Decodable, Equatable, Sendable {
     public let email: String
     public let emailQueued: Bool
     public let link: String
+}
+
+/// What the link in an invitation says it is for (`POST /accounts/invites/view`), and, with its id, an invitation sent to
+/// the reader's own address (`GET /accounts/invites`).
+public struct TeamInvitation: Codable, Equatable, Sendable {
+    public let id: String?
+    public let teamName: String
+    public let invitedBy: String?
+    public let role: AccountRole
+    /// Partly hidden where only the link is known: anybody may hold a forwarded one.
+    public let email: String
+    public let expiresAt: String?
+}
+
+/// `POST /accounts/join/view`: what a team's own link says it is for.
+public struct TeamLinkView: Codable, Equatable, Sendable {
+    public let teamName: String
+    public let invitedBy: String?
+}
+
+/// Where the reader stands with a link's team: in it, or what came of asking.
+public struct TeamJoinStanding: Codable, Equatable, Sendable {
+    public struct Request: Codable, Equatable, Sendable {
+        public let id: String
+        public let state: String
+        public let teamName: String
+        public var declined: Bool { state == "DECLINED" }
+    }
+
+    public let account: AccountSummary?
+    public let request: Request?
+}
+
+/// Somebody who asks to join the team by its link.
+public struct TeamJoinRequest: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let email: String
 }
 
 /// Who sees a piece of a team's work.

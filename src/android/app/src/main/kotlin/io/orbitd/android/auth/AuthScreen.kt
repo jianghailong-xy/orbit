@@ -98,7 +98,9 @@ import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.InvalidServerAddress
 import io.orbitd.android.core.net.ServerAddress
 import io.orbitd.android.core.protocol.SignInMethods
+import io.orbitd.android.core.teams.TeamLink
 import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.teams.LocalAccountsStore
 
 /** The server the login page is on until another is remembered or chosen (iOS AppModel.defaultInstance, fdeb033ad). */
 internal const val DEFAULT_INSTANCE = "orbitd.io"
@@ -343,9 +345,12 @@ private val ProseAside = TextStyle(fontSize = 16.sp, lineHeight = 21.sp)
 private fun LoginHeader(compact: Boolean, openServer: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     val welcome = l10n.t(Auth.welcomeBack)
-    // An invitation a link opened waits for this sign-in.
-    val subtitle = if (io.orbitd.android.teams.LocalAccountsStore.current?.invite != null) io.orbitd.android.core.teams.TeamAccounts.InviteCopy.SIGN_IN
-        else l10n.t(Auth.signInSubtitle)
+    // A team's link waiting for the sign-in says what it is for.
+    val subtitle = l10n.t(when (LocalAccountsStore.current?.link) {
+        is TeamLink.Join -> Settings.teamAskSignIn
+        is TeamLink.Invitation -> Settings.teamJoinSignIn
+        else -> Auth.signInSubtitle
+    })
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OrbitLogo(40.dp, rings = false, openServer)

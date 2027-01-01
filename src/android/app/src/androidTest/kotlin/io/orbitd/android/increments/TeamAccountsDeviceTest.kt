@@ -50,6 +50,7 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
     @Volatile private var invited = false
     @Volatile private var retryShared = false
     @Volatile private var moves = false
+    @Volatile private var asked = false
 
     override fun userJson() = """{"id":"u1","email":"hailong@acme.test","name":"Hailong"}"""
     override fun workspaceJson() = """{"id":"$workspace","name":"acme-api","runnerId":"$runner","enabled":true,"position":0,
@@ -133,6 +134,10 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         when ("${req.method} ${req.path}") {
             "GET accounts" -> return json(accounts())
             "POST accounts" -> { created = true; return json(account(harbor, "Harbor", "OWNER", 1, 0)) }
+            "POST accounts/invites/view" -> return json("""{"teamName":"Lab","invitedBy":"Ines","role":"MEMBER","email":"h…@acme.test"}""")
+            "POST accounts/join/view" -> return json("""{"teamName":"Lab","invitedBy":"Ines"}""")
+            "POST accounts/join/mine" -> return json("""{"account":null,"request":${if (asked) """{"id":"q1","state":"PENDING","teamName":"Lab"}""" else "null"}}""")
+            "POST accounts/join" -> { asked = true; return json("""{"account":null,"request":{"id":"q1","state":"PENDING","teamName":"Lab"}}""") }
             "POST accounts/invites/accept" -> { joined = true; return json(account(lab, "Lab", "MEMBER", 3, 0)) }
         }
         if (req.path == "workspaces") return json(workspaces(req.account))
@@ -140,6 +145,8 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         return when (req.path) {
             "account/members" -> json(members(req.account))
             "account/invites" -> { invited = true; json("""{"email":"lee@acme.test","emailQueued":true,"link":"https://orbit.example/team-invite#demo"}""") }
+            "account/join-link" -> json("""{"link":"https://orbit.example/join#3f9c2b7e51d84a06"}""")
+            "account/join-requests" -> json(if (req.account == acme) """[{"id":"q2","name":"Lee","email":"lee@acme.test"}]""" else "[]")
             "account/push-as-me" -> {
                 if (req.method == "PUT") { pushAnswer = if ("ALLOWED" in req.body) "ALLOWED" else "REFUSED"; pushAsks = false }
                 json("""{"answer":${pushAnswer?.let { "\"$it\"" } ?: "null"},"answeredAt":null,"ask":$pushAsks}""")
@@ -396,6 +403,24 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         capture("22d-settings-home")
     }
 
+    /** A team's own link (docs/mocks/team-create, board 4 ⑥), and an Admin's people with somebody asking to join. */
+    @Test fun askingToJoin() = journey {
+        signIn()
+        await("the accounts") { app.accounts.state.value.all.size == 2 }
+        open(server.url("/join").toString() + "#demo-token")
+        awaitText("Ask to join Lab")
+        capture("36-ask-to-join")
+        compose.onNodeWithTag("team-link-action").performScrollTo().performClick()
+        awaitText("You asked to join Lab")
+        capture("36b-asked")
+        compose.onNodeWithText("Go to Orbit").performClick()
+        enterAcme()
+        switcher()
+        compose.onNodeWithText("Waiting on you").performClick()
+        awaitTag("join-request:q2")
+        capture("37-asks-to-join")
+    }
+
     /** Create a team, invite somebody by email, accept an invitation from its link, and the question asked once in each team. */
     @Test fun createInviteAcceptAndTheQuestion() = journey {
         signIn()
@@ -406,19 +431,25 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         compose.onNodeWithTag("team-name").performTextInput("Harbor")
         capture("30-create-a-team")
         compose.onNodeWithText("Create team").performClick()
-        await("the new team's people") { app.accounts.state.value.team?.name == "Harbor" && exists(hasTestTag("invite-email")) }
-        compose.onNodeWithTag("invite-email").performScrollTo().performTextInput("lee@acme.test")
+        await("what the new team needs") { app.accounts.state.value.team?.name == "Harbor" && exists(hasText("Get Harbor started")) && app.accounts.state.value.anyShared != null }
+        capture("30b-get-started")
+        compose.onNodeWithText("Invite by email").performScrollTo().performClick()
+        awaitTag("invite-emails")
+        compose.onNodeWithTag("invite-emails").performTextInput("lee@acme.test")
+        capture("31-invite-people")
         compose.onNodeWithTag("invite-send").performScrollTo().performClick()
-        awaitText("lee@acme.test")
+        awaitText("1 invitation sent.")
         dropFocus()
-        capture("31-invited-by-email")
+        capture("31b-invited-by-email")
         pushAsks = true
         open(server.url("/team-invite").toString() + "#demo-token")
-        awaitTag("team-invite")
+        awaitText("Join Lab on Orbit")
         capture("32-invitation")
-        compose.onNodeWithText("Join the team").performClick()
-        await("the team joined and shown") { app.accounts.state.value.team?.name == "Lab" }
-        capture("33-joined")
+        compose.onNodeWithTag("team-link-action").performScrollTo().performClick()
+        await("the team joined and shown") { app.accounts.state.value.team?.name == "Lab" && exists(hasText("Welcome to Lab")) && exists(hasText("See all shared work")) }
+        capture("33-welcome")
+        compose.onNodeWithTag("team-page-close").performClick()
+        await("the team under it") { !exists(hasTestTag("team-pages")) }
         switcher()
         compose.onNodeWithText("Waiting on you").performClick()
         awaitTag("push-as-me")

@@ -2,6 +2,7 @@ package io.orbitd.android.text
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import io.orbitd.android.core.assistant.AssistantLogic
 import io.orbitd.android.core.cards.SettingsFromConversation
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -220,7 +221,7 @@ private class TableLayoutMetrics {
 
 /**
  * GFM table rendered as a 6dp rounded bordered grid matching iOS `MarkdownTableView`:
- * content-hugging columns (capped at 240dp), full-row height with vertically centered cells,
+ * content-hugging columns (capped at 240dp), full-row height with cells aligned to the top,
  * subtle tinted header fill with SemiBold header text, inner-only 1dp dividers, and chipped inline code.
  */
 @Composable
@@ -292,9 +293,9 @@ private fun MarkdownTable(table: TableBlock, open: (String) -> Unit, textColor: 
                     for (c in 0 until colCount) {
                         val cell = row.getOrNull(c)
                         val alignment = when (cell?.alignment) {
-                            TableCell.Alignment.CENTER -> Alignment.Center
-                            TableCell.Alignment.RIGHT -> Alignment.CenterEnd
-                            else -> Alignment.CenterStart
+                            TableCell.Alignment.CENTER -> Alignment.TopCenter
+                            TableCell.Alignment.RIGHT -> Alignment.TopEnd
+                            else -> Alignment.TopStart
                         }
                         val textAlign = when (cell?.alignment) {
                             TableCell.Alignment.CENTER -> TextAlign.Center
@@ -302,7 +303,7 @@ private fun MarkdownTable(table: TableBlock, open: (String) -> Unit, textColor: 
                             else -> TextAlign.Start
                         }
                         Box(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                             contentAlignment = alignment,
                         ) {
                             if (cell != null) {
@@ -352,8 +353,7 @@ private fun MarkdownTable(table: TableBlock, open: (String) -> Unit, textColor: 
                     val rowH = rowHeights[r]
                     for (c in 0 until colCount) {
                         val p = placeables[r][c]
-                        val dy = (rowH - p.height) / 2
-                        p.placeRelative(x, y + dy)
+                        p.placeRelative(x, y)
                         x += colWidths[c]
                     }
                     y += rowH
@@ -634,6 +634,11 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Bo
                     // An `orbit-settings:` link naming no Settings row reads as its words (web `ReferenceLink`).
                     val settingsKey = dest.takeIf { it.startsWith("orbit-settings:") }?.removePrefix("orbit-settings:")
                     if (settingsKey != null && SettingsFromConversation.place(settingsKey) == null) children()
+                    // The Orbit Assistant's `[n](cite:n)`: a small tinted number, the web's `.help-ask-cite`.
+                    else if (AssistantLogic.citation(dest) != null) withLink(LinkAnnotation.Clickable(dest,
+                        TextLinkStyles(SpanStyle(color = color, background = color.copy(alpha = 0.12f), fontSize = 0.75.em))) { open(dest) }) {
+                        append("\u00A0"); children(); append("\u00A0")
+                    }
                     else {
                         val linkName = if (dest.startsWith("orbit-attachment:")) n.title?.ifEmpty { null } ?: plain(n).trim().ifEmpty { null } else null
                         val click: () -> Unit = {
@@ -725,8 +730,11 @@ internal fun streamingSplit(source: String): Pair<String, String> {
 @Composable
 fun StreamingText(source: String, open: (String) -> Unit, bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     val split = remember(source) { streamingSplit(source) }
-    Column { if (split.first.isNotEmpty()) MarkdownText(split.first, open = open, bodyStyle = bodyStyle)
-        SelectionContainer { Text(split.second, style = bodyStyle) } }
+    // The gap finished blocks have, so a paragraph does not jump when it ends.
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (split.first.isNotEmpty()) MarkdownText(split.first, open = open, bodyStyle = bodyStyle)
+        if (split.second.isNotEmpty()) SelectionContainer { Text(split.second, style = bodyStyle) }
+    }
 }
 
 @Composable

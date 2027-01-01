@@ -365,7 +365,7 @@ internal fun ProjectRowMenu(row: SessionProjectRow, fresh: Boolean, view: Sessio
         RowContextMenuItem(SessionProjectCopy.openSession(l10n), R.drawable.ic_chat, enabled = session != null) { close(); session?.let(openSession) }
         RowContextMenuItem(SessionProjectCopy.sessions(l10n), R.drawable.ic_sessions, enabled = true) { close(); openSessions() }
         RowContextMenuItem(SessionProjectCopy.openProject(l10n), R.drawable.ic_grid, enabled = true) { close(); openProject() }
-        val group = ProjectRowActions.menuGroup(row, view)
+        val group = ProjectRowActions.menuGroup(row, view, LocalAccounts.current.mayWork)
         if (group.isNotEmpty()) {
             RowContextMenuDivider()
             val coordinator = row.coordinator
@@ -427,7 +427,7 @@ internal fun SwipeableProjectRow(row: SessionProjectRow, view: SessionView, fres
     )
     CircleSwipeRow(
         id = row.projectId,
-        leading = ProjectRowActions.swipeRight(row, view).map(::toSwipeAction),
+        leading = ProjectRowActions.swipeRight(row, view, LocalAccounts.current.mayWork).map(::toSwipeAction),
         trailing = ProjectRowActions.swipeLeft(row).map(::toSwipeAction),
         leadingFullSwipe = ProjectRowActions.fullSwipeFires,
         modifier = Modifier.testTag("project-swipe:${row.projectId}"),
@@ -874,7 +874,7 @@ private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, 
 /** A paused project's line and its Resume, under the progress line where the start sits while nobody has started it (iOS
  * `pausedLine`, web `SessionProjectPausedRow`): the row's own words and call. */
 @Composable
-private fun PausedLine(project: JsonObject?, now: Instant, resume: (String, ProjectPause) -> Job) {
+internal fun PausedLine(project: JsonObject?, now: Instant, resume: (String, ProjectPause) -> Job) {
     val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val scope = rememberCoroutineScope()
@@ -893,7 +893,8 @@ private fun PausedLine(project: JsonObject?, now: Instant, resume: (String, Proj
             if (!pause.fusePaused) Text(ProjectPauseCopy.pausedDetail(0, l10n), Modifier.padding(start = 15.dp),
                 style = MaterialTheme.typography.labelMedium, color = muted)
         }
-        Button(onClick = {
+        // The server refuses a team's viewer both resumes.
+        if (LocalAccounts.current.mayWork) Button(onClick = {
             resuming = true
             scope.launch { try { resume(project?.text("title").orEmpty(), pause).join() } finally { resuming = false } }
         }, enabled = !resuming, modifier = Modifier.fillMaxWidth().testTag("project-sessions-resume")) {

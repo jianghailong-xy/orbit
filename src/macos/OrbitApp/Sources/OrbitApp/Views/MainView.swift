@@ -309,7 +309,7 @@ struct MainView: View {
             // then pops a machine sub-page (engine, name, or connected This Mac), then returns to the
             // section Settings was opened from — matching web's SettingsLayout.
             .onMacEscape(
-                isEnabled: { inSettings && !model.searchOpen },
+                isEnabled: { inSettings && !model.searchOpen && !model.macAssistantOpen },
                 onEscape: { _ in
                     settingsNav.handleEscape(
                         sidebarVisible: sidebarOpen || macSidebarPeek,
@@ -761,6 +761,7 @@ struct SectionSidebar: View {
             VStack(spacing: 0) {
             // The fixed rows and their line stay pinned under the brand row; only the groups below them scroll.
             VStack(spacing: 0) {
+                if model.teamProgress?.unfinished == true { getStartedRow }
                 ForEach(sections) { row in
                     sectionRow(row)
                 }
@@ -947,6 +948,17 @@ struct SectionSidebar: View {
         }
         .sidebarRow(tag, selection: $selection, frames: rowFrames)
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")
+    }
+
+    /// What the team still needs, until all of it is there. Its page covers the window, so the row is never the selected one.
+    private var getStartedRow: some View {
+        HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+            SidebarIcon(systemImage: "flag", selected: false)
+            Text(l10n.t(OrbitL10n.Settings.teamStartNav)).lineLimit(1)
+            Spacer(minLength: 6)
+        }
+        .modifier(SidebarRowChrome(selected: false) { model.open(.getStarted) })
+        .accessibilityIdentifier("sidebar-get-started")
     }
 
     /// Trash or Storage, indented under Drive.
@@ -1867,15 +1879,18 @@ struct AccountFooter: View {
     var collapsed: Bool = false
     @State private var hovering = false
     @State private var addingRunner = false
-    /// What Create a team or Waiting on you opened, over the footer.
+    /// What Waiting on you opened, over the footer.
     @State private var form: AccountForm?
 
     var body: some View {
         let accounts = model.accounts
         let person = model.user?.name ?? model.user?.email
         let display = accounts.team?.name ?? person ?? l10n.t(OrbitL10n.Common.account)
-        let waiting = accounts.waitingElsewhere > 0
-        HStack(spacing: 0) {
+        let waiting = accounts.calls
+        // The assistant's ✦ stands beside the account, under it in the icon rail (docs/mocks/assistant-native, section 1).
+        let row = collapsed ? AnyLayout(VStackLayout(spacing: OrbitTextScale.points(4)))
+            : AnyLayout(HStackLayout(spacing: OrbitTextScale.points(4)))
+        row {
             // As tall as the window allows: with the accounts in it the menu passes the shared 460 cap.
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, maxHeight: .infinity, itemMinHeight: 44,
                       onOpenChange: { open in if open { Task { await model.accounts.load() } } }) {
@@ -2099,6 +2114,7 @@ struct AccountFooter: View {
             .onHover { hovering = $0 }
             .orbitTooltip(collapsed ? display : "", side: .trailing)
             .popover(item: $form, arrowEdge: .top) { AccountFormPopover(form: $0) }
+            if model.assistantAvailable { AssistantEntrance(collapsed: collapsed) }
         }
         .padding(OrbitTokens.Space.sidebarInset)
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
@@ -2192,6 +2208,8 @@ struct MacPagePanel: View {
     @AppStorage("orbit.scheduledChatWidth") private var scheduledChatWidth: Double = 400
     /// Dragged width of the Drive Chat right sidebar (`320...half window`, default `400`).
     @AppStorage("orbit.driveChatWidth") private var driveChatWidth: Double = DriveChatLogic.panelWidth
+    /// Dragged width of the Orbit Assistant (`320...half the page`, 380 at first).
+    @AppStorage("orbit.assistantWidth") private var assistantWidth: Double = MacRightSidebarLayout.assistantWidth
     /// Width of the right-hand file preview panel, persisted across launches (web `orbit.htmlColWidth`).
     @AppStorage(FilePreviewLogic.columnWidthKey) private var filePreviewColWidth: Double = FilePreviewLogic.columnDefaultWidth
     /// Scheduled's right-hand column as the reader dragged it (web `orbit.scheduleInspectorWidth`: 400, 320 to 1400,
@@ -2325,11 +2343,25 @@ struct MacPagePanel: View {
                 })
     }
 
+    private var assistantRange: ClosedRange<CGFloat> {
+        let range = MacRightSidebarLayout.chatDragRange(availableWidth: Double(panelWidth))
+        return CGFloat(range.lowerBound)...CGFloat(range.upperBound)
+    }
+
+    private var assistantWidthBinding: Binding<CGFloat> {
+        // Kept at actual size, drawn at the text size (⌘+ / ⌘−).
+        Binding(get: { min(max(OrbitTextScale.points(CGFloat(assistantWidth)), assistantRange.lowerBound), assistantRange.upperBound) },
+                set: { next in assistantWidth = Double(next / OrbitTextScale.shared.factor) })
+    }
+
     var body: some View {
         Group {
-            if taskBesideTable { taskSplit } else { page }
+            if taskBesideTable && !model.macAssistantOpen { taskSplit } else { page }
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { windowWidth = $0 }
+        // Esc closes the assistant, its card of past conversations first, ahead of the panel under it.
+        .onMacEscape(isEnabled: { model.macAssistantOpen && !model.searchOpen },
+                     onEscape: { _ in model.escapeMacAssistant(); return true })
         // Drive opened after the window was resized on another page: its chat takes the window's width now, not the
         // one it kept from Drive's last visit, so it docks (or stays closed) as the web's at this width.
         .onChange(of: section) { _, section in
@@ -2400,7 +2432,10 @@ struct MacPagePanel: View {
     }
 
     @ViewBuilder private var page: some View {
-        let detail = showsDetail
+        // The assistant holds the right-hand side alone: every other panel is left out while it is open, its own state
+        // untouched, so each is there again when it closes. On Tasks and Scheduled the detail is such a panel.
+        let assistant = model.macAssistantOpen ? model.assistant : nil
+        let detail = showsDetail && !(assistant != nil && (taskBesideTable || section == .scheduled))
         // The web's project page, Wiki Settings, Trash and Review are full-panel pages with no directory column.
         let pageOnly = detail && (
             (section == .projects && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil))
@@ -2410,12 +2445,12 @@ struct MacPagePanel: View {
         let baseWidth = listWidths[section] ?? range.ideal
         // The list column's widths are kept at actual size and drawn at the text size (⌘+ / ⌘−).
         let width = OrbitTextScale.column(baseWidth, share: 0.42, of: panelWidth)
-        let showsProjectColumnHost = section == .agents
+        let showsProjectColumnHost = section == .agents && assistant == nil
             && !model.composingAgentSession
             && model.guestSessionID == nil
             && model.machineDraftRunnerID == nil
         let activeConversation = showsProjectColumnHost && model.selectedAgentSessionID != nil
-        let openFilePreview: FilePreviewRequest? = model.macFilePreviewPanelAvailable ? model.macFilePreview : nil
+        let openFilePreview: FilePreviewRequest? = model.macFilePreviewPanelAvailable && assistant == nil ? model.macFilePreview : nil
         let filePreviewExpanded = openFilePreview != nil && model.macFilePreviewExpanded
         let filePreviewLayout: FilePreviewLogic.PanelLayout? = openFilePreview.map { _ in
             FilePreviewLogic.panelLayout(
@@ -2427,7 +2462,7 @@ struct MacPagePanel: View {
         let dockedFilePreview = openFilePreview != nil && (filePreviewExpanded || filePreviewLayout?.crowds == false)
         let overlayFilePreview = openFilePreview != nil && !filePreviewExpanded && filePreviewLayout?.crowds == true
         let dockedTask = activeConversation && dockedSidebarWidth != nil && model.taskOverPageID != nil
-        let overlayTask = model.taskOverPageID != nil && !dockedTask
+        let overlayTask = model.taskOverPageID != nil && !dockedTask && assistant == nil
         let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && !model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
         let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)
@@ -2452,22 +2487,29 @@ struct MacPagePanel: View {
             }
         }
         let wikiChatOpen: (chat: WikiChatModel, space: WikiSpace)? = {
-            guard section == .wiki,
+            guard section == .wiki, assistant == nil,
                   let chat = model.wikiChat, chat.presented,
                   let space = model.wiki?.currentSpace,
                   WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true) else { return nil }
             return (chat, space)
         }()
         let wikiChatPlacement = wikiChatOpen.map { MacRightSidebarLayout.chatPlacement(windowWidth: Double($0.chat.windowWidth)) }
-        let scheduledChatOpen: WikiChatModel? = (section == .scheduled && model.scheduledChat?.presented == true)
+        let scheduledChatOpen: WikiChatModel? = (section == .scheduled && assistant == nil && model.scheduledChat?.presented == true)
             ? model.scheduledChat : nil
         let scheduledChatPlacement: MacRightSidebarLayout.Placement? = scheduledChatOpen.map {
             ScheduledChatLogic.macLayout(windowWidth: Double($0.windowWidth)) == .column ? .docked : .overlay
         }
-        let driveRoot = section == .drive && model.drive?.place == .drive
+        let driveRoot = section == .drive && model.drive?.place == .drive && assistant == nil
         let driveChatOpen: WikiChatModel? = (driveRoot && model.driveChat?.presented == true) ? model.driveChat : nil
         let driveChatPlacement = driveChatOpen.map { MacRightSidebarLayout.chatPlacement(windowWidth: Double($0.windowWidth)) }
-        let hasRightSidebarOverlay = overlayFilePreview
+        let assistantPlacement = assistant.map { _ in
+            MacRightSidebarLayout.assistantPlacement(
+                windowWidth: Double(windowWidth),
+                pageWidth: panelWidth > 0 ? Double(panelWidth - (detail && !pageOnly ? width : 0)) : 0,
+                width: Double(assistantWidthBinding.wrappedValue))
+        }
+        let hasRightSidebarOverlay = assistantPlacement == .overlay
+            || overlayFilePreview
             || overlayTask
             || overlayProjectAddress != nil
             || overlaySettingsID != nil
@@ -2508,7 +2550,7 @@ struct MacPagePanel: View {
                     }
                     SectionDetail(section: section)
                         .padding(.top, MacChromeLayout.windowBarHeight)
-                        .accessibilityHidden(filePreviewExpanded || (model.taskOverPageID != nil && !dockedTask))
+                        .accessibilityHidden(filePreviewExpanded || overlayTask)
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                         .frame(width: filePreviewExpanded ? 0 : nil)
                         .opacity(filePreviewExpanded ? 0 : 1)
@@ -2543,7 +2585,12 @@ struct MacPagePanel: View {
 
             // Shared docked right-sidebar shell: every macOS right sidebar renders as a separate
             // 12pt rounded card separated by the 8pt canvas gap (fixed spacer or PanelGapDivider).
-            if dockedFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
+            if let assistant, assistantPlacement == .docked {
+                MacRightSidebarDocked(sizing: .resizable(width: assistantWidthBinding, range: assistantRange),
+                                      radius: panelRadius) {
+                    MacAssistantPanel(store: assistant)
+                }
+            } else if dockedFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
                 if filePreviewExpanded {
                     Spacer().frame(width: OrbitTokens.Space.panelGap)
                     FilePreviewPanel(
@@ -2616,7 +2663,16 @@ struct MacPagePanel: View {
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .overlay(alignment: .trailing) {
             // Shared narrow-window floating overlay shell (`MacFloatingPanelSurface`).
-            if overlayFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
+            if let assistant, assistantPlacement == .overlay {
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: Double(assistantWidthBinding.wrappedValue),
+                    minWidth: WikiChatLogic.Column.min,
+                    availableWidth: Double(overlayContainerWidth ?? 0)))
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { model.closeMacAssistant() }) {
+                    MacAssistantPanel(store: assistant)
+                }
+            } else if overlayFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
                 MacRightSidebarOverlay(width: max(0, CGFloat(layout.width)), radius: panelRadius,
                                        onDismiss: { model.closeMacFilePreview() }) {
                     FilePreviewPanel(
@@ -2689,6 +2745,7 @@ struct MacPagePanel: View {
         }
         // A row picked while the chat holds the one right-hand column closes the chat, and the row's column comes back.
         .onChange(of: model.scheduled?.rowPicks) { _, _ in
+            if section == .scheduled { model.closeMacAssistant() }
             if section == .scheduled, let chat = model.scheduledChat, chat.presented { chat.closeByOwner() }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
@@ -2923,7 +2980,7 @@ private struct MacPageHeader: View {
         // The projects index and the task table head themselves (`MacProjectsPage`, `MacTasksTable`).
         case .projects: return nil
         // The table heads itself, with a task open beside it too; under a task opened over another page, the narrow list.
-        case .tasks: return model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
+        case .tasks: return model.taskOverPageID == nil ? nil : AppSection.tasks.title
         case .settings: return AppSection.settings.title
         // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
         case .drive:

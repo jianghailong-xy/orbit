@@ -716,13 +716,13 @@ private struct DriveListColumn: View {
                 || model.syncs.contains { $0.running }
             let needsYou = counts.needsYou + model.syncs.filter { $0.needsHandling }.count
             PageChatButton(
-                open: chat.presented,
+                open: app.pageChatShowing(chat),
                 working: working,
                 needsYouCount: needsYou,
                 compact: compact,
                 identifier: "drive-chat-button"
             ) {
-                if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
+                app.pressPageChatButton(chat, scope: DriveChatLogic.scope)
             }
         }
     }

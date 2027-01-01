@@ -5,6 +5,7 @@ import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.sameId
 import java.net.URI
@@ -59,7 +60,7 @@ object TeamAccounts {
 
     /** "3 waiting in other accounts:", or null where nothing waits elsewhere. */
     fun waitingElsewhere(accounts: List<AccountSummary>, current: AccountSummary?): String? =
-        others(accounts, current).sumOf { it.waitingCount }.takeIf { it > 0 }?.let { "$it waiting in other accounts:" }
+        others(accounts, current).sumOf { it.waiting }.takeIf { it > 0 }?.let { "$it waiting in other accounts:" }
 
     fun switched(account: AccountSummary): String = "Switched to ${account.name}"
 
@@ -344,42 +345,41 @@ object TeamAccounts {
         return slug to inside
     }
 
-    /** The token of `https://<server>/team-invite#<token>`, on any host: a self-hosted server sends its own. */
-    fun inviteToken(url: String): String? =
-        web(url)?.takeIf { it.path.orEmpty().trimEnd('/').substringAfterLast('/') == "team-invite" }?.fragment?.takeIf { it.isNotEmpty() }
-
-    private fun web(url: String): URI? = try { URI(url) } catch (_: URISyntaxException) { null }
-        ?.takeIf { it.scheme?.lowercase(Locale.ROOT) in setOf("http", "https") && it.rawAuthority != null }
-
-    /** The invitation as the app shows it (board 7, ㉓ and ㉔). */
-    object InviteCopy {
-        const val TITLE = "Join a team on Orbit"
-        fun body(email: String?): String = email?.let { "You are signed in as $it. " }.orEmpty() +
-            "Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it."
-        const val JOIN = "Join the team"
-        const val NOT_NOW = "Not now"
-        const val SIGN_IN = "Sign in to join the team"
-        const val USE_ANOTHER_ACCOUNT = "Use another account"
-        fun joined(team: String): String = "Joined $team"
-
-        /** Why it cannot be accepted, as a title and a body, or null for a failure worth trying again. */
-        fun refusal(error: Throwable): Pair<String, String>? = when ((error as? ApiError)?.code) {
-            "TEAM_INVITE_OTHER_EMAIL" -> "This invitation is for another address" to
-                "It was sent to a different email than the one you are signed in with. Sign in with that address, or ask for a new invitation."
-            "TEAM_INVITE_EXPIRED" -> "This invitation has expired" to
-                "Invitations last 7 days. Ask an owner or admin of the team for a new one."
-            "TEAM_INVITE_NOT_FOUND" -> "This invitation is no longer valid" to
-                "It was used or withdrawn. Ask an owner or admin of the team for a new one."
+    /** `https://<server>/team-invite#<token>` or `/join#<token>`, on any host: a self-hosted server sends its own. */
+    fun link(url: String): TeamLink? {
+        val uri = web(url) ?: return null
+        val token = uri.fragment?.takeIf { it.isNotEmpty() } ?: return null
+        return when (uri.path.orEmpty().trimEnd('/')) {
+            "/team-invite" -> TeamLink.Invitation(token)
+            "/join" -> TeamLink.Join(token)
             else -> null
         }
     }
 
-    /** "expires in 6 days", "expires within a day", "expired". */
-    fun expiry(expiresAt: String?, now: Instant): String {
-        val at = expiresAt?.let { try { OffsetDateTime.parse(it).toInstant() } catch (_: DateTimeParseException) { null } } ?: return "invited"
-        val days = ceil(Duration.between(now, at).toMillis() / 86_400_000.0).toInt()
-        return if (days <= 0) "expired" else if (days == 1) "expires within a day" else "expires in $days days"
+    private fun web(url: String): URI? = try { URI(url) } catch (_: URISyntaxException) { null }
+        ?.takeIf { it.scheme?.lowercase(Locale.ROOT) in setOf("http", "https") && it.rawAuthority != null }
+
+    /** Why an invitation cannot be accepted (board 7, ㉔). */
+    object InviteCopy {
+        /** Why it cannot be accepted, as a title and a body, or null for a failure worth trying again. */
+        fun refusal(error: Throwable, l10n: OrbitL10n): Pair<String, String>? = when ((error as? ApiError)?.code) {
+            "TEAM_INVITE_OTHER_EMAIL" -> l10n.t(Settings.teamJoinRefuseOtherTitle) to l10n.t(Settings.teamJoinRefuseOtherText)
+            "TEAM_INVITE_EXPIRED" -> l10n.t(Settings.teamJoinRefuseExpiredTitle) to l10n.t(Settings.teamJoinRefuseExpiredText)
+            "TEAM_INVITE_NOT_FOUND" -> l10n.t(Settings.teamJoinRefuseNotFoundTitle) to l10n.t(Settings.teamJoinRefuseNotFoundText)
+            else -> null
+        }
     }
+
+    /** "expires in 6 days", "expires within a day", "expired yesterday". */
+    fun expiry(expiresAt: String?, now: Instant, l10n: OrbitL10n): String {
+        val at = instant(expiresAt) ?: return "invited"
+        val days = ceil(Duration.between(now, at).toMillis() / 86_400_000.0).toInt()
+        return if (days <= 0) l10n.t(Settings.teamInviteExpired, mapOf("count" to -days)) else if (days == 1) "expires within a day" else "expires in $days days"
+    }
+
+    fun expired(invite: AccountInvite, now: Instant): Boolean = instant(invite.expiresAt)?.let { it <= now } ?: false
+
+    private fun instant(at: String?): Instant? = at?.let { try { OffsetDateTime.parse(it).toInstant() } catch (_: DateTimeParseException) { null } }
 
     /** The roles [role] may give or invite: only an Owner makes an Owner. */
     fun grantable(role: AccountRole): List<AccountRole> = when (role) {

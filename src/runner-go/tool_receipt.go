@@ -115,7 +115,7 @@ type toolReceipt struct {
 	ID             *string `json:"id"`
 	Status         *string `json:"status"`
 	// Link is the entity as a reply names it, orbit-<kind>:<id> (receiptLink): set when the answer is a task, a
-	// session, a project or a task list the clients open by that link.
+	// session or a project the clients open by that link.
 	Link          string             `json:"link,omitempty"`
 	ChangedFields []string           `json:"changedFields"`
 	Approval      receiptApproval    `json:"approval"`
@@ -210,14 +210,14 @@ func isReceiptSchema(schema interface{}) bool {
 }
 
 // action is the verb a receipt reports: read for every operation that does not write, and for a
-// write the operation's own verb (task_create → create, tasklist_update → update, task_dependency_add →
+// write the operation's own verb (task_create → create, task_update → update, task_dependency_add →
 // dependency_add, notify → notify).
 func (op *operation) action() string {
 	if !op.Mutates {
 		return "read"
 	}
 	tool := op.Tool
-	for _, prefix := range []string{"tasklist_", "task_", "project_", "session_", "agent_", "provider_", "runner_",
+	for _, prefix := range []string{"task_", "project_", "session_", "agent_", "provider_", "runner_",
 		"watch_", "wiki_", "file_", "bg_", "integration_", "criterion_", "open_item_", "settings_"} {
 		if strings.HasPrefix(tool, prefix) && len(tool) > len(prefix) {
 			tool = strings.TrimPrefix(tool, prefix)
@@ -229,7 +229,7 @@ func (op *operation) action() string {
 
 // The arguments that address an entity or steer the call rather than writing a field, in the order a
 // receipt falls back to for its id when the answer names none.
-var receiptAddressArguments = []string{"taskId", "listId", "projectId", "sessionId", "agentId", "runnerId",
+var receiptAddressArguments = []string{"taskId", "projectId", "sessionId", "agentId", "runnerId",
 	"providerId", "watchId", "jobId", "entryId", "attachmentId", "fileId", "itemId", "criterionId", "promotionId", "runId"}
 
 var receiptControlArguments = map[string]bool{"idempotencyKey": true, "clientTurnId": true, "dryRun": true,
@@ -813,7 +813,7 @@ func (rec *callRecord) recoveryNotes(e *receiptError) []string {
 
 // receiptLinkSchemes are the objects a reply links, with the scheme the clients open each by.
 var receiptLinkSchemes = map[string]string{string(objectTask): "orbit-task:", string(objectSession): "orbit-session:",
-	string(objectProject): "orbit-project:", string(objectTaskList): "orbit-list:"}
+	string(objectProject): "orbit-project:"}
 
 // receiptLink is the ready-made link to the entity a receipt names, orbit-<kind>:<id>, and "" when the answer is not
 // that entity itself. Only an operation whose answer is the object it names carries one: its create, batch create,

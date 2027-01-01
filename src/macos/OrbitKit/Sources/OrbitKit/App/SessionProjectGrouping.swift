@@ -49,16 +49,18 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
     }
 
     /// The row's one state action (§4.3): Complete for a finished project in Open; otherwise, for a
-    /// started OPEN one, Pause or — when paused either way — Resume. None for one not started.
-    public func stateAction(in view: SessionView) -> SessionProjectRowAction? {
+    /// started OPEN one, Pause or — when paused either way — Resume. None for one not started, and no
+    /// Resume for a team's viewer (`mayWork` false), whom the server refuses it.
+    public func stateAction(in view: SessionView, mayWork: Bool = true) -> SessionProjectRowAction? {
         if offersComplete(in: view) { return .complete }
         guard status == .open, started else { return nil }
-        return pause == nil ? .pause : .resume
+        if pause != nil { return mayWork ? .resume : nil }
+        return .pause
     }
 
     /// A swipe right, first slot outermost: the state action, then Pin (a coordinator's).
-    public func leadingActions(in view: SessionView) -> [SessionProjectRowAction] {
-        [stateAction(in: view)].compactMap { $0 } + (coordinator == nil ? [] : [.pin])
+    public func leadingActions(in view: SessionView, mayWork: Bool = true) -> [SessionProjectRowAction] {
+        [stateAction(in: view, mayWork: mayWork)].compactMap { $0 } + (coordinator == nil ? [] : [.pin])
     }
 
     /// A swipe left.
@@ -69,8 +71,8 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
 
     /// The Pin and Move group of the long-press menu, state action first. Complete leads the whole
     /// menu instead, so it is not here.
-    public func menuGroup(in view: SessionView) -> [SessionProjectRowAction] {
-        let state = stateAction(in: view).flatMap { $0 == .complete ? nil : $0 }
+    public func menuGroup(in view: SessionView, mayWork: Bool = true) -> [SessionProjectRowAction] {
+        let state = stateAction(in: view, mayWork: mayWork).flatMap { $0 == .complete ? nil : $0 }
         return [state].compactMap { $0 } + (coordinator == nil ? [] : [.pin, .move])
     }
 

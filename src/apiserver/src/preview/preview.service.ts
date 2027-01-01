@@ -28,6 +28,7 @@ import {
 import { accountServicesEnabled } from '../managed-runners/managed-runner-services-gate';
 import { SERVICE_RETRY_AFTER_SECONDS, type ServiceLifecycle } from '../managed-runners/service-lifecycle';
 import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
+import { sessionStopsSandbox } from '../managed-runners/sandbox-session-end';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -82,8 +83,11 @@ export type PreviewInterstitialState = 'STOPPED' | 'STARTING' | 'FAILED';
 
 export type PreviewAuthorization =
   | { kind: 'RETRY'; retryAfter: number }
-  /** `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets. */
-  | { kind: 'ALLOW'; target: string; cookie: string; indexable: boolean; permanent: boolean }
+  /**
+   * `public` lets the gateway pass the app's caching headers on; without it no shared cache may keep an answer.
+   * `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets.
+   */
+  | { kind: 'ALLOW'; target: string; cookie: string; public: boolean; indexable: boolean; permanent: boolean }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
   | { kind: 'STOPPED'; state?: PreviewInterstitialState; html: string; sessionUrl: string; navigation: boolean };
 
@@ -230,7 +234,7 @@ export class PreviewService {
       routeId: route.id, exp, auth: isPublic ? 'public' : 'owner',
     });
     const permanent = isPublic && route.publicUntilTurnedOff;
-    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), indexable: permanent, permanent };
+    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), public: isPublic, indexable: permanent, permanent };
   }
 
   /** Consume only once, after the browser proves the nonce bound into the code. */
@@ -360,7 +364,7 @@ export class PreviewService {
       ? startingPreviewHtml()
       : state === 'FAILED'
         ? failedPreviewHtml(sessionUrl)
-        : stoppedPreviewHtml(sessionUrl, !!route.sandbox?.runsForSessionId);
+        : stoppedPreviewHtml(sessionUrl, !!route.sandbox?.runsForSessionId, !!route.sandbox && sessionStopsSandbox({ ...route.sandbox, routes: [route] }));
     return { kind: 'STOPPED', state, html, sessionUrl, navigation };
   }
 

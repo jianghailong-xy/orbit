@@ -182,17 +182,13 @@ func cliPlanEntry(args []string) (planGateEntry, bool) {
 	return best, found
 }
 
-// cliPlanPreview reports a command line that writes nothing: `orbit task create-batch --dry-run` judges a plan, and
-// `orbit task-list propose-dag` previews a change unless it is told to --apply it. A flag whose value is not a
+// cliPlanPreview reports a command line that writes nothing: `orbit task create-batch --dry-run` judges a plan. A flag whose value is not a
 // boolean never reads as a preview: the command refuses it anyway, and the gate does not guess.
 func cliPlanPreview(tool string, flags []string) bool {
 	switch tool {
 	case "task_create_batch":
 		set, value, valid := cliBoolFlag(flags, "dry-run")
 		return set && valid && value
-	case "tasklist_propose_dag":
-		set, value, valid := cliBoolFlag(flags, "apply")
-		return !set || (valid && !value)
 	}
 	return false
 }

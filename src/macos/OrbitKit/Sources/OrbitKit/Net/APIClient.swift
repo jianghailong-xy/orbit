@@ -1006,13 +1006,80 @@ public final class APIClient: @unchecked Sendable {
                            from: await send(aboutPerson("accounts", method: "GET", body: Optional<Empty>.none)))
     }
 
-    public func createTeam(name: String) async throws -> AccountSummary {
-        try decoder.decode(AccountSummary.self, from: await send(aboutPerson("accounts", method: "POST", body: ["name": name])))
+    /// `key` is one press's own: sent again after a lost answer it brings back the same team.
+    public func createTeam(name: String, key: String) async throws -> AccountSummary {
+        try decoder.decode(AccountSummary.self,
+                           from: await send(aboutPerson("accounts", method: "POST", body: ["name": name, "key": key])))
     }
 
     public func acceptTeamInvite(token: String) async throws -> AccountSummary {
         try decoder.decode(AccountSummary.self,
                            from: await send(aboutPerson("accounts/invites/accept", method: "POST", body: ["token": token])))
+    }
+
+    /// What an invitation's link is for. Answered signed out too.
+    public func viewTeamInvite(token: String) async throws -> TeamInvitation {
+        try decoder.decode(TeamInvitation.self,
+                           from: await send(aboutPerson("accounts/invites/view", method: "POST", body: ["token": token])))
+    }
+
+    /// The invitations sent to the reader's own address.
+    public func myTeamInvites() async throws -> [TeamInvitation] {
+        try decoder.decode([TeamInvitation].self,
+                           from: await send(aboutPerson("accounts/invites", method: "GET", body: Optional<Empty>.none)))
+    }
+
+    public func acceptMyTeamInvite(_ id: String) async throws -> AccountSummary {
+        try decoder.decode(AccountSummary.self,
+                           from: await send(aboutPerson("accounts/invites/\(id)/accept", method: "POST", body: Optional<Empty>.none)))
+    }
+
+    /// What a team's own link is for. Answered signed out too.
+    public func viewTeamLink(token: String) async throws -> TeamLinkView {
+        try decoder.decode(TeamLinkView.self,
+                           from: await send(aboutPerson("accounts/join/view", method: "POST", body: ["token": token])))
+    }
+
+    public func teamJoinStanding(token: String) async throws -> TeamJoinStanding {
+        try decoder.decode(TeamJoinStanding.self,
+                           from: await send(aboutPerson("accounts/join/mine", method: "POST", body: ["token": token])))
+    }
+
+    public func askToJoinTeam(token: String) async throws -> TeamJoinStanding {
+        try decoder.decode(TeamJoinStanding.self,
+                           from: await send(aboutPerson("accounts/join", method: "POST", body: ["token": token])))
+    }
+
+    public func withdrawTeamJoin(_ id: String) async throws {
+        _ = try await send(aboutPerson("accounts/join/\(id)", method: "DELETE", body: Optional<Empty>.none))
+    }
+
+    private struct TeamLinkAnswer: Decodable { let link: String? }
+
+    /// The link of the team this client is in, or nil while there is none.
+    public func teamLink() async throws -> String? {
+        let answer: TeamLinkAnswer = try await get("account/join-link")
+        return answer.link
+    }
+
+    /// The team's link, made if there is none. `replace` makes another, and the one people have stops working.
+    public func makeTeamLink(replace: Bool = false) async throws -> String? {
+        let answer: TeamLinkAnswer = try await post("account/join-link", body: replace ? ["replace": true] : [:])
+        return answer.link
+    }
+
+    public func endTeamLink() async throws { try await deleteRaw("account/join-link") }
+
+    /// Who asks to join. An Owner's or Admin's to read and answer.
+    public func teamJoinRequests() async throws -> [TeamJoinRequest] { try await get("account/join-requests") }
+
+    /// Lets somebody in with `role`; with none, declines.
+    public func answerTeamJoin(_ id: String, role: AccountRole?) async throws {
+        if let role {
+            _ = try await postRaw("account/join-requests/\(id)/approve", body: ["role": role.rawValue])
+        } else {
+            _ = try await postRaw("account/join-requests/\(id)/decline", body: Optional<Empty>.none)
+        }
     }
 
     public func accountMembers() async throws -> AccountMembers { try await get("account/members") }
@@ -1877,11 +1944,6 @@ public final class APIClient: @unchecked Sendable {
         return try await post(path, body: CoordinatorHandoffRequest(successor: successor))
     }
 
-    /// Lift a task list's pause, so its otherwise-ready tasks can run.
-    public func resumeTaskList(_ listID: String, note: String) async throws {
-        let _: Empty = try await patch("task-lists/\(listID)", body: ResumeTaskListRequest(note: note))
-    }
-
     // MARK: agents / runners
 
     public func agents() async throws -> [Agent] { try await get("agents") }
@@ -1933,13 +1995,13 @@ public final class APIClient: @unchecked Sendable {
     // MARK: tasks
     public func tasks() async throws -> [TaskItem] { try await get("tasks") }
     /// `creatorSessionId` scopes the page to the tasks one session created — where that session's
-    /// "Tasks created here" card sends View all. A scope like `listId`, so it narrows the counts
+    /// "Tasks created here" card sends View all. A scope, so it narrows the counts
     /// (`taskCounts`) too.
     /// `projectId` is a project's tasks, or `"none"` for the tasks filed under no project — the
     /// Tasks page's scope. `labels` narrows to the tasks carrying all of them, counts included; sent
     /// repeated so a label may contain a comma.
     public func taskPage(cursor: String? = nil, limit: Int = 200, status: String? = nil,
-                         listId: String? = nil, query: String? = nil,
+                         query: String? = nil,
                          counts: TaskPageCountsMode = .full,
                          creatorSessionId: String? = nil,
                          projectId: String? = nil,
@@ -1947,7 +2009,6 @@ public final class APIClient: @unchecked Sendable {
         var q = [URLQueryItem(name: "limit", value: String(limit))]
         if let cursor { q.append(URLQueryItem(name: "cursor", value: cursor)) }
         if let status { q.append(URLQueryItem(name: "status", value: status)) }
-        if let listId { q.append(URLQueryItem(name: "listId", value: listId)) }
         if let creatorSessionId { q.append(URLQueryItem(name: "creatorSessionId", value: creatorSessionId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
         for label in labels { q.append(URLQueryItem(name: "labels", value: label)) }
@@ -1958,29 +2019,26 @@ public final class APIClient: @unchecked Sendable {
     }
     /// Scope-wide tab/progress totals are independent from page filter/search. Keeping them on
     /// their own cancellable request lets rapid query changes reuse one in-flight scope read.
-    public func taskCounts(listId: String? = nil, creatorSessionId: String? = nil,
+    public func taskCounts(creatorSessionId: String? = nil,
                            projectId: String? = nil, labels: [String] = []) async throws -> TaskPageCounts {
         var q: [URLQueryItem] = []
-        if let listId { q.append(URLQueryItem(name: "listId", value: listId)) }
         if let creatorSessionId { q.append(URLQueryItem(name: "creatorSessionId", value: creatorSessionId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
         for label in labels { q.append(URLQueryItem(name: "labels", value: label)) }
         return try await getCancellable("tasks/counts", query: q)
     }
     /// Happening now: running, queued, in progress and failed, in scope — bounded, with its total.
-    public func activeTasks(listId: String? = nil, projectId: String? = nil,
+    public func activeTasks(projectId: String? = nil,
                             scope: WorkScope = .mine) async throws -> ActiveTasksPage {
         var q: [URLQueryItem] = []
-        if let listId { q.append(URLQueryItem(name: "listId", value: listId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
         if scope == .team { q.append(Self.teamScope) }
         return try await getCancellable("tasks/active", query: q)
     }
-    /// Every label in scope with its tallies — the web's Batches table.
-    public func taskLabels(listId: String? = nil, projectId: String? = nil,
+    /// Every label in scope with its tallies.
+    public func taskLabels(projectId: String? = nil,
                            scope: WorkScope = .mine) async throws -> TaskLabelSummary {
         var q: [URLQueryItem] = []
-        if let listId { q.append(URLQueryItem(name: "listId", value: listId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
         if scope == .team { q.append(Self.teamScope) }
         return try await getCancellable("tasks/labels", query: q)
@@ -1989,13 +2047,6 @@ public final class APIClient: @unchecked Sendable {
     /// One list-row-shaped task for a `task.changed` event. Unlike `task(_:)`, this deliberately
     /// omits comments/session history and returns only the row plus its live/dependency overlays.
     public func taskRow(_ id: String) async throws -> TaskItem { try await get("tasks/\(id)/row") }
-    public func taskLists() async throws -> [TaskListSummary] { try await get("task-lists") }
-    public func taskList(_ id: String) async throws -> TaskListDetail { try await get("task-lists/\(id)") }
-    /// One task-list header without its embedded task collection. `TaskListSummary` is tolerant of
-    /// the aggregate-only fields being absent, which is the shape `?tasks=none` returns.
-    public func taskListHeader(_ id: String) async throws -> TaskListSummary {
-        try await get("task-lists/\(id)", query: [URLQueryItem(name: "tasks", value: "none")])
-    }
     public func createTask(_ req: CreateTaskRequest) async throws -> TaskItem { try await post("tasks", body: req) }
     public func updateTask(_ id: String, _ req: UpdateTaskRequest) async throws -> TaskItem { try await patch("tasks/\(id)", body: req) }
     public func deleteTask(_ id: String) async throws { try await deleteRaw("tasks/\(id)") }
@@ -2049,12 +2100,6 @@ public final class APIClient: @unchecked Sendable {
     public func batchStop(_ req: BatchStopRequest) async throws { try await postRaw("tasks/batch-stop", body: req) }
     public func batchAssign(_ req: BatchAssignRequest) async throws { try await postRaw("tasks/batch-assign", body: req) }
     public func batchDelete(_ req: BatchDeleteRequest) async throws { try await postRaw("tasks/batch-delete", body: req) }
-    /// A list's steering session: the one durable conversation the list is steered from, resolved
-    /// or created by the server. Answers the session id.
-    public func openTaskListConsole(_ id: String) async throws -> String {
-        let console: TaskListConsole = try await post("task-lists/\(id)/console", body: [String: String]())
-        return console.sessionId
-    }
     public func addTaskComment(taskID: String, _ req: CreateTaskCommentRequest) async throws { try await postRaw("tasks/\(taskID)/comments", body: req) }
     public func removeTaskComment(taskID: String, commentID: String) async throws { try await deleteRaw("tasks/\(taskID)/comments/\(commentID)") }
     public func addTaskDependency(taskID: String, _ req: AddDependencyRequest) async throws { try await postRaw("tasks/\(taskID)/dependencies", body: req) }
@@ -2673,6 +2718,99 @@ public final class APIClient: @unchecked Sendable {
     public func retryClone(workspaceID: String) async throws -> CloneRetryAnswer {
         try await post("workspaces/\(workspaceID)/clone/retry", body: [String: String]())
     }
+
+    // MARK: the Orbit Assistant (apiserver help/help-ask.controller.ts; web lib/help/helpAsk.ts)
+
+    /// Ask the first question of a new conversation; the server answers it by itself.
+    public func createHelpAsk(_ body: HelpAskCreateBody) async throws -> HelpAskCreated {
+        try await post("help/ask", body: body)
+    }
+
+    public func helpAskConversations() async throws -> HelpAskList { try await get("help/ask/conversations") }
+
+    public func helpAsk(_ id: String) async throws -> HelpAskConversation { try await get("help/ask/\(id)") }
+
+    /// A follow-up, with at most `HelpAskLogic.maxImages` images. Answers with the conversation, working.
+    public func followUpHelpAsk(_ id: String, content: String, attachmentIds: [String] = []) async throws -> HelpAskConversation {
+        try await post("help/ask/\(id)/messages",
+                       body: HelpAskFollowUpBody(content: content, attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+    }
+
+    /// Carry out a change the assistant proposed: only ever the person's own press.
+    public func approveGuideAction(askID: String, actionID: String) async throws -> HelpAskConversation {
+        try await postEmpty("help/ask/\(askID)/actions/\(actionID)/approve")
+    }
+
+    public func dismissGuideAction(askID: String, actionID: String) async throws -> HelpAskConversation {
+        try await postEmpty("help/ask/\(askID)/actions/\(actionID)/dismiss")
+    }
+
+    /// Ask a machine to run the named checks and hold the result for the person to read.
+    public func collectGuideChecks(askID: String, _ body: GuideCheckCollectBody) async throws -> GuideCheck {
+        try await post("help/ask/\(askID)/checks", body: body)
+    }
+
+    /// Give the assistant what a machine collected. Answers with the conversation, working.
+    public func sendGuideChecks(askID: String, checkID: String) async throws -> HelpAskConversation {
+        try await postEmpty("help/ask/\(askID)/checks/\(checkID)/send")
+    }
+
+    /// Delete what a machine collected, unsent.
+    public func discardGuideChecks(askID: String, checkID: String) async throws -> GuideCheck {
+        try await postEmpty("help/ask/\(askID)/checks/\(checkID)/discard")
+    }
+
+    public func helpAskStuck(_ id: String) async throws -> HelpAskStuck { try await get("help/ask/\(id)/stuck") }
+
+    /// Records that the person chose to say more from Still stuck.
+    public func recordHelpAskRetry(_ id: String) async throws {
+        try await postRaw("help/ask/\(id)/stuck", body: ["choice": "retry"])
+    }
+
+    /// Still stuck → Ask your admin: the conversation, as a task in an admin's own list.
+    public func askAdmin(helpAskID id: String) async throws -> HelpAskAdminResult {
+        try await postEmpty("help/ask/\(id)/admin")
+    }
+
+    /// Send the admins a report the assistant drafted, as the person edited it.
+    public func sendGuideFeedback(askID: String, feedbackID: String, _ body: GuideFeedbackSendBody) async throws -> HelpAskConversation {
+        try await post("help/ask/\(askID)/feedback/\(feedbackID)", body: body)
+    }
+
+    /// The person's reports with updates they have not read.
+    public func unreadFeedbackUpdates() async throws -> FeedbackUnreadList { try await get("help/ask/updates") }
+
+    /// The person has read a report's updates up to this one.
+    public func readFeedbackUpdates(askID: String, feedbackID: String, updateID: String) async throws {
+        try await postRaw("help/ask/\(askID)/feedback/\(feedbackID)/updates/\(updateID)/read", body: Optional<Empty>.none)
+    }
+
+    /// Did this answer it? `answerID` is `HelpAskLogic.answerID`.
+    public func voteHelpAnswer(_ answerID: String, helpful: Bool) async throws {
+        try await postRaw("help/feedback", body: HelpVoteBody(kind: "answer", id: answerID, helpful: helpful))
+    }
+
+    /// The help library's articles, in the language they are read in.
+    public func helpIndex(language: UiLanguage = .en) async throws -> HelpIndex {
+        try await get("help", query: language == .en ? [] : [URLQueryItem(name: "lang", value: language.rawValue)])
+    }
+
+    /// Upload an image for a question. A conversation is the person's own whichever account the app is in, and so are
+    /// its images: both calls leave out the account header.
+    public func uploadHelpAskImage(filename: String, mimeType: String, data: Data) async throws -> String {
+        try await personal.uploadAttachment(sessionID: nil, filename: filename, mimeType: mimeType, data: data)
+    }
+
+    /// The bytes of an image a question or a report carries.
+    public func helpAskImage(_ id: String) async throws -> Data { try await personal.downloadAttachment(id) }
+
+    /// This client in the person's own account.
+    private var personal: APIClient {
+        account == nil ? self : APIClient(baseURL: baseURL, tokenStore: tokenStore, account: nil, session: session)
+    }
+
+    private struct HelpAskFollowUpBody: Encodable { let content: String; let attachmentIds: [String]? }
+    private struct HelpVoteBody: Encodable { let kind: String; let id: String; let helpful: Bool }
 
     // MARK: managed runner (docs/managed-runner-design.md, "Server and three client interfaces")
 

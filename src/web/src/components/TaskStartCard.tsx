@@ -97,6 +97,13 @@ export function TaskStartCard({
             <div className="tsc-body tsc-plain">{card.acceptanceCriteria}</div>
           </>
         )}
+        {open && card.projectInstructions && (
+          <>
+            <div className="tsc-section">{t('projects.taskStartProjectInstructions')}</div>
+            <div className="tsc-body"><MD breaks>{card.projectInstructions}</MD></div>
+          </>
+        )}
+        {/* A run started before task lists went still says what its list told it. */}
         {open && card.listInstructions && (
           <>
             <div className="tsc-section">{t('projects.taskStartInstructions')}</div>

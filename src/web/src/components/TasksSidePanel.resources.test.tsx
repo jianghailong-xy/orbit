@@ -27,7 +27,7 @@ function RouterProbe() {
   return null;
 }
 
-function serve(has: { drive: boolean; sandboxes: boolean; services: boolean }) {
+function serve(has: { drive: boolean; sandboxes: boolean; services: boolean; billing?: boolean }) {
   vi.mocked(api).mockImplementation((async (path: string) => {
     if (path === '/projects/sidebar') return [];
     if (path === '/runners') return [];
@@ -37,7 +37,7 @@ function serve(has: { drive: boolean; sandboxes: boolean; services: boolean }) {
     if (path === '/users/me') {
       return {
         id: 'me', name: 'Me', email: 'me@example.com', role: 'MEMBER', avatarUpdatedAt: null, preferences: {},
-        sandboxesAvailable: has.sandboxes, servicesAvailable: has.services,
+        sandboxesAvailable: has.sandboxes, servicesAvailable: has.services, billingAvailable: has.billing,
       };
     }
     if (path === '/wiki/spaces') return [];
@@ -146,6 +146,17 @@ describe('Resources in the account menu', () => {
     await openAccountMenu();
     await press((await openResources()).find((row) => row.textContent === label)!);
     expect(pathname).toBe(path);
+  });
+
+  it('has Billing, last, only on a server that bills', async () => {
+    serve({ drive: true, sandboxes: true, services: true, billing: true });
+    await visit('/projects');
+    await openAccountMenu();
+    const pages = await openResources();
+    expect(pages.map((row) => row.textContent)).toEqual(['Storage', 'Sandboxes', 'Apps', 'Billing']);
+    expect(pages.at(-1)!.querySelector('svg')).not.toBeNull();
+    await press(pages.at(-1)!);
+    expect(pathname).toBe('/settings/billing');
   });
 
   it('leaves out the pages this server does not have', async () => {
