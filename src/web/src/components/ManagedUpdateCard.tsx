@@ -20,7 +20,7 @@ import {
   settlePendingUpdate,
   type ManagedBusy,
 } from '../lib/managedRunnerUpdate';
-import { managedRunnerStatusQuery, type ManagedRunner } from '../lib/managedRunner';
+import { managedRunnerPath, managedRunnerStatusQuery, teamManagedRunnerQuery, type ManagedRunner } from '../lib/managedRunner';
 import { useToast } from '../lib/toast';
 import { BetaHeldCard } from './BetaHeldCard';
 import { Button } from './ui/Button';
@@ -61,7 +61,7 @@ const confirmText = (turns: number, t: TranslateFn = englishT) =>
  * answered 409 with the turns and jobs; the red button then sends `interruptTurns: true`. There is no Later.
  * Only the owner's own managed status reaches here, so only the owner has the button.
  */
-export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }: { managed: ManagedRunner; machine: string; runnerId: string; idle: boolean; onChange?: () => void }) {
+export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange, teamShared }: { managed: ManagedRunner; machine: string; runnerId: string; idle: boolean; onChange?: () => void; teamShared?: boolean }) {
   const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
@@ -71,7 +71,9 @@ export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }
   const interrupted = pendingUpdateTurns(runnerId);
   const notedAt = pendingUpdateAt(runnerId);
   // Only a status read after the note says anything about it: a render with the one shown before the press does not.
-  const readAt = qc.getQueryState(managedRunnerStatusQuery().queryKey)?.dataUpdatedAt ?? 0;
+  const sharedRunnerId = teamShared ? runnerId : undefined;
+  const statusKey = teamShared ? teamManagedRunnerQuery(runnerId).queryKey : managedRunnerStatusQuery().queryKey;
+  const readAt = qc.getQueryState(statusKey)?.dataUpdatedAt ?? 0;
   const pending = notedAt !== null && readAt > notedAt;
 
   // The server no longer says the Update Now we noted is in progress. Back on the current build, it is done; with a
@@ -94,9 +96,9 @@ export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }
   if (!card) return null;
 
   const run = async (to: ManagedRunnerBuild, interruptTurns: boolean, turns: number) => {
-    const answered = await managedUpdateNow(interruptTurns);
+    const answered = await managedUpdateNow(interruptTurns, managedRunnerPath(sharedRunnerId));
     // The server's answer is the status from now on, so the card reads what it accepted, not what was shown before.
-    qc.setQueryData(managedRunnerStatusQuery().queryKey, answered);
+    qc.setQueryData(statusKey, answered);
     if (answered.update?.phase === 'updating') notePendingUpdate(runnerId, turns, to);
     bump((n) => n + 1);
     void qc.invalidateQueries({ queryKey: ['managed-runner'] });

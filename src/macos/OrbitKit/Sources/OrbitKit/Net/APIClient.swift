@@ -2824,23 +2824,36 @@ public final class APIClient: @unchecked Sendable {
             return nil
         }
     }
+    /// The owner's managed runner, or the Team Cloud Machine `teamRunnerID` names.
+    private static func managedPath(_ teamRunnerID: String?) -> String {
+        teamRunnerID.map { "runners/\($0)/managed" } ?? "managed-runner"
+    }
     /// `GET /api/managed-runner`: the owner's mapping as stored and derived, allocating nothing.
-    public func managedRunnerStatus() async throws -> ManagedRunnerStatus { try await get("managed-runner") }
+    public func managedRunnerStatus(team teamRunnerID: String? = nil) async throws -> ManagedRunnerStatus {
+        try await get(Self.managedPath(teamRunnerID))
+    }
     /// Retry a FAILED managed runner the server allows it for: the revision it was read at, and one
     /// key per press, so a resent request is the same request. Answers 202 with the status.
-    public func retryManagedRunner(revision: Int,
+    public func retryManagedRunner(revision: Int, team teamRunnerID: String? = nil,
                                    idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
-        try await post("managed-runner/retry",
+        try await post(Self.managedPath(teamRunnerID) + "/retry",
                        body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey, revision: revision))
     }
     /// Wake the owner's managed runner where the server offers it (`actions.canWake`).
-    public func wakeManagedRunner(idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
-        try await post("managed-runner/wake", body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey))
+    public func wakeManagedRunner(team teamRunnerID: String? = nil,
+                                  idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
+        try await post(Self.managedPath(teamRunnerID) + "/wake", body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey))
+    }
+    /// Put the Team Cloud Machine to sleep where the server offers it (`actions.canSleep`).
+    public func sleepManagedRunner(team teamRunnerID: String, revision: Int,
+                                   idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
+        try await post(Self.managedPath(teamRunnerID) + "/sleep",
+                       body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey, revision: revision))
     }
     /// Update Now for the owner's Orbit Cloud runner. A busy runner answers 409 `MANAGED_RUNNER_BUSY` (see
     /// `ManagedRunnerUpdateNow.busy`) unless `interruptTurns` is true.
-    public func updateManagedRunnerNow(interruptTurns: Bool) async throws -> ManagedRunnerStatus {
-        try await post("managed-runner/update-now", body: ManagedRunnerUpdateNowRequest(interruptTurns: interruptTurns))
+    public func updateManagedRunnerNow(interruptTurns: Bool, team teamRunnerID: String? = nil) async throws -> ManagedRunnerStatus {
+        try await post(Self.managedPath(teamRunnerID) + "/update-now", body: ManagedRunnerUpdateNowRequest(interruptTurns: interruptTurns))
     }
     /// Ask for the owner's managed runner where the server offers one (`actions.canEnsure`).
     public func ensureManagedRunner(idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {

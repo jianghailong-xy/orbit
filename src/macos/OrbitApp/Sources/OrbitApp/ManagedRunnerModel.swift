@@ -27,6 +27,10 @@ final class ManagedRunnerModel {
     @ObservationIgnored var onStatusChanged: (ManagedRunnerStatus?) -> Void = { _ in }
 
     private let api: APIClient
+    /// The Team Cloud Machine this one follows, in place of the reader's own.
+    let teamRunnerID: String?
+    /// In a team, its shared machine, read and changed by its runner (docs/mocks/team-accounts, board 14).
+    private(set) var team: ManagedRunnerModel?
     private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
     private var offered: Bool?
     private var capabilityReadAt = Date.distantPast
@@ -37,20 +41,40 @@ final class ManagedRunnerModel {
 
     init(baseURL: URL, tokenStore: TokenStore) {
         api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+        teamRunnerID = nil
     }
 
     /// A store over a client of the caller's, as `AgentsModel(api:)`: the tests' stub transport.
-    init(api: APIClient) {
+    init(api: APIClient, teamRunnerID: String? = nil) {
         self.api = api
+        self.teamRunnerID = teamRunnerID
     }
+
+    /// The account's machines were read: follow the Team Cloud Machine among them, or none.
+    func followTeamMachine(in rows: [Runner]) {
+        let id = TeamMachines.shared(rows)?.id
+        guard id != team?.teamRunnerID else { return }
+        team = id.map { ManagedRunnerModel(api: api, teamRunnerID: $0) }
+        if let team { Task { await team.refreshIfDue() } }
+    }
+
+    /// The model that answers for `runnerID`: the Team Cloud Machine's for that one, else the reader's own.
+    func model(for runnerID: String?) -> ManagedRunnerModel {
+        guard let team, let id = team.teamRunnerID, let runnerID,
+              PublicID.storageKey(id) == PublicID.storageKey(runnerID) else { return self }
+        return team
+    }
+
+    func status(for runnerID: String?) -> ManagedRunnerStatus? { model(for: runnerID).status }
 
     /// What a console shows: nil unless `runnerID` is the managed runner's (`ManagedRunnerLogic.console`).
     func console(runnerID: String?, agentID: String?, isDraft: Bool) -> ManagedRunnerConsole? {
-        ManagedRunnerLogic.console(status: status, runnerID: runnerID, agentID: agentID, isDraft: isDraft)
+        ManagedRunnerLogic.console(status: status(for: runnerID), runnerID: runnerID, agentID: agentID, isDraft: isDraft)
     }
 
     /// Called by the app's polling task, which stops on sign-out.
     func refreshIfDue(now: Date = Date()) async {
+        await team?.refreshIfDue(now: now)
         guard now >= refreshNotBefore else { return }
         // Claimed before awaiting, so a re-entrant tick cannot start a second read.
         refreshNotBefore = now.addingTimeInterval(ManagedRunnerLogic.pollSeconds.settled)
@@ -68,7 +92,7 @@ final class ManagedRunnerModel {
             return
         }
         do {
-            adopt(try await api.managedRunnerStatus())
+            adopt(try await api.managedRunnerStatus(team: teamRunnerID))
         } catch {
             adopt(nil)
         }
@@ -77,21 +101,36 @@ final class ManagedRunnerModel {
     /// Retry a failure the server allows it for, with the revision it was read at.
     func retry() async {
         guard let status, display?.retry == true, !acting else { return }
-        await act { try await self.api.retryManagedRunner(revision: status.revision) }
+        await act { try await self.api.retryManagedRunner(revision: status.revision, team: self.teamRunnerID) }
     }
 
     func wake(for workspace: Agent) async {
-        guard !acting, WorkspaceRowMenuItem.items(for: workspace, managedStatus: status).contains(.wakeMachine) else { return }
-        if await act({ try await self.api.wakeManagedRunner() }) {
+        let model = model(for: workspace.runnerId)
+        guard WorkspaceRowMenuItem.items(for: workspace, managedStatus: model.status).contains(.wakeMachine) else { return }
+        await model.wake()
+    }
+
+    func wake() async {
+        guard !acting, status?.actions.canWake == true else { return }
+        if await act({ try await self.api.wakeManagedRunner(team: self.teamRunnerID) }) {
+            await load()
+        }
+    }
+
+    /// Put the Team Cloud Machine to sleep, with the revision it was read at.
+    func sleep() async {
+        guard !acting, let teamRunnerID, let status, status.actions.canSleep else { return }
+        if await act({ try await self.api.sleepManagedRunner(team: teamRunnerID, revision: status.revision) }) {
             await load()
         }
     }
 
     /// Ask for a managed runner where the server offers one. `open` gets the runner the answer names,
     /// once the server has accepted it: Machines & models lands on that machine's page (D1).
+    /// `offered`: the Team Cloud Machine's row said so, whatever this status last did.
     @discardableResult
-    func ensure(then open: ((String) -> Void)? = nil) async -> Bool {
-        guard display?.ensure == true, !acting else { return false }
+    func ensure(offered: Bool = false, then open: ((String) -> Void)? = nil) async -> Bool {
+        guard offered || display?.ensure == true, !acting else { return false }
         let accepted = await act { try await self.api.ensureManagedRunner() }
         if accepted {
             onEnsured()
@@ -115,7 +154,7 @@ final class ManagedRunnerModel {
         acting = true
         defer { acting = false }
         do {
-            let answer = try await api.updateManagedRunnerNow(interruptTurns: interruptTurns)
+            let answer = try await api.updateManagedRunnerNow(interruptTurns: interruptTurns, team: teamRunnerID)
             pending = ManagedRunnerPendingUpdate(at: Date(), interruptedTurns: turns, to: build)
             adopt(answer)
             return .started
@@ -128,6 +167,7 @@ final class ManagedRunnerModel {
 
     /// Signed out: nothing of this account's is shown to the next one.
     func reset() {
+        team = nil
         status = nil
         display = nil
         ManagedRunnerIdentity.runnerID = nil
@@ -158,11 +198,11 @@ final class ManagedRunnerModel {
         let finished = ManagedRunnerUpdateLogic.observe(previous: status, next: answer, updated: updated, pending: pending, now: Date())
         if finished != nil, finished != updated { pending = nil }
         updated = finished
-        ManagedRunnerRunningBuild.build = answer?.update?.running
+        if teamRunnerID == nil { ManagedRunnerRunningBuild.build = answer?.update?.running }
         status = answer
         display = ManagedRunnerLogic.display(answer)
         // Every screen that names a machine says Orbit Cloud for this one (RunnerPageFormat.displayName).
-        ManagedRunnerIdentity.runnerID = display == nil ? nil : answer?.runnerId
+        if teamRunnerID == nil { ManagedRunnerIdentity.runnerID = display == nil ? nil : answer?.runnerId }
         // An update on its way moves by itself too: read it soon, so the card turns to Updated.
         refreshNotBefore = Date().addingTimeInterval(
             answer?.update?.phase == "updating" ? ManagedRunnerLogic.pollSeconds.moving : ManagedRunnerLogic.refreshInterval(display))

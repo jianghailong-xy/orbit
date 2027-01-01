@@ -108,6 +108,7 @@ const EXEMPT: Record<string, string> = {
   'src/lib/help/helpQueries.ts#3': "a search over the help articles, which ship with the server; no control-plane event announces them",
   'src/lib/managedRunner.ts#1': "server capabilities read once; no control-plane event announces them",
   'src/lib/managedRunner.ts#2': "the managed-runner status is polled; no control-plane event announces it",
+  'src/lib/managedRunner.ts#3': "the shared machine's managed status is polled; no control-plane event announces it",
   'src/lib/queries.ts#1': "runner state is polled; no control-plane event announces a runner change",
   'src/lib/queries.ts#2': "the published runner version, read from the release channel; no control-plane event announces it",
   'src/lib/queries.ts#3': "the one-time setup status; no control-plane event announces it",

@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 
 import { ENGINE_INCOMPATIBLE_ERROR_LIKE } from '../providers/custom-provider';
 import { NO_MODELS_ERROR_LIKE } from '../providers/preset-overlay';
-import { NO_LOGIN_HERE_ERROR_LIKE } from '../providers/runner-logins';
+import { NO_LOGIN_HERE_ERROR_LIKE, NO_TEAM_KEY_ERROR_LIKE } from '../providers/runner-logins';
 import {
   ADMIN_ONLY_PROVIDER_ERROR,
   ANTIGRAVITY_RUNNER_UPGRADE_ERROR,
@@ -64,6 +64,11 @@ export function isAccountPausedNotice(error: string | null | undefined): boolean
   return error != null && ACCOUNT_PAUSED_PATTERN.test(error);
 }
 
+/** Whether `error` is a Team Cloud Machine no-team-key hold notice. */
+export function isNoTeamKeyNotice(error: string | null | undefined): boolean {
+  return error != null && NO_TEAM_KEY_PATTERN.test(error);
+}
+
 /** A LIKE pattern (with `%` and `_`, no escape) as the anchored regular expression it means. */
 function likeToRegExp(pattern: string): RegExp {
   const body = [...pattern]
@@ -73,8 +78,11 @@ function likeToRegExp(pattern: string): RegExp {
 }
 
 const ACCOUNT_PAUSED_PATTERN = likeToRegExp(ACCOUNT_PAUSED_ERROR_LIKE);
+const NO_TEAM_KEY_PATTERN = likeToRegExp(NO_TEAM_KEY_ERROR_LIKE);
 const HOLD_NOTICE_PATTERNS = [
-  ACCOUNT_PAUSED_PATTERN, ...[ENGINE_INCOMPATIBLE_ERROR_LIKE, NO_MODELS_ERROR_LIKE, NO_LOGIN_HERE_ERROR_LIKE].map(likeToRegExp),
+  ACCOUNT_PAUSED_PATTERN,
+  NO_TEAM_KEY_PATTERN,
+  ...[ENGINE_INCOMPATIBLE_ERROR_LIKE, NO_MODELS_ERROR_LIKE, NO_LOGIN_HERE_ERROR_LIKE].map(likeToRegExp),
 ];
 
 /** Whether `error` is a hold notice. */
@@ -90,6 +98,7 @@ export function holdNoticeSql(error: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`(${error} IN (${Prisma.join(HOLD_NOTICE_ERRORS)})
     OR ${error} LIKE ${ACCOUNT_PAUSED_ERROR_LIKE} OR ${error} LIKE ${ENGINE_INCOMPATIBLE_ERROR_LIKE}
     OR ${error} LIKE ${NO_MODELS_ERROR_LIKE} OR ${error} LIKE ${NO_LOGIN_HERE_ERROR_LIKE}
+    OR ${error} LIKE ${NO_TEAM_KEY_ERROR_LIKE}
     -- The region check's hold, released (docs/claude-region-check-contract.md §11), and the sentence a turn it
     -- stopped ended with: both begin with the code.
     OR starts_with(${error}, ${CLAUDE_REGION_ERROR_PREFIX}))`;

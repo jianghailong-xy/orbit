@@ -241,7 +241,7 @@ internal object MachinesAndModels {
         val parts = mutableListOf<String>()
         val max = runner.int("maxConcurrent")
         if (runner.bool("online") == true && max != null && max > 0) parts += running(runner.int("activeSessions") ?: 0, max, l10n)
-        parts += summary(runner, nowMs, l10n)
+        if (!TeamMachines.isShared(runner)) parts += summary(runner, nowMs, l10n)
         return parts.joinToString(l10n.t(Settings.runnerLineSeparator))
     }
 

@@ -59,7 +59,7 @@ const RUN = randomUUID().slice(0, 8);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOTHING = { sandboxCoreHours: 0, maxSandboxCoreHours: 0, driveBytes: 0, cloudMachines: 0, runningSandboxes: 0 };
 const allowancesOf = (seats: number) => ({
-  sandboxCoreHours: 200 * seats, maxSandboxCoreHours: 200 * seats, driveBytes: seats * TEAM_DRIVE_BYTES_PER_SEAT, cloudMachines: seats, runningSandboxes: 2 * seats,
+  sandboxCoreHours: 200 * seats, maxSandboxCoreHours: 200 * seats, driveBytes: seats * TEAM_DRIVE_BYTES_PER_SEAT, cloudMachines: seats + 1, runningSandboxes: 2 * seats,
 });
 
 test('with billing on, a team has what an administrator started for it', { skip: !URL_, concurrency: 1, timeout: 600_000 }, async (t) => {
@@ -241,6 +241,8 @@ test('with billing on, a team has what an administrator started for it', { skip:
     assert.ok((await pass()).moved.includes(held), 'the held sandbox starts');
     assert.notEqual((await sandbox('Starts at once')).state, 'QUEUED');
     assert.ok([200, 201, 202].includes((await machine(owner)).status), 'a Cloud Machine is made');
+    await booted!.app.get(ManagedRunnerService, { strict: false }).provisionTeams();
+    assert.equal(await db.managedRunner.count({ where: { ownerId: team, teamShared: true } }), 1, 'Team Cloud Machine is made once plan starts');
     assert.equal((await upload(owner, 100)).status, 200);
     assert.ok((await service('app')).id);
 
@@ -259,7 +261,7 @@ test('with billing on, a team has what an administrator started for it', { skip:
   await t.test('(4) a seat counts at once for what is left of the period, and fewer from the next', async () => {
     await move(20, 10);
     const more = ok(await seats(21), 'a seat more').json;
-    assert.deepEqual([more.seats, more.allowances.cloudMachines, more.billing.nextSeats], [21, 21, null]);
+    assert.deepEqual([more.seats, more.allowances.cloudMachines, more.billing.nextSeats], [21, 22, null]);
     assert.equal(Math.round(more.allowances.sandboxCoreHours * 10) / 10, 4066.7);
 
     refused(await seats(19), 409, TEAM_SEATS_IN_USE);

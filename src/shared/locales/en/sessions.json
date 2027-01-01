@@ -188,6 +188,8 @@
   "noLoginHereNotTheirs": "Not signed in to {engine} on this runner. A session runs only on a login of the member who asked for it, never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.",
   "noLoginHereNobodyAsked": "Not signed in to {engine} on this runner. A session runs only on a login of the member who asked for it, and nobody asked for this one. It starts with one of the team's keys.",
   "noLoginHereMembersOwn": "Not signed in to {engine} on this runner. A session runs only on a login of the member who asked for it, and this runner is another member's own. It starts with one of the team's keys, or on another machine.",
+  "noTeamKeyTitle": "Waiting for a team key",
+  "noTeamKey": "Team Cloud Machine uses only the team's keys, and {team} has none for {engine}.",
   "ownerRequestBySession": "by the session that asked",
   "ownerRequestVia": "via {device}",
   "ownerRequestDeviceWeb": "Web",
@@ -3245,5 +3247,9 @@
   "timelineOutcomeRefused": "Refused",
   "timelineOutcomeUpdated": "Updated",
   "transcriptEarlierRecords": "{count, plural, one {1 earlier record} other {# earlier records}}",
-  "transcriptEarlierWaiting": "{count, plural, one {Earlier · still waiting on you} other {Earlier · # still waiting on you}}"
+  "transcriptEarlierWaiting": "{count, plural, one {Earlier · still waiting on you} other {Earlier · # still waiting on you}}",
+  "teamMachinePrivateTitle": "Other members' agents share this machine",
+  "teamMachinePrivateNotice": "Only you can see this session in Orbit, but other members' agents on this machine could read its files.",
+  "noTeamKeyAdminHelp": "An admin can add one.",
+  "noTeamKeyFallback": "This session needs a team key for its engine before it can start."
 }

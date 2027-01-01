@@ -2840,6 +2840,18 @@ object Settings {
     const val teamGuideAskOwnServer = "settings.teamGuideAskOwnServer"
     const val teamGuideAskRoles = "settings.teamGuideAskRoles"
     const val teamGuideAskDefaultVisibility = "settings.teamGuideAskDefaultVisibility"
+    const val sharedByTeam = "settings.sharedByTeam"
+    const val teamMachineSharedBy = "settings.teamMachineSharedBy"
+    const val teamMachineStartsHere = "settings.teamMachineStartsHere"
+    const val teamMachineEnginesNote = "settings.teamMachineEnginesNote"
+    const val teamMachineNoKey = "settings.teamMachineNoKey"
+    const val teamMachineAddKey = "settings.teamMachineAddKey"
+    const val teamMachineAddKeyDetail = "settings.teamMachineAddKeyDetail"
+    const val teamMachineSetUp = "settings.teamMachineSetUp"
+    const val teamMachineSetUpDetail = "settings.teamMachineSetUpDetail"
+    const val teamMachineWake = "settings.teamMachineWake"
+    const val teamMachineSleep = "settings.teamMachineSleep"
+    const val teamMachineKey = "settings.teamMachineKey"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -5763,9 +5775,21 @@ private fun putSettingsEn28(m: MutableMap<String, List<Node>>) {
     m["settings.teamGuideAskOwnServer"] = listOf(Node.Text("Can we connect our own server to the team?"))
     m["settings.teamGuideAskRoles"] = listOf(Node.Text("What's the difference between Member and Viewer?"))
     m["settings.teamGuideAskDefaultVisibility"] = listOf(Node.Text("Can new work in the team be shared by default?"))
+    m["settings.sharedByTeam"] = listOf(Node.Text("Shared by the team"))
+    m["settings.teamMachineSharedBy"] = listOf(Node.Text("Shared by"))
+    m["settings.teamMachineStartsHere"] = listOf(Node.Text("Members without a Cloud Machine of their own start here."))
+    m["settings.teamMachineEnginesNote"] = listOf(Node.Text("This machine uses only the team's keys. Sign in with your own account on your own Cloud Machine."))
+    m["settings.teamMachineNoKey"] = listOf(Node.Text("No team key yet"))
+    m["settings.teamMachineAddKey"] = listOf(Node.Text("Add a team key"))
+    m["settings.teamMachineAddKeyDetail"] = listOf(Node.Text("Sessions on this machine start once the team has a key."))
+    m["settings.teamMachineSetUp"] = listOf(Node.Text("Set up my Cloud Machine"))
+    m["settings.teamMachineSetUpDetail"] = listOf(Node.Text("For private work and your own sign-ins. Uses your seat."))
+    m["settings.teamMachineWake"] = listOf(Node.Text("Wake"))
+    m["settings.teamMachineSleep"] = listOf(Node.Text("Put to sleep"))
+    m["settings.teamMachineKey"] = listOf(Node.Text("Team key: "), Node.Arg("name"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2836) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2848) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -8718,9 +8742,21 @@ private fun putSettingsZhHans28(m: MutableMap<String, List<Node>>) {
     m["settings.teamGuideAskOwnServer"] = listOf(Node.Text("可以用我们自己的服务器跑 Agent 吗？"))
     m["settings.teamGuideAskRoles"] = listOf(Node.Text("成员（Member）和查看者（Viewer）有什么权限区别？"))
     m["settings.teamGuideAskDefaultVisibility"] = listOf(Node.Text("可以把团队新会话的默认可见性改成全员可见吗？"))
+    m["settings.sharedByTeam"] = listOf(Node.Text("由团队共用"))
+    m["settings.teamMachineSharedBy"] = listOf(Node.Text("共用者"))
+    m["settings.teamMachineStartsHere"] = listOf(Node.Text("没有自己云机器的成员会在这里启动会话。"))
+    m["settings.teamMachineEnginesNote"] = listOf(Node.Text("这台机器仅使用团队密钥。请在自己的云机器上登录个人账号。"))
+    m["settings.teamMachineNoKey"] = listOf(Node.Text("暂无团队密钥"))
+    m["settings.teamMachineAddKey"] = listOf(Node.Text("添加团队密钥"))
+    m["settings.teamMachineAddKeyDetail"] = listOf(Node.Text("团队添加密钥后，这台机器上的会话即可启动。"))
+    m["settings.teamMachineSetUp"] = listOf(Node.Text("设置我的云机器"))
+    m["settings.teamMachineSetUpDetail"] = listOf(Node.Text("用于私密工作和个人登录，占用你的席位。"))
+    m["settings.teamMachineWake"] = listOf(Node.Text("唤醒"))
+    m["settings.teamMachineSleep"] = listOf(Node.Text("休眠"))
+    m["settings.teamMachineKey"] = listOf(Node.Text("团队密钥："), Node.Arg("name"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2836) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2848) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

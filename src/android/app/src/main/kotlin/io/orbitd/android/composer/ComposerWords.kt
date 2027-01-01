@@ -116,7 +116,7 @@ internal class ComposerWords(val l10n: OrbitL10n) {
     fun name(option: ProviderOption): String = when (option.kind) {
         CredentialKind.POOL -> option.label
         CredentialKind.KEY -> if (option.id == ProviderEngines.DSH) word(option.label) else option.label
-        CredentialKind.LOGIN, CredentialKind.OPENCODE, CredentialKind.PI -> word(option.label)
+        CredentialKind.LOGIN, CredentialKind.OPENCODE, CredentialKind.PI, CredentialKind.TEAM -> word(option.label)
     }
 
     /** Why a credential or an account can't run, with the arrow to what fixes it ([ProviderChoices.fixSuffix]). */

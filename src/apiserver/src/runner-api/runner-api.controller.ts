@@ -3888,7 +3888,7 @@ export class RunnerApiController {
    * other is told nothing. A team's is told of its member's own sign-ins alone.
    */
   private async cloudBrowserSignIns(runnerId: string, ownerId: string): Promise<CloudBrowserSignIn[] | undefined> {
-    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: WHOSE_MACHINE });
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId, teamShared: false }, select: WHOSE_MACHINE });
     if (!managed) return undefined;
     const now = Date.now();
     const rows = await this.prisma.runner.findMany({

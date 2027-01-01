@@ -440,3 +440,57 @@ describe('a personal account', () => {
     expect($('[data-engine="kimi"] .re-install')).not.toBeNull();
   });
 });
+
+describe('Team Cloud Machine', () => {
+  const shared = (canEnsureOwnMachine = false) => machine(BUILD, 'Team Cloud Machine', {
+    teamShared: true, canEnsureOwnMachine, assignedTo: null, managed: true,
+    sharedNotice: "Members' agents share this machine. Any of them can read the files a private session leaves here.",
+  });
+
+  it.each(['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'] as const)('shows shared engines and role-specific controls for %s', async (role) => {
+    const mayManage = role === 'OWNER' || role === 'ADMIN';
+    runners = [runners[1], shared(true), runners[0], runners[2]];
+    const original = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((path, options) => {
+      if (path === `/runners/${BUILD}/managed`) return Promise.resolve({
+        ...status, runnerId: BUILD, actions: { ...status.actions, canWake: true, canSleep: true },
+      });
+      return original(path, options);
+    });
+    await open(acme(role), BUILD);
+    expect(listed().slice(0, 2)).toEqual(['Cloud Machine 1Hailong', 'Team Cloud MachineShared by the team']);
+    expect(said('.machine-section-assignee')).toContain('Shared byAcme');
+    expect(said('.machine-shared-notice')).toContain("Members' agents share this machine.");
+    expect(said('.machine-section-engines')).toContain('No team key yet');
+    expect(button('Put to sleep') !== undefined).toBe(mayManage);
+    expect(button('Wake') !== undefined).toBe(role !== 'VIEWER');
+    expect(button('Assign…')).toBeUndefined();
+    expect($('a[href="/settings/machines/managed"]') !== null).toBe(role !== 'VIEWER');
+    expect($('.settings-nav-cloud a[href="/settings/providers/new"]') !== null).toBe(mayManage);
+    expect($('.machine-section-member-logins')).toBeNull();
+    expect($('.machine-section-delete')).toBeNull();
+    expect(api).not.toHaveBeenCalledWith(`/runners/${BUILD}/browser`);
+    expect(text()).not.toContain('Sign In');
+  });
+
+  it('displays the private notice only on a shared machine, with setup only while there is a seat', async () => {
+    const { TeamMachinePrivateNotice } = await import('../TeamMachineSessionNotices');
+    for (const [visibility, teamShared, canEnsureOwnMachine] of [
+      ['PRIVATE', true, true], ['PRIVATE', true, false], ['TEAM', true, true], ['PRIVATE', false, true],
+    ] as const) {
+      await draw(acme(), '/', <TeamMachinePrivateNotice {...{ visibility, teamShared, canEnsureOwnMachine }} />);
+      const visible = visibility === 'PRIVATE' && teamShared;
+      expect($('.team-machine-session-notice') !== null).toBe(visible);
+      expect(button('Set up my Cloud Machine') !== undefined).toBe(visible && canEnsureOwnMachine);
+    }
+  });
+
+  it.each(['ADMIN', 'MEMBER', 'VIEWER'] as const)('explains the key hold with the right access for %s', async (role) => {
+    const { TeamMachineKeyHold } = await import('../TeamMachineSessionNotices');
+    await draw(acme(role), '/', <TeamMachineKeyHold session={{ waitingOn: 'HOLD', holdReason: 'NO_TEAM_KEY',
+      phase: 'PENDING', error: "Team Cloud Machine uses only the team's keys, and Acme has none for Codex." }} />);
+    expect(text()).toContain('Waiting for a team key');
+    expect(text()).toContain('Acme has none for Codex.');
+    expect($('a[href="/settings/providers/new"]') !== null).toBe(role === 'ADMIN');
+  });
+});

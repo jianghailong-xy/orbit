@@ -130,6 +130,6 @@ struct CoordinatorChangeSheet: View {
     private func managedRunner(_ row: CoordinatorChangeRow) -> ManagedRunnerRow? {
         guard let workspace = app.agents?.items.first(where: { $0.id == row.workspaceId }),
               let runnerID = workspace.runnerId else { return nil }
-        return ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status, l10n: l10n)
+        return ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status(for: runnerID), l10n: l10n)
     }
 }

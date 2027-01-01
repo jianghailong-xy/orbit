@@ -11,7 +11,7 @@ team's (§6.1), a member's own subscription on a team runner stays that member's
 work out of a team (§7.4), and who sets the visibility default (§7.2, Q10). Revision 6 records the last two (Q11,
 Q12): a leaving member's private work passes to the OWNERs (§7.4), and a personal runner added to a team serves
 only its own person until they open it (§6.1). On 2027-01-01 the owner gave every team a Cloud Machine of its own beside
-the members' (§6.1, Q13), which is not built yet. No question in §10 is open.
+the members' (§6.1, Q13). No question in §10 is open.
 
 ## 1. Where Orbit stands today
 
@@ -360,13 +360,13 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
     it to somebody.
   - A session there that waits for its requester to sign in (§6.2) keeps the machine awake, as one held back for any other
     reason does. A team's machines take stable releases only: Beta updates are a person's own setting.
-- **The Team Cloud Machine** (owner's decision, 2027-01-01, §10 Q13; not built yet). Every team has one Cloud Machine that
-  is the whole team's, beside the one each seat may have. Where this differs from the point above, this is what to build.
+- **The Team Cloud Machine** (owner's decision, 2027-01-01, §10 Q13). Every team has one Cloud Machine that
+  is the whole team's, beside the one each seat may have. Where this differs from the point above, this is what holds.
   Board 14 of `docs/mocks/team-accounts` draws it.
   - **When it is made.** With the team, a team of one person included, without anybody asking. It takes the place of the
     first machine that is made for an owner today: an owner then asks for theirs as every member does. The pass makes it
-    for the teams there are already. One that was deleted is not made again, and a team whose plan has not started gets it
-    once it has.
+    for the teams there are already. A team whose plan has not started gets it once it has. Nobody can delete it: it goes
+    with the team (§4.1), and sleeps while nobody uses it.
   - **Machines there are already stay as they are**, assigned to who has them. None is turned into the team's: its disk
     holds its member's logins and files.
   - **It is marked as the team's own.** A machine assigned to nobody is a different thing, a seat's that waits for its next
@@ -375,8 +375,8 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   - **Whose work starts there.** A new agent, a Drive chat or a GitHub clone of a member is made on the member's own Cloud
     Machine when they have one, and on the team's when they do not. Among the machines of an agent the requester's own
     still comes first. A viewer starts nothing there.
-  - **Who runs it.** Work for it wakes it, whoever asked, and a MEMBER may wake it by hand. Sleep, retry, Update Now,
-    renaming and deleting are an ADMIN's.
+  - **Who runs it.** Work for it wakes it, whoever asked, and a MEMBER may wake it by hand. Sleep, retry, Update Now
+    and renaming are an ADMIN's.
   - **Only the team's keys.** No member signs an engine in there, and dispatch uses no member's login there, because every
     member's agents run under its one machine account (§6.2). A session whose team has no key for its engine waits and says
     so. While the team has no key for any engine, its OWNERs and ADMINs see "Add a team key" under the machine in the list. It offers no browser, which would keep one person signed in to web sites for everybody.

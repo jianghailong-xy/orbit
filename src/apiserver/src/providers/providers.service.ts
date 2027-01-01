@@ -57,6 +57,7 @@ import { storedCredential } from './engine-provider';
 import { geminiApiModel, isInternalHost } from './held-key';
 import { keyFingerprint } from './provider-engine-resolution';
 import { LANDING_PROVIDER_SLUG, pickFreeSlug, slugBase } from './provider-slug';
+import { wakeTeamCloudMachine } from './team-cloud-key';
 import { ACCOUNT_MODELS_SELECT, keyCanRun, offeredModelsField, poolOfferedModels } from './codex-pool-models';
 import { assertEngineSession } from '../sessions/engine-session';
 import { usablePoolScope } from './usable-pools';
@@ -654,6 +655,7 @@ export class ProvidersService {
       }, loggedRetry(this.log, 'providers.create')),
     );
     this.publishChanged(ownerId, row.id);
+    if (row.enabled) await wakeTeamCloudMachine(this.prisma, this.realtime, ownerId);
     return this.desensitize(row);
   }
 
@@ -780,6 +782,7 @@ export class ProvidersService {
       await revokeKeyGatewayTokens(this.prisma, row.id);
     }
     this.publishChanged(ownerId, row.id);
+    if (row.enabled) await wakeTeamCloudMachine(this.prisma, this.realtime, ownerId);
     return this.desensitize(row);
   }
 
@@ -1077,6 +1080,7 @@ export class ProvidersService {
       }, loggedRetry(this.log, 'providers.createPool')),
     );
     this.publishChanged(ownerId, pool.id);
+    if (providerIds.length > 0) await wakeTeamCloudMachine(this.prisma, this.realtime, ownerId);
     // A pool is made with no ChatGPT login in it: every one is signed in afterwards (CodexLoginService).
     return poolView(pool, []);
   }
@@ -1105,6 +1109,7 @@ export class ProvidersService {
       if (count > 0) await recordForTeam(tx, ownerId, by, 'team.pool_member_added', () => this.memberNamed(tx, label, poolId, providerId));
     }, loggedRetry(this.log, 'providers.addPoolMember'));
     this.publishChanged(ownerId, poolId);
+    await wakeTeamCloudMachine(this.prisma, this.realtime, ownerId);
     return this.getScopedPool(ownerId, poolId);
   }
 
@@ -1116,6 +1121,7 @@ export class ProvidersService {
       if (count > 0) await recordForTeam(tx, ownerId, by, 'team.pool_member_removed', () => this.memberNamed(tx, label, poolId, providerId));
     }, loggedRetry(this.log, 'providers.removePoolMember'));
     this.publishChanged(ownerId, poolId);
+    await wakeTeamCloudMachine(this.prisma, this.realtime, ownerId);
     return this.getScopedPool(ownerId, poolId);
   }
 

@@ -68,7 +68,7 @@ struct WorkspaceMachinesSection: View {
         let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
         let name = runner.map { RunnerPageFormat.displayName($0, l10n: l10n) } ?? machine.name
         let online = runner.map(AgentListLogic.isOnline) == true
-        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status(for: machine.runnerId), l10n: l10n)?.label
             ?? (online ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
         let capabilities = runner?.capabilities ?? []
         let providers = WorkspaceMachineRow.providers(capabilities)
@@ -99,7 +99,7 @@ struct WorkspaceMachinesSection: View {
                         .foregroundStyle(status.tone == .error ? Color.red : status.tone == .off ? Color.secondary : Color.primary)
                 }
             }
-            if let assigned = runner.flatMap({ TeamMachines.listLine($0) }) {
+            if let assigned = runner.flatMap({ TeamMachines.listLine($0, l10n: l10n) }) {
                 Text(assigned).font(.orbitLabel).foregroundStyle(.secondary)
             }
             if failed {
@@ -260,7 +260,7 @@ struct WorkspaceAttachSheet: View {
         let providers = WorkspaceMachineRow.providers(capabilities)
         let status = WorkspaceMachineRow.choiceStatus(
             online: AgentListLogic.isOnline(runner),
-            managed: ManagedRunnerLogic.row(runnerID: runner.id, status: app.managedRunner?.status, l10n: l10n),
+            managed: ManagedRunnerLogic.row(runnerID: runner.id, status: app.managedRunner?.status(for: runner.id), l10n: l10n),
             l10n: l10n)
         let name = RunnerPageFormat.displayName(runner, l10n: l10n)
         return Button { selected = runner.id } label: {
@@ -274,7 +274,7 @@ struct WorkspaceAttachSheet: View {
                             Text(os).font(.orbitLabel).foregroundStyle(.secondary)
                         }
                     }
-                    if let assigned = TeamMachines.listLine(runner) {
+                    if let assigned = TeamMachines.listLine(runner, l10n: l10n) {
                         Text(assigned).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
                     }
                     if !providers.isEmpty {

@@ -67,6 +67,27 @@ export const managedRunnerStatusQuery = () =>
     retry: 1,
   });
 
+export const managedRunnerPath = (sharedRunnerId?: string) =>
+  sharedRunnerId ? `/runners/${sharedRunnerId}/managed` : '/managed-runner';
+
+export const teamManagedRunnerQuery = (runnerId?: string) =>
+  queryOptions({
+    queryKey: ['managed-runner', 'shared', runnerId] as const,
+    queryFn: () => api<ManagedRunnerStatus>(managedRunnerPath(runnerId)),
+    enabled: !!runnerId,
+    refetchInterval: (query) =>
+      (managedRunnerDisplay(query.state.data)?.moving
+        ? MANAGED_RUNNER_STATUS_POLL_SECONDS.moving
+        : MANAGED_RUNNER_STATUS_POLL_SECONDS.settled) * 1000,
+  });
+
+export function useTeamManagedRunner(runnerId?: string): ManagedRunner | null {
+  const { t } = useLocale();
+  const { data: status } = useQuery(teamManagedRunnerQuery(runnerId));
+  const display = managedRunnerDisplay(status, t);
+  return status && display ? { status, display: { ...display, signIn: false, ensure: false } } : null;
+}
+
 export interface ManagedRunner {
   status: ManagedRunnerStatus;
   display: ManagedRunnerDisplay;
@@ -193,20 +214,22 @@ export function useWakeForSignIn(managed: ManagedRunner | null): {
  * status read, and a refusal — a revision another client moved, an account the server does not give
  * one to — is said with the server's own sentence and the status read again.
  */
-export function useManagedRunnerActions() {
+export function useManagedRunnerActions(sharedRunnerId?: string) {
   const { t } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
+  const ownKey = managedRunnerStatusQuery().queryKey;
+  const statusKey = sharedRunnerId ? teamManagedRunnerQuery(sharedRunnerId).queryKey : ownKey;
   const answered = (status: ManagedRunnerStatus) => {
-    qc.setQueryData(managedRunnerStatusQuery().queryKey, status);
+    qc.setQueryData(statusKey, status);
   };
   const refused = (headline: string) => (error: Error) => {
     toast.error(headline, error.message);
-    void qc.invalidateQueries({ queryKey: managedRunnerStatusQuery().queryKey });
+    void qc.invalidateQueries({ queryKey: statusKey });
   };
   const retry = useMutation({
     mutationFn: (status: ManagedRunnerStatus) =>
-      api<ManagedRunnerStatus>('/managed-runner/retry', {
+      api<ManagedRunnerStatus>(`${managedRunnerPath(sharedRunnerId)}/retry`, {
         method: 'POST',
         body: { idempotencyKey: compatibleUuid(), revision: status.revision },
       }),
@@ -220,7 +243,9 @@ export function useManagedRunnerActions() {
         body: { idempotencyKey: compatibleUuid() },
       }),
     onSuccess: (status) => {
-      answered(status);
+      qc.setQueryData(ownKey, status);
+      void qc.invalidateQueries({ queryKey: ['resolve-machine'] });
+      void qc.invalidateQueries({ queryKey: ['drive', 'chats'] });
       // The new mapping brings its runner into the machine list.
       void qc.invalidateQueries({ queryKey: ['runners'] });
     },

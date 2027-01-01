@@ -443,7 +443,7 @@ export class BrowserViewerService implements OnApplicationBootstrap, OnModuleDes
     // P4 = A: only the runner's owner, and only for the managed runner (managed_runner's owner is the runner's). A team's
     // is its member's, who has it only while they are in the team (team-machines.ts giveBackMachine).
     const managed = await this.prisma.managedRunner.findFirst({
-      where: { runnerId, OR: [{ ownerId: userId }, { assignedToId: userId }] }, select: { id: true },
+      where: { runnerId, teamShared: false, OR: [{ ownerId: userId }, { assignedToId: userId }] }, select: { id: true },
     });
     if (!managed) throw new Refusal(404, 'No managed runner of yours has this id');
     const bus = this.hints.streamBus();

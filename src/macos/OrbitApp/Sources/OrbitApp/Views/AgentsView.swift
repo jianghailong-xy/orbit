@@ -211,7 +211,7 @@ struct WorkspaceNavigationRow: View {
     /// This workspace's managed runner, when it runs on it: the shared short state (Asleep, Waking
     /// up…, Ready…) in place of the heartbeat's Offline (D4).
     private var managed: ManagedRunnerRow? {
-        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status, l10n: l10n)
+        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status(for: agent.recommendedRunnerID), l10n: l10n)
     }
 
     var body: some View {
@@ -3151,6 +3151,7 @@ struct NewSessionView: View {
             // Same band as the live console, so the draft composer and the real one are inset and
             // spaced identically.
             ComposerBand {
+                TeamMachinePrivateNotice(draft: draft)
                 // The managed runner's state, as the live console shows it, unless it already stands
                 // in the hero's place above, or in the welcome card's first step.
                     if let managed = draft.managed, managed.showsBanner {

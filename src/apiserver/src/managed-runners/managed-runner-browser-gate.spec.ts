@@ -129,6 +129,7 @@ test('the welcome route offers the browser only with the gate on and an authoriz
     new RunnerLinkWelcomeController({} as never, undefined, gate).welcome({ id: 'r-1' }, body, undefined, managed);
 
   assert.equal((await answer({ enabled: true, problem: null }, instance)).browser, true);
+  assert.equal((await answer({ enabled: true, problem: null }, { ...instance, teamShared: true })).browser, false, 'never to the Team Cloud Machine');
   assert.equal((await answer({ enabled: true, problem: null }, undefined)).browser, false, 'never to a self-managed runner');
   assert.equal((await answer({ enabled: false, problem: null }, instance)).browser, false);
   assert.equal((await answer(undefined, instance)).browser, false, 'no gate provided: off');
@@ -142,11 +143,12 @@ test('a claim says browserEnabled only with the gate on, so the browser tools ar
 });
 
 test("on a team's Cloud Machine the browser tools are its member's alone", () => {
-  const claimed = (requestedById: string | null, assignedToId: string | null, kind: 'PERSONAL' | 'TEAM' = 'TEAM') =>
-    browserClaimFields({ enabled: true }, { requestedById, assignedRunner: { managedRunner: { ownerId: 'account', assignedToId, owner: { kind } } } });
+  const claimed = (requestedById: string | null, assignedToId: string | null, kind: 'PERSONAL' | 'TEAM' = 'TEAM', teamShared = false) =>
+    browserClaimFields({ enabled: true }, { requestedById, assignedRunner: { managedRunner: { assignedToId, teamShared, owner: { kind } } } });
   assert.deepEqual(claimed('ada', 'ada'), { browserEnabled: true });
   assert.deepEqual(claimed('ben', 'ada'), {}, "another member's session there");
   assert.deepEqual(claimed(null, 'ada'), {}, 'a session nobody asked for');
   assert.deepEqual(claimed(null, null), {}, "nobody's machine");
+  assert.deepEqual(claimed('ada', null, 'TEAM', true), {}, 'never on the Team Cloud Machine');
   assert.deepEqual(claimed('ada', null, 'PERSONAL'), { browserEnabled: true }, "in a person's own account it is theirs, whoever asked");
 });

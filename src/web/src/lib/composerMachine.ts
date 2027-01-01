@@ -6,6 +6,7 @@ import type { MachineAttachment } from '../components/settings/WorkspaceMachines
 interface ComposerWorkspace {
   id: string;
   runnerId?: string | null;
+  runner?: { teamShared?: boolean } | null;
   source?: string;
   machines?: MachineAttachment[];
   recommendedMachineId?: string | null;
@@ -38,6 +39,9 @@ export interface SlotUse {
 }
 
 interface PlacementPreview {
+  teamShared?: boolean;
+  canEnsureOwnMachine?: boolean;
+  runnerId?: string | null;
   machineId: string | null;
   machines: MachineReason[];
   full?: SlotUse | null;
@@ -57,7 +61,8 @@ export function useComposerMachine(workspace: ComposerWorkspace | undefined, req
   const preview = useQuery({
     queryKey: ['resolve-machine', workspace?.id, workspace?.recommendedMachineId, engine, provider, model],
     meta: { entities: ['workspace', 'checkout'] },
-    enabled: machines.length > 1 || (machines.length === 1 && !!(engine || provider || model)),
+    enabled: machines.length > 1 || (machines.length === 1 && !!(engine || provider || model))
+      || !!workspace?.runner?.teamShared || machines.some((machine) => machine.runner.teamShared),
     queryFn: ({ signal }) => api<PlacementPreview>(`/workspaces/${workspace!.id}/resolve-machine`, {
       method: 'POST', body: { engine, provider, model }, signal,
     }),
@@ -69,9 +74,14 @@ export function useComposerMachine(workspace: ComposerWorkspace | undefined, req
   const recommendedId = preview.data ? preview.data.machineId : workspace?.recommendedMachineId;
   const recommended = refusal ? undefined : machines.find(m => m.id === recommendedId);
   const full = recommended && !refusal ? preview.data?.full ?? null : null;
+  const suggestedRunner = (recommended ?? machines[0])?.runner ?? workspace?.runner;
   return {
     machines, override, recommended, refusal, reasons, full,
-    runnerId: override?.runnerId ?? recommended?.runnerId ?? machines[0]?.runnerId ?? workspace?.runnerId,
+    teamMachine: override ? override.runner : {
+      teamShared: preview.data?.teamShared ?? suggestedRunner?.teamShared,
+      canEnsureOwnMachine: preview.data?.canEnsureOwnMachine,
+    },
+    runnerId: override?.runnerId ?? preview.data?.runnerId ?? recommended?.runnerId ?? machines[0]?.runnerId ?? workspace?.runnerId,
     choose: (machineId: string | null) => setPick(machineId && workspace ? { workspaceId: workspace.id, machineId } : null),
   };
 }

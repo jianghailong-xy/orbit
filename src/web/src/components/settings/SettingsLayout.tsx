@@ -51,7 +51,7 @@ import { api } from '../../api';
 import { routeId } from '../../lib/idCodec';
 import { machineName } from '../../lib/machineSetup';
 import { MachineOsIcon } from '../../lib/machineOs';
-import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
+import { managedRowOf, useManagedRunner, useManagedRunnerId, useTeamManagedRunner } from '../../lib/managedRunner';
 import { machineHolder, seatsTaken } from '../../lib/teamMachines';
 import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
@@ -289,7 +289,11 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   // The account's managed runner (docs/managed-runner-existing-account-entry-design.md): an entry while the
   // server offers one, then its own machine row in the shared state words. Nothing is read with the feature off.
   const { managed } = useManagedRunner();
-  const managedRowFor = (runner: Runner): ManagedRunnerRow | null => managedRowOf(managed, runner.id, t);
+  const sharedRunner = runners.find((runner) => runner.teamShared);
+  const sharedManaged = useTeamManagedRunner(sharedRunner?.id);
+  const canSetUp = roleAtLeast(team?.role, 'MEMBER') && sharedRunner?.canEnsureOwnMachine;
+  const managedRowFor = (runner: Runner): ManagedRunnerRow | null =>
+    managedRowOf(runner.teamShared ? sharedManaged : managed, runner.id, t);
   // Which runner is Orbit Cloud: its row's `managed`, else the status's runnerId (an older server).
   const managedRunnerId = useManagedRunnerId();
   const nowMs = Date.now();
@@ -475,7 +479,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
             add={manages ? { label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') } : undefined}
             empty={runners.length === 0 && !managed?.display.ensure}
           >
-            {managed?.display.ensure && (
+            {!sharedRunner && managed?.display.ensure && (
               <NavRow
                 to="/settings/machines/managed"
                 icon={<PlusOutlined />}
@@ -492,9 +496,18 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
               <MachineRows
                 runners={runners}
                 managedId={managedRunnerId}
+                addTeamKey={!!sharedRunner && manages && providers.data?.every((key) => !key.enabled) === true}
                 stateOf={stateOf}
                 managedRowOf={managedRowFor}
                 cloudUpdate={managed?.status.update?.phase === 'available' && !managed.status.betaHeld}
+              />
+            )}
+            {canSetUp && (
+              <NavRow
+                to="/settings/machines/managed"
+                icon={<PlusOutlined />}
+                label={t('settings.teamMachineSetUp')}
+                sub={t('settings.teamMachineSetUpDetail')}
               />
             )}
           </NavGroup>
@@ -619,17 +632,21 @@ function MachineRows({
   stateOf,
   managedRowOf,
   cloudUpdate = false,
+  addTeamKey = false,
 }: {
   runners: Runner[];
   /** A newer build waits for Orbit Cloud (managed.status.update): its row carries the update dot. */
   cloudUpdate?: boolean;
+  addTeamKey?: boolean;
   /** Which runner is Orbit Cloud, if any. */
   managedId: string | null;
   stateOf: (runner: Runner) => MachineState;
   managedRowOf: (runner: Runner) => ManagedRunnerRow | null;
 }) {
   const cloud = (managedId && all.find((runner) => routeId(runner.id) === routeId(managedId))) || null;
-  const runners = cloud ? all.filter((runner) => runner !== cloud) : all;
+  const shared = all.find((runner) => runner.teamShared);
+  const pinned = [cloud, shared].filter((runner): runner is Runner => !!runner);
+  const runners = all.filter((runner) => !pinned.includes(runner));
   const { t } = useI18n();
   const qc = useQueryClient();
   const message = useToast();
@@ -671,7 +688,7 @@ function MachineRows({
     const to = runners.findIndex((runner) => runner.id === over.id);
     if (from < 0 || to < 0) return;
     // Orbit Cloud stays first in the saved order too, for a client that does not pin it.
-    reorderMut.mutate([...(cloud ? [cloud] : []), ...arrayMove(runners, from, to)].map((runner) => runner.id));
+    reorderMut.mutate([...pinned, ...arrayMove(runners, from, to)].map((runner) => runner.id));
   };
   return (
     <>
@@ -681,9 +698,28 @@ function MachineRows({
             to={`/settings/machines/${cloud.id}`}
             icon={<CloudOutlined />}
             label={machineName(cloud, cloud.id, t)}
-            sub={machineHolder(cloud)}
+            sub={machineHolder(cloud, t)}
             trailing={<MachineRowState state={stateOf(cloud)} managedRow={managedRowOf(cloud)} update={cloudUpdate} />}
           />
+        </div>
+      )}
+      {shared && (
+        <div className="settings-nav-cloud">
+          <NavRow
+            to={`/settings/machines/${shared.id}`}
+            icon={<CloudOutlined />}
+            label={machineName(shared, null, t)}
+            sub={machineHolder(shared, t)}
+            trailing={<MachineRowState state={stateOf(shared)} managedRow={managedRowOf(shared)} />}
+          />
+          {addTeamKey && (
+            <NavRow
+              to="/settings/providers/new"
+              icon={<PlusOutlined />}
+              label={t('settings.teamMachineAddKey')}
+              sub={t('settings.teamMachineAddKeyDetail')}
+            />
+          )}
         </div>
       )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -786,7 +822,7 @@ function MachineRow({
         to={`/settings/machines/${runner.id}`}
         icon={runner.assignedTo !== undefined ? <CloudOutlined /> : <MachineOsIcon runner={runner} />}
         label={name}
-        sub={machineHolder(runner)}
+        sub={machineHolder(runner, t)}
         trailing={<MachineRowState state={state} managedRow={managedRow} />}
       />
       <Tooltip content={t('common.dragToReorder')} disabled={isDragging}>
