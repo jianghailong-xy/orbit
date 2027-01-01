@@ -974,7 +974,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     at: 'projects/landing-verifier.service.ts#handleVerifierSessionEnded',
     shape: 'TX_RETRIED',
     locks: 'project_landing_candidate FOR UPDATE (rank 60), then project_landing_plan_step FOR UPDATE (rank 60), then one step UPDATE either retrying once with a pre-allocated deterministic verifier_session_id or settling INCONCLUSIVE. No session row is locked.',
-    identity: 'Candidate in VERIFYING and unfinished step with verifier_session_id matching the ended session.',
+    identity: 'Candidate in VERIFYING and unfinished step with verifier_session_id matching the ended session. Not reached by a turn that ended while the session still waits within its budget (LandingVerifierService.isWaiting, read before the transaction).',
     isolation: '',
     attempts: 4,
     replay: 'Re-locks candidate and step inside the closure; rollback discards retry bump or INCONCLUSIVE settlement.',

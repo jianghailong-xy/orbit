@@ -327,6 +327,7 @@ type StrandedCandidateJob = {
 export const POLICY_GATE_ORPHAN_REAPER_TICK_MS = 60_000;
 export const POLICY_GATE_MISSING_SESSION_GRACE_MS = 60_000;
 export const POLICY_GATE_ENDED_SESSION_GRACE_MS = 30_000;
+export const VERIFIER_IDLE_GRACE_MS = 60_000;
 
 @Injectable()
 export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
@@ -380,6 +381,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         .then(() => this.holdLine?.advance())
         .then(() => this.reconcileCandidateJobs(undefined, tick))
         .then(() => this.reapOrphanedPolicyGateCandidates({}, tick))
+        .then(() => this.endStalledVerifierWaits())
         .then(() => this.surfaceOwnerReviewsDue(undefined, tick))
         .then(() => this.promoteQueues(tick))
         .then(() => this.policyGate.endSettledGateSessions()))
@@ -3726,6 +3728,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   async handleSessionEnded(
     sessionId: string,
     reason: 'CRASH' | 'REAP' | 'NO_TOOL_CALL',
+    now: Date = new Date(),
   ): Promise<void> {
     const session = await this.prisma.session.findUnique({
       where: { id: sessionId },
@@ -3735,7 +3738,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     if (session.openedBy === 'POLICY_GATE') {
       await this.policyGate.handlePolicyGateSessionEnded(sessionId, reason);
     } else if (session.openedBy === 'LANDING_VERIFIER') {
-      const outcome = await this.verifiers.handleVerifierSessionEnded(sessionId, reason);
+      const outcome = await this.verifiers.handleVerifierSessionEnded(sessionId, reason, now);
       if (outcome.handled && outcome.stepFinished && outcome.ownerId && outcome.candidateId && outcome.stageIndex !== undefined) {
         await this.policyGate.advanceAfterStepFinished(
           outcome.ownerId,
@@ -3743,6 +3746,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           outcome.stageIndex,
         );
       }
+    }
+  }
+
+  /**
+   * The minute's pass over verifiers whose turn ended on a wait (`LandingVerifierService.isWaiting`): one
+   * nothing will wake any more, or past its budget, ends there as a turn without a report does.
+   */
+  async endStalledVerifierWaits(now = new Date()): Promise<void> {
+    for (const sessionId of await this.verifiers.idleVerifierSessionIds(now, VERIFIER_IDLE_GRACE_MS)) {
+      await this.handleSessionEnded(sessionId, 'NO_TOOL_CALL', now);
     }
   }
 

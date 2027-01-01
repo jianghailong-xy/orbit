@@ -369,7 +369,7 @@ Layer 3 reuses `ProjectIntegrationJob` + `ProjectIntegrationJobLog` for all git 
 
 **Closed-loop guarantees on every non-terminal state:**
 - **Cancellation & supersession (`J-T8`, `M-T6`, `M-T10`):** From any non-terminal state (`PREPARING`, `PLANNING`, `VERIFYING`, `JUDGING`, `AWAITING_OWNER`, `QUEUED_TO_LAND`, `PULL_REQUEST`, and `LANDING` before the synchronous `PUSH` boundary), `task_reopen`, task cancel/delete/move, owner `Cancel`, or a newer candidate superseding the same target transitions the candidate to `CANCELLED` or `SUPERSEDED`, interrupts active `POLICY_GATE`/`VERIFIER` sessions, cancels queued/running `ProjectIntegrationJob` rows, auto-stops any `SANDBOX_SMOKE` sandboxes, and cleans up `refs/heads/orbit/candidate/<candidateId>`.
-- **Bounded gate/verifier retries:** Every `POLICY_GATE` and `VERIFIER` session carries a hard `AttemptBudget` (max turns, wall-clock, cost). A crash, reap, or no-tool-call turn retries **once** in a fresh session; a second failure cleanly exits to `FAILED (GATE_SESSION_FAILED)` and opens a `COORDINATOR` (or `OWNER` if coordinator is down) exception item.
+- **Bounded gate/verifier retries:** Every `POLICY_GATE` and `VERIFIER` session carries a hard `AttemptBudget` (max turns, wall-clock, cost). A verifier has 40 minutes. A verifier whose turn ends while something will still wake it (a background job, a sandbox being made) is waiting, not finished, until that time is up. Otherwise a crash, reap, or no-tool-call turn retries **once** in a fresh session; a second failure cleanly exits to `FAILED (GATE_SESSION_FAILED)` and opens a `COORDINATOR` (or `OWNER` if coordinator is down) exception item.
 
 ### 7.3 Liveness Monitoring (Read-Derived `QUIET` + Deterministic Idle Kill)
 
