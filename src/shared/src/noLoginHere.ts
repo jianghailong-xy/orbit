@@ -17,6 +17,27 @@ export const NO_LOGIN_HERE_KEYS = {
   MEMBERS_OWN: 'sessions.noLoginHereMembersOwn',
 } as const satisfies Record<NoLoginWhy, MessageKey>;
 
+/** Coded reason for a session waiting on the Team Cloud Machine because the team has no key for its engine. */
+export const NO_TEAM_KEY = 'NO_TEAM_KEY';
+export const NO_TEAM_KEY_KEY = 'sessions.noTeamKey' as const satisfies MessageKey;
+
+/** What a session on the Team Cloud Machine waits with when the team has no key for `engine` (board 14). */
+export const noTeamKeyText = (team: string, engine: string, t: TranslateFn = englishT): string =>
+  t(NO_TEAM_KEY_KEY, { team, engine });
+
+/** What a stored no-team-key sentence names; null for any other error. */
+export function noTeamKeyOf(error: string | null | undefined): { team: string; engine: string } | null {
+  if (!error) return null;
+  const [before, between, after] = noTeamKeyText('\0', '\0').split('\0');
+  if (!error.startsWith(before) || !error.endsWith(after)) return null;
+  const middle = error.slice(before.length, after.length ? -after.length : undefined);
+  const split = middle.lastIndexOf(between);
+  if (split <= 0) return null;
+  const team = middle.slice(0, split);
+  const engine = middle.slice(split + between.length);
+  return team && engine ? { team, engine } : null;
+}
+
 /** What a session with no login of its requester's waits with, in `session.error`. `engine` is its CLI's name. */
 export const noLoginHereText = (engine: string, why: NoLoginWhy, t: TranslateFn = englishT): string =>
   t(NO_LOGIN_HERE_KEYS[why], { engine });

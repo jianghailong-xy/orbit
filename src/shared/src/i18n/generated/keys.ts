@@ -3320,6 +3320,18 @@ export interface MessageParams {
   "settings.teamGuideAskOwnServer": undefined;
   "settings.teamGuideAskRoles": undefined;
   "settings.teamGuideAskDefaultVisibility": undefined;
+  "settings.sharedByTeam": undefined;
+  "settings.teamMachineSharedBy": undefined;
+  "settings.teamMachineStartsHere": undefined;
+  "settings.teamMachineEnginesNote": undefined;
+  "settings.teamMachineNoKey": undefined;
+  "settings.teamMachineAddKey": undefined;
+  "settings.teamMachineAddKeyDetail": undefined;
+  "settings.teamMachineSetUp": undefined;
+  "settings.teamMachineSetUpDetail": undefined;
+  "settings.teamMachineWake": undefined;
+  "settings.teamMachineSleep": undefined;
+  "settings.teamMachineKey": { name: string };
   "auth.signIn": undefined;
   "auth.signInButton": undefined;
   "auth.signingIn": undefined;
@@ -3700,6 +3712,8 @@ export interface MessageParams {
   "sessions.noLoginHereNotTheirs": { engine: string };
   "sessions.noLoginHereNobodyAsked": { engine: string };
   "sessions.noLoginHereMembersOwn": { engine: string };
+  "sessions.noTeamKeyTitle": undefined;
+  "sessions.noTeamKey": { team: string; engine: string };
   "sessions.ownerRequestBySession": undefined;
   "sessions.ownerRequestVia": { device: string };
   "sessions.ownerRequestDeviceWeb": undefined;
@@ -6758,6 +6772,10 @@ export interface MessageParams {
   "sessions.timelineOutcomeUpdated": undefined;
   "sessions.transcriptEarlierRecords": { count: number };
   "sessions.transcriptEarlierWaiting": { count: number };
+  "sessions.teamMachinePrivateTitle": undefined;
+  "sessions.teamMachinePrivateNotice": undefined;
+  "sessions.noTeamKeyAdminHelp": undefined;
+  "sessions.noTeamKeyFallback": undefined;
   "projects.title": undefined;
   "projects.checkoutFiles": { count: number };
   "projects.checkoutUncommittedFiles": { count: number };

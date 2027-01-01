@@ -23,7 +23,9 @@ type Tx = Prisma.TransactionClient;
 
 /** What a runner is read with to say whose a login on it is. */
 export const WHOSE_LOGINS = {
-  owner: { select: { kind: true } }, logins: { select: { engine: true, slot: true, userId: true, signedInAt: true } },
+  owner: { select: { kind: true } },
+  managedRunner: { select: { teamShared: true } },
+  logins: { select: { engine: true, slot: true, userId: true, signedInAt: true } },
 } as const satisfies Prisma.RunnerInclude;
 
 type RunnerLogins = Prisma.RunnerGetPayload<{ select: typeof WHOSE_LOGINS }>;

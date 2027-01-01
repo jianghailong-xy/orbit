@@ -188,6 +188,8 @@
   "noLoginHereNotTheirs": "未在此运行器上登录 {engine}。会话只使用其发起成员的登录，绝不使用其他成员的登录。该成员在运行器页面登录后，会话就会开始；也可以使用团队的密钥启动。",
   "noLoginHereNobodyAsked": "未在此运行器上登录 {engine}。会话只使用其发起成员的登录，而此会话没有发起成员。使用团队的密钥即可启动。",
   "noLoginHereMembersOwn": "未在此运行器上登录 {engine}。会话只使用其发起成员的登录，而此运行器属于另一位成员。使用团队的密钥或换一台机器即可启动。",
+  "noTeamKeyTitle": "正在等待团队密钥",
+  "noTeamKey": "团队云端机器只使用团队密钥，{team} 还没有 {engine} 的密钥。",
   "ownerRequestBySession": "由发起请求的会话处理",
   "ownerRequestVia": "来自 {device}",
   "ownerRequestDeviceWeb": "网页端",
@@ -3245,5 +3247,9 @@
   "timelineOutcomeRefused": "已拒绝",
   "timelineOutcomeUpdated": "已更新",
   "transcriptEarlierRecords": "{count, plural, one {1 条较早记录} other {# 条较早记录}}",
-  "transcriptEarlierWaiting": "{count, plural, one {较早 · 仍在等你处理} other {较早 · # 项仍在等你处理}}"
+  "transcriptEarlierWaiting": "{count, plural, one {较早 · 仍在等你处理} other {较早 · # 项仍在等你处理}}",
+  "teamMachinePrivateTitle": "其他成员的智能体也使用这台机器",
+  "teamMachinePrivateNotice": "只有你能在 Orbit 中看到此会话，但这台机器上其他成员的智能体可能会读取会话文件。",
+  "noTeamKeyAdminHelp": "管理员可以添加密钥。",
+  "noTeamKeyFallback": "团队需要为此会话的引擎添加密钥，会话才能启动。"
 }

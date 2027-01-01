@@ -77,9 +77,10 @@ export class ManagedRunnerBrowserGateModule {}
  */
 export function browserClaimFields(
   gate: Pick<ManagedRunnerBrowserGate, 'enabled'> | undefined,
-  session: { requestedById: string | null; assignedRunner: { managedRunner: WhoseMachine | null } | null },
+  session: { requestedById: string | null; assignedRunner: { managedRunner: Pick<WhoseMachine, 'owner' | 'assignedToId'> & { teamShared?: boolean } | null } | null },
 ): { browserEnabled?: true } {
   const machine = session.assignedRunner?.managedRunner;
-  const theirs = machine?.owner.kind !== 'TEAM' || (machine.assignedToId !== null && machine.assignedToId === session.requestedById);
+  const theirs = !machine?.teamShared
+    && (machine?.owner.kind !== 'TEAM' || (machine.assignedToId !== null && machine.assignedToId === session.requestedById));
   return gate?.enabled && theirs ? { browserEnabled: true } : {};
 }

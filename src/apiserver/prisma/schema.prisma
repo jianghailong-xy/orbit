@@ -2330,10 +2330,17 @@ model ManagedRunner {
   id                 String                       @id @default(uuid(7)) @db.Uuid
   ownerId            String                       @map("owner_id") @db.Uuid
   owner              Account                      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
-  /// Which of its account's machines it is, from 1. A person's own account has the first alone.
+  /// Which of its account's machines it is: 0 for a team's shared Team Cloud Machine (2547), from 1 for a seat's
+  /// machine or a person's own account (which has 1 alone).
   seat               Int                          @default(1)
+  /// True on a team's one shared Team Cloud Machine (2547, docs/team-design.md §6.1). Always seat = 0, assignedToId =
+  /// null, and TEAM account only (enforced by managed_runner_seat_chk and managed_runner_team_shared_account_trg).
+  teamShared         Boolean                      @default(false) @map("team_shared")
+  /// True once somebody gave a team's Cloud Machine a name of its own, so reassignment keeps it; false while Orbit
+  /// names it ("Team Cloud Machine", "<member>'s Cloud Machine", or "Cloud Machine N").
+  customName         Boolean                      @default(false) @map("custom_name")
   /// The member a team's machine is assigned to, whose sessions start on it. Null: nobody's, as one is once its member
-  /// has left, and always on a person's own.
+  /// has left, and always on a person's own or a team's shared Team Cloud Machine.
   assignedToId       String?                      @map("assigned_to_id") @db.Uuid
   /// ON DELETE SET NULL (assigned_to_id) in the database, which Prisma cannot say of one column of a key.
   assignedTo         AccountMember?               @relation(fields: [ownerId, assignedToId], references: [accountId, userId], onDelete: NoAction, map: "managed_runner_assigned_to_fkey")
