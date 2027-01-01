@@ -674,8 +674,11 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     // nothing at all for the others.
     const refetchSessionDetail = (id: string): void => {
       // Exact: the diff under `['session', id, 'diff']` is refreshed on turn_end by the console
-      // itself, and is far too expensive to re-run on every status change.
+      // itself, and is far too expensive to re-run on every status change. `move-targets` is
+      // active only while Settings, Move or CoordinatorChange is open, and carries `current`
+      // machine/folder state that can change after a 409 MACHINE_SWITCH_RUNNING.
       refresh({ queryKey: ['session', id], exact: true });
+      refresh({ queryKey: ['session', id, 'move-targets'], exact: true });
     };
     // A scheduled run's session draws its run from its schedule cards (`run`: its state, its report), and the run moves
     // with that session's own run, which no schedule write announces: while the run is open, the session's `session.*`
