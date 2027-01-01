@@ -752,6 +752,13 @@ func kimiAuthMessage(err error) string {
 	return asAuthError(msg)
 }
 
+// kimiSignedOut reports an answer that means Kimi Code has no sign-in it accepts. A plan without Kimi Code answers with
+// the same code and is signed in.
+func kimiSignedOut(err error) bool {
+	failure, ok := err.(*kimiRPCFailure)
+	return ok && failure.err.Code == -32000 && !strings.HasPrefix(failure.err.Message, kimiNoPlanAccess)
+}
+
 func (a *kimiACPClient) startOrResumeSession(ctx context.Context, job *ClaimedSession, execDir string) (string, error) {
 	params := map[string]interface{}{
 		"cwd":        execDir,
@@ -1905,7 +1912,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	}()
 
 	if err := app.initialize(ctx); err != nil {
-		emit(evError, map[string]interface{}{"message": kimiAuthMessage(err)})
+		emit(evError, startFailureEvent(kimiAuthMessage(err), kimiSignedOut(err)))
 		return stFailed, true, false
 	}
 	// Read from before the resume: Kimi opens its turns for the background tasks its previous
@@ -1913,7 +1920,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	turns := newKimiTurnLedger(realHome, job.RuntimeSessionID)
 	sessionID, err := app.startOrResumeSession(ctx, job, execDir)
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": kimiAuthMessage(err)})
+		emit(evError, startFailureEvent(kimiAuthMessage(err), kimiSignedOut(err)))
 		return stFailed, true, false
 	}
 	turns.setSession(sessionID)

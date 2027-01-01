@@ -950,7 +950,7 @@ func (d *agyDriver) signOut() {
 	if d.turn != nil {
 		d.failTurn(antigravityGoogleSignedOutMessage)
 	} else {
-		d.emit(evError, map[string]interface{}{"message": antigravityGoogleSignedOutMessage})
+		d.emit(evError, signedOutEvent(antigravityGoogleSignedOutMessage))
 	}
 	noteEngineSignedOut()
 }
@@ -1248,6 +1248,9 @@ func (d *agyDriver) settleTurn(turn *agyTurn, result map[string]interface{}, fai
 	case turn.interrupted || (result != nil && resultError == "interrupted"):
 		status, subtype = stInterrupted, "interrupted"
 	case failure != "":
+		if d.signedOut {
+			turn.failure.Kind = failureCredentialRefused
+		}
 		status, subtype, errText = stFailed, "error", failure
 	case turn.errorStep || (d.proc != nil && !d.proc.initialized):
 		// A process that never initialized failed to start (an invalid --model, say): agy says so

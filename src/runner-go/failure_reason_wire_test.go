@@ -221,6 +221,120 @@ func TestPoolWithoutAccountIsARefusedCredential(t *testing.T) {
 		"unexpected status 403 Forbidden: "+notice+", url: https://orbit.example.invalid/api/pool-gateway/v1/responses"))
 }
 
+// An engine that answers it has no sign-in it accepts, when its conversation opens, ends the session with the kind
+// beside today's sentence. Cursor's and Antigravity's own tests hold theirs.
+func TestEngineRefusingToOpenSignedOutSaysTheKind(t *testing.T) {
+	type refusal struct {
+		message string
+		kind    interface{}
+	}
+	runs := map[string]func(t *testing.T, emit emitFn) string{
+		"grok": func(t *testing.T, emit emitFn) string {
+			previous := grokOrbitMCPCommand
+			grokOrbitMCPCommand = func() (string, []string) { return testOrbitExe, []string{} }
+			t.Cleanup(func() { grokOrbitMCPCommand = previous })
+			cwd := t.TempDir()
+			spec := fakeGrokLaunchSpec(t, cwd, "signed_out", "default")
+			status, _, _ := runGrokSessionProcess(sessionProcessArgs{
+				ctx: context.Background(), shutdownCtx: context.Background(), t: NewTransport("http://127.0.0.1:1", "runner-token"),
+				job:     &ClaimedSession{SessionID: "signed-out-open", Provider: providerGrok, Agent: AgentExecConfig{Provider: providerGrok}},
+				execDir: cwd, scratchDir: t.TempDir(), emit: emit, emitFor: func(string, string, map[string]interface{}) {}, setTurn: func(string) {}, grokLaunchSpec: &spec,
+			})
+			return status
+		},
+		"kimi acp": func(t *testing.T, emit emitFn) string {
+			useFakeEngineOnPath(t, providerKimi, `while IFS= read -r line; do
+  case "$line" in
+  *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":"orbit-kimi-1","result":{"protocolVersion":1}}' ;;
+  *'"method":"authenticate"'*) echo '{"jsonrpc":"2.0","id":"orbit-kimi-2","error":{"code":-32000,"message":"Authentication required"}}' ;;
+  esac
+done`)
+			status, _, _ := runKimiSessionProcess(context.Background(), context.Background(), NewTransport("http://127.0.0.1:1", "runner-token"),
+				&ClaimedSession{SessionID: "signed-out-open", SessionUUID: "signed-out-open", Provider: providerKimi, Agent: AgentExecConfig{
+					Provider: providerKimi, Env: map[string]string{"KIMI_CODE_HOME": t.TempDir()}}},
+				"1", t.TempDir(), t.TempDir(), emit, nil, func(string) {}, false, nil, nil, nil, nil)
+			return status
+		},
+		"kimi server": func(t *testing.T, emit emitFn) string {
+			h := startFakeKimiServerHarnessFor(t, newFakeKimiEngine(t).withSignedOutAt("session"), "auto", t.TempDir(), "", false)
+			status := <-h.done
+			h.evMu.Lock()
+			defer h.evMu.Unlock()
+			for _, e := range h.events {
+				if e.turnID == "" {
+					emit(e.typ, e.payload)
+				}
+			}
+			return status
+		},
+	}
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ORBIT_HOME", t.TempDir())
+			var mu sync.Mutex
+			var said []refusal
+			status := run(t, func(typ string, payload map[string]interface{}) {
+				if typ == evError {
+					mu.Lock()
+					said = append(said, refusal{asString(payload["message"]), payload[failureKindKey]})
+					mu.Unlock()
+				}
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			if status != stFailed || len(said) != 1 || !isAuthError(said[0].message) || said[0].kind != failureCredentialRefused {
+				t.Fatalf("ended %s saying %+v, want one sign-in failure of kind %s", status, said, failureCredentialRefused)
+			}
+		})
+	}
+}
+
+// Kimi's server refusing one prompt for want of a sign-in fails that turn with the kind.
+func TestKimiServerPromptRefusedSignedOutSaysTheKind(t *testing.T) {
+	h := startFakeKimiServerHarnessFor(t, newFakeKimiEngine(t).withSignedOutAt("prompt"), "auto", t.TempDir(), "", true)
+	defer h.endAndWait()
+	h.inbox <- RunInboxResponse{Kind: "message", TurnID: "turn-1", Content: "hello"}
+	got := h.waitCompletion(15 * time.Second)
+	if got.Status != stFailed || !isAuthError(got.Error) || got.Failure == nil || got.Failure.Kind != failureCredentialRefused {
+		t.Fatalf("turn-1 = %s %q, failure %+v, want kind %s", got.Status, got.Error, got.Failure, failureCredentialRefused)
+	}
+}
+
+// Antigravity's ACP driver, on a Google sign-in agy refuses: between turns the session says the kind, in one the turn.
+func TestAntigravityACPSignedOutSaysTheKind(t *testing.T) {
+	for _, inTurn := range []bool{false, true} {
+		client, _ := newMockAgyACPClient(t, nil)
+		var errors []map[string]interface{}
+		var completed []TurnCompleteRequest
+		d := &agyACPDriver{
+			ctx: context.Background(), job: &ClaimedSession{SessionID: "s-out", Provider: providerAntigravity}, client: client,
+			inbox: newInboxPoller(NewTransport("http://127.0.0.1:0", "tok"), "s-out", ""), sessionID: "acp-s1",
+			emit: func(typ string, payload map[string]interface{}) {
+				if typ == evError {
+					errors = append(errors, payload)
+				}
+			},
+			emitFor: func(string, string, map[string]interface{}) {}, setTurn: func(string) {},
+			completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+				completed = append(completed, req)
+				return nil
+			},
+		}
+		if inTurn {
+			d.turn = newAgyACPActiveTurn(context.Background(), "t1", "1")
+		}
+		d.signOut()
+		if inTurn {
+			if len(completed) != 1 || completed[0].Error != antigravityGoogleSignedOutMessage || completed[0].Failure == nil ||
+				completed[0].Failure.Kind != failureCredentialRefused {
+				t.Errorf("completions = %+v, want t1 failed with kind %s", completed, failureCredentialRefused)
+			}
+		} else if len(errors) != 1 || errors[0]["message"] != antigravityGoogleSignedOutMessage || errors[0][failureKindKey] != failureCredentialRefused {
+			t.Errorf("errors = %v, want one of kind %s", errors, failureCredentialRefused)
+		}
+	}
+}
+
 func jsonString(t *testing.T, s string) string {
 	t.Helper()
 	b, err := json.Marshal(s)

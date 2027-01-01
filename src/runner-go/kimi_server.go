@@ -641,6 +641,12 @@ func kimiServerAuthMessage(err error) string {
 	return kimiAuthMessage(err)
 }
 
+// kimiServerSignedOut reports an answer whose code or status means Kimi Code has no sign-in it accepts.
+func kimiServerSignedOut(err error) bool {
+	apiErr, ok := err.(*kimiServerAPIError)
+	return ok && (apiErr.Code == 40101 || apiErr.Status == http.StatusUnauthorized)
+}
+
 func kimiServerRejectedThinking(err error) bool {
 	apiErr, ok := err.(*kimiServerAPIError)
 	if !ok {
@@ -2761,7 +2767,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 		} else {
 			logln("kimi could not start a conversation for", job.SessionID+", before its first turn:", err)
 		}
-		emit(evError, map[string]interface{}{"message": kimiServerAuthMessage(err)})
+		emit(evError, startFailureEvent(kimiServerAuthMessage(err), kimiServerSignedOut(err)))
 		return stFailed, true, false
 	}
 	d.sessionID = sessionID
@@ -2966,7 +2972,11 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 					} else {
 						logln("kimi prompt failed for", job.SessionID+", turn", perr.orbitTurnID+":", perr.err)
 					}
-					d.finishTurn(nil, kimiServerAuthMessage(perr.err))
+					var classified engineFailure
+					if kimiServerSignedOut(perr.err) {
+						classified.Kind = failureCredentialRefused
+					}
+					d.finishTurnClassified(nil, kimiServerAuthMessage(perr.err), "", classified)
 				}
 			} else if perr.err != nil {
 				logln("kimi prompt error for turn", perr.orbitTurnID, "of", job.SessionID, "after it ended, ignored:", perr.err)

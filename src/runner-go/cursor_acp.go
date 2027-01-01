@@ -1137,7 +1137,8 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		launch = &spec
 	}
 	if !cursorLaunchSignsIn(launch.Env) {
-		return fail(cursorSignedOutMessage())
+		p.emit(evError, signedOutEvent(cursorSignedOutMessage()))
+		return stFailed, true, false
 	}
 	// What the session's permission mode cannot be held to is refused before anything starts: a mode
 	// Cursor CLI has no equivalent of, a denylist, an MCP server it would drop, and — in every mode but
@@ -1237,7 +1238,10 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		err = app.load(initCtx, sessionID, launch.Cwd, servers)
 	}
 	if err != nil {
-		return fail(cursorOpenFailure(p.ctx, *launch, p.job, method, err, report))
+		var refused *cursorCallError
+		p.emit(evError, startFailureEvent(cursorOpenFailure(p.ctx, *launch, p.job, method, err, report),
+			errors.As(err, &refused) && refused.code == -32000))
+		return stFailed, true, false
 	}
 	p.job.RuntimeSessionID = sessionID
 	writeCursorSessionMeta(p.scratchDir, p.job, p.execDir, identity)

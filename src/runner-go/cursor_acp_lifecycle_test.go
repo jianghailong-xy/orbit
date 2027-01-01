@@ -571,6 +571,16 @@ func TestCursorACPErrorClassification(t *testing.T) {
 		if message := startError(t, run); !isAuthError(message) || !strings.Contains(message, "Authentication required") {
 			t.Fatalf("error = %q, want a sign-in failure", message)
 		}
+		if kind := run.of("", evError)[0][failureKindKey]; kind != failureCredentialRefused {
+			t.Fatalf("failure kind = %v, want %s", kind, failureCredentialRefused)
+		}
+	})
+	t.Run("no-credential", func(t *testing.T) {
+		run := runCursorSession(t, cursorRunOptions{recording: "signed-out-handshake/acp", env: map[string]string{}})
+		errors := run.of("", evError)
+		if run.status != stFailed || len(errors) != 1 || errors[0]["message"] != cursorSignedOutMessage() || errors[0][failureKindKey] != failureCredentialRefused {
+			t.Fatalf("run = %s, errors %v: want the sign-in sentence with kind %s", run.status, errors, failureCredentialRefused)
+		}
 	})
 	t.Run("credential-expired", func(t *testing.T) {
 		// failure-shapes-without-prompt: a key Cursor no longer accepts answers session/new -32603 "Failed to

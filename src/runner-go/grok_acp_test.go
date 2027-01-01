@@ -419,6 +419,13 @@ func TestGrokFakeCLIHelper(t *testing.T) {
 				"error": map[string]interface{}{"code": -32602, "message": "Invalid params", "data": "unsupported auth method"},
 			})
 		case "session/new":
+			if scenario == "signed_out" {
+				write(map[string]interface{}{
+					"jsonrpc": "2.0", "id": id,
+					"error": map[string]interface{}{"code": -32000, "message": "Authentication required"},
+				})
+				continue
+			}
 			write(map[string]interface{}{
 				"jsonrpc": "2.0", "id": id,
 				"result": map[string]interface{}{

@@ -1168,7 +1168,7 @@ func (d *agyACPDriver) signOut() {
 	if d.turn != nil {
 		d.finishTurn(nil, antigravityGoogleSignedOutMessage)
 	} else {
-		d.emit(evError, map[string]interface{}{"message": antigravityGoogleSignedOutMessage})
+		d.emit(evError, signedOutEvent(antigravityGoogleSignedOutMessage))
 	}
 	noteEngineSignedOut()
 }
@@ -2064,6 +2064,9 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 		status, subtype = stInterrupted, "interrupted"
 	case failure != "":
 		turn.failure = antigravityTurnFailureOf(nil, failure, time.Now())
+		if d.signedOut {
+			turn.failure.Kind = failureCredentialRefused
+		}
 		status, subtype, errText = stFailed, "error", turn.failure.Text
 	case settled != nil && settled.err != nil:
 		turn.failure = antigravityTurnFailureOf(nil, settled.err.Error(), time.Now())

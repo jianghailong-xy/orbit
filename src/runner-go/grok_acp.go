@@ -1213,13 +1213,15 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		method, err = app.resume(initCtx, sessionID, launch.Cwd, servers)
 	}
 	if err != nil {
-		return fail(grokOpenFailure(p.job, method, err))
+		p.emit(evError, startFailureEvent(grokOpenFailure(p.job, method, err), classifyGrokError(err).Kind == failureCredentialRefused))
+		return stFailed, true, false
 	}
 	p.job.RuntimeSessionID = sessionID
 	writeGrokSessionMeta(p.scratchDir, p.job, p.execDir)
 
 	if err := app.configure(initCtx, sessionID, p.job.Agent); err != nil {
-		return fail(grokConfigureFailure(err))
+		p.emit(evError, startFailureEvent(grokConfigureFailure(err), classifyGrokError(err).Kind == failureCredentialRefused))
+		return stFailed, true, false
 	}
 	if err := app.enterMode(initCtx, sessionID, launch.Policy.ACPMode); err != nil {
 		return fail(fmt.Sprintf("Grok Build did not enter %s mode: %v", launch.Policy.ACPMode, err))

@@ -33,6 +33,17 @@ func signedOutEvent(message string) map[string]interface{} {
 	return map[string]interface{}{"message": message, failureKindKey: failureCredentialRefused}
 }
 
+// startFailureEvent is the ERROR event's payload of a run whose engine would not start or open its conversation. refused
+// says the engine itself answered that it has no credential it accepts. The kind goes only with a message that already
+// reads as a sign-in failure: the control plane treats those words as one without it, so what it re-sends, replaces or
+// blocks stays as it was.
+func startFailureEvent(message string, refused bool) map[string]interface{} {
+	if refused && isAuthError(message) {
+		return signedOutEvent(message)
+	}
+	return map[string]interface{}{"message": message}
+}
+
 // errorEvent is an ERROR event's payload: the message, and the code the failure was decided with when there is one.
 func errorEvent(message, code string) map[string]interface{} {
 	payload := map[string]interface{}{"message": message}
