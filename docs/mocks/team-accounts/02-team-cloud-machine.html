@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Team Cloud Machine</title><style>
+  :root { --ink:#1f2329; --ink2:#5b6270; --ink3:#8a909c; --line:#e3e6ea; --sunk:#f6f7f9; --hover:#eceef2;
+    --amber:#d97706; --amberbg:#fff4e0; --blue:#2f6fde; --team:#0f8a7e; --teambg:#e2f4f1; --red:#e5484d; }
+  body { margin:0; background:#eef0f3; font:15px/1.55 Inter, "Noto Sans SC", sans-serif; color:var(--ink); }
+  .board { width:1380px; box-sizing:border-box; background:#fff; padding:36px 44px 40px; margin:0 0 24px; }
+  h1 { font-size:26px; margin:0 0 6px; } h2 { font-size:21px; margin:0 0 4px; }
+  .lead { color:var(--ink2); margin:0 0 22px; max-width:1200px; }
+  .row { display:flex; gap:26px; align-items:flex-start; }
+  .col { flex:1 1 0; min-width:0; position:relative; }
+  .tag { display:inline-block; font-size:13px; font-weight:600; padding:2px 10px; border-radius:999px;
+    background:#eef1f6; color:#4a5160; margin-bottom:10px; }
+  .tag.new { background:#e7f0ff; color:#1f5fd1; }
+  .cap { font-size:13.5px; color:var(--ink2); margin:10px 0 0; }
+
+  /* ---------- web window ---------- */
+  .win { border:1px solid #d9dde3; border-radius:12px; overflow:hidden; display:flex; height:430px; background:#fff;
+    font-size:13.5px; position:relative; }
+  .side { width:228px; flex:0 0 228px; background:#f7f8fa; border-right:1px solid var(--line); display:flex;
+    flex-direction:column; position:relative; }
+  .side.team { box-shadow: inset 0 3px 0 var(--team); }
+  .brand { display:flex; align-items:center; gap:8px; padding:14px 14px 10px; font-weight:700; font-size:15px; }
+  .logo { width:22px; height:22px; border-radius:6px; background:#1f2329; color:#fff; font:700 12px/22px Inter; text-align:center; }
+  .sw { display:flex; align-items:center; gap:9px; margin:10px 8px 6px; padding:7px 8px; border-radius:8px; }
+  .sw.open, .sw:hover { background:var(--hover); }
+  .sw .nm { flex:1; min-width:0; line-height:1.25; }
+  .sw .nm b { display:block; font-size:14px; }
+  .sw .nm span { font-size:11.5px; color:var(--ink3); }
+  .sw .chev { color:var(--ink3); font-size:11px; }
+  .sw .dot { width:8px; height:8px; border-radius:50%; background:var(--amber); }
+  .av { flex:0 0 auto; width:26px; height:26px; border-radius:50%; background:#c7d2fe; color:#3730a3;
+    font:600 12px/26px Inter; text-align:center; }
+  .tm { flex:0 0 auto; width:26px; height:26px; border-radius:7px; background:var(--team); color:#fff;
+    font:700 12px/26px Inter; text-align:center; }
+  .tm.b { background:#b45309; }
+  .nav { padding:4px 8px; }
+  .it { display:flex; align-items:center; gap:9px; padding:5px 8px; border-radius:6px; color:var(--ink2); }
+  .it.on { background:var(--hover); color:var(--ink); font-weight:600; }
+  .it i { width:15px; height:15px; border:1.6px solid currentColor; border-radius:4px; opacity:.7; }
+  .it .n { margin-left:auto; font-size:11.5px; font-weight:600; color:var(--amber); background:var(--amberbg);
+    border-radius:999px; padding:0 7px; }
+  .grp { padding:10px 16px 3px; font-size:11.5px; font-weight:600; color:var(--ink3); text-transform:uppercase; letter-spacing:.04em; }
+  .foot .dot { width:8px; height:8px; border-radius:50%; background:var(--amber); margin-left:auto; }
+  .foot.open { background:var(--hover); }
+  .foot { margin-top:auto; border-top:1px solid var(--line); padding:10px 14px; display:flex; gap:9px; align-items:center; font-size:13px; }
+  .main { flex:1; min-width:0; display:flex; flex-direction:column; background:#fff; }
+  .hdr { display:flex; align-items:center; gap:8px; padding:12px 18px; border-bottom:1px solid var(--line); font-weight:600; }
+  .chip { display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600; padding:1px 8px 1px 3px;
+    border-radius:999px; background:var(--teambg); color:var(--team); }
+  .chip .mini { width:15px; height:15px; border-radius:4px; background:var(--team); color:#fff; font:700 9px/15px Inter; text-align:center; }
+  .chip.me { background:#eef0ff; color:#3730a3; }
+  .chip.me .mini { border-radius:50%; background:#c7d2fe; color:#3730a3; }
+  .body { flex:1; padding:16px 18px; overflow:hidden; }
+  .empty { color:var(--ink3); text-align:center; margin-top:70px; font-size:14px; }
+  .empty b { display:block; color:var(--ink); font-size:17px; margin-bottom:4px; }
+  .comp { margin:0 14px 14px; border:1px solid #d5d9df; border-radius:12px; padding:10px 12px 8px; }
+  .comp .ph { color:var(--ink3); }
+  .comp .bar { display:flex; gap:8px; align-items:center; margin-top:10px; font-size:12px; color:var(--ink3); }
+  .comp .bar .sp { flex:1; }
+  .send { width:24px; height:24px; border-radius:50%; background:#1f2329; }
+  .menu { position:absolute; left:8px; top:56px; width:262px; background:#fff; border:1px solid #d5d9df; border-radius:10px;
+    box-shadow:0 10px 30px rgba(20,30,50,.16); padding:6px; z-index:3; font-size:13.5px; }
+  .menu .mi { display:flex; align-items:center; gap:9px; padding:7px 8px; border-radius:7px; }
+  .menu .mi.on { background:var(--hover); }
+  .menu .mi .nm { flex:1; line-height:1.25; } .menu .mi .nm span { display:block; font-size:11.5px; color:var(--ink3); }
+  .menu .ck { color:var(--blue); font-weight:700; }
+  .menu .n { font-size:11.5px; font-weight:600; color:var(--amber); background:var(--amberbg); border-radius:999px; padding:0 7px; }
+  .menu hr { border:0; border-top:1px solid var(--line); margin:5px 4px; }
+  .menu .act { padding:6px 8px; color:var(--ink2); }
+  .kbd { font:11px Inter; color:var(--ink3); margin-left:auto; }
+
+  /* transcript */
+  .u { margin:0 0 12px auto; max-width:78%; background:#f0f2f5; border-radius:12px; padding:8px 12px; width:fit-content; }
+  .a { margin:0 0 10px; color:var(--ink); }
+  .card { border:1px solid #d5d9df; border-radius:12px; padding:12px 14px; background:#fff; }
+  .card .t { font-weight:600; margin:0 0 4px; }
+  .card .ln { color:var(--ink2); font-size:13px; }
+  .where { display:flex; align-items:center; gap:8px; margin:8px 0 10px; padding:7px 10px; border-radius:8px;
+    background:var(--teambg); color:#0b5f57; font-size:12.5px; }
+  .where.me { background:#eef0ff; color:#3730a3; }
+  .btns { display:flex; gap:8px; justify-content:flex-end; }
+  .btn { border:1px solid #d5d9df; border-radius:7px; padding:4px 12px; font-size:13px; background:#fff; }
+  .btn.p { background:#1f2329; color:#fff; border-color:#1f2329; }
+  code { font-family:"JetBrains Mono", monospace; font-size:12px; background:var(--sunk); padding:1px 5px; border-radius:4px; }
+
+  /* marks + notes */
+  .mk { position:absolute; width:24px; height:24px; border-radius:50%; background:var(--red); color:#fff;
+    font:600 13px/24px Inter; text-align:center; box-shadow:0 0 0 3px #fff; z-index:5; }
+  .notes { margin:18px 0 0; padding:0; list-style:none; font-size:14.5px; }
+  .notes li { display:flex; gap:10px; margin:0 0 8px; }
+  .notes li i { flex:0 0 22px; height:22px; border-radius:50%; background:var(--red); color:#fff; font:600 12px/22px Inter;
+    text-align:center; font-style:normal; margin-top:2px; }
+
+  /* ---------- phone ---------- */
+  .phone { width:393px; height:852px; border-radius:46px; border:10px solid #1b1d21; box-sizing:content-box; overflow:hidden;
+    position:relative; background:#fff; font:16px/1.4 Inter, sans-serif; }
+  .sb { height:54px; display:flex; align-items:flex-end; justify-content:space-between; padding:0 30px 8px; font-weight:600; font-size:15px; }
+  .ph-top { display:flex; align-items:center; gap:10px; padding:8px 16px 10px; border-bottom:1px solid var(--line); }
+  .ph-top .ttl { flex:1; font-weight:600; font-size:17px; text-align:center; }
+  .burger { width:22px; height:14px; border-top:2px solid #333; border-bottom:2px solid #333; position:relative; }
+  .burger::after { content:''; position:absolute; left:0; right:0; top:4px; border-top:2px solid #333; }
+  .drawer { position:absolute; inset:0 70px 0 0; background:#f7f8fa; border-right:1px solid var(--line); z-index:2; padding-top:54px; }
+  .drawer.team { box-shadow: inset 0 3px 0 var(--team); }
+  .scrim { position:absolute; inset:0; background:rgba(0,0,0,.28); z-index:1; }
+  .drawer .sw { margin:8px 10px 10px; padding:9px 10px; background:#fff; border:1px solid var(--line); }
+  .drawer .sw .nm b { font-size:16px; } .drawer .sw .nm span { font-size:12.5px; }
+  .drawer .it { padding:9px 12px; font-size:16px; } .drawer .nav { padding:4px 10px; }
+  .drawer .grp { font-size:12.5px; padding:14px 22px 4px; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:#fff; border-radius:16px 16px 0 0; z-index:3;
+    padding:8px 14px 34px; box-shadow:0 -8px 30px rgba(0,0,0,.15); }
+  .grab { width:38px; height:5px; border-radius:3px; background:#d0d3d9; margin:0 auto 12px; }
+  .sheet h3 { margin:0 0 8px 6px; font-size:17px; }
+  .sheet .mi { display:flex; align-items:center; gap:12px; padding:11px 8px; border-radius:10px; font-size:16px; }
+  .sheet .mi.on { background:var(--sunk); }
+  .sheet .mi .nm { flex:1; line-height:1.25; } .sheet .mi .nm span { display:block; font-size:13px; color:var(--ink3); }
+  .sheet .av, .sheet .tm, .drawer .av, .drawer .tm { width:32px; height:32px; line-height:32px; font-size:14px; }
+  .sheet .tm, .drawer .tm { border-radius:9px; }
+  .sheet .ck { color:var(--blue); font-weight:700; }
+  .sheet .n { font-size:13px; font-weight:600; color:var(--amber); background:var(--amberbg); border-radius:999px; padding:0 8px; }
+  .sheet .act { padding:12px 8px; color:var(--blue); font-size:16px; border-top:1px solid var(--line); margin-top:6px; }
+  .ph-body { padding:16px; font-size:15px; }
+  .ph-comp { position:absolute; left:12px; right:12px; bottom:34px; border:1px solid #d5d9df; border-radius:20px; padding:10px 14px;
+    color:var(--ink3); font-size:15px; display:flex; align-items:center; gap:8px; }
+  .ph-comp .sp { flex:1; }
+  .push { position:absolute; left:10px; right:10px; top:112px; z-index:4; background:rgba(245,246,248,.98); border-radius:20px;
+    padding:12px 14px; box-shadow:0 6px 24px rgba(0,0,0,.18); font-size:14px; }
+  .push .h { display:flex; gap:8px; align-items:center; font-size:12.5px; color:var(--ink2); margin-bottom:3px; }
+  .push .h .logo { width:20px; height:20px; font-size:11px; line-height:20px; border-radius:5px; }
+
+  /* tables */
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { border:1px solid #e1e4e8; padding:9px 12px; text-align:left; vertical-align:top; }
+  th { background:#f6f7f9; font-weight:600; }
+  td.c { font-size:13px; color:var(--ink2); }
+  .q { border:1px solid #f1d7a8; background:#fffaf0; border-radius:10px; padding:14px 18px; margin-top:18px; }
+  .q h3 { margin:0 0 8px; font-size:16px; }
+  .q ol { margin:0; padding-left:22px; } .q li { margin:0 0 6px; }
+
+  /* visibility */
+  .lk { width:12px; height:12px; flex:0 0 12px; vertical-align:-1px; }
+  .vis { white-space:nowrap; display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:600; padding:1px 8px; border-radius:999px;
+    background:#f0f1f4; color:#4a5160; }
+  .seg { display:inline-flex; background:#eef0f3; border-radius:8px; padding:2px; font-size:12.5px; font-weight:600; margin-left:auto; }
+  .seg span { padding:3px 12px; border-radius:6px; color:var(--ink2); }
+  .seg span.on { background:#fff; color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.12); }
+  .seg em { font-style:normal; font-weight:500; color:var(--ink3); margin-left:4px; }
+  .tr { display:flex; align-items:center; gap:10px; padding:9px 2px; border-bottom:1px solid var(--line); }
+  .tr .tt { flex:1; min-width:0; line-height:1.3; } .tr .tt span { display:block; font-size:12px; color:var(--ink3); }
+  .tr .st { font-size:12px; color:var(--ink2); white-space:nowrap; }
+  .tr .st.w { color:var(--amber); font-weight:600; }
+  .pa { flex:0 0 auto; width:20px; height:20px; border-radius:50%; font:600 10px/20px Inter; text-align:center; background:#c7d2fe; color:#3730a3; }
+  .pa.m { background:#fbcfe8; color:#9d174d; } .pa.j { background:#bbf7d0; color:#166534; }
+  .where.pv { background:#f0f1f4; color:#3d4350; }
+  .btn.off { color:#b3b8c2; border-color:#e6e8ec; } .btn.p.off { background:#c9cdd4; border-color:#c9cdd4; color:#fff; }
+  .lnk { color:var(--blue); font-size:12.5px; }
+  .opt { display:flex; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; margin:0 0 8px; }
+  .opt.on { border-color:#1f2329; box-shadow:inset 0 0 0 1px #1f2329; }
+  .opt .rd { flex:0 0 14px; height:14px; border-radius:50%; border:1.6px solid #9aa0ab; margin-top:3px; box-sizing:border-box; }
+  .opt.on .rd { border:4.5px solid #1f2329; }
+  .opt b { display:block; } .opt span { font-size:12.5px; color:var(--ink2); }
+
+  /* phone frames for the team rules */
+  .ph4 .col { flex:0 0 314px; } .ph4 .phone { zoom:.76; }
+  .phone .seg { display:flex; margin:10px 16px 2px; font-size:14px; padding:3px; border-radius:10px; }
+  .phone .seg span { flex:1; text-align:center; padding:6px 0; border-radius:8px; }
+  .phone .tr { padding:12px 0; font-size:16px; } .phone .tr .tt span { font-size:13px; margin-top:2px; }
+  .phone .tr .st { font-size:13px; } .phone .pa { width:24px; height:24px; line-height:24px; font-size:11px; }
+  .phone .lk { width:13px; height:13px; }
+  .phone .opt { padding:14px; font-size:16px; border-radius:14px; } .phone .opt span { font-size:14px; }
+  .phone .btn { padding:8px 16px; font-size:15px; border-radius:10px; }
+  .phone .back { font-size:24px; line-height:18px; color:var(--blue); width:22px; }
+  .sheet .note { font-size:14px; color:var(--ink2); margin:8px 8px 14px; }
+  .sheet .wide { display:block; text-align:center; background:#1f2329; color:#fff; border-radius:12px; padding:13px; font-weight:600; font-size:16px; margin:0 6px; }
+
+  /* a team's usage */
+  .us-h { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; margin-bottom:16px; }
+  .us-ti { font-size:20px; } .us-h p { margin:4px 0 0; color:var(--ink2); font-size:13px; max-width:520px; }
+  .us-p { white-space:nowrap; font-weight:600; display:inline-flex; gap:10px; align-items:center; } .us-p b { color:var(--ink2); font-size:17px; } .us-p .off { opacity:.3; }
+  .us-g { font-weight:600; font-size:14.5px; margin:18px 0 8px; }
+  .us-m { padding:10px 0; } .us-m + .us-m { border-top:1px solid var(--line); }
+  .us-l { display:flex; align-items:center; gap:12px; } .us-l .tt { flex:1; line-height:1.3; } .us-l .tt span { display:block; font-size:12px; color:var(--ink3); }
+  .us-v { color:var(--ink2); white-space:nowrap; } .us-b { height:6px; border-radius:3px; background:var(--line); margin-top:8px; overflow:hidden; } .us-b i { display:block; height:100%; background:var(--blue); border-radius:3px; }
+  .us-t th, .us-t td { border:0; border-top:1px solid var(--line); background:none; padding:9px 0 9px 12px; text-align:right; font-size:13.5px; } .us-t tr:first-child th { border-top:0; color:var(--ink2); font-size:12.5px; }
+  .us-t th:first-child, .us-t td:first-child { text-align:left; padding-left:0; } .us-t small, .us-n small { display:block; font-size:12px; color:var(--ink3); font-weight:400; } .us-t .sum td { font-weight:600; }
+  .us-n { display:flex; gap:9px; align-items:center; line-height:1.3; }
+  .us-s { padding:12px 0; } .us-s + .us-s { border-top:1px solid var(--line); } .us-s > div { display:flex; justify-content:space-between; gap:12px; margin-top:5px; font-size:13.5px; } .us-s > div span { color:var(--ink2); }
+  .us-note { font-size:12.5px; color:var(--ink3); margin:10px 2px 0; }
+
+  .phone.g { background:#f2f2f7; } .g .ph-top { border:0; } .g .scr { padding:0 16px; }
+  .g h4 { margin:20px 16px 7px; font-size:13px; font-weight:600; color:var(--ink3); display:flex; justify-content:space-between; }
+  .grpd { background:#fff; border-radius:22px; padding:0 16px; } .grpd .r { display:flex; align-items:center; gap:11px; padding:12px 0; }
+  .grpd .r + .r { border-top:1px solid var(--line); } .r .tt { flex:1; min-width:0; line-height:1.32; } .r .tt span { display:block; font-size:13.5px; color:var(--ink3); }
+  .r .v { color:var(--ink3); font-size:14px; white-space:nowrap; } .r .v.ok { color:#2e8b3d; } .r .go { color:#b9bec7; } .r.act, .act2 { color:var(--blue); } .r.red { color:#c0362c; }
+  .ld { width:9px; height:9px; border-radius:50%; background:#2e8b3d; flex:none; } .ld.z { background:#b9bec7; }
+  .foot2 { margin:8px 16px 0; font-size:13px; line-height:1.4; color:var(--ink3); }
+  .tc { flex:none; width:26px; height:26px; border-radius:7px; background:var(--teambg); color:var(--team); display:grid; place-items:center; } .tc.me { background:#e7f0ff; color:var(--blue); } .tc.o { background:#eef0f3; color:#6b7280; }
+  .warn { background:#fff4e0; border-radius:16px; padding:13px 15px; font-size:14.5px; line-height:1.42; } .warn b { display:block; margin-bottom:2px; } .warn .act2 { display:block; margin-top:9px; font-weight:600; }
+  .phone { height:800px; } .no { margin-right:6px; }
+.short .phone{height:520px}</style></head><body>
+<section class="board" id="b14"><h2>The Team Cloud Machine</h2>
+<p class="lead"><code>docs/team-design.md</code> §6.1. Every team has one Cloud Machine that everybody shares, from when it is made. Each seat may have one of its own beside it. Not built yet.</p>
+<div class="row ph4" style="gap:12px"><div class="col"><span class="tag new"><span class="no">72</span>The list, as a member</span><div class="phone g"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Machines</span><span style="width:22px"></span></div><div class="scr"><h4><span>Machines</span><span></span></h4><div class="grpd"><div class="r "><span class="tc me"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.3 4.3 0 0 0 7 18z"/></svg></span><span class="tt">Hailong's Cloud Machine<span>Yours<br>0 of 4 running</span></span><span class="v ok">Ready</span><span class="go">›</span></div><div class="r "><span class="tc "><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.3 4.3 0 0 0 7 18z"/></svg></span><span class="tt">Team Cloud Machine<span>Shared by the team<br>2 of 4 running</span></span><span class="v ok">Online</span><span class="go">›</span></div><div class="r "><span class="tc o"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.3 4.3 0 0 0 7 18z"/></svg></span><span class="tt">Mei's Cloud Machine<span>Assigned to Mei<br>1 of 4 running</span></span><span class="v ok">Online</span><span class="go">›</span></div><div class="r "><span class="tc o"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.3 4.3 0 0 0 7 18z"/></svg></span><span class="tt">Cloud Machine 3<span>Assigned to nobody yet<br>0 of 4 running</span></span><span class="v ">Asleep</span><span class="go">›</span></div><div class="r "><span class="tc o">▤</span><span class="tt">acme-build<span>2 of 8 running</span></span><span class="v ok">Online</span><span class="go">›</span></div></div></div></div><span class="mk" style="left:-8px;top:112px">1</span></div><div class="col"><span class="tag new"><span class="no">73</span>Its page, as a member</span><div class="phone g"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Team Cloud Machine</span><span style="width:22px"></span></div><div class="scr"><h4><span>Shared by</span><span></span></h4><div class="grpd"><div class="r "><span class="tm">A</span><span class="tt">Acme<span>Members without a Cloud Machine of their own start here.</span></span></div></div><div class="foot2">Members' agents share this machine. Any of them can read the files a private session leaves here.</div><h4><span>Engines</span><span></span></h4><div class="grpd"><div class="r "><span class="tt">Claude Code<span>Acme's Anthropic key</span></span><span class="v ok">Ready</span></div><div class="r "><span class="tt">Codex<span>No team key yet</span></span></div></div><div class='foot2'>This machine uses only the team's keys. Sign in with your own account on your own Cloud Machine.</div><h4><span>Status</span><span></span></h4><div class="grpd"><div class="r "><span class="ld"></span><span class="tt">Online<span>2 of 4 running</span></span></div></div></div></div><span class="mk" style="left:-8px;top:112px">2</span><span class="mk" style="left:-8px;top:275px">3</span></div><div class="col"><span class="tag new"><span class="no">74</span>Its page, as an ADMIN</span><div class="phone g"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Team Cloud Machine</span><span style="width:22px"></span></div><div class="scr"><h4><span>Shared by</span><span></span></h4><div class="grpd"><div class="r "><span class="tm">A</span><span class="tt">Acme<span>Members without a Cloud Machine of their own start here.</span></span></div></div><div class="foot2">Members' agents share this machine. Any of them can read the files a private session leaves here.</div><h4><span>Engines</span><span></span></h4><div class="grpd"><div class="r "><span class="tt">Claude Code<span>Acme's Anthropic key</span></span><span class="v ok">Ready</span></div><div class="r "><span class="tt">Codex<span>No team key yet</span></span><span class="v ">Add a key</span><span class="go">›</span></div></div><div class='foot2'>This machine uses only the team's keys. Sign in with your own account on your own Cloud Machine.</div><h4><span>Manage</span><span></span></h4><div class="grpd"><div class="r "><span class="tt">Name</span><span class="v ">Team Cloud Machine</span><span class="go">›</span></div><div class="r act"><span class="tt">Put to sleep</span></div><div class="r act"><span class="tt">Update now</span></div><div class="r red"><span class="tt">Delete</span></div></div></div></div><span class="mk" style="left:-8px;top:455px">4</span></div><div class="col"><span class="tag new"><span class="no">75</span>A private session, no machine of your own</span><div class="phone g"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">New session</span><span style="width:22px"></span></div><div class="scr"><div style="height:18px"></div><div class="grpd"><div class="r "><span class="tt">Machine</span><span class="v ">Team Cloud Machine</span><span class="go">›</span></div><div class="r "><span class="tt">Who can see it</span><span class="v ">Only me</span><span class="go">›</span></div></div><div style="height:16px"></div><div class="warn"><b>Other members' agents share this machine</b>Only you can see this session in Orbit, but other members' agents on this machine could read its files.<span class="act2">Set up my Cloud Machine</span></div></div><div class="ph-comp" style="background:#fff"><span>Ask for a change…</span><span class="sp"></span><span class="send"></span></div></div><span class="mk" style="left:-8px;top:232px">5</span></div></div>
+<div class="row ph4 short" style="gap:12px;margin-top:26px"><div class="col"><span class="tag new"><span class="no">76</span>A team that was just made, as its owner</span><div class="phone g"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Machines</span><span style="width:22px"></span></div><div class="scr"><h4><span>Machines</span><span></span></h4><div class="grpd"><div class="r "><span class="tc "><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.3 4.3 0 0 0 7 18z"/></svg></span><span class="tt">Team Cloud Machine<span>Shared by the team<br>Starting for the first time</span></span><span class="v ">Setting up</span><span class="go">›</span></div></div><h4><span>Your Cloud Machine</span><span></span></h4><div class="grpd"><div class="r act"><span class="tc me"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.3 4.3 0 0 0 7 18z"/></svg></span><span class="tt">Set up my Cloud Machine<span>For private work and your own sign-ins. Uses your seat.</span></span></div></div></div></div><span class="mk" style="left:-8px;top:112px">6</span></div><div class="col"><span class="tag new"><span class="no">77</span>No team key, as a member</span><div class="phone g"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Nightly checks</span><span style="width:22px"></span></div><div class="scr"><div style="height:14px"></div><div class="u" style="background:#e3e5ea">Run the nightly checks with Codex.</div><div class="warn"><b>Waiting for a team key</b>Team Cloud Machine uses only the team's keys, and Acme has none for Codex. An admin can add one.</div></div></div><span class="mk" style="left:-8px;top:195px">7</span></div><div class="col"><span class="tag new"><span class="no">78</span>No team key, as an ADMIN</span><div class="phone g"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">Nightly checks</span><span style="width:22px"></span></div><div class="scr"><div style="height:14px"></div><div class="u" style="background:#e3e5ea">Run the nightly checks with Codex.</div><div class="warn"><b>Waiting for a team key</b>Team Cloud Machine uses only the team's keys, and Acme has none for Codex.<span class="act2">Add a team key</span></div></div></div></div><div class="col"><span class="tag new"><span class="no">79</span>A private session on your own</span><div class="phone g"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="ph-top"><span class="back">‹</span><span class="ttl">New session</span><span style="width:22px"></span></div><div class="scr"><div style="height:18px"></div><div class="grpd"><div class="r "><span class="tt">Machine</span><span class="v ">Hailong's Cloud Machine</span><span class="go">›</span></div><div class="r "><span class="tt">Who can see it</span><span class="v ">Only me</span><span class="go">›</span></div></div></div><div class="ph-comp" style="background:#fff"><span>Ask for a change…</span><span class="sp"></span><span class="send"></span></div></div></div></div>
+<div class="row" style="margin-top:26px"><div class="col"><span class="tag new"><span class="no">80</span>Web: its page, as an ADMIN</span><div class="win" style="height:520px"><div class="side team" style="width:250px;flex-basis:250px"><div class="grp">Acme</div><div class="nav"><div class="it">Members</div></div><div class="grp">Machines</div><div class="nav"><div class="it "><span style="flex:1;line-height:1.3">Hailong's Cloud Machine<small style="display:block;color:var(--ink3);font-weight:400">Yours</small></span></div><div class="it on"><span style="flex:1;line-height:1.3">Team Cloud Machine<small style="display:block;color:var(--ink3);font-weight:400">Shared by the team</small></span></div><div class="it "><span style="flex:1;line-height:1.3">Mei's Cloud Machine<small style="display:block;color:var(--ink3);font-weight:400">Assigned to Mei</small></span></div><div class="it "><span style="flex:1;line-height:1.3">Cloud Machine 3<small style="display:block;color:var(--ink3);font-weight:400">Nobody yet</small></span></div><div class="it "><span style="flex:1;line-height:1.3">acme-build<small style="display:block;color:var(--ink3);font-weight:400">Runner</small></span></div></div></div><div class="main"><div class="hdr">Team Cloud Machine <span class="vis">Online</span><span style="margin-left:auto" class="btns"><span class="btn">Put to sleep</span><span class="btn">Update now</span></span></div><div class="body">
+<div class="grp" style="padding:0 0 4px">Shared by</div><div class="tr"><span class="tm">A</span><span class="tt">Acme<span>Members without a Cloud Machine of their own start here.</span></span></div><p class="us-note">Members' agents share this machine. Any of them can read the files a private session leaves here.</p>
+<div class="grp" style="padding:16px 0 4px">Engines</div><div class="tr"><span class="tt">Claude Code<span>Acme's Anthropic key</span></span><span class="vis">Ready</span></div><div class="tr"><span class="tt">Codex<span>No team key yet</span></span><span class="btn p">Add a key</span></div><p class="us-note">This machine uses only the team's keys. Sign in with your own account on your own Cloud Machine.</p>
+<div class="grp" style="padding:16px 0 4px">Resources</div><div class="tr"><span class="tt">2 of 4 running<span>4 cores · 8 GiB memory · 512 GiB disk</span></span></div></div></div></div></div></div>
+<ul class="notes"><li><i>1</i><span><b>The list</b>: your own Cloud Machine, then the team's, then the other members'. A seat's is called after its member; one that is nobody's keeps its number.</span></li><li><i>2</i><span><b>The team's machine is never assigned.</b> Where a seat's page says whom it is assigned to, this one says the team shares it, and what that means for private sessions.</span></li><li><i>3</i><span><b>Only the team's keys.</b> There is no Sign in and no Browser here, for anybody.</span></li><li><i>4</i><span><b>Managing it</b> is for owners and admins. A member uses it, and may wake it when it is asleep.</span></li><li><i>5</i><span><b>A private session on it</b> says what private does not cover. It stops nothing. Set up goes away when no seat is left; on your own machine there is no such notice (79).</span></li><li><i>6</i><span><b>A team that was just made</b> has its machine at once, one person or more. Everybody's own, the owner's too, is made when they ask.</span></li><li><i>7</i><span><b>No team key for the engine</b>: the session waits and says why. Only an owner or admin gets the button.</span></li></ul></section></body></html>

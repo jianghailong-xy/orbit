@@ -362,6 +362,7 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
     reason does. A team's machines take stable releases only: Beta updates are a person's own setting.
 - **The Team Cloud Machine** (owner's decision, 2027-01-01, §10 Q13; not built yet). Every team has one Cloud Machine that
   is the whole team's, beside the one each seat may have. Where this differs from the point above, this is what to build.
+  Board 14 of `docs/mocks/team-accounts` draws it.
   - **When it is made.** With the team, a team of one person included, without anybody asking. It takes the place of the
     first machine that is made for an owner today: an owner then asks for theirs as every member does. The pass makes it
     for the teams there are already. One that was deleted is not made again, and a team whose plan has not started gets it
@@ -379,7 +380,9 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   - **Only the team's keys.** No member signs an engine in there, and dispatch uses no member's login there, because every
     member's agents run under its one machine account (§6.2). A session whose team has no key for its engine waits and says
     so. It offers no browser, which would keep one person signed in to web sites for everybody.
-  - **Private sessions.** They may run there, and its page carries the `sharedNotice` of every shared runner (§7.3).
+  - **Private sessions.** They may run there, and its page carries the `sharedNotice` of every shared runner (§7.3). A new private
+    session there says so before it is sent, and offers the member a Cloud Machine of their own while a seat is left. It
+    stops nothing.
   - **Names.** It is called "Team Cloud Machine". A seat's is called after its member, "Mei's Cloud Machine", and follows
     the member when it is assigned to another. One that is nobody's is "Cloud Machine 3", by its number. A name somebody
     gave stays. The names "Cloud Machine N" that Orbit gave before count as not given by anybody.
