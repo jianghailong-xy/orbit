@@ -90,6 +90,7 @@ TestKimiRefusedMessageIsARefusedRequest | engines | Unix-only file: the code of 
 TestOpenCodeTurnNamesItsCause | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestRefusedActivationIsALinkFailure | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestRunWhoseEngineNeverStartedSaysNothingRan | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
+TestSilentEngineRunsOutOfItsTimeToStart | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestTurnEndedUnderTheEngineNamesItsCause | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestFailedTurnCensusEveryEngineSendsItsError | engines | Unix-only file: the failed-turn census of every engine, several of them through /bin/sh fakes [engine_failure_session_test.go]
 TestKimiServerRealPausedPastThePromptWaitRunsThePromptOnce | engines | Unix-only file: pauses a real Kimi's process group with SIGSTOP and SIGCONT, its pid read from /proc [kimi_prompt_resend_unix_test.go]

@@ -23,7 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
-import { RunEventType, RunStatus } from '@orbit/shared';
+import { RunEventType, RunFailureKind, RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -498,7 +498,7 @@ test('a fault of Orbit\'s own is re-sent once after 30 s when nothing ran, and n
     const run = await running(h, 'refused-request');
     await h.api.turnComplete({ id: run.runnerId }, run.sessionId, {
       turnId: run.turnId, status: RunStatus.FAILED, subtype: 'refusal', error: 'the model refused to answer this message',
-      failure: { kind: 'REQUEST_REFUSED', scope: 'request' }, numTurns: 1, costUsd: 0, admission: true,
+      failure: { kind: RunFailureKind.REQUEST_REFUSED, scope: 'request' }, numTurns: 1, costUsd: 0, admission: true,
     });
     const end = await armOf(h, run.sessionId);
     assert.deepEqual({ status: end.status, retryAt: end.retryAt }, { status: 'FAILED', retryAt: null });

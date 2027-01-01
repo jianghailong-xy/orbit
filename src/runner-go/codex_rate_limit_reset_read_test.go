@@ -581,7 +581,8 @@ func (f *fakeCodexBinary) answerSessionsWith(t *testing.T, frames ...map[string]
 }
 
 // answerTurnsWith lets the fake run turns: turn/start is answered with one Codex turn id, and the
-// frames of attempts[n] follow the answer to the (n+1)th turn/start — one turn's notifications.
+// frames of attempts[n] follow the answer to the (n+1)th turn/start — one turn's notifications. An
+// attempt that opens with fakeCodexExit has the fake exit instead of answering.
 func (f *fakeCodexBinary) answerTurnsWith(t *testing.T, attempts ...[]map[string]interface{}) {
 	t.Helper()
 	files := map[string][]byte{}
@@ -603,6 +604,9 @@ func (f *fakeCodexBinary) answerTurnsWith(t *testing.T, attempts ...[]map[string
 		}
 	}
 }
+
+// fakeCodexExit is the frame of an attempt the fake exits on (answerTurnsWith).
+var fakeCodexExit = map[string]interface{}{"exit": true}
 
 // runFakeCodexAppServer is `codex app-server --stdio` for the shim. It records the spawn — with the
 // CODEX_HOME it ran in — and every frame it receives, answers initialize, account/read and
@@ -650,6 +654,12 @@ func runFakeCodexAppServer(dir string) int {
 			continue
 		}
 		method, _ := frame["method"].(string)
+		if method == "turn/start" {
+			next, _ := os.ReadFile(filepath.Join(dir, fmt.Sprintf("afterTurnStart-%d.jsonl", turnStarts+1)))
+			if strings.HasPrefix(string(next), `{"exit":true}`) {
+				return 3
+			}
+		}
 		if method == "initialize" {
 			path := filepath.Join(dir, "initialize-fault")
 			fault, _ := os.ReadFile(path)

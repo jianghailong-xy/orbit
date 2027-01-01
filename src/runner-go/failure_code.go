@@ -102,7 +102,8 @@ func handshakeErrorCode(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return failureCodeEngineStartTimeout
 	}
-	if code := errorCode(err); code == failureCodeEngineProtocol {
+	switch code := errorCode(err); code {
+	case failureCodeEngineProtocol, failureCodeEngineStartTimeout:
 		return code
 	}
 	return ""

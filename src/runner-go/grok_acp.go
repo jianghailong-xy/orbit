@@ -1049,7 +1049,7 @@ func grokSettlementOutcome(end grokTurnEnd) (map[string]interface{}, error) {
 	case end.stopped:
 		return map[string]interface{}{"stopReason": "cancelled"}, nil
 	case end.exit != "":
-		return nil, fmt.Errorf("Grok Build exited during this turn (%s) without answering it.%s", end.exit, notSentAgain)
+		return nil, withErrorCode(failureCodeEngineExited, fmt.Errorf("Grok Build exited during this turn (%s) without answering it.%s", end.exit, notSentAgain))
 	case end.closed:
 		return nil, fmt.Errorf("Grok Build's connection ended during this turn without an answer, while the process kept running (%v).%s", end.err, notSentAgain)
 	}

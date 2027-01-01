@@ -289,6 +289,64 @@ func TestFailedEngineStartNamesItsCause(t *testing.T) {
 	}
 }
 
+// An engine that says nothing when it is started ran out of its time to start, in each driver that shakes hands.
+func TestSilentEngineRunsOutOfItsTimeToStart(t *testing.T) {
+	silent := writeFakeBin(t, t.TempDir(), "silent", "while read -r line; do :; done")
+	noTurn := func(string, string, map[string]interface{}) {}
+	for name, handshake := range map[string]func(t *testing.T, ctx context.Context) error{
+		"cursor": func(t *testing.T, ctx context.Context) error {
+			useCursorSlashRegistry(t)
+			spec, err := prepareCursorLaunch(&ClaimedSession{SessionID: "silent", Provider: providerCursor, Agent: AgentExecConfig{Provider: providerCursor, PermissionMode: "acceptEdits",
+				Env: map[string]string{"CURSOR_API_KEY": "synthetic"}}}, t.TempDir(), silent, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := startCursorACP(context.Background(), spec, newCursorEventMapper(noTurn), nil, noEmit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.dispose()
+			return client.initialize(ctx)
+		},
+		"grok": func(t *testing.T, ctx context.Context) error {
+			client, err := startGrokACP(context.Background(), GrokLaunchSpec{Executable: silent, Cwd: t.TempDir(), Env: os.Environ()}, newGrokEventMapper(noTurn, nil), nil, noEmit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.dispose()
+			_, err = client.initialize(ctx)
+			return err
+		},
+		"dsh": func(t *testing.T, ctx context.Context) error {
+			spec, _ := dshMockLaunchSpec(t, "")
+			spec.Executable = silent
+			client, err := startDshACP(context.Background(), spec, nil, nil, noEmit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.dispose()
+			return client.initialize(ctx)
+		},
+		"pi": func(t *testing.T, ctx context.Context) error {
+			client, err := startPiRPC(context.Background(), piProcess{node: silent, cwd: t.TempDir(), env: os.Environ()}, func(map[string]interface{}) {}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.dispose()
+			return client.handshake(ctx, "nonce")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			err := handshake(t, ctx)
+			if code := handshakeErrorCode(err); code != "ENGINE_START_TIMEOUT" {
+				t.Errorf("the handshake failed with %v, code %q, want ENGINE_START_TIMEOUT", err, code)
+			}
+		})
+	}
+}
+
 // sentCause is what a failed turn's report says of its cause, as the control plane reads it.
 type sentCause struct {
 	code, kind, scope string
@@ -411,6 +469,33 @@ func TestEngineExitUnderATurnIsEngineExited(t *testing.T) {
 		req, _ := mapper.settle("turn", false, piTurnError(err))
 		if got := sentCauseOf(t, req); got != want {
 			t.Errorf("sent %+v (%q), want %+v", got, req.Error, want)
+		}
+	})
+	t.Run("grok", func(t *testing.T) {
+		t.Setenv("ORBIT_HOME", t.TempDir())
+		previous := grokOrbitMCPCommand
+		grokOrbitMCPCommand = func() (string, []string) { return testOrbitExe, []string{} }
+		t.Cleanup(func() { grokOrbitMCPCommand = previous })
+		api, inbox := startScriptedInboxServer(t, "grok-exit")
+		inbox <- RunInboxResponse{TurnID: "turn", Kind: "message", Content: "hello"}
+		cwd := t.TempDir()
+		spec := fakeGrokLaunchSpec(t, cwd, "exit_on_prompt", "default")
+		var sent []TurnCompleteRequest
+		runGrokSessionProcess(sessionProcessArgs{
+			ctx: context.Background(), shutdownCtx: context.Background(), t: NewTransport(api.URL, "token"),
+			job:     &ClaimedSession{SessionID: "grok-exit", Provider: providerGrok, Agent: AgentExecConfig{Provider: providerGrok}},
+			execDir: cwd, scratchDir: t.TempDir(), emit: noEmit, emitFor: func(string, string, map[string]interface{}) {}, setTurn: func(string) {},
+			completeTurn:   func(req TurnCompleteRequest, _ ...context.Context) error { sent = append(sent, req); return nil },
+			waitTurnPermit: func(context.Context) bool { return true }, onLeaseLost: func(error) {}, grokLaunchSpec: &spec,
+		})
+		if len(sent) != 1 || !strings.Contains(sent[0].Error, "exited during this turn") || sentCauseOf(t, sent[0]) != want {
+			t.Errorf("sent %+v, want %+v", sent, want)
+		}
+	})
+	t.Run("codex app-server", func(t *testing.T) {
+		req, _ := runCodexCapacitySession(t, []map[string]interface{}{fakeCodexExit})
+		if got := sentCauseOf(t, req); got != want || req.Subtype != "turn_start_failed" {
+			t.Errorf("sent %+v (%s %q), want %+v", got, req.Subtype, req.Error, want)
 		}
 	})
 	t.Run("codex exec", func(t *testing.T) {
