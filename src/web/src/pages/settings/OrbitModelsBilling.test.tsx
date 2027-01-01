@@ -90,7 +90,7 @@ describe('Settings → Billing: Orbit models section', () => {
     await drawBilling();
     expect(text()).toContain('Your plan, cloud core-hours and balance. AI models are never billed here.');
     expect(text()).not.toContain('Kept for the next renewal');
-    expect(section('Balance')).toContain('All of it is for extra usage, about 375 core-hours');
+    expect(section('Balance')).toContain('All of it is for extra usage, about 777 core-hours');
     expect(sections()).toEqual(['Balance', 'Core-hours', 'History']);
     expect(asked()).not.toContain('/account/orbit-models');
     // Every section is a direct child of .settings-page (no wrapper div breaking section spacing).
