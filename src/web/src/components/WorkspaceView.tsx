@@ -14055,17 +14055,20 @@ export function WorkspaceView({
   // The workspace's list and a folder's page share this layout. Bulk actions replace the search row.
   const compactHeader = !isMobile && pickedIds.length === 0;
   const newSessionButton = (
-    <button
-      type="button"
-      className="session-new"
-      onClick={goNew}
-      aria-label={t('sessions.newSession')}
-      title={isStandalone ? `${t('sessions.newSession')} (${NEW_SESSION_HINT})` : t('sessions.newSession')}
-    >
-      <PlusOutlined />
-      <span className="session-new-label">{t('sessions.newSession')}</span>
-      {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
-    </button>
+    <Tooltip content={isStandalone
+      ? <span className="card-key-tip">{t('sessions.newSession')}<kbd>{NEW_SESSION_HINT}</kbd></span>
+      : t('sessions.newSession')}>
+      <button
+        type="button"
+        className="session-new"
+        onClick={goNew}
+        aria-label={t('sessions.newSession')}
+      >
+        <PlusOutlined />
+        <span className="session-new-label">{t('sessions.newSession')}</span>
+        {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
+      </button>
+    </Tooltip>
   );
   // Keep the current view visible even when a tag narrows the list.
   const scopeMenu = (

@@ -177,7 +177,6 @@
   border-color: var(--border);
 }
 :root[data-theme='dark'] .session-new-kbd {
-  border-color: var(--border);
   color: var(--text-3);
   opacity: 1;
 }
@@ -3334,9 +3333,6 @@ button.toast--pill:focus-visible {
 }
 .session-new-kbd {
   margin-left: auto;
-  padding: 1px 6px;
-  border: 1px solid var(--brand-border);
-  border-radius: 5px;
   font: inherit;
   font-size: 12px;
   line-height: 16px;
@@ -3361,9 +3357,9 @@ button.toast--pill:focus-visible {
   background: var(--brand);
 }
 .session-col-head .session-new-kbd {
-  margin-left: 3px;
+  margin-left: 1px;
   color: inherit;
-  opacity: 1;
+  opacity: 0.7;
 }
 @container session-head (width < 360px) {
   .session-new-kbd { display: none; }
@@ -18280,19 +18276,42 @@ a.evidence-decision-receipt-title:hover {
   color: var(--text-3);
   border-color: var(--border);
 }
+/* The key that presses a card's button, as a quiet return mark after its words (CardKey.tsx). */
 .approval-kbd {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  margin-left: 2px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.3;
+  vertical-align: middle;
   white-space: nowrap;
-  opacity: 0.85;
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  opacity: 0.7;
+}
+.approval-kbd-glyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+.approval-kbd-glyph::before {
+  content: attr(data-mod);
+}
+.approval-kbd-glyph svg {
+  width: 14px;
+  height: 14px;
+}
+/* The key in full, in the button's tip: under the button's own note when it has one. */
+.card-key-tip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-key-tip kbd {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 /* ── The criteria-decision card ────────────────────────────────────────────────────────────────
    The approval card's shape, in the warning tone, because what it asks about is a ruler getting

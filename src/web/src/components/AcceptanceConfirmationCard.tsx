@@ -15,7 +15,7 @@ import {
   type SettlementQuestion,
 } from '../lib/projectStart';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { useDecisionCardKeys } from './CardHotkey';
 import { ReviewCard } from './ReviewCard';
 import { Alert } from './ui/Alert';
 import { useLocale } from '../lib/locale';
@@ -587,10 +587,8 @@ export function AcceptanceConfirmationCard({
       <CardActions className="approval-actions settlement-card-actions">
         {/* The verb follows the project: a project this card is about to start, or one that is
             already handing work out and is being re-confirmed (`acceptanceActionLabel`). */}
-        <CardActionButton tone="primary" disabled={busy || !answerable} onClick={onStart}>
+        <CardActionButton tone="primary" disabled={busy || !answerable} hotkey={keys && !(busy || !answerable) ? 'enter' : null} onClick={onStart}>
           {acceptanceActionLabel(started, t)}
-          {/* The hint follows the confirmation button's own disabled state. */}
-          {keys && !(busy || !answerable) && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         {/* The same control, and the same word for it, as the other three cards that hand a
             reply to the composer. Dead only where there is no version to talk about: a standing
