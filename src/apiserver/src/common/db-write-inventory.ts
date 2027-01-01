@@ -5887,6 +5887,9 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'feishu/feishu-direct.service.ts#recordActivity', under: 'feishu/feishu-direct.service.ts#start, #switchTo and #openStart, and sessions/sessions.service.ts#createTurn (onTurnWritten)' },
   { at: 'feishu/feishu-direct.service.ts#recordActivityOnce', under: 'feishu/feishu-direct.service.ts#openStart (its first transaction, over a limit)' },
   { at: 'feishu/feishu-group.service.ts#registerTopic', under: 'feishu/feishu-group.service.ts#start, and sessions/sessions.service.ts#createTurn (onTurnWritten)' },
+  // One SELECT ... FOR SHARE of the group's feishu_chat_route row, and no write. A turn asks inside createTurn's or
+  // resume's transaction; a new session asks after it is made, on the plain client, so that lock ends with the statement.
+  { at: 'feishu/feishu-group.service.ts#switchedOff', under: 'sessions/sessions.service.ts#createTurn and #resume (onTurnWritten), from feishu/feishu-group.service.ts#sendTurn (#turn and #follow); and feishu/feishu-group.service.ts#start, outside any transaction' },
   { at: 'feishu/feishu-group.service.ts#reserve', under: 'feishu/feishu-group.service.ts#start (its first transaction)' },
   // A group using the open bot's settings (docs/feishu-bot-design.md §14.2, task O4): its feishu_chat_route row locked
   // FOR UPDATE when there is one, the slot held through feishu-open-limits.ts#reserveOpenSlot, then one INSERT … ON
