@@ -638,7 +638,7 @@ how far it is and change the status, and the sender hears of it in their assista
   - *The link* is a button under the answer. The web took every `orbit:/help/…` link for an article; `/help/questions` is not one.
   - *A deleted update* leaves the block, but an earlier answer that quoted it stays in its conversation. Accepted.
 - **Not in this version:** phone notifications and email. The native apps had no assistant then; since 2026-12-30
-  their feedback cards show updates too, with no reply box yet.
+  their feedback cards show updates too, and since 2027-01-01 the discussion, its reply box and the drafted reply below.
 
 **The discussion** (owner, 2026-12-31; `docs/mocks/user-feedback-replies`, migration 2545). The sender answers, and both
 sides read one list, oldest first: a box for each message, the sender's in blue, and a line for each change of status.
