@@ -334,6 +334,8 @@ final class ListFreshnessWiringTests: XCTestCase {
              "await VisibilityGate.app.pause(5)"),
             ("Views/WelcomeCard.swift", "if let arrived = RunnerPageFormat.newlyOnline(", "await runners.load()",
              "await VisibilityGate.app.pause(5)"),
+            ("Views/PhoneWelcome.swift", "if let arrived = RunnerPageFormat.newlyOnline(", "await runners.load()",
+             "await VisibilityGate.app.pause(5)"),
             ("RunnersModel.swift", "private func awaitUpdateNowAnswer(_ id: String) async {", "\n    }\n",
              "await VisibilityGate.app.pause(RunnerUpdateNow.answerPollInterval)"),
             ("RunnersModel.swift", "let askedAt = asked.requestedAt", "return nil",

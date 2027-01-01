@@ -2832,6 +2832,10 @@ public final class APIClient: @unchecked Sendable {
     public func managedRunnerStatus(team teamRunnerID: String? = nil) async throws -> ManagedRunnerStatus {
         try await get(Self.managedPath(teamRunnerID))
     }
+    /// `GET /api/free-model-trial`: whether the account has a model of its own, asked of one of its machines.
+    public func freeModelTrial(runnerID: String) async throws -> FreeModelTrial {
+        try await get("free-model-trial", query: [URLQueryItem(name: "runnerId", value: runnerID)])
+    }
     /// Retry a FAILED managed runner the server allows it for: the revision it was read at, and one
     /// key per press, so a resent request is the same request. Answers 202 with the status.
     public func retryManagedRunner(revision: Int, team teamRunnerID: String? = nil,

@@ -56,7 +56,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
     func testTheCapabilityIsReadFirstAndTheStatusOnlyWhenItOffersManagedRunners() throws {
         let model = code(try source("ManagedRunnerModel.swift"))
         let load = try slice(model, from: "func load(now: Date = Date()) async {", to: "\n    }\n")
-        let capability = try XCTUnwrap(load.range(of: "ManagedRunnerLogic.offered(try? await api.serverCapabilities())"))
+        let capability = try XCTUnwrap(load.range(of: "ManagedRunnerLogic.offered(try await api.serverCapabilities())"))
         let offeredGate = try XCTUnwrap(load.range(of: "guard offered == true else {"))
         let status = try XCTUnwrap(load.range(of: "try await api.managedRunnerStatus(team: teamRunnerID)"))
         XCTAssertLessThan(capability.lowerBound, offeredGate.lowerBound)

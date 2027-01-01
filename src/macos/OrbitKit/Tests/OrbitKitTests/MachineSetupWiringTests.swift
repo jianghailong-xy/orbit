@@ -162,7 +162,7 @@ final class MachineSetupWiringTests: XCTestCase {
     /// The page is the card alone: no composer under it, no message waiting there, no sign-in on it.
     func testThePageIsTheCardAlone() throws {
         let page = try app("Views/MachineSetupCard.swift")
-        let content = try slice(page, from: "private struct MachineDraftContent: View {", to: "private struct MachineSetupCard: View {")
+        let content = try slice(page, from: "private struct MachineDraftContent: View {", to: "struct MachineSetupCard: View {")
         XCTAssertTrue(content.contains("MachineSetupCard(setup: setup, welcome: welcome, addsWorkspace: addsWorkspace)"))
         for gone in ["ComposerView", "ComposerBand", "HeldFirstMessageView", "WelcomeExamplesStep"] {
             XCTAssertFalse(content.contains(gone), "the page still draws \(gone)")
@@ -216,7 +216,7 @@ final class MachineSetupWiringTests: XCTestCase {
     /// folder on the answer. The name follows it until it is edited, and Create workspace stands beside the name.
     func testTheCardIsAFolderAndANameAskedAboutWhereItWouldGo() throws {
         let page = try app("Views/MachineSetupCard.swift")
-        let card = try slice(page, from: "private struct MachineSetupCard: View {", to: "private func noAnswer(again:")
+        let card = try slice(page, from: "struct MachineSetupCard: View {", to: "private func noAnswer(again:")
         XCTAssertTrue(card.contains("private var root: String { MachineSetup.setupFolderRoot(runner, managedState: managedState) }"))
         XCTAssertTrue(card.contains("private var disabled: Bool { managedState == nil && (offline || !checksFolders) }"),
                       "a machine that can't make a folder can't be typed into")

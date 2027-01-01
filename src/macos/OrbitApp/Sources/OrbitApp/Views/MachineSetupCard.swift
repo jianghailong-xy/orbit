@@ -84,7 +84,9 @@ struct MachineDraftPage: View {
         // the drawer's hamburger, on the bar rather than in a platter with it (see `AgentPanes`).
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if #available(iOS 26.0, *) {
+            if welcomesOnPhone {
+                ToolbarItem(placement: .principal) { PhoneWelcomeProgress(step: setup?.onFirstTask == true ? 3 : 2) }
+            } else if #available(iOS 26.0, *) {
                 ToolbarItem(placement: .topBarLeading) { title }
                     .sharedBackgroundVisibility(.hidden)
             } else {
@@ -124,6 +126,11 @@ struct MachineDraftPage: View {
     private var addsWorkspace: Bool { app.addsWorkspace(on: runnerID) }
 
     #if os(iOS)
+    /// An iPhone's new account gets the welcome's own pages here, which carry their progress in the bar.
+    private var welcomesOnPhone: Bool {
+        PhoneWelcome.isPhone && app.newAccount != false && bare && !addsWorkspace && runner?.teamShared != true
+    }
+
     private var title: some View {
         Text(MachineSetupCopy.create(l10n))
             .font(.headline)
@@ -157,6 +164,26 @@ private struct MachineDraftContent: View {
     private var welcome: Bool { app.newAccount == true && setup.bare && !addsWorkspace }
 
     var body: some View {
+        content
+            // A new account's first machine wears the welcome card's head (docs/mocks/new-user-onboarding):
+            // read whether it is one as the page appears, as the web's query does.
+            .task { await app.readNewAccount() }
+    }
+
+    @ViewBuilder private var content: some View {
+        #if os(iOS)
+        // Nobody signs in on the Team Cloud Machine, which the phone's model step asks for: it keeps the card.
+        if PhoneWelcome.isPhone, setup.bare, !addsWorkspace, app.newAccount != false, setup.runner.teamShared != true {
+            if app.newAccount == nil { PhoneWelcomeChecking() } else { PhoneWelcomeSteps(setup: setup) }
+        } else {
+            card
+        }
+        #else
+        card
+        #endif
+    }
+
+    private var card: some View {
         ScrollView {
             MachineSetupCard(setup: setup, welcome: welcome, addsWorkspace: addsWorkspace)
                 .frame(maxWidth: ConversationCardWidth.max)
@@ -166,14 +193,11 @@ private struct MachineDraftContent: View {
         #if os(iOS)
         .scrollDismissesKeyboard(.interactively)   // swipe the card to lower the keyboard
         #endif
-        // A new account's first machine wears the welcome card's head (docs/mocks/new-user-onboarding):
-        // read whether it is one as the page appears, as the web's query does.
-        .task { await app.readNewAccount() }
     }
 }
 
 /// Creates a workspace from a GitHub repository or a folder checked on the selected machine.
-private struct MachineSetupCard: View {
+struct MachineSetupCard: View {
     @Environment(AppModel.self) private var app
     @Environment(\.l10n) private var l10n
     @Environment(\.scenePhase) private var scenePhase

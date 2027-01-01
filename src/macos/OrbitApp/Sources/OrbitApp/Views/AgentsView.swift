@@ -3238,6 +3238,12 @@ struct NewSessionView: View {
                 stage(draft)
             }
             await draft.prepareDraft()
+            // The first task this workspace was made for goes by itself, on an engine that can run it. Its own task:
+            // leaving the page does not stop the send.
+            if app.takeFirstTask(workspaceID: agent.id) {
+                draft.settleDraftDefault()
+                if !draft.draftCantRun { Task { await draft.send() } }
+            }
         }
         // New session again while this draft is showing (⌘N after a click elsewhere): back into the box.
         .onChange(of: app.newSessionFocusRequests) { _, _ in
