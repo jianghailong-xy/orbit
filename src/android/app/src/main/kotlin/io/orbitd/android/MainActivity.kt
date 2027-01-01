@@ -715,7 +715,6 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                                         },
                                         actions = {
                                             when (pageRoute.destination) {
-                                                Destination.WORKSPACE, Destination.FOLDER -> PageAccountChip(Modifier.padding(horizontal = 6.dp), markOnly = true)
                                                 Destination.TASKS, Destination.PROJECTS, Destination.SCHEDULED, Destination.DRAFT -> PageAccountChip(Modifier.padding(horizontal = 6.dp))
                                                 else -> Unit
                                             }
