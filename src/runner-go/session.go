@@ -1052,10 +1052,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	lastFailureCode := ""
 	// The failure kind the last ERROR was decided with (failureKindKey), "" when it named none. Under lastErrMu.
 	lastErrorKind := ""
-	// What the run's last FAILED turn failed with, as its adapter classified it, and its admission (§5.1):
-	// finalize carries both on a FAILED end. Under lastErrMu.
+	// What the run's last FAILED turn failed with, as its adapter classified it, its admission (§5.1) and whether
+	// nothing ran: finalize carries them on a FAILED end, which is all the control plane has when the turn's own
+	// report was never accepted. Under lastErrMu.
 	var lastTurnFailure *RunFailure
-	var lastTurnAdmission *bool
+	var lastTurnAdmission, lastTurnNothingRan *bool
 	// Whether the engine produced anything (a reply, thinking, a tool call or its result) since the last turn ended:
 	// what a run that ends on a failed start reports as its admission (runStartAdmission). Under lastErrMu.
 	producedSinceTurnEnd := false
@@ -1441,7 +1442,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			req.Failure, req.Admission, req.NothingRan, req.FailureCode = nil, nil, nil, ""
 		} else {
 			lastErrMu.Lock()
-			lastTurnFailure, lastTurnAdmission = req.Failure, req.Admission
+			lastTurnFailure, lastTurnAdmission, lastTurnNothingRan = req.Failure, req.Admission, req.NothingRan
 			lastErrMu.Unlock()
 		}
 		// Every engine's completion of a turn in a worktree passes here, so this is where it names the default target.
@@ -2018,7 +2019,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		lastErrMu.Lock()
 		lastErrorMessage = (*givenUp).Error()
 		// The run ends on the runner's reason, not the engine's: no turn's classification describes it.
-		lastTurnFailure, lastTurnAdmission, lastFailureCode, lastErrorKind = nil, nil, failureCodeEventsGivenUp, ""
+		lastTurnFailure, lastTurnAdmission, lastTurnNothingRan = nil, nil, nil
+		lastFailureCode, lastErrorKind = failureCodeEventsGivenUp, ""
 		lastErrMu.Unlock()
 	}
 	// Stop and join runner-owned background work before the final event drain and
@@ -2126,6 +2128,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			finalizeRequest.NothingRan = runStartNothingRan(lastFailureCode, handedSinceTurnEnd)
 		} else if finalizeRequest.Admission == nil {
 			finalizeRequest.Admission = runStartAdmission(lastFailureCode, producedSinceTurnEnd)
+		}
+		if lastTurnNothingRan != nil {
+			finalizeRequest.NothingRan = lastTurnNothingRan
 		}
 		lastErrMu.Unlock()
 		finalizeRequest.Subtype = finalizeSubtype

@@ -2430,7 +2430,7 @@ type RunFinalizeRequest struct {
 	Error            string                 `json:"error,omitempty"`
 	Failure          *RunFailure            `json:"failure,omitempty"`   // the run's last FAILED turn's, on a FAILED end (§5.1)
 	Admission        *bool                  `json:"admission,omitempty"` // the same turn's (§5.2)
-	NothingRan       *bool                  `json:"nothingRan,omitempty"`  // of an engine that did not start (runStartNothingRan)
+	NothingRan       *bool                  `json:"nothingRan,omitempty"`  // the last FAILED turn's, else of an engine that did not start (runStartNothingRan)
 	FailureCode      string                 `json:"failureCode,omitempty"` // the run's last ERROR's code, on a FAILED end (failure_code.go)
 	ClaudeSessionID  string                 `json:"claudeSessionId,omitempty"`
 	RuntimeSessionID string                 `json:"runtimeSessionId,omitempty"`

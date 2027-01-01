@@ -89,6 +89,7 @@ TestFailedEngineStartNamesItsCause | engines | Unix-only file: the code of each 
 TestKimiRefusedMessageIsARefusedRequest | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestOpenCodeTurnNamesItsCause | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestRefusedActivationIsALinkFailure | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
+TestRunEndSaysWhatItsUnrecordedFailedTurnSaid | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestRunWhoseEngineNeverStartedSaysNothingRan | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestSilentEngineRunsOutOfItsTimeToStart | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]
 TestTurnEndedUnderTheEngineNamesItsCause | engines | Unix-only file: the code of each failure's cause in every engine, most of them through /bin/sh fakes [failure_cause_test.go]

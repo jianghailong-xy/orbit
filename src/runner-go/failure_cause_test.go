@@ -726,8 +726,70 @@ func TestEngineExitingEachTimeIsEngineExited(t *testing.T) {
 kill -9 $$`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	end, _ := endedRun(t, job)
-	if end.Status != stFailed || end.FailureCode != "ENGINE_EXITED" || end.NothingRan != nil {
+	if end.Status != stFailed || end.FailureCode != "ENGINE_EXITED" || end.NothingRan != nil || end.Admission != nil {
 		t.Errorf("finalize %+v, want ENGINE_EXITED and nothing said of what ran", end)
+	}
+}
+
+// A turn whose engine exited with its prompt, having produced nothing, and whose own report the control plane never
+// recorded: the run's end is all it has of the turn, so that has to say the engine may have acted on the message.
+// Without it the turn's admission would have the message sent again.
+func TestRunEndSaysWhatItsUnrecordedFailedTurnSaid(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		offered, release bool
+		lose             func(api *releaseControlPlane, end func())
+	}{
+		{"finalize, the report refused", false, false, func(api *releaseControlPlane, _ func()) { api.refuseFailedTurn = true }},
+		{"release, the report refused", true, true, func(api *releaseControlPlane, _ func()) { api.refuseFailedTurn = true }},
+		{"release, the report's answer lost", true, true, func(api *releaseControlPlane, end func()) { api.onHold, api.answerLost = end, true }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			shortDrainWait(t)
+			previous := endTurnAckGrace
+			endTurnAckGrace = time.Second
+			t.Cleanup(func() { endTurnAckGrace = previous })
+			fake := newFakeCodexBinary(t, map[string]interface{}{}, map[string]interface{}{})
+			fake.useAsRunnerDefault(t)
+			fake.answerSessionsWith(t)
+			fake.answerTurnsWith(t, []map[string]interface{}{fakeCodexExit})
+			api := newReleaseControlPlane(c.offered)
+			job := &ClaimedSession{SessionID: "unrecorded", Provider: providerCodex, Agent: AgentExecConfig{
+				Provider: providerCodex, Env: map[string]string{"OPENAI_API_KEY": "test"},
+			}}
+			job.WT, job.IsolationStatus = sessionWorktree(t, job.SessionID), isoWorktree
+			s := superviseJobForRelease(t, job, true, c.offered, api)
+			api.mu.Lock()
+			c.lose(api, s.sup.end)
+			api.mu.Unlock()
+			api.queue(RunInboxResponse{TurnID: "turn", Kind: "message", Content: "hello"})
+			s.sup.awaitReturn(t, 2*time.Minute)
+
+			releases, finalizes := api.releaseBodies(), api.finalizeCount()
+			var end map[string]json.RawMessage
+			if c.release {
+				if len(releases) != 1 || finalizes != 0 {
+					t.Fatalf("%d releases and %d finalizes, want one release", len(releases), finalizes)
+				}
+				end = releases[0]
+			} else {
+				if len(releases) != 0 || finalizes != 1 {
+					t.Fatalf("%d releases and %d finalizes, want one finalize", len(releases), finalizes)
+				}
+				raw, err := json.Marshal(api.finalizes[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(raw, &end); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The admission is what would have it sent again: the turn produced nothing.
+			if string(end["failureCode"]) != `"ENGINE_EXITED"` || string(end["admission"]) != "true" || string(end["nothingRan"]) != "false" {
+				t.Errorf("the run ended with failureCode %s, admission %s, nothingRan %s; want ENGINE_EXITED, true, false",
+					end["failureCode"], end["admission"], end["nothingRan"])
+			}
+		})
 	}
 }
 
