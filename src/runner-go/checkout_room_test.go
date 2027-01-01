@@ -443,7 +443,7 @@ func TestUnderAStorageBudgetsFloorACheckoutWhoseWorkIsOnlyOnItsBranchGoesAndCome
 				t.Fatal("the last turn must end on a park checkpoint")
 			}
 			if only := mustGit(t, path, "rev-list", "--count", "HEAD", "--not", "--remotes"); only != "2" {
-				t.Fatalf("two commits only its branch has, got %s", only)
+				t.Fatalf("two commits only its branch has, got %s; the refs:\n%s", only, mustGit(t, path, "for-each-ref"))
 			}
 			// Under a budget, younger than two weeks; without one, older.
 			days := 3
