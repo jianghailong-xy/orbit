@@ -86,7 +86,7 @@ struct ScheduleCardFoot: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .keyboardShortcut(returnAllows ? .defaultAction : nil)
+            .cardKey(returnAllows, press: onAllow)
             .accessibilityIdentifier("\(idPrefix)-allow")
         }
         .disabled(busy || answerer != nil)

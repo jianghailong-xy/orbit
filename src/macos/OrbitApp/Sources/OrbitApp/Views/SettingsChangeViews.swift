@@ -137,7 +137,7 @@ struct SettingsChangeCardView: View {
                 }
             }
             .cardAction(.primary)
-            .keyboardShortcut(.defaultAction)
+            .cardKey { save() }
             .disabled(busy)
             .accessibilityIdentifier("settings-change-save")
             Button { declining = true } label: {

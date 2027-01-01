@@ -146,22 +146,6 @@ extension View {
     }
 }
 
-/// The key that presses a card's button, as a quiet mark after its words: Return, or ⌘Return with
-/// `chord`. The browser's cards draw the same mark (`CardKey.tsx`).
-struct CardKeyMark: View {
-    var chord = false
-
-    var body: some View {
-        HStack(spacing: 1) {
-            if chord { Text(verbatim: "⌘") }
-            Image(systemName: "return")
-        }
-        .font(.orbitMeta)
-        .opacity(0.7)
-        .accessibilityHidden(true)
-    }
-}
-
 /// A card's identity row: toned icon chip · what is being asked, in words · an optional trailing
 /// badge (the tool's name). The chip is the transcript's own tool-row language, so an approval reads
 /// as part of the conversation rather than as a dialog dropped into it.
@@ -855,10 +839,16 @@ struct ToolApprovalCard: View {
 
     private var allowButton: some View {
         Button { decide(console, approval, .allow) } label: {
-            Text(allowLabel)
-                .approvalActionLabel()
+            HStack(spacing: 6) {
+                Text(allowLabel)
+                    .approvalActionLabel()
+                #if os(macOS)
+                CardKeyMark()
+                #endif
+            }
         }
         .cardAction(.primary)
+        .cardKey(card: approval.id) { decide(console, approval, .allow) }
     }
 
     /// The yes, in the words of what it does. A batch names its count, because the question above
@@ -887,13 +877,17 @@ struct ToolApprovalCard: View {
         } label: {
             #if os(macOS)
             // What it remembers is on the row under the answers (`MacRememberScope`).
-            Text(l10n.t(OrbitL10n.Sessions.approvalAlwaysAllow))
+            HStack(spacing: 6) {
+                Text(l10n.t(OrbitL10n.Sessions.approvalAlwaysAllow))
+                CardKeyMark(chord: true)
+            }
             #else
             (Text(l10n.t(OrbitL10n.Sessions.approvalAllowRemember)) + Text(Approvals.rememberLabel(rules)).font(.orbitMono))
                 .approvalActionLabel()
             #endif
         }
         .cardAction(.accent)
+        .cardKey(chord: true, card: approval.id) { decide(console, approval, .allow, remember: true) }
     }
     /// Saying no. To a tool call that is one press and done. To one of Orbit's own proposals it is
     /// the press plus what to do instead: the refusal arms the composer and rides back with the
@@ -3048,9 +3042,15 @@ struct PlanCard: View {
     // mode and starts the work (web parity).
     private var approveButton: some View {
         Button { decide(console, approval, .allow) } label: {
-            Text(l10n.t(OrbitL10n.Sessions.approvalPlanApprove)).approvalActionLabel()
+            HStack(spacing: 6) {
+                Text(l10n.t(OrbitL10n.Sessions.approvalPlanApprove)).approvalActionLabel()
+                #if os(macOS)
+                CardKeyMark()
+                #endif
+            }
         }
         .cardAction(.primary)
+        .cardKey(card: approval.id) { decide(console, approval, .allow) }
     }
     private var keepPlanningButton: some View {
         Button(role: .cancel) { decide(console, approval, .deny) } label: {
@@ -7621,10 +7621,8 @@ struct PromotionReviewSheet: View {
                     #endif
                 }
                 .cardAction(.primary)
-                #if os(macOS)
                 // The chord rather than the bare key: this press changes main.
-                .keyboardShortcut(.return, modifiers: .command)
-                #endif
+                .cardKey(chord: true) { act { await source.confirmMergeToMain(view) } }
                 .disabled(acting || !PromotionCards.confirmable(view))
                 Button(role: .cancel) {
                     act {

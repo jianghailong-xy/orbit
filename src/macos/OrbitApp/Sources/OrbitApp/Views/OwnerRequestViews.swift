@@ -739,7 +739,7 @@ struct OwnerRequestCard: View {
                                  ?? OwnerRequests.primaryLabel(request.kind, l10n: l10n), dead: dead)
                 }
                 .cardAction(.primary)
-                .keyboardShortcut(.defaultAction)
+                .cardKey { pressPrimary() }
                 .disabled(dead)
                 .accessibilityIdentifier("owner-request-primary")
                 #if os(iOS)
@@ -796,16 +796,17 @@ struct OwnerRequestCard: View {
 
     private var wikiCreateActions: some View {
         actionRows {
-            Button {
+            let create: () -> Void = {
                 run {
                     try await model.createWiki(request)
                     await appModel.wiki?.loadSpaces()
                 }
-            } label: {
+            }
+            Button(action: create) {
                 primaryLabel(OwnerRequests.primaryLabel(request.kind, l10n: l10n), dead: busy || closed)
             }
             .cardAction(.primary)
-            .keyboardShortcut(.defaultAction)
+            .cardKey(press: create)
             .disabled(busy || closed)
             .accessibilityIdentifier("owner-request-primary")
             Button { changingSettings = true } label: {
@@ -843,17 +844,18 @@ struct OwnerRequestCard: View {
     private var browserSignInActions: some View {
         VStack(alignment: .leading, spacing: 10) {
             ApprovalActions {
-                Button {
+                let open: () -> Void = {
                     if let base = appModel.baseURL,
                        let url = BrowserSignInCopy.browserURL(baseURL: base, runnerId: request.browserRunnerId) {
                         openURL(url)
                     }
-                } label: {
+                }
+                Button(action: open) {
                     primaryLabel(l10n.t(OrbitL10n.Sessions.ownerRequestOpenBrowser),
                                  dead: busy || closed || request.browserRunnerId == nil)
                 }
                 .cardAction(.primary)
-                .keyboardShortcut(.defaultAction)
+                .cardKey(press: open)
                 .disabled(busy || closed || request.browserRunnerId == nil)
                 .accessibilityIdentifier("owner-request-primary")
                 Button { run { try await model.complete(request, OwnerRequestDoneBody()) } } label: {

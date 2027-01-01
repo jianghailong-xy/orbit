@@ -159,7 +159,7 @@ struct ProjectReopenCardView: View {
                 }
             }
             .cardAction(.primary)
-            .keyboardShortcut(.defaultAction)
+            .cardKey { reopen() }
             .disabled(busy)
             .accessibilityIdentifier("project-reopen-reopen")
             Button {
