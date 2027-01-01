@@ -104,17 +104,44 @@ class AssistantLogicTest {
         assertEquals(listOf("second"), AssistantLogic.checksUnder(checks, exchanges, 1).map { it.id })
     }
 
-    @Test fun aSentReportsUpdatesRunNewestFirstWithTheReadOnesFolded() {
-        val card = AssistantFeedback("f1", "sent", updates = listOf("1" to true, "2" to true, "3" to false, "4" to false).map { (id, read) -> AssistantFeedbackUpdate(id, read = read) })
-        fun shown(card: AssistantFeedback, fresh: Set<String> = emptySet(), all: Boolean = false) = AssistantLogic.updates(card, fresh, all).let { (rows, earlier) -> rows.map { it.id } to earlier }
-        assertEquals(listOf("4", "3") to 2, shown(card))
-        assertEquals("the oldest unread one stands lowest", "3", AssistantLogic.updateToSee(card)?.id)
-        assertEquals(listOf("4", "3", "2", "1") to 0, shown(card, all = true))
-        val read = card.copy(updates = card.updates.map { it.copy(read = true) })
-        assertEquals("read while on screen, they stay", listOf("4", "3") to 2, shown(read, setOf("3", "4")))
-        assertEquals("only the newest", listOf("4") to 3, shown(read))
-        assertNull(AssistantLogic.updateToSee(read))
-        assertEquals(emptyList<String>() to 0, shown(card.copy(updates = emptyList())))
+    /** The web's rule: an admin's entry the person has not read is an update; their own reply never is, as its `read` is the admins'. */
+    @Test fun thePersonsOwnReplyIsNeverAnUnreadUpdateAndAnAdminsIs() {
+        fun entry(sender: Boolean, read: Boolean) = AssistantFeedbackUpdate("1", sender = sender, read = read)
+        assertTrue(entry(sender = false, read = false).unread)
+        assertFalse(entry(sender = false, read = true).unread)
+        assertFalse(entry(sender = true, read = false).unread)
+        assertFalse(entry(sender = true, read = true).unread)
+    }
+
+    /** `a` an admin's entry, `m` the person's own; in capitals, not read by the other side. */
+    private fun report(entries: String) = AssistantFeedback("f1", "sent", updates = entries.mapIndexed { i, c ->
+        AssistantFeedbackUpdate("${i + 1}", sender = c.lowercaseChar() == 'm', read = c.isLowerCase()) })
+
+    @Test fun aSentReportsDiscussionRunsOldestFirstWithTheEarlierPartFolded() {
+        fun shown(entries: String, fresh: Set<String> = emptySet(), all: Boolean = false) =
+            AssistantLogic.updates(report(entries), fresh, all).let { (rows, earlier) -> rows.joinToString(" ") { it.id } + " +$earlier" }
+        assertEquals("3 4 +2", shown("aaAA"))
+        assertEquals("the newest unread one stands lowest", "4", AssistantLogic.updateToSee(report("aaAA"))?.id)
+        assertEquals("1 2 3 4 +0", shown("aaAA", all = true))
+        assertEquals("read while on screen, they stay", "3 4 +2", shown("aaaa", setOf("3", "4")))
+        assertEquals("only the newest", "4 +3", shown("aaaa"))
+        assertEquals("with the reply it answers", "2 3 +1", shown("aMa"))
+        assertEquals("the person's own reply, with what it answers", "2 3 +1", shown("aaM"))
+        assertEquals("2 3 +1", shown("amA"))
+        assertEquals("from the first unread one on", "1 2 3 +0", shown("AMa"))
+        assertEquals("1 +0", shown("m"))
+        assertNull(AssistantLogic.updateToSee(report("aaM")))
+        assertEquals(" +0", shown(""))
+    }
+
+    @Test fun aDraftedReplyFoldsAndIsNotAskedAboutOnceSent() {
+        val cards = listOf(AssistantReply("p1", "offered"), AssistantReply("p2", "sent"), AssistantReply("p3", "offered"))
+        assertEquals(listOf(true, false, false), cards.map { AssistantLogic.foldsReply(it, cards, opened = false) })
+        assertFalse(AssistantLogic.foldsReply(cards[0], cards, opened = true))
+        val ask = AssistantConversation("q1", replies = cards)
+        assertEquals(listOf(true, false), listOf("p1", "p2").map {
+            AssistantLogic.asksVerdict(ask, AssistantExchange("Q", emptyList(), 0, "", "A", card = AssistantCard.ReplyFeedback(it)))
+        })
     }
 
     @Test fun aDraftFoldsOnceTheConversationHasALaterCard() {

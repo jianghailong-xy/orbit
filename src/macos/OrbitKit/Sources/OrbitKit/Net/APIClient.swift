@@ -2787,6 +2787,16 @@ public final class APIClient: @unchecked Sendable {
         try await post("help/ask/\(askID)/feedback/\(feedbackID)", body: body)
     }
 
+    /// The person's reply to the admins, on the card of a report they sent.
+    public func replyToFeedback(askID: String, feedbackID: String, note: String) async throws -> HelpAskConversation {
+        try await post("help/ask/\(askID)/feedback/\(feedbackID)/replies", body: FeedbackReplyBody(note: note))
+    }
+
+    /// Send a reply the assistant drafted, as the person edited it, to the report it is about.
+    public func sendGuideReply(askID: String, replyID: String, _ body: GuideReplySendBody) async throws -> HelpAskConversation {
+        try await post("help/ask/\(askID)/replies/\(replyID)", body: body)
+    }
+
     /// The person's reports with updates they have not read.
     public func unreadFeedbackUpdates() async throws -> FeedbackUnreadList { try await get("help/ask/updates") }
 

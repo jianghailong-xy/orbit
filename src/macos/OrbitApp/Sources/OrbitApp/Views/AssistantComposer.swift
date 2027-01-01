@@ -34,8 +34,7 @@ struct AssistantComposer: View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
             if !store.images.isEmpty { chips }
-            TextField(l10n.t(panel.askID == nil ? OrbitL10n.Common.helpAskPlaceholder : OrbitL10n.Common.helpAskFollowUpPlaceholder),
-                      text: $panel.text, axis: .vertical)
+            TextField(placeholder, text: $panel.text, prompt: prompt, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.orbitProse)
                 .foregroundStyle(AssistantInk.text1)
@@ -43,6 +42,20 @@ struct AssistantComposer: View {
                 .focused($focused)
                 .onSubmit(send)
                 .accessibilityIdentifier("assistant-question")
+                #if os(macOS)
+                // AppKit draws an unfocused prompt in the field's own colour, so the hint is drawn here until the field has
+                // the cursor, as in the session composer.
+                .overlay(alignment: .topLeading) {
+                    if !focused, panel.text.isEmpty {
+                        Text(placeholder)
+                            .font(.orbitProse)
+                            .foregroundStyle(OrbitTokens.Palette.composerPlaceholder)
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                #endif
             HStack(spacing: 6) {
                 attachButton
                 Text(l10n.t(store.images.isEmpty ? OrbitL10n.Common.helpAskReadOnly : OrbitL10n.Common.helpAskImagesLine))
@@ -76,6 +89,19 @@ struct AssistantComposer: View {
             pasteMonitor = nil
         }
         .onChange(of: focused) { _, focused in pasteFocus.focused = focused }
+        #endif
+    }
+
+    private var placeholder: String {
+        l10n.t(store.panel.askID == nil ? OrbitL10n.Common.helpAskPlaceholder : OrbitL10n.Common.helpAskFollowUpPlaceholder)
+    }
+
+    /// The hint inside the field; iOS draws it from the title, in the system's placeholder grey.
+    private var prompt: Text? {
+        #if os(macOS)
+        Text(focused ? placeholder : "").foregroundStyle(OrbitTokens.Palette.composerPlaceholder)
+        #else
+        nil
         #endif
     }
 
