@@ -119,6 +119,10 @@ struct SessionSettingsForm: View {
 
     private var sessionID: String { model.sessionID }
     private var session: Session? { app.session(id: sessionID) }
+    private var sessionSignal: SessionSettingsModel.SessionSignal {
+        .init(assignedRunnerId: session?.assignedRunnerId,
+              updateRevision: app.sessionUpdateRevision(for: sessionID))
+    }
 
     var body: some View {
         Form {
@@ -130,9 +134,13 @@ struct SessionSettingsForm: View {
         .formStyle(.grouped)
         .task {
             model.turnRunning = session?.isGenerating ?? false
+            model.observeSession(sessionSignal)
             if model.settings == nil { await model.load() }
         }
         .onChange(of: session?.isGenerating ?? false) { _, running in model.turnRunning = running }
+        .onChange(of: sessionSignal) { _, next in
+            Task { await model.handleSessionSignalChange(next) }
+        }
         .sheet(item: $tagging) { session in
             SessionTagSheet(session: session)
                 .environment(app)

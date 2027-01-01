@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { ACCOUNT_HEADER } from '../../lib/accounts';
+import { ACCOUNT_HEADER, enterAccount, setAccounts } from '../../lib/accounts';
 import { resolve } from 'node:path';
 import { act, Fragment, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -14,6 +14,7 @@ import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
 import { HELP_ASK_QUESTION_CHARS, helpAskQuery } from '../../lib/help/helpAsk';
+import { acme, OWN } from '../../test/teamAccount';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
 import { FirstRunGuide } from '../FirstRunGuide';
@@ -156,6 +157,8 @@ afterEach(async () => {
     container.remove();
   }
   act(() => rightSlot.closeAll());
+  setAccounts(null);
+  enterAccount(null);
   vi.unstubAllGlobals();
 });
 
@@ -656,6 +659,23 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
     expect(posts.at(-1)).toEqual({ url: `${SEND}/replies`, body: { note: 'Still fails.' } });
     expect(thread()).toEqual(['Fixed.', 'Still fails.']);
     expect(field('Reply to the admins').value).toBe('');
+  });
+
+  // POST …/feedback/:feedbackId/replies needs a member (apiserver auth/team-role-cases.ts).
+  it.each([
+    ['their own account', OWN, true], ['a team they own', acme('OWNER'), true], ['a team they administer', acme('ADMIN'), true],
+    ['a team they are a member of', acme('MEMBER'), true], ['a team they only look on in', acme('VIEWER'), false],
+  ] as const)('in %s, shows the report and its updates and offers a reply where the server takes one', async (_where, account, offers) => {
+    setAccounts([OWN, acme(account.kind === 'TEAM' ? account.role : undefined)]);
+    enterAccount(account);
+    offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'resolved', updates: [{ id: 'u-1', note: 'Fixed.', status: null, sender: false, by: 'Alex Li', agent: true, at: AT, read: false }] });
+    await mount('/', { askSession: 's-ask' });
+    expect(feedback()!.textContent).toContain('Your bug report' + 'Merge spins' + 'Resolved');
+    expect(thread()).toEqual(['Fixed.']);
+    expect(posts.map((post) => post.url)).toEqual([`${SEND}/updates/u-1/read`]);
+    await press('Show what was sent');
+    expect(feedback()!.querySelector('pre')!.textContent).toBe(DRAFT.report);
+    expect(!!field('Reply to the admins')).toBe(offers);
   });
 
   describe('a reply the assistant drafted', () => {
