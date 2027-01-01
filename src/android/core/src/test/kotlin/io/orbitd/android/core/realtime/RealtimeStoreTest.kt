@@ -23,8 +23,11 @@ class RealtimeStoreTest {
     }
     private class Streams(private val reads: () -> Int) : EventTransport {
         val all = mutableListOf<Connection>()
+        /** Holds the account stream's opening, as a slow connection does. */
+        var heldControl: CompletableDeferred<Unit>? = null
         override suspend fun stream(request: HttpRequest, onOpen: suspend () -> Unit, onFrame: suspend (SseFrame) -> Unit) {
             val connection = Connection(request, reads()).also { all += it }
+            if (request.api.path == listOf("events")) heldControl?.await()
             try { onOpen(); for (frame in connection.frames) onFrame(frame) } finally { connection.closed = true }
         }
         fun session() = all.last { it.request.api.path.size > 1 }
@@ -131,12 +134,12 @@ class RealtimeStoreTest {
         fun savedKey() = data.values.keys.first { it.third == "directory-v1" }
         fun saved() = data.values.entries.firstOrNull { it.key.third == "directory-v1" }?.value?.decodeToString().orEmpty()
 
-        suspend fun start(witness: RealtimeWitness? = null): Pair<AuthSession, RealtimeStore> {
+        suspend fun start(witness: RealtimeWitness? = null, midRound: suspend () -> Unit = {}): Pair<AuthSession, RealtimeStore> {
             credentials.value = StoredSession(serverA.value, tokens())
             instances.value = serverA.value
             val auth = client()
             auth.restore()
-            val store = RealtimeStore(auth, scope.backgroundScope, witness = witness)
+            val store = RealtimeStore(auth, scope.backgroundScope, witness = witness, midRound = midRound)
             store.selectSession("s1")
             store.setNetwork(true, "wifi")
             store.setForeground(true)
@@ -1075,6 +1078,26 @@ class RealtimeStoreTest {
         assertEquals("behind the stream", store.state.value.directory!!.sessions["open"]!![0].text("title"))
         assertTrue(store.state.value.directoryFresh)
         assertFalse(store.state.value.directoryRefreshing)
+    }
+
+    /** The stream can open on another thread as the first round of the directory loop is about to take the lists to read. That round
+     * then takes the connection's lists, so its read is the connection's own, and there is no other. */
+    @Test fun aStreamThatOpensAsTheFirstRoundTakesItsListsGetsThatRoundsRead() = runTest {
+        val rig = Rig(this)
+        val opening = CompletableDeferred<Unit>()
+        rig.streams.heldControl = opening
+        var rounds = 0
+        val (_, store) = rig.start(midRound = {
+            // The first round only: the stream opens, and asks for its lists, while the round stands here.
+            if (rounds++ == 0) { opening.complete(Unit); yield(); yield() }
+        })
+        runCurrent()
+        assertEquals(ConnectionState.CONNECTED, store.state.value.controlConnection)
+        assertEquals(1L, store.state.value.controlConnects)
+        assertEquals("original", store.state.value.directory!!.sessions["open"]!![0].text("title"))
+        assertTrue("the connection's own read was lost", store.state.value.directoryFresh)
+        assertFalse(store.state.value.directoryRefreshing)
+        assertEquals("one read, the round's", 1, rig.openReads(0).size)
     }
 
     /** A read can land with the stream down, and be fresh for as long as that lasts. It does not stand in for the next connection's. */

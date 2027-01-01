@@ -218,6 +218,20 @@ function chatEventLabel(kind: string, locale: UiLanguage = 'en'): string {
   return TEAM_CHAT_EVENT_KINDS[kind] ?? serverTranslator(locale).t('server.pushFeishuEventDefault');
 }
 
+/** What a schedule card's alert says: the schedule's title, its own or the one proposed for it, and what is asked. */
+function scheduleCardWords(request: { kind: string; proposed: unknown; schedule: { title: string } | null }) {
+  const proposedTitle = (request.proposed as { title?: unknown } | null)?.title;
+  const explicitTitle = request.schedule?.title ?? (typeof proposedTitle === 'string' ? proposedTitle : null);
+  return {
+    explicitTitle,
+    renderTitle: explicitTitle
+      ? undefined
+      : (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardScheduleDefaultTitle'),
+    renderBody: (locale: UiLanguage) =>
+      serverTranslator(locale).t(request.kind === 'CREATE' ? 'server.pushOwnerCardScheduleCreate' : 'server.pushOwnerCardScheduleUpdate'),
+  };
+}
+
 /** A push payload string, or a builder called once per distinct resolved device `UiLanguage`. */
 export type PushPayloadBuilder = string | ((locale: UiLanguage) => string);
 
@@ -469,9 +483,14 @@ export class PushService {
     return (asker && (await this.prisma.user.findUnique({ where: { id: asker }, select: { name: true } }))?.name) || 'A member';
   }
 
-  /** The badge an alert carries, recorded so a follow-up reconcile does not send it again. */
+  /**
+   * The badge an alert carries, recorded so a follow-up reconcile does not send it again. In a team, the ids a member's
+   * earlier alerts carry stay recorded: whether one still waits under another id is the reconcile's to read.
+   */
   private async alertBadge(ownerId: string, personId: string, ids: string[]): Promise<number> {
-    this.badgeState.set(badgeKey(ownerId, personId), { badge: ids.length, sessions: new Set(ids) });
+    const key = badgeKey(ownerId, personId);
+    const earlier = personId === ownerId ? [] : this.badgeState.get(key)?.sessions ?? [];
+    this.badgeState.set(key, { badge: ids.length, sessions: new Set([...ids, ...earlier]) });
     return this.appBadge(ownerId, personId, ids.length);
   }
 
@@ -2026,13 +2045,7 @@ export class PushService {
         },
       });
       if (!request || request.state !== 'PENDING' || request.askedBy === 'RUN' || !request.askedBySessionId) return;
-      const proposedTitle = (request.proposed as { title?: unknown } | null)?.title;
-      const explicitTitle = request.schedule?.title ?? (typeof proposedTitle === 'string' ? proposedTitle : null);
-      const renderTitle = explicitTitle
-        ? undefined
-        : (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardScheduleDefaultTitle');
-      const renderBody = (locale: UiLanguage) =>
-        serverTranslator(locale).t(request.kind === 'CREATE' ? 'server.pushOwnerCardScheduleCreate' : 'server.pushOwnerCardScheduleUpdate');
+      const { explicitTitle, renderTitle, renderBody } = scheduleCardWords(request);
       await this.sendDecisionCard(request.ownerId, {
         key: `schedule-card:${requestId}`,
         kind: 'SCHEDULE_CARD',
@@ -2499,8 +2512,40 @@ export class PushService {
     const waits = await this.waits(viewer.ownerId);
     if (seesAll(viewer)) return [...new Set(waits.map((wait) => wait.sessionId))];
     const waiting = await this.waitsByPerson(viewer.ownerId, waits);
-    const [first, ...others] = await Promise.all(viewer.people.map((person) => this.waitingOn(viewer.ownerId, person, waiting.get(person))));
+    const [first, ...others] = await Promise.all(viewer.people.map((person) => this.waitingOn(viewer.ownerId, person, waiting.get(person)).then(({ ids }) => ids)));
     return first.filter((id) => others.every((ids) => ids.includes(id)));
+  }
+
+  /**
+   * Of `ids` that `needsYouSessions` gave for this member, the cards asked in a conversation they do not see, each as
+   * its alert names it: what is asked and by whom, and nothing of the conversation (docs/team-design.md §7.3).
+   */
+  async unseenCards(ownerId: string, personId: string, ids: readonly string[], locale: UiLanguage): Promise<Array<{ title: string; body: string }>> {
+    if (personId === ownerId || ids.length === 0) return [];
+    const id = { in: [...ids] };
+    const orderBy = { createdAt: 'asc' } as const;
+    const [approvals, requests, schedules] = await Promise.all([
+      this.prisma.approval.findMany({ where: { id, session: { ownerId } }, orderBy, select: { sessionId: true, toolName: true } }),
+      this.prisma.ownerRequest.findMany({ where: { id, ownerId }, orderBy, select: { askedBySessionId: true, kind: true, title: true } }),
+      this.prisma.scheduleChangeRequest.findMany({
+        where: { id, ownerId }, orderBy, select: { askedBySessionId: true, kind: true, proposed: true, schedule: { select: { title: true } } },
+      }),
+    ]);
+    const { t } = serverTranslator(locale);
+    const cards = [
+      ...approvals.map(({ sessionId, toolName }) => ({ sessionId, title: t('server.feishuWithheldCardTitle'), body: t('server.pushApprovalBody', { toolName }) })),
+      ...requests.map(({ askedBySessionId, kind, title }) => ({ sessionId: askedBySessionId, ...ownerRequestAlert(kind as FiledOwnerRequestKind, title, locale) })),
+      ...schedules.map((request) => {
+        const { explicitTitle, renderTitle, renderBody } = scheduleCardWords(request);
+        return { sessionId: request.askedBySessionId, title: explicitTitle ?? renderTitle!(locale), body: renderBody(locale) };
+      }),
+    ];
+    // One they can see by now is left out: its conversation is what waits on them.
+    const named = await Promise.all(cards.map(async ({ sessionId, title, body }) => {
+      const asker = await this.unseenAsker(ownerId, personId, { sessionId });
+      return asker ? [{ title: `${title} · ${asker}`, body }] : [];
+    }));
+    return named.flat();
   }
 
   /** The conversations of the account's that need somebody, and about what: the `cards` asked in one, or the work an item is about. */
@@ -2623,11 +2668,15 @@ export class PushService {
 
   /**
    * What waits on one member, of what `waitsByPerson` found: a conversation they see, and out of one they do not see each
-   * card they answer, by its own id (docs/team-design.md §7.3).
+   * card they answer, by its own id (docs/team-design.md §7.3). `alerted` adds the other ids an alert about the same may
+   * carry, sent while they did see the conversation, or while they did not.
    */
-  private async waitingOn(ownerId: string, personId: string, waiting: ReadonlyMap<string, ReadonlySet<string>> = new Map()): Promise<string[]> {
+  private async waitingOn(ownerId: string, personId: string, waiting: ReadonlyMap<string, ReadonlySet<string>> = new Map()): Promise<{ ids: string[]; alerted: string[] }> {
     const hidden = await hiddenWork(this.prisma, { ownerId, people: [personId] }, [...waiting.keys()]);
-    return [...waiting].flatMap(([sessionId, cards]) => (hidden.has(sessionId) ? [...cards] : [sessionId]));
+    return {
+      ids: [...waiting].flatMap(([sessionId, cards]) => (hidden.has(sessionId) ? [...cards] : [sessionId])),
+      alerted: [...waiting].flatMap(([sessionId, cards]) => (hidden.has(sessionId) && cards.size === 0 ? [] : [sessionId, ...cards])),
+    };
   }
 
   /**
@@ -2635,8 +2684,8 @@ export class PushService {
    * the members something waits on, those a card may still be open for, and whoever this process last sent a count that
    * has since left or only looks on, for whom nothing waits any more.
    */
-  private async waitingPerPerson(ownerId: string): Promise<Array<[string, string[]]>> {
-    if (!(await this.isTeam(ownerId))) return [[ownerId, await this.needsYouSessions(ownerId)]];
+  private async waitingPerPerson(ownerId: string): Promise<Array<{ personId: string; ids: string[]; alerted?: string[] }>> {
+    if (!(await this.isTeam(ownerId))) return [{ personId: ownerId, ids: await this.needsYouSessions(ownerId) }];
     const waiting = await this.waitsByPerson(ownerId, await this.waits(ownerId));
     const [members, carded] = await Promise.all([
       this.prisma.accountMember.findMany({ where: { accountId: ownerId, removedAt: null, role: { not: 'VIEWER' } }, select: { userId: true } }),
@@ -2645,8 +2694,8 @@ export class PushService {
     const live = new Set(members.map((member) => member.userId));
     const told = [...this.badgeState.keys()].filter((key) => key.startsWith(badgeKey(ownerId, ''))).map((key) => key.slice(ownerId.length + 1));
     const people = new Set([...[...waiting.keys()].filter((id) => live.has(id)), ...carded.map((member) => member.userId), ...told]);
-    return Promise.all([...people].map(async (personId): Promise<[string, string[]]> =>
-      [personId, live.has(personId) ? await this.waitingOn(ownerId, personId, waiting.get(personId)) : []]));
+    return Promise.all([...people].map(async (personId) =>
+      ({ personId, ...(live.has(personId) ? await this.waitingOn(ownerId, personId, waiting.get(personId)) : { ids: [] }) })));
   }
 
   /** Debounced: something that could lower `ownerId`'s "needs you" count happened (an approval
@@ -2672,15 +2721,17 @@ export class PushService {
    *  answered beside another still pending leaves the count where it was. */
   private async reconcileBadge(ownerId: string): Promise<void> {
     try {
-      for (const [personId, ids] of await this.waitingPerPerson(ownerId)) {
+      for (const { personId, ids, alerted } of await this.waitingPerPerson(ownerId)) {
         const key = badgeKey(ownerId, personId);
-        const delta = badgeDiff(this.badgeState.get(key), ids);
+        const delta = badgeDiff(this.badgeState.get(key), ids, alerted);
         if (delta.badge === 0) this.badgeState.delete(key);
         else this.badgeState.set(key, { badge: delta.badge, sessions: delta.sessions });
+        // What the chat cards go by is what waits under the id it has now: a hidden session's own id would draw its words.
+        const needsYou = new Set(ids);
         if (personId === ownerId) {
-          for (const transport of this.chatTransports) this.background(this.reconcileChat(transport, ownerId, delta.sessions));
+          for (const transport of this.chatTransports) this.background(this.reconcileChat(transport, ownerId, needsYou));
         } else if (this.feishu) {
-          this.background(this.closeFeishuCards(ownerId, personId, delta.sessions));
+          this.background(this.closeFeishuCards(ownerId, personId, needsYou));
         }
         if (delta.changed) await this.syncBadge(ownerId, personId, delta.badge, delta.clearSessions);
       }

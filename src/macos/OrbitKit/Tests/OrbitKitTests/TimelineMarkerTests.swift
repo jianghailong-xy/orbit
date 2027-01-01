@@ -162,6 +162,18 @@ final class TimelineMarkerTests: XCTestCase {
         XCTAssertEqual(reducer.state.maxSeq, 21)
     }
 
+    func testAPageStartsAfterOnlyWhatAnOlderPageHolds() {
+        let events = [RunEvent(seq: 20, type: .assistant, ts: "2026-12-28T14:00:00.000Z"),
+                      RunEvent(seq: 21, type: .assistant, ts: "2026-12-28T15:00:00.000Z")]
+        let page = EventPage(events: events, hasMore: true, before: 20)
+        XCTAssertTrue(page.startsAfter("2026-12-22T14:08:50.293Z"))
+        XCTAssertFalse(page.startsAfter("2026-12-28T14:30:00.000Z"))
+        XCTAssertFalse(page.startsAfter("2026-12-29T09:00:00.000Z"))
+        XCTAssertFalse(page.startsAfter(nil))
+        XCTAssertFalse(EventPage(events: events, hasMore: false).startsAfter("2026-12-22T14:08:50.293Z"),
+                       "a page with nothing before it holds its own head")
+    }
+
     /// The live tail is where a card waits for its marker, not where it stays: every hold asks for
     /// the marker, and a later read of the same card does not walk it down the conversation.
     func testACardHeldAtTheLiveTailReadsItsMarker() throws {
@@ -178,6 +190,13 @@ final class TimelineMarkerTests: XCTestCase {
         XCTAssertTrue(hold.contains("guard liveTailPlacements[cardID] == nil else { return }"))
         XCTAssertTrue(hold.contains("refreshTailMarkers()"))
         XCTAssertTrue(try body("private func refreshTailMarkers()").contains("reducer.adoptMarkers(page.markers)"))
+        XCTAssertTrue(try body("private func refreshTailMarkers()").contains("!page.startsAfter($0.value.at)"),
+                      "a card older than the newest page does not stay at the tail")
+        // Each list of records asks its OWN read whether it has been read before. Evidence asked the
+        // ruler's, and every old decision was drawn in one pile at the tail (owner report, 2026-12-31).
+        let evidence = try body("private func adoptEvidenceReceipts(")
+        XCTAssertTrue(evidence.contains("let allowLiveTail = lastEvidenceRead > .distantPast"))
+        XCTAssertFalse(evidence.contains("lastRulerRead"))
         for door in ["private func deliverTimeline(", "private func adoptQuestionRecord("] {
             let text = try body(door)
             XCTAssertTrue(text.contains("holdAtLiveTail(card.id"), door)

@@ -106,7 +106,7 @@ import io.orbitd.android.cards.LocalSessionSandboxes
 import io.orbitd.android.cards.LocalSteerDeliveries
 import io.orbitd.android.cards.NeedsYouGlyph
 import io.orbitd.android.cards.NeedsYouLogic
-import io.orbitd.android.cards.SessionCardItem
+import io.orbitd.android.cards.SessionCardItems
 import io.orbitd.android.cards.SessionCardsReads
 import io.orbitd.android.cards.SessionDoneCardItem
 import io.orbitd.android.cards.SessionPromotionReceiptItem
@@ -307,6 +307,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val latestRelease by rememberUpdatedState(releaseHolds)
     var follow by rememberSaveable { mutableStateOf(route.recordId == null && !ontoWaitingCard) }
     var placed by remember(model) { mutableStateOf(false) }
+    val revealed = rememberRevealedReply(model, liveTranscript?.textDrafts.orEmpty(), shownRows, follows = follow && atTail)
     var settledTargetTick by remember(model) { mutableLongStateOf(-1L) }
     var dragging by remember { mutableStateOf(false) }
     var positioning by remember { mutableStateOf(false) }
@@ -1089,7 +1090,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         sessionRunning = (sessionDetail)?.let(::resolvedRunState) == "RUNNING",
         hasSentBubble = sentShown != null,
         hasAcceptedHead = acceptedShown.isNotEmpty(),
-        hasStreamingDraft = !transcript?.thinkingDrafts.isNullOrEmpty() || !transcript?.textDrafts.isNullOrEmpty(),
+        hasStreamingDraft = !transcript?.thinkingDrafts.isNullOrEmpty() || !transcript?.textDrafts.isNullOrEmpty() || revealed != null,
         lastRowRunningTool = WorkingIndicatorLogic.isRunningToolRow(shownRows.lastOrNull()),
     )
     LaunchedEffect(composerState.sending) {
@@ -1098,7 +1099,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             if (state.window.newerAfter != null) model.latest()
         }
     }
-    LaunchedEffect(state.window.events, transcript?.textDrafts, transcript?.thinkingDrafts, transcript?.toolOutputs, follow, placed, repin,
+    LaunchedEffect(state.window.events, transcript?.textDrafts, revealed, transcript?.thinkingDrafts, transcript?.toolOutputs, follow, placed, repin,
         state.session?.snapshot?.queuedTurns, pendingShown?.clientTurnId, sentShown?.turnId, preEchoBubble, showWorkingIndicator, recapCard) {
         if (placed && follow && !dragging && state.window.newerAfter == null && !state.loading) {
             withFrameNanos { }
@@ -1549,7 +1550,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         rowItem(key = "head-cards") {
                             Column(Modifier.fillMaxWidth().testTag("head-decision-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 cardsEnv?.let { env ->
-                                    placedCards.head.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
+                                    SessionCardItems(placedCards.head, cards, env, openLink, discussCard)
                                     if (doneAtHead) SessionDoneCardItem(cards, env, openLink)
                                 }
                                 placedMerges.head.forEach { receipt -> key(receipt.id) { SessionPromotionReceiptItem(cards, receipt) } }
@@ -1655,7 +1656,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 io.orbitd.android.text.FindHighlight(q, isCurrentRow = findCurrentSeq != null && row.contains(findCurrentSeq))
                             }
                             CompositionLocalProvider(io.orbitd.android.text.LocalFindHighlight provides rowFindHighlight) {
-                                if (head == null && held == null) TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
+                                // Its last burst still appearing: being written, as far as the reader can see.
+                                if (revealed != null && revealed.seq == row.event.seq) LiveMessage("Assistant", revealed.parent, revealed.text, open = openLink)
+                                else if (head == null && held == null) TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
                                 else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
                                     // Under the reader's own message, so it stands at the bubble's right edge, as on iOS and web.
@@ -1676,7 +1679,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 asked?.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard, work) } } }
                                 crossings?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { approve -> crossingStore.decide(coordinated, route.id, it, approve) } } } }
                                 cardsEnv?.let { env ->
-                                    decisionThings?.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
+                                    decisionThings?.let { SessionCardItems(it, cards, env, openLink, discussCard) }
                                     if (doneHere) SessionDoneCardItem(cards, env, openLink)
                                 }
                                 mergeThings?.forEach { receipt -> key(receipt.id) { SessionPromotionReceiptItem(cards, receipt) } }
@@ -1714,7 +1717,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         val textDrafts = live.textDrafts.entries.toList()
                         items(textDrafts, key = { "assistant:${it.key}" }) { entry ->
                             Box(Modifier.padding(top = rowGap)) {
-                                LiveMessage("Assistant", entry.key, entry.value, open = openLink)
+                                LiveMessage("Assistant", entry.key, revealed?.takeIf { it.seq == null && it.parent == entry.key }?.text ?: entry.value, open = openLink)
                             }
                         }
                         itemIdx += textDrafts.size

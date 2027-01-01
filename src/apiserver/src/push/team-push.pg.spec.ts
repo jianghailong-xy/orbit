@@ -14,7 +14,9 @@
  *   (6) a card about what the team shares rings every admin and not the one who asks: an admin who does not see the
  *       conversation is told what is asked and by whom, with nothing that leads there, and its switches are not theirs.
  *   (7) when a member leaves, or closes their account, each person their work passed to is told once how much, and
- *       nobody else is; no title is in it, and a leave that rolled back tells nobody.
+ *       nobody else is; no title is in it, and a leave that rolled back tells nobody;
+ *   (8) an alert already on a member's devices stays when its conversation is hidden from them or shown to them while
+ *       they still have to answer it, and is cleared once it is answered or no longer theirs.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/push/team-push.pg.spec.ts
  */
@@ -54,7 +56,7 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
   });
   await verifyCoordinatorPgIdentity(sql);
 
-  type Payload = { aps: { alert?: { title: string; body: string; subtitle?: string }; badge?: number }; accountID?: string; accountName?: string; kind?: string; sessionID?: string };
+  type Payload = { aps: { alert?: { title: string; body: string; subtitle?: string }; badge?: number }; accountID?: string; accountName?: string; kind?: string; sessionID?: string; approvalID?: string; clearSessions?: string[] };
   const sent: Array<{ to: string; payload: Payload }> = [];
   const push = new PushService(db as unknown as PrismaService, CONFIG);
   Object.assign(push as object, {
@@ -282,5 +284,63 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
     assert.deepEqual(await heard(() => new AccountClosure(db as unknown as PrismaService, undefined, undefined, word).close(noor)), [
       ['olive', passed(`noor left ${TEAM}. 1 piece of their work passed to you.`)],
     ], 'closing an account, by the name they had');
+  });
+
+  await t.test('(8) an alert stays for as long as its card is theirs to answer, whoever sees the conversation', async () => {
+    const ines = await member('ines', 'ADMIN');
+    const show = (id: string, visibility: 'PRIVATE' | 'TEAM') => db.session.update({ where: { id }, data: { visibility } });
+    const decide = (id: string) => db.approval.update({ where: { id }, data: { status: 'ALLOWED', decidedAt: new Date() } });
+    /** What a reconcile takes off Ines's devices. */
+    const cleared = async () => {
+      sent.length = 0;
+      await reconcile();
+      return sent.filter(({ to }) => to === 'ines').flatMap(({ payload }) => payload.clearSessions ?? []).sort();
+    };
+    /** Rings about one of Mina's cards that Ines answers, and the id the alert is cleared by on a device. */
+    const alerted = async (visibility: 'PRIVATE' | 'TEAM', toolName = 'orbit_provider_create', sender = mina) => {
+      const sessionId = await session(team, mina, { visibility }, sender);
+      const approvalId = await ask(sessionId, toolName);
+      await rang(() => push.notifyApprovalRequest(sessionId, approvalId, toolName));
+      const { payload } = sent.find(({ to }) => to === 'ines')!;
+      const id = visibility === 'TEAM' ? sessionId : approvalId;
+      assert.deepEqual([payload.sessionID, payload.approvalID], visibility === 'TEAM' ? [id, undefined] : [undefined, id]);
+      return { sessionId, approvalId, id };
+    };
+    await reconcile();
+
+    for (const [from, to] of [['TEAM', 'PRIVATE'], ['PRIVATE', 'TEAM']] as const) {
+      const card = await alerted(from);
+      await show(card.sessionId, to);
+      assert.deepEqual(await cleared(), [], `${from} to ${to}: still theirs to answer`);
+      await show(card.sessionId, from);
+      assert.deepEqual(await cleared(), [], 'and back');
+      await show(card.sessionId, to);
+      await cleared();
+      await decide(card.approvalId);
+      assert.ok((await cleared()).includes(card.id), `${from} to ${to}, then answered`);
+      assert.deepEqual(await cleared(), [], 'once');
+    }
+
+    const turn = await alerted('TEAM', 'Bash', ines);
+    await show(turn.sessionId, 'PRIVATE');
+    assert.deepEqual(await cleared(), [], "a permission prompt of their own turn in another's conversation");
+    await decide(turn.approvalId);
+    assert.ok((await cleared()).includes(turn.id));
+
+    // An alert about other work comes between the change and the reconcile.
+    const hidden = await alerted('TEAM');
+    await show(hidden.sessionId, 'PRIVATE');
+    const other = await alerted('TEAM');
+    assert.deepEqual(await cleared(), []);
+    await decide(hidden.approvalId);
+    const gone = await cleared();
+    assert.ok(gone.includes(hidden.id) && !gone.includes(other.id), 'only the one that was answered');
+
+    const shown = await alerted('PRIVATE');
+    await show(shown.sessionId, 'TEAM');
+    assert.deepEqual(await cleared(), []);
+    await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: ines } }, data: { role: 'MEMBER' } });
+    const lost = await cleared();
+    assert.ok(lost.includes(shown.id) && lost.includes(other.id), 'no longer an admin, so neither is theirs');
   });
 });

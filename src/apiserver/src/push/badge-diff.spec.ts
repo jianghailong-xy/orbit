@@ -62,3 +62,19 @@ test('a net-zero swap still clears the banner of the session that left', () => {
   assert.deepEqual(d.clearSessions, ['a']);
   assert.equal(d.changed, true);
 });
+
+test('an id that an earlier alert carries is kept, uncounted, while what it is about still waits under another id', () => {
+  // A team member's session "s" is hidden from them, so its card "c" is named by its own id; then shared again.
+  const hidden = badgeDiff(state(1, ['s']), ['c'], ['s', 'c']);
+  assert.deepEqual([hidden.badge, hidden.clearSessions, hidden.changed], [1, [], false]);
+  const shared = badgeDiff(hidden, ['s'], ['s', 'c']);
+  assert.deepEqual([shared.badge, shared.clearSessions, shared.changed], [1, [], false]);
+  // Answered: both ids an alert may carry are cleared.
+  const answered = badgeDiff(shared, [], []);
+  assert.deepEqual([answered.badge, answered.clearSessions.sort(), answered.changed], [0, ['c', 's'], true]);
+});
+
+test('one of a hidden session’s cards answered clears its own alert and not the session’s', () => {
+  const d = badgeDiff(state(1, ['s', 'c1']), ['c2'], ['s', 'c2']);
+  assert.deepEqual([d.badge, d.clearSessions, [...d.sessions].sort()], [1, ['c1'], ['c2', 's']]);
+});

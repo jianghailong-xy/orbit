@@ -614,6 +614,9 @@ object Admin {
     const val billingPlanTeam = "admin.billingPlanTeam"
     const val billingPlanNotStarted = "admin.billingPlanNotStarted"
     const val billingAddBalance = "admin.billingAddBalance"
+    const val usersAddBalanceMenu = "admin.usersAddBalanceMenu"
+    const val usersBillingAccountLoading = "admin.usersBillingAccountLoading"
+    const val usersBillingAccountMissing = "admin.usersBillingAccountMissing"
     const val billingDialogTitle = "admin.billingDialogTitle"
     const val billingDialogBalance = "admin.billingDialogBalance"
     const val billingAmountLabel = "admin.billingAmountLabel"
@@ -1282,6 +1285,9 @@ private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
     m["admin.billingPlanTeam"] = listOf(Node.Text("Team"))
     m["admin.billingPlanNotStarted"] = listOf(Node.Text("Plan not started"))
     m["admin.billingAddBalance"] = listOf(Node.Text("Add balance"))
+    m["admin.usersAddBalanceMenu"] = listOf(Node.Text("Add balance…"))
+    m["admin.usersBillingAccountLoading"] = listOf(Node.Text("Loading billing account…"))
+    m["admin.usersBillingAccountMissing"] = listOf(Node.Text("This user’s billing account is not available. Closed accounts cannot receive a balance."))
     m["admin.billingDialogTitle"] = listOf(Node.Text("Add balance"))
     m["admin.billingDialogBalance"] = listOf(Node.Text("Available balance"))
     m["admin.billingAmountLabel"] = listOf(Node.Text("Amount"))
@@ -1321,7 +1327,7 @@ private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
     m["admin.billingEntryBy"] = listOf(Node.Text("by "), Node.Arg("actor"))
 }
 
-internal val adminEn: Map<String, List<Node>> = buildMap(647) {
+internal val adminEn: Map<String, List<Node>> = buildMap(650) {
     putAdminEn0(this)
     putAdminEn1(this)
     putAdminEn2(this)
@@ -1960,6 +1966,9 @@ private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
     m["admin.billingPlanTeam"] = listOf(Node.Text("Team"))
     m["admin.billingPlanNotStarted"] = listOf(Node.Text("方案未开始"))
     m["admin.billingAddBalance"] = listOf(Node.Text("添加余额"))
+    m["admin.usersAddBalanceMenu"] = listOf(Node.Text("添加余额…"))
+    m["admin.usersBillingAccountLoading"] = listOf(Node.Text("正在加载账单账号…"))
+    m["admin.usersBillingAccountMissing"] = listOf(Node.Text("找不到该用户的账单账号。已关闭的账号无法添加余额。"))
     m["admin.billingDialogTitle"] = listOf(Node.Text("添加余额"))
     m["admin.billingDialogBalance"] = listOf(Node.Text("可用余额"))
     m["admin.billingAmountLabel"] = listOf(Node.Text("金额"))
@@ -1999,7 +2008,7 @@ private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
     m["admin.billingEntryBy"] = listOf(Node.Text("操作人："), Node.Arg("actor"))
 }
 
-internal val adminZhHans: Map<String, List<Node>> = buildMap(647) {
+internal val adminZhHans: Map<String, List<Node>> = buildMap(650) {
     putAdminZhHans0(this)
     putAdminZhHans1(this)
     putAdminZhHans2(this)

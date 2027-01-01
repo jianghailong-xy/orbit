@@ -99,6 +99,10 @@ class EvidenceReceiptShotsTest {
         compose.onNodeWithTag("${expanded.key}:note-toggle", useUnmergedTree = true).performClick()
         compose.waitForIdle()
 
+        capture(name)
+    }
+
+    private fun capture(name: String) {
         val root = generateSequence(File(System.getProperty("user.dir") ?: ".")) { it.parentFile }
             .first { File(it, "src/android/settings.gradle.kts").isFile }
         val output = File(root, "src/android/build/evidence/evidence-receipt").also { it.mkdirs() }
@@ -112,4 +116,40 @@ class EvidenceReceiptShotsTest {
 
     @Test fun captureLight() = renderAndCapture(darkTheme = false, name = "evidence-receipt-light")
     @Test fun captureDark() = renderAndCapture(darkTheme = true, name = "evidence-receipt-dark")
+
+    private fun renderRecords(darkTheme: Boolean, name: String) {
+        fun record(n: Int, title: String, at: String, decision: String = "CONFIRM") = card("receipt:EVIDENCE:r$n:1", buildJsonObject {
+            put("taskId", JsonPrimitive("r$n"))
+            put("title", JsonPrimitive(title))
+            put("evidenceRevision", JsonPrimitive("1"))
+            put("decision", JsonPrimitive(decision))
+            put("decidedAt", JsonPrimitive(at))
+            put("decidedByType", JsonPrimitive("AGENT"))
+            put("note", JsonPrimitive("I checked the raw logs myself."))
+            put("citesFiles", JsonPrimitive(true))
+        })
+        val merge = "Merge main again, keep both ledger entries, and renumber the machine move migration past"
+        val run = listOf(record(0, "Draw the board", "2026-12-21T05:02:00.000Z"), record(1, "$merge 2340", "2026-12-22T05:02:00.000Z"),
+            record(2, "$merge 2354", "2026-12-22T14:08:50.000Z"), record(3, "$merge 2375", "2026-12-22T20:08:50.000Z"),
+            record(4, "Merge main with the Antigravity hook trust model, keeping both Prisma models", "2026-12-23T06:44:00.000Z", "SEND_BACK"))
+        val app = compose.activity.application as OrbitApplication
+        val handle = SessionHandle::class.java.getConstructor(AccountKey::class.java).newInstance(AccountKey("https://orbit.test/", "u1"))
+        val files = EvidenceFilesStore(app.session, handle, CoroutineScope(Dispatchers.Unconfined), mutableStateOf(null))
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = darkTheme) {
+                    Surface(Modifier.fillMaxSize()) {
+                        CompositionLocalProvider(LocalEvidenceFiles provides files) { Box(Modifier.padding(16.dp)) { DecisionRecordsCard(run) } }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag(run[2].key, useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        capture(name)
+    }
+
+    @Test fun captureRecordsLight() = renderRecords(darkTheme = false, name = "decision-records-light")
+    @Test fun captureRecordsDark() = renderRecords(darkTheme = true, name = "decision-records-dark")
 }

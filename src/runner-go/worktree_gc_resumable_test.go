@@ -191,8 +191,14 @@ func (f *resumableFixture) checkoutFrom(t *testing.T, repo, session, from string
 	mustGit(t, repo, "worktree", "add", "-q", "-b", branch, path, from)
 	mustGit(t, repo, "update-ref", baseRefName(session), fork)
 	commitFile(t, path, session+".txt", "work by "+session+"\n", "work by "+session)
-	if _, err := git(path, "remote"); err == nil {
-		_, _ = git(path, "push", "-q", "origin", branch)
+	if strings.Contains(mustGit(t, path, "remote"), "origin") {
+		// Again until it is recorded here: on Windows a file held for a moment fails a push, or its writing of
+		// refs/remotes, which git does not count as a failure. The session's commit would then be one no remote has.
+		eventually(t, branch+" to be pushed", func() bool {
+			_, _ = git(path, "push", "-q", "origin", branch)
+			pushed, err := git(path, "rev-parse", "-q", "--verify", "refs/remotes/origin/"+branch)
+			return err == nil && pushed == mustGit(t, path, "rev-parse", "HEAD")
+		})
 	}
 	ageCheckout(t, path, 20)
 	f.set(func() { f.answers[session] = "resumable" })
