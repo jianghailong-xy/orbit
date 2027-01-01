@@ -420,7 +420,7 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
         statusCode: 409,
         code: 'SESSION_NEXT_TURN_STARTING',
         message: 'the next turn is already starting',
-        // The server says 2 s; a shorter wait here keeps the test quick and checks that the one it names is honoured.
+        // Not the 2 s the server really says: only the wait named here is held below, so any other fails the test.
         retryAfterSeconds: 0.2,
       };
       return { ok: false, status: 409, statusText: 'Conflict', text: async () => JSON.stringify(body), json: async () => body };
@@ -430,13 +430,21 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
     document.body.appendChild(toasts);
     const toastRoot = createRoot(toasts);
     await act(async () => toastRoot.render(<MemoryRouter><ToastViewport /></MemoryRouter>));
+    // The wait the refusal names is held until the test ends it: on a loaded host a real 200 ms passed before the
+    // second press was counted, and the count took in the request that followed it.
+    const askAgain: Array<() => void> = [];
+    const realSetTimeout = globalThis.setTimeout;
+    vi.stubGlobal('setTimeout', (run: () => void, ms?: number, ...args: unknown[]) =>
+      ms === 200 ? askAgain.push(run) : realSetTimeout(run, ms, ...args));
     try {
       await waitForUi(() => expect(stop()).not.toBeNull());
       await click(stop()!);
-      await waitForUi(() => expect(interrupts()).toBe(1));
+      await waitForUi(() => expect(askAgain, 'waits as long as the server asked').toHaveLength(1));
+      expect(interrupts()).toBe(1);
       await waitForUi(() => expect((stop() as HTMLButtonElement).disabled, 'busy while it waits to ask again').toBe(true));
       await click(stop()!);
       expect(interrupts(), 'a press meanwhile files nothing').toBe(1);
+      await act(async () => askAgain[0]());
       await waitForUi(() => expect(interrupts()).toBe(2));
       await act(async () => {});
       // An earlier test's Stop can time out into the shared toast store meanwhile, so this looks for its own words.
