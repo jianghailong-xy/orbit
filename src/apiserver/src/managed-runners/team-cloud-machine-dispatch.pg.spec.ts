@@ -181,9 +181,9 @@ test('Team Cloud Machine: default placement, team-keys-only dispatch, no browser
       else process.env[BILLING_ENABLED_ENV] = billing;
     });
 
-    const agent = ok(await api(blair, 'POST', '/api/workspaces', {
+    const agent = ok(await api(adam, 'POST', '/api/workspaces', {
       name: 'first-message', newFolder: 'first-message',
-    }), 'agent for a member without a machine').json;
+    }), 'team agent on the shared machine').json;
     assert.equal(toUuid(agent.runnerId), teamMachine);
     const offer = async (who: CensusAccount) => api(who, 'GET', `/api/free-model-trial?workspaceId=${agent.id}&runnerId=${teamMachine}`);
     const providers = async () => ok(await api(blair, 'GET', '/api/providers'), 'team picker').json as { slug: string }[];
