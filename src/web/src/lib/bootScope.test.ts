@@ -2,11 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadsWorkspace } from './bootScope';
+import { bootSplashMode, isBootBypass, loadsWorkspace, type BootSplashMode } from './bootScope';
 
 /**
- * Pages outside the app shell kept opening behind "Loading your workspace…" because each had to be listed as an
- * exception. Now the workspace's pages are the ones listed, and App.tsx's route table says whether the list is right.
+ * Hold both `lib/bootScope.ts` and `public/theme-boot.js` to `App.tsx`'s route table across every route:
+ * - workspace routes in `<AppShell>` get `data-boot="app"` when signed in;
+ * - Settings, Admin, Settings-bound redirects, runner browser, CLI login, and signed-out setup checks get `data-boot="page"`;
+ * - bypass routes and the signed-out public homepage get `null` (no progress bar, no BootGate data hold).
  */
 const app = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
 const boot = new Function(readFileSync(resolve(process.cwd(), 'public/theme-boot.js'), 'utf8'));
@@ -46,27 +48,45 @@ function routes(): Array<{ path: string; inShell: boolean }> {
   return found;
 }
 
-// Old addresses that only send the visitor on to another page, so what they load first does not matter.
-const REDIRECTS = ['/admin/providers', '/workspaces/x/sessions/x', '/agents/x/sessions/x'];
-const table = routes().filter(({ path }) => !REDIRECTS.includes(path));
+// Legacy routes inside <AppShell> that redirect straight into /settings/* (so pre-warming the workspace is wasted),
+// and legacy routes outside <AppShell> that redirect straight into /sessions/:id (so pre-warming the workspace fits).
+const SETTINGS_REDIRECTS = new Set([
+  '/infrastructure',
+  '/providers',
+  '/providers/x',
+  '/admin/providers',
+  '/drive/storage',
+  '/drive/storage/x/x',
+  '/wiki/x/settings',
+  '/runners',
+  '/runners/x',
+]);
+const SHELL_REDIRECTS = new Set(['/workspaces/x/sessions/x', '/agents/x/sessions/x']);
+const table = routes();
 
 /** What theme-boot.js marks the page as at `path`, before the app loads. */
-function marked(path: string, token = true): string | null {
+function marked(
+  path: string,
+  { token = true, homepage = false }: { token?: boolean; homepage?: boolean } = {},
+): BootSplashMode {
   document.documentElement.removeAttribute('data-boot');
+  if (homepage) document.documentElement.setAttribute('data-homepage', 'on');
+  else document.documentElement.removeAttribute('data-homepage');
   localStorage.clear();
   if (token) localStorage.setItem('orbit_token', 'token');
   vi.stubGlobal('location', { pathname: path, hostname: 'orbit.invalid' });
   boot();
-  return document.documentElement.getAttribute('data-boot');
+  return (document.documentElement.getAttribute('data-boot') as BootSplashMode) ?? null;
 }
 
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
   document.documentElement.removeAttribute('data-boot');
+  document.documentElement.removeAttribute('data-homepage');
 });
 
-describe('which pages load the workspace', () => {
+describe('boot splash classification across the route table', () => {
   it('reads the whole route table', () => {
     const at = (path: string) => table.find((route) => route.path === path)?.inShell;
     expect(at('/')).toBe(true);
@@ -78,20 +98,40 @@ describe('which pages load the workspace', () => {
     expect(table.length).toBeGreaterThan(100);
   });
 
-  it('is exactly the pages App.tsx draws in the app shell', () => {
-    expect(table.filter(({ path, inShell }) => loadsWorkspace(path) !== inShell)).toEqual([]);
+  it('pre-warms the workspace only for pages that actually open in the app shell (excluding Settings redirects)', () => {
+    expect(
+      table.filter(({ path, inShell }) => {
+        const expected = (inShell && !SETTINGS_REDIRECTS.has(path)) || SHELL_REDIRECTS.has(path);
+        return loadsWorkspace(path) !== expected;
+      }),
+    ).toEqual([]);
   });
 
-  it('is what theme-boot.js paints first, in a team too', () => {
-    for (const { path, inShell } of table) {
-      expect([path, marked(path)]).toEqual([path, inShell ? 'app' : null]);
-      expect([path, marked(`/a/acme${path}`)]).toEqual([path, inShell ? 'app' : null]);
+  it('matches theme-boot.js across every route — signed in or out, in a team, and with the public homepage on', () => {
+    for (const { path } of table) {
+      const signedInExpected: BootSplashMode = isBootBypass(path)
+        ? null
+        : loadsWorkspace(path)
+          ? 'app'
+          : 'page';
+      expect([path, bootSplashMode(path, { signedIn: true })]).toEqual([path, signedInExpected]);
+      expect([path, marked(path, { token: true })]).toEqual([path, signedInExpected]);
+      expect([path, marked(`/a/acme${path}`, { token: true })]).toEqual([path, signedInExpected]);
+
+      const signedOutExpected: BootSplashMode = isBootBypass(path) ? null : 'page';
+      expect([path, bootSplashMode(path, { signedIn: false })]).toEqual([path, signedOutExpected]);
+      expect([path, marked(path, { token: false })]).toEqual([path, signedOutExpected]);
     }
-  });
 
-  it('is no page for a signed-out visitor, nor an address nobody listed', () => {
-    expect(marked('/sessions/x', false)).toBeNull();
-    expect(marked('/added-tomorrow')).toBeNull();
+    // Signed-out public homepage bypasses #boot so prerendered marketing HTML paints at once; signed-in loads the app.
+    expect(bootSplashMode('/', { signedIn: false, publicHome: true })).toBeNull();
+    expect(marked('/', { token: false, homepage: true })).toBeNull();
+    expect(bootSplashMode('/', { signedIn: true, publicHome: true })).toBe('app');
+    expect(marked('/', { token: true, homepage: true })).toBe('app');
+
+    // Unknown addresses still show the generic gated progress bar ('page'), without pre-warming the workspace.
     expect(loadsWorkspace('/added-tomorrow')).toBe(false);
+    expect(bootSplashMode('/added-tomorrow', { signedIn: true })).toBe('page');
+    expect(marked('/added-tomorrow', { token: true })).toBe('page');
   });
 });
