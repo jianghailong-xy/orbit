@@ -1,7 +1,5 @@
 package io.orbitd.android.projects
 
-import androidx.compose.ui.graphics.asImageBitmap
-import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
@@ -16,11 +14,9 @@ import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.taskprojects.FeatureWriteRefused
 import io.orbitd.android.reader.LandingEvidencePicture
+import io.orbitd.android.reader.readLandingEvidence
 import io.orbitd.android.taskprojects.FeatureWrites
 import io.orbitd.android.tasks.deviceRefusal
-import java.io.ByteArrayInputStream
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -170,14 +166,7 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     /** An attachment's bytes, for a confirmation's screenshot thumbnail. */
     suspend fun attachmentBytes(attachmentId: String): ByteArray = auth.request(handle, ApiRequest(listOf("attachments", attachmentId), maxResponseBytes = 25L * 1024 * 1024)).body
     /** A landing step's evidence file as a stored picture with its stored name; null when the stored file is not an image. */
-    internal suspend fun evidencePicture(attachmentId: String): LandingEvidencePicture? {
-        val response = auth.request(handle, ApiRequest(listOf("attachments", attachmentId), maxResponseBytes = 25L * 1024 * 1024)).requireSuccess()
-        val mime = response.header("content-type")?.substringBefore(';')?.trim()?.lowercase()
-        if (mime?.startsWith("image/") != true) return null
-        val bitmap = withContext(Dispatchers.Default) { decodeAttachmentImage({ ByteArrayInputStream(response.body) }, maxDimension = 640) }
-        val name = AttachmentHeaders.contentDispositionFileName(response.header("content-disposition")).orEmpty()
-        return LandingEvidencePicture(bitmap.asImageBitmap(), name, mime, response.body)
-    }
+    internal suspend fun evidencePicture(attachmentId: String): LandingEvidencePicture? = readLandingEvidence(auth, handle, attachmentId)
     /** One page of what a landing's shell check printed (`GET /sessions/:id/landing/log`). */
     suspend fun landingLog(sessionId: String, jobId: String, cursor: String?): LandingLogPage =
         Wire.decode(auth.request(handle, ApiRequest(listOf("sessions", sessionId, "landing", "log"),

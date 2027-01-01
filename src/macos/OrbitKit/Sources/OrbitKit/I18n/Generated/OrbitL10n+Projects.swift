@@ -5143,6 +5143,9 @@ extension OrbitL10n {
         public static let landingDetailsLastLine = "projects.landingDetailsLastLine"
         public static let landingDetailsFailureLines = "projects.landingDetailsFailureLines"
         public static let landingDetailsCopyOutput = "projects.landingDetailsCopyOutput"
+        public static let landingShotOf = "projects.landingShotOf"
+        public static let landingShotShowMoreOf = "projects.landingShotShowMoreOf"
+        public static let landingShotShowLessOf = "projects.landingShotShowLessOf"
         public static let holdWorkPrivate = "projects.holdWorkPrivate"
         public static let holdWorkAnother = "projects.holdWorkAnother"
         public static let holdMinutes = "projects.holdMinutes"
@@ -5243,7 +5246,7 @@ extension OrbitL10n {
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5239)
+        var m = [String: [Node]](minimumCapacity: 5242)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -10596,6 +10599,9 @@ extension OrbitL10n {
         m["projects.landingDetailsLastLine"] = [.text("Live · last line "), .arg("span"), .text(" ago")]
         m["projects.landingDetailsFailureLines"] = [.plural("count", ["one": [.arg("count"), .text(" failure line")], "other": [.arg("count"), .text(" failure lines")]])]
         m["projects.landingDetailsCopyOutput"] = [.text("Copy output")]
+        m["projects.landingShotOf"] = [.arg("check"), .text(": screenshot "), .arg("index"), .text(" of "), .arg("count")]
+        m["projects.landingShotShowMoreOf"] = [.text("Show more of the conclusion of "), .arg("check")]
+        m["projects.landingShotShowLessOf"] = [.text("Show less of the conclusion of "), .arg("check")]
         m["projects.holdWorkPrivate"] = [.text("Another member's work")]
         m["projects.holdWorkAnother"] = [.text("Another landing")]
         m["projects.holdMinutes"] = [.arg("minutes"), .text(" min")]
@@ -10651,12 +10657,12 @@ extension OrbitL10n {
         m["projects.holdMergeNow"] = [.text("Merge now instead…")]
         m["projects.holdQueued"] = [.text("Merge queued · #"), .arg("position")]
         m["projects.holdQueuedCommit"] = [.text("Merges "), .tag(0, [.arg("sha")]), .text(" automatically when its turn comes.")]
-        m["projects.holdQueuedNoCommit"] = [.text("Merges automatically when its turn comes.")]
-        m["projects.holdNewer"] = [.plural("count", ["one": [.arg("count"), .text(" newer commit")], "other": [.arg("count"), .text(" newer commits")]]), .text(" not included")]
-        m["projects.holdInclude"] = [.plural("count", ["one": [.text("Include it")], "other": [.text("Include them")]])]
     }
 
     private static func fillProjectsEn52(_ m: inout [String: [Node]]) {
+        m["projects.holdQueuedNoCommit"] = [.text("Merges automatically when its turn comes.")]
+        m["projects.holdNewer"] = [.plural("count", ["one": [.arg("count"), .text(" newer commit")], "other": [.arg("count"), .text(" newer commits")]]), .text(" not included")]
+        m["projects.holdInclude"] = [.plural("count", ["one": [.text("Include it")], "other": [.text("Include them")]])]
         m["projects.holdCancelQueued"] = [.text("Cancel queued merge")]
         m["projects.holdSkipped"] = [.text("Its turn came, but "), .arg("reason"), .text(". It keeps its place and is tried again.")]
         m["projects.holdRecheck"] = [.text("If "), .arg("branch"), .text(" moves before its turn, it has to be checked again.")]
@@ -10699,7 +10705,7 @@ extension OrbitL10n {
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5239)
+        var m = [String: [Node]](minimumCapacity: 5242)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -16052,6 +16058,9 @@ extension OrbitL10n {
         m["projects.landingDetailsLastLine"] = [.text("实时 · 最后一行在 "), .arg("span"), .text("前")]
         m["projects.landingDetailsFailureLines"] = [.plural("count", ["one": [.arg("count"), .text(" 行失败信息")], "other": [.arg("count"), .text(" 行失败信息")]])]
         m["projects.landingDetailsCopyOutput"] = [.text("复制输出")]
+        m["projects.landingShotOf"] = [.arg("check"), .text("：第 "), .arg("index"), .text(" 张截图，共 "), .arg("count"), .text(" 张")]
+        m["projects.landingShotShowMoreOf"] = [.text("展开“"), .arg("check"), .text("”的结论")]
+        m["projects.landingShotShowLessOf"] = [.text("收起“"), .arg("check"), .text("”的结论")]
         m["projects.holdWorkPrivate"] = [.text("另一位成员的工作")]
         m["projects.holdWorkAnother"] = [.text("另一次落地")]
         m["projects.holdMinutes"] = [.arg("minutes"), .text(" 分钟")]
@@ -16107,12 +16116,12 @@ extension OrbitL10n {
         m["projects.holdMergeNow"] = [.text("改为立即合并…")]
         m["projects.holdQueued"] = [.text("合并已排队 · #"), .arg("position")]
         m["projects.holdQueuedCommit"] = [.text("轮到时自动合并 "), .tag(0, [.arg("sha")]), .text("。")]
-        m["projects.holdQueuedNoCommit"] = [.text("轮到时自动合并。")]
-        m["projects.holdNewer"] = [.plural("count", ["one": [.arg("count"), .text(" 个较新的提交")], "other": [.arg("count"), .text(" 个较新的提交")]]), .text("未包含")]
-        m["projects.holdInclude"] = [.plural("count", ["one": [.text("包含它们")], "other": [.text("包含它们")]])]
     }
 
     private static func fillProjectsZhHans52(_ m: inout [String: [Node]]) {
+        m["projects.holdQueuedNoCommit"] = [.text("轮到时自动合并。")]
+        m["projects.holdNewer"] = [.plural("count", ["one": [.arg("count"), .text(" 个较新的提交")], "other": [.arg("count"), .text(" 个较新的提交")]]), .text("未包含")]
+        m["projects.holdInclude"] = [.plural("count", ["one": [.text("包含它们")], "other": [.text("包含它们")]])]
         m["projects.holdCancelQueued"] = [.text("取消排队的合并")]
         m["projects.holdSkipped"] = [.text("轮到它时，"), .arg("reason"), .text("。它保留原来的位置，之后会再试。")]
         m["projects.holdRecheck"] = [.text("如果 "), .arg("branch"), .text(" 在轮到它之前移动，就需要重新检查。")]

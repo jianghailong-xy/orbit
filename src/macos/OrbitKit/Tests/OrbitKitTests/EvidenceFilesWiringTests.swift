@@ -178,15 +178,14 @@ final class EvidenceFilesWiringTests: XCTestCase, WiringTestCase {
 
     // MARK: the pager
 
-    /// The viewer says where it is, so the pager's own counter gives way. Every other viewer keeps it, and
-    /// the whole screen.
-    func testThePagerGivesWayOnlyWhenItIsSetBetweenBars() throws {
+    /// An inset viewer or a landing caption supplies its own counter.
+    func testThePagerGivesWayToInsetBarsAndLandingCaptions() throws {
         let viewer = try repoSource(Self.viewerPath)
-        XCTAssertTrue(viewer.contains("if inset == nil { pageCounter }"))
+        XCTAssertTrue(viewer.contains("if inset == nil && currentItem?.caption == nil { pageCounter }"))
         XCTAssertTrue(viewer.contains(".statusBarHidden(inset == nil)"))
         XCTAssertTrue(viewer.contains(".onChange(of: index) { _, new in inset?.onPage(new) }"))
         XCTAssertTrue(viewer.contains("init(images: [PreviewImage], startIndex: Int, inset: Inset? = nil)"))
-        XCTAssertTrue(viewer.contains("longerThan: inset?.longerThan)"))
+        XCTAssertTrue(viewer.contains("longerThan: inset?.longerThan ?? longerThan)"))
     }
 
     /// Between its bars the pager is held to its own frame, and a phone's screenshot opens whole there.

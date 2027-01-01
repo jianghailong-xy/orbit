@@ -1,181 +1,330 @@
 import SwiftUI
 import OrbitKit
 
-/// Renders authenticated evidence screenshots with tap-to-inspect preview.
+/// The card and its viewer share download results, including results that arrive while paging.
+@Observable
+private final class LandingEvidenceDownloads {
+    var results: [String: LandingEvidenceDownload<PlatformImage>] = [:]
+}
+
 struct LandingEvidenceThumbnailGrid: View {
-    struct Item: Identifiable, Equatable {
-        let id: String
-        let fileIds: [String]
-        let title: String?
-        let subtitle: String?
-        let isFailure: Bool
-
-        init(fileId: String, title: String, subtitle: String?, isFailure: Bool) {
-            id = fileId
-            fileIds = [fileId]
-            self.title = title
-            self.subtitle = subtitle
-            self.isFailure = isFailure
-        }
-
-        init(_ evidence: InlineLandingCopy.EvidenceItem) {
-            id = evidence.stepId
-            fileIds = evidence.fileIds
-            title = nil
-            subtitle = evidence.caption
-            isFailure = evidence.isFailure
-        }
-    }
-
-    struct Picture {
-        let image: PlatformImage
-        let name: String?
-
-        init?(_ file: FetchedAttachment?) {
-            guard let file, file.mime?.hasPrefix("image/") == true,
-                  let image = PlatformImage(data: file.data) else { return nil }
-            self.image = image
-            let name = file.fileName?.trimmingCharacters(in: .whitespacesAndNewlines)
-            self.name = name?.isEmpty == false ? name : nil
-        }
-    }
-
-    let items: [Item]
+    let items: [InlineLandingCopy.EvidenceItem]
     @Environment(AppModel.self) private var app
     @Environment(\.l10n) private var l10n
-    @State private var pictures: [String: Picture] = [:]
-    @State private var resolvedFileIds: Set<String> = []
-    @State private var selected: Item?
+    @State private var downloads = LandingEvidenceDownloads()
+    @State private var expanded: Set<String> = []
+    @State private var wide = false
     @State private var previewTarget: ImagePreviewTarget?
     @Namespace private var previewNS
 
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 8)]
+    private var fileIDs: [String] {
+        var seen: Set<String> = []
+        return items.flatMap(\.fileIds).filter { seen.insert($0).inserted }
     }
 
     var body: some View {
-        let visible = items.filter { $0.fileIds.contains { pictures[$0] != nil } }
-        VStack(spacing: 0) {
-            if !visible.isEmpty {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                    ForEach(visible) { item in
-                        let images = item.fileIds.compactMap { pictures[$0] }
-                        if let cover = images.first {
-                            Button {
-                                PlatformHaptics.tap()
-                                selected = item
-                            } label: {
-                                thumbnailCard(item, cover: cover, count: images.count)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("landing-evidence-thumb-\(item.id)")
-                        }
+        let discarded = Set(downloads.results.compactMap { $0.value.isDiscarded ? $0.key : nil })
+        let gallery = LandingEvidenceGallery(checks: items, excluding: discarded)
+        VStack(spacing: 8) {
+            ForEach(gallery.rows) { row in
+                evidenceRow(row, in: gallery)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 480 } action: { wide = $0 }
+        .task(id: fileIDs) { await loadThumbnails() }
+        .imagePreview($previewTarget, images: gallery.pages.map(previewPage), ns: previewNS)
+    }
+
+    private func evidenceRow(_ row: LandingEvidenceGallery.Row, in gallery: LandingEvidenceGallery) -> some View {
+        let tint: Color = row.check.isFailure ? .red : .secondary
+        let count = InlineLandingCopy.Words(l10n).screenshotsLabel(row.total)
+        let height: CGFloat = row.total == 1 ? (wide ? 220 : 160) : (wide ? 148 : 112)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                LandingEvidenceStatusMark(status: row.check.status)
+                if let name = row.check.name {
+                    Text(name).font(.orbitSubtext.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(count).font(.orbitLabel).foregroundStyle(.secondary).fixedSize()
+                } else {
+                    Text(count).font(.orbitSubtext.weight(.semibold)).lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .combine)
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6),
+                                     count: row.thumbnails.count), spacing: 0) {
+                ForEach(Array(row.thumbnails.enumerated()), id: \.element.id) { offset, page in
+                    thumbnail(page, row: row, offset: offset, height: height) {
+                        guard let index = gallery.index(of: page.id) else { return }
+                        PlatformHaptics.tap()
+                        previewTarget = ImagePreviewTarget(index: index, id: page.id)
                     }
                 }
             }
-        }
-        .task(id: items.flatMap(\.fileIds)) {
-            await loadThumbnails()
-        }
-        .sheet(item: $selected) { item in
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(item.fileIds, id: \.self) { fileId in
-                            if let picture = pictures[fileId] {
-                                Image(platformImage: picture.image)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxWidth: .infinity)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .imageTap({ openPreview(fileId, in: item) }, sourceID: fileId, ns: previewNS)
-                                    .accessibilityAddTraits(.isButton)
-                                    .accessibilityLabel(item.title ?? picture.name ?? InlineLandingCopy.Words(l10n).screenshotLink)
-                                    .accessibilityIdentifier("landing-evidence-image-\(fileId)")
-                                if let name = item.title ?? picture.name {
-                                    Text(name).font(.orbitSubtext.weight(.semibold))
-                                }
-                            }
-                        }
-                        if let subtitle = item.subtitle, !subtitle.isEmpty {
-                            Text(subtitle).font(.orbitLabel).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(16)
-                }
-                .navigationTitle(item.title ?? InlineLandingCopy.Words(l10n).screenshotLink)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(l10n.t(OrbitL10n.Common.done)) { selected = nil }
-                    }
-                }
-            }
-            #if os(macOS)
-            .frame(minWidth: 520, minHeight: 420)
-            #endif
-            // On the sheet's content: the viewer has to open above the sheet, not behind it.
-            .imagePreview($previewTarget, images: previewImages(item), ns: previewNS)
-        }
-    }
 
-    private func previewImages(_ item: Item) -> [PreviewImage] {
-        item.fileIds.compactMap { fileId in
-            pictures[fileId].map { .inline(id: fileId, image: $0.image, title: item.title ?? $0.name) }
-        }
-    }
-
-    private func openPreview(_ fileId: String, in item: Item) {
-        guard let index = previewImages(item).firstIndex(where: { $0.id == fileId }) else { return }
-        previewTarget = ImagePreviewTarget(index: index, id: fileId)
-    }
-
-    private func thumbnailCard(_ item: Item, cover: Picture, count: Int) -> some View {
-        let name = item.title ?? cover.name
-        let label = count > 1 ? "\(name ?? InlineLandingCopy.Words(l10n).screenshotLink) +\(count - 1)" : name
-        return VStack(alignment: .leading, spacing: 6) {
-            Color.clear
-                .frame(height: 84)
-                .overlay(alignment: .top) {
-                    Image(platformImage: cover.image)
-                        .resizable()
-                        .scaledToFill()
-                }
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 7))
-            if let label {
-                Text(label)
-                    .font(.orbitMeta.weight(.semibold))
-                    .foregroundStyle(item.isFailure ? Color.red : Color.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            if let subtitle = item.subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.orbitMeta)
-                    .foregroundStyle(Color.secondary)
-                    .lineLimit(2)
+            if row.check.showsConclusion, let text = row.check.caption, !text.isEmpty {
+                LandingEvidenceConclusion(text: text, name: row.check.name, placement: .row,
+                                          expanded: Binding(
+                                            get: { expanded.contains(row.id) },
+                                            set: { if $0 { expanded.insert(row.id) } else { expanded.remove(row.id) } }
+                                          ))
             }
         }
-        .padding(8)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            (item.isFailure ? Color.red.opacity(0.04) : Color.secondary.opacity(0.04)),
-            in: RoundedRectangle(cornerRadius: 10)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder((item.isFailure ? Color.red : Color.secondary).opacity(0.24), lineWidth: 1)
-        )
+        .background(tint.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(tint.opacity(0.24), lineWidth: 1)
+            .allowsHitTesting(false))
+        .accessibilityIdentifier("landing-evidence-thumb-\(row.id)")
+    }
+
+    @ViewBuilder
+    private func thumbnail(_ page: LandingEvidenceGallery.Page, row: LandingEvidenceGallery.Row,
+                           offset: Int, height: CGFloat, open: @escaping () -> Void) -> some View {
+        let extra = offset == 2 ? row.overflow : 0
+        let label = pictureLabel(row.check.name, index: offset, count: row.total)
+        let state = downloads.results[page.fileId] ?? .loading
+        switch state {
+        case .ready(let image):
+            let showsWhole = row.total == 1 && image.size.height > image.size.width
+            previewButton(page.id, action: open) {
+                tile(height: height, alignment: showsWhole ? .center : .top) {
+                    if showsWhole {
+                        Image(platformImage: image).resizable().scaledToFit()
+                    } else {
+                        Image(platformImage: image).resizable().scaledToFill()
+                    }
+                }
+                .overlay { overflowShade(extra) }
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
+            .accessibilityLabel(label)
+            .accessibilityIdentifier("landing-evidence-image-\(page.fileId)")
+        case .loading:
+            tile(height: height) { if extra == 0 { ProgressView().controlSize(.small) } }
+                .overlay { overflowShade(extra) }
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+                .accessibilityValue(l10n.t(OrbitL10n.Sessions.transcriptLoadingImage))
+        case .failed:
+            Button { retry(page.fileId) } label: {
+                tile(height: height) {
+                    VStack(spacing: 4) {
+                        Text(l10n.t(OrbitL10n.Drive.viewerPictureFailed))
+                            .font(.orbitMeta).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Common.retry))
+                            .font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(6)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if extra > 0 {
+                        Text("+\(extra)").font(.orbitLabel.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7).padding(.vertical, 1)
+                            .background(.black.opacity(0.5), in: Capsule())
+                            .padding(6)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptRetryOpening, ["name": .text(label)]))
+        case .discarded:
+            EmptyView()
+        }
+    }
+
+    private func tile<Content: View>(height: CGFloat, alignment: Alignment = .center,
+                                     @ViewBuilder content: @escaping () -> Content) -> some View {
+        Color.secondary.opacity(0.08)
+            .frame(height: height)
+            .overlay(alignment: .top) {
+                // Constrain the alignment of the crop to the original top edge.
+                GeometryReader { geo in
+                    content()
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: alignment)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.secondary.opacity(0.24), lineWidth: 1)
+                .allowsHitTesting(false))
+    }
+
+    @ViewBuilder
+    private func overflowShade(_ extra: Int) -> some View {
+        if extra > 0 {
+            Color.black.opacity(0.5)
+                .overlay { Text("+\(extra)").font(.orbitLandingScreenshotOverflow).foregroundStyle(.white) }
+                .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder
+    private func previewButton<Content: View>(_ id: String, action: @escaping () -> Void,
+                                              @ViewBuilder label: () -> Content) -> some View {
+        let button = Button(action: action) { label().contentShape(Rectangle()) }.buttonStyle(.plain)
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            button.matchedTransitionSource(id: id, in: previewNS)
+        } else {
+            button
+        }
+        #else
+        button
+        #endif
+    }
+
+    private func pictureLabel(_ name: String?, index: Int, count: Int) -> String {
+        var args: [String: OrbitL10n.Argument] = ["index": .number(index + 1), "count": .number(count)]
+        if let name {
+            args["check"] = .text(name)
+            return l10n.t(OrbitL10n.Projects.landingShotOf, args)
+        }
+        return l10n.t(OrbitL10n.Sessions.transcriptImageOf, args)
+    }
+
+    private func previewPage(_ page: LandingEvidenceGallery.Page) -> PreviewImage {
+        .landingEvidence(page, download: { downloads.results[page.fileId] ?? .loading },
+                         retry: { retry(page.fileId) })
     }
 
     private func loadThumbnails() async {
         guard let baseURL = app.baseURL else { return }
         let api = APIClient(baseURL: baseURL, tokenStore: app.tokenStore)
-        for fileId in items.flatMap(\.fileIds) where !resolvedFileIds.contains(fileId) {
-            let file = try? await api.downloadAttachmentWithMetadata(fileId)
-            guard !Task.isCancelled else { return }
-            pictures[fileId] = Picture(file)
-            resolvedFileIds.insert(fileId)
+        let pending = fileIDs.filter { downloads.results[$0] == nil }
+        await withTaskGroup(of: (String, Result<FetchedAttachment, Error>).self) { group in
+            for id in pending {
+                group.addTask {
+                    do { return (id, .success(try await api.downloadAttachmentWithMetadata(id))) }
+                    catch { return (id, .failure(error)) }
+                }
+            }
+            for await (id, result) in group where !Task.isCancelled {
+                downloads.results[id] = LandingEvidenceDownload(result, decode: { PlatformImage(data: $0) })
+            }
         }
+    }
+
+    private func retry(_ id: String) {
+        guard let baseURL = app.baseURL, downloads.results[id]?.startRetry() == true else { return }
+        let api = APIClient(baseURL: baseURL, tokenStore: app.tokenStore)
+        Task {
+            let result: Result<FetchedAttachment, Error>
+            do { result = .success(try await api.downloadAttachmentWithMetadata(id)) }
+            catch { result = .failure(error) }
+            downloads.results[id] = LandingEvidenceDownload(result, decode: { PlatformImage(data: $0) })
+        }
+    }
+}
+
+struct LandingEvidenceStatusMark: View {
+    let status: LandingEvidenceGallery.Status
+    @Environment(\.l10n) private var l10n
+
+    var body: some View {
+        let mark: (symbol: String, tint: Color, key: String)
+        switch status {
+        case .failed: mark = ("xmark.circle.fill", .red, OrbitL10n.Projects.landingCardStepFailed)
+        case .needsDecision: mark = ("diamond.fill", .orange, OrbitL10n.Projects.landingReviewNeedsADecision)
+        case .passed: mark = ("checkmark.circle.fill", .green, OrbitL10n.Projects.landingCardStepPassed)
+        }
+        return Image(systemName: mark.symbol)
+            .font(.orbitLabel)
+            .foregroundStyle(mark.tint)
+            .frame(width: 14)
+            .accessibilityLabel(l10n.t(mark.key))
+    }
+}
+
+/// Measures the actual truncation, including at narrow widths and larger text sizes.
+struct LandingEvidenceConclusion: View {
+    enum Placement { case row, phoneViewer, macViewer }
+
+    let text: String
+    let name: String?
+    let placement: Placement
+    @Binding var expanded: Bool
+    @Environment(\.l10n) private var l10n
+    @State private var shownHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+
+    var body: some View {
+        if placement == .macViewer {
+            HStack(spacing: 10) {
+                conclusion
+                if canExpand { toggle }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                if placement == .phoneViewer && expanded {
+                    ViewThatFits(in: .vertical) {
+                        expandedConclusion
+                        ScrollView { expandedConclusion }
+                    }
+                } else {
+                    conclusion
+                }
+                if canExpand { toggle }
+            }
+        }
+    }
+
+    private var canExpand: Bool { expanded || fullHeight > shownHeight + 1 }
+
+    private var expandedConclusion: some View {
+        Text(text)
+            .font(.orbitLabel)
+            .foregroundStyle(.white.opacity(0.86))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var conclusion: some View {
+        let lineLimit: Int? = expanded && placement == .row ? nil : (placement == .macViewer ? 1 : 2)
+        return Text(text)
+            .lineLimit(lineLimit)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
+            .background(alignment: .topLeading) {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .hidden()
+                    .accessibilityHidden(true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+            }
+            .font(.orbitLabel)
+            .foregroundStyle(placement == .row ? Color.secondary : .white.opacity(0.72))
+    }
+
+    private var toggle: some View {
+        let label = l10n.t(expanded ? OrbitL10n.Common.showLess : OrbitL10n.Projects.landingChangeShowMore)
+        let key = expanded ? OrbitL10n.Projects.landingShotShowLessOf : OrbitL10n.Projects.landingShotShowMoreOf
+        #if os(iOS)
+        let touchHeight: CGFloat = 44
+        #else
+        let touchHeight: CGFloat = 24
+        #endif
+        let title = Text(label)
+            .font(.orbitLabel.weight(.semibold))
+            .foregroundStyle(placement == .row ? Color.accentColor : .white)
+            .fixedSize()
+        // Center the hit area on the title. The conclusion and the row's padding
+        // give it room on both sides without changing the row or caption height.
+        return title.hidden().accessibilityHidden(true)
+            .overlay {
+                Button { expanded.toggle() } label: {
+                    title
+                        .frame(minHeight: touchHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name.map { l10n.t(key, ["check": .text($0)]) } ?? label)
+            }
     }
 }
