@@ -464,7 +464,6 @@ export interface MessageParams {
   "common.feedbackShowSent": undefined;
   "common.feedbackHideSent": undefined;
   "common.feedbackByAgent": { name: string };
-  "common.feedbackMarked": { status: string };
   "common.feedbackNew": undefined;
   "common.feedbackUnreadStatus": { status: string; title: string };
   "common.feedbackUnreadUpdate": { title: string };

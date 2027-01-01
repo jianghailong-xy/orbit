@@ -15,6 +15,8 @@ import io.orbitd.android.core.assistant.AssistantCheckOffer
 import io.orbitd.android.core.assistant.AssistantConversation
 import io.orbitd.android.core.assistant.AssistantFeedback
 import io.orbitd.android.core.assistant.AssistantLogic
+import io.orbitd.android.core.assistant.AssistantReply
+import io.orbitd.android.core.assistant.AssistantReplyReport
 import io.orbitd.android.core.assistant.AssistantRow
 import io.orbitd.android.core.assistant.AssistantSetting
 import io.orbitd.android.core.assistant.AssistantStuck
@@ -48,6 +50,9 @@ data class ReportEdit(val kind: String, val title: String, val report: String, v
     val opened: Boolean = false) {
     val empty: Boolean get() = title.isBlank() || report.isBlank()
 }
+
+/** What the person did to a drafted reply they have not sent; [picked] is the report, where the assistant could not tell. */
+data class ReplyEdit(val note: String, val picked: AssistantReplyReport? = null, val editing: Boolean = false, val closed: Boolean = false, val opened: Boolean = false)
 
 /**
  * The Orbit Assistant of one signed-in account (web lib/guide.tsx and GuidePanel.tsx), kept for the process so what is typed, staged or
@@ -93,6 +98,13 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
     val votes = mutableStateMapOf<String, Boolean>()
     val stuck = mutableStateMapOf<String, AssistantStuck>()
     private val reports = mutableStateMapOf<String, ReportEdit>()
+    private val replyEdits = mutableStateMapOf<String, ReplyEdit>()
+    /** What the person has written on a report they sent and not sent yet, by report. */
+    private val replies = mutableStateMapOf<String, String>()
+    /** The report "Open the discussion" was pressed for, until its card has been scrolled to. */
+    var wantedReport by mutableStateOf<String?>(null)
+    /** The report whose reply box has the cursor. */
+    var answering by mutableStateOf<String?>(null)
     private val images = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>) = size > 12
     }
@@ -282,9 +294,28 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
         reports.remove(card.id)
     }
 
+    fun replyText(card: AssistantFeedback): String = replies[card.id].orEmpty()
+    fun writeReply(card: AssistantFeedback, text: String) { replies[card.id] = text.take(AssistantLogic.FEEDBACK_REPLY_CHARS) }
+    /** Sends what the person wrote on a report; it stays written until the server has it. */
+    fun reply(id: String, card: AssistantFeedback) {
+        val text = replyText(card)
+        if (text.isBlank()) return
+        press(card.id, l10n.t(Common.feedbackReplyError), id) { keep(api.replyToFeedback(id, card.id, text)); replies.remove(card.id) }
+    }
+
+    fun replyEdit(card: AssistantReply): ReplyEdit = replyEdits[card.id] ?: ReplyEdit(card.note)
+    fun editReply(card: AssistantReply, change: (ReplyEdit) -> ReplyEdit) { replyEdits[card.id] = change(replyEdit(card)) }
+    /** Confirm and send on a drafted reply: the person's own press. */
+    fun sendReply(id: String, card: AssistantReply, report: AssistantReplyReport) = press(card.id, l10n.t(Common.feedbackReplyError), id) {
+        keep(api.sendReply(id, card.id, replyEdit(card).note, report.feedbackId))
+        replyEdits.remove(card.id)
+    }
+    /** Brings a report's card into view, in the conversation it is in. */
+    fun showReport(report: AssistantReplyReport) { wantedReport = report.feedbackId; show(report.askId) }
+
     /** The person has the report's updates in front of them. One that is not counted is counted the next time. */
     suspend fun readUpdates(id: String, card: AssistantFeedback) {
-        val last = card.updates.lastOrNull { !it.read } ?: return
+        val last = card.updates.lastOrNull { it.unread } ?: return
         try { api.readFeedbackUpdates(id, card.id, last.id); read(id) }
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { /* Still unread. */ }

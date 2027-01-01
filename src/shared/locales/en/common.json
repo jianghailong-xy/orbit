@@ -460,7 +460,6 @@
   "feedbackShowSent": "Show what was sent",
   "feedbackHideSent": "Hide what was sent",
   "feedbackByAgent": "{name}'s agent",
-  "feedbackMarked": "marked {status}",
   "feedbackNew": "New",
   "feedbackUnreadStatus": "{status}: {title}",
   "feedbackUnreadUpdate": "Update: {title}",

@@ -463,7 +463,6 @@ export const messages: Messages = {
   "common.feedbackShowSent": [["text","Show what was sent"]],
   "common.feedbackHideSent": [["text","Hide what was sent"]],
   "common.feedbackByAgent": [["arg","name"],["text","'s agent"]],
-  "common.feedbackMarked": [["text","marked "],["arg","status"]],
   "common.feedbackNew": [["text","New"]],
   "common.feedbackUnreadStatus": [["arg","status"],["text",": "],["arg","title"]],
   "common.feedbackUnreadUpdate": [["text","Update: "],["arg","title"]],

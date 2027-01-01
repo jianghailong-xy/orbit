@@ -65,6 +65,8 @@ data class AssistantConversation(
     @Serializable(CheckRows::class) val checks: List<AssistantCheck> = emptyList(),
     @Serializable(ActionRows::class) val actions: List<AssistantAction> = emptyList(),
     @Serializable(FeedbackRows::class) val feedback: List<AssistantFeedback> = emptyList(),
+    /** The replies to a report it drafted, oldest first. */
+    @Serializable(ReplyRows::class) val replies: List<AssistantReply> = emptyList(),
 ) {
     val working: Boolean get() = status == "working"
     val collecting: Boolean get() = checks.any { it.state == "collecting" }
@@ -183,17 +185,23 @@ data class AssistantAction(
 
 // ── Send feedback ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** What an admin, or their agent, told the sender about a report. */
+/** One entry of a report's discussion: what an admin, or their agent, told its sender (words, a change of status, or both), or a reply of the sender's. */
 @Serializable
 data class AssistantFeedbackUpdate(
     val id: String,
     val note: String? = null,
     val status: String? = null,
+    /** The person who sent the report wrote it. */
+    val sender: Boolean = false,
     val by: String? = null,
     val agent: Boolean = false,
     val at: String = "",
+    /** Whether the other side has read it: the sender, or for the sender's own reply an admin. */
     val read: Boolean = true,
-)
+) {
+    /** Whether it is news to the sender. Their own reply never is: its [read] is the admins'. */
+    val unread: Boolean get() = !sender && !read
+}
 
 /** One Send feedback card: the draft while `offered`, and the words as they went once `sent`. */
 @Serializable
@@ -213,6 +221,29 @@ data class AssistantFeedback(
     @Serializable(FeedbackUpdateRows::class) val updates: List<AssistantFeedbackUpdate> = emptyList(),
 )
 
+/** One report of the person's, as a drafted reply names it. */
+@Serializable
+data class AssistantReplyReport(
+    /** The conversation its card is in. */
+    val askId: String,
+    val feedbackId: String,
+    val title: String = "",
+    val status: String = "new",
+)
+
+/** A reply to a report that the assistant drafted: `offered` until the person sends it, then `sent`. */
+@Serializable
+data class AssistantReply(
+    val id: String,
+    val state: String,
+    /** The draft, or the words as they were sent. */
+    val note: String = "",
+    /** The report it goes to; null while the person has to pick one of [choices]. */
+    val report: AssistantReplyReport? = null,
+    @Serializable(ReplyReportRows::class) val choices: List<AssistantReplyReport> = emptyList(),
+    val sentAt: String? = null,
+)
+
 internal object MessageRows : RowsSerializer<AssistantMessage>(AssistantMessage.serializer(), unreadable = AssistantMessage())
 internal object CheckRows : RowsSerializer<AssistantCheck>(AssistantCheck.serializer())
 internal object ActionRows : RowsSerializer<AssistantAction>(AssistantAction.serializer())
@@ -220,6 +251,8 @@ internal object FeedbackRows : RowsSerializer<AssistantFeedback>(AssistantFeedba
 internal object ConversationRows : RowsSerializer<AssistantRow>(AssistantRow.serializer())
 internal object CheckItemRows : RowsSerializer<AssistantCheckItem>(AssistantCheckItem.serializer())
 internal object CheckResultRows : RowsSerializer<AssistantCheckResult>(AssistantCheckResult.serializer())
+internal object ReplyRows : RowsSerializer<AssistantReply>(AssistantReply.serializer())
+internal object ReplyReportRows : RowsSerializer<AssistantReplyReport>(AssistantReplyReport.serializer())
 internal object FeedbackUpdateRows : RowsSerializer<AssistantFeedbackUpdate>(AssistantFeedbackUpdate.serializer())
 
 // ── The one card an answer may carry ────────────────────────────────────────────────────────────────────────────────
@@ -232,6 +265,9 @@ sealed interface AssistantCard {
     /** Where it stands is read from [AssistantConversation.feedback], by this id. */
     @Serializable
     data class SendFeedback(val feedbackId: String) : AssistantCard
+    /** A reply to a report: where it stands is read from [AssistantConversation.replies], by this id. */
+    @Serializable
+    data class ReplyFeedback(val replyId: String) : AssistantCard
     /** `change-setting` or `resend-message`: its words and its state are read from [AssistantConversation.actions], by this id. */
     @Serializable
     data class Change(val actionId: String) : AssistantCard
@@ -245,6 +281,7 @@ sealed interface AssistantCard {
                 "check-machine" -> CheckMachine.serializer()
                 "copy-command" -> CopyCommand.serializer()
                 "send-feedback" -> SendFeedback.serializer()
+                "reply-feedback" -> ReplyFeedback.serializer()
                 "change-setting", "resend-message" -> Change.serializer()
                 else -> return Unknown
             }
