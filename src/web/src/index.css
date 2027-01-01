@@ -18281,9 +18281,14 @@ a.evidence-decision-receipt-title:hover {
   position: relative;
   display: inline-flex;
   align-items: center;
+  margin-left: 2px;
   vertical-align: middle;
   white-space: nowrap;
   opacity: 0.7;
+}
+/* The schedule cards' buttons put no gap between their words and the mark. */
+.orbit-button .approval-kbd {
+  margin-left: 6px;
 }
 .approval-kbd-glyph {
   display: inline-flex;

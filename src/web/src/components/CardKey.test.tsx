@@ -32,7 +32,7 @@ describe('the key on a card’s button', () => {
   it('is a mark on the button and spelled out in its tip', async () => {
     await render('enter');
     expect(button().querySelector('.approval-kbd svg')).not.toBeNull();
-    expect(button().textContent).toBe(`Approve ${ENTER_HINT}`);
+    expect(button().textContent).toBe(`Approve${ENTER_HINT}`);
     expect(await hoverTooltip(button(), 200)).toBe(`Approve${ENTER_HINT}`);
   });
 

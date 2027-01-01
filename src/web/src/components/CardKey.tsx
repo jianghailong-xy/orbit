@@ -14,17 +14,14 @@ const hintOf = (hotkey: CardKey): string => (hotkey === 'enter' ? ENTER_HINT : S
  */
 export function CardKeyMark({ hotkey }: { hotkey: CardKey }): JSX.Element {
   return (
-    <>
-      {' '}
-      <span className="approval-kbd">
-        <span className="sr-only">{hintOf(hotkey)}</span>
-        <span className="approval-kbd-glyph" data-mod={hotkey === 'chord' ? (IS_MAC ? '⌘' : 'Ctrl') : undefined} aria-hidden="true">
-          <svg viewBox="0 0 16 16" fill="none">
-            <path d="M13 3.5v4a2 2 0 0 1-2 2H3.5M6.5 6.5l-3 3 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
+    <span className="approval-kbd">
+      <span className="sr-only">{hintOf(hotkey)}</span>
+      <span className="approval-kbd-glyph" data-mod={hotkey === 'chord' ? (IS_MAC ? '⌘' : 'Ctrl') : undefined} aria-hidden="true">
+        <svg viewBox="0 0 16 16" fill="none">
+          <path d="M13 3.5v4a2 2 0 0 1-2 2H3.5M6.5 6.5l-3 3 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </span>
-    </>
+    </span>
   );
 }
 
