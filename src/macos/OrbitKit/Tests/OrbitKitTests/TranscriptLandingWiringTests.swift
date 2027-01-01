@@ -57,7 +57,7 @@ final class TranscriptLandingWiringTests: XCTestCase {
 
         let record = try code(view, from: ".onChange(of: console.recordRequest, initial: true) { _, request in",
                               to: ".onChange(of: console.cardRequest")
-        XCTAssertTrue(record.contains("landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .center, at: Date())"),
+        XCTAssertTrue(record.contains("landing = TranscriptLanding(rowID: rowID, sessionID: sessionID, place: .center, at: Date())"),
                       "a record jump is held where it lands, in the middle of the view")
 
         let scroll = try code(view, from: ".onChange(of: console.scrollRequest) { _, request in",
