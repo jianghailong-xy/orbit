@@ -136,6 +136,7 @@ class Handler(BaseHTTPRequestHandler):
         if state.assistant and path.startswith('/api/help/'):
             with state.lock: answer=state.assistant.write(path,body)
             return self.reply(answer) if answer is not None else self.reply({'message':'no such question'},404)
+        if state.assistant and path=='/api/users/me/preferences': return self.reply({})
         if path.startswith('/api/drive/chats'):
             rest=[x for x in path[len('/api/drive/chats'):].split('/') if x]
             state.drivePosts.append({'path':'/'.join(rest),'body':body})
