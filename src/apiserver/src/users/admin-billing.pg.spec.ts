@@ -14,6 +14,7 @@ import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
 import type { AccountBillingView, AdminBillingAccountView, AdminBillingEntryPage } from '@orbit/shared';
+import { uuidToBase62 } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -134,7 +135,7 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   assert.deepEqual(countsAfter, countsBefore, 'reading the admin billing list writes nothing');
 
   // Closed accounts are excluded.
-  assert.equal(list.some((row) => row.id === accountIdOf(closedUser) || row.id === closedTeamId), false);
+  assert.equal(list.some((row) => row.id === uuidToBase62(accountIdOf(closedUser)) || row.id === uuidToBase62(closedTeamId)), false);
 
   // Verify each test account matches its own GET /api/account/billing view.
   const byId = new Map(list.map((row) => [row.id, row]));
@@ -148,7 +149,7 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
     ['teamStarted', { ...admin, accountId: teamStartedId }],
     ['teamUnstarted', { ...admin, accountId: teamUnstartedId }],
   ] as const) {
-    const row = byId.get(accountIdOf(who));
+    const row = byId.get(uuidToBase62(accountIdOf(who)));
     assert.ok(row, `${label} present in admin billing list`);
     const own = await ownView(who);
     assert.equal(row.plan, own.plan, `${label} plan matches`);
@@ -156,11 +157,11 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
     assert.equal(row.available, own.money ? own.money.available : null, `${label} available matches`);
   }
 
-  assert.equal(byId.get(accountIdOf(freeNoBalance))!.currency, null);
-  assert.equal(byId.get(accountIdOf(freeNoBalance))!.available, null);
-  assert.equal(byId.get(accountIdOf(negUser))!.available! < 0, true, 'negative available balance preserved');
-  assert.equal(byId.get(teamUnstartedId)!.plan, null);
-  assert.equal(byId.get(teamUnstartedId)!.available, null);
+  assert.equal(byId.get(uuidToBase62(accountIdOf(freeNoBalance)))!.currency, null);
+  assert.equal(byId.get(uuidToBase62(accountIdOf(freeNoBalance)))!.available, null);
+  assert.equal(byId.get(uuidToBase62(accountIdOf(negUser)))!.available! < 0, true, 'negative available balance preserved');
+  assert.equal(byId.get(uuidToBase62(teamUnstartedId))!.plan, null);
+  assert.equal(byId.get(uuidToBase62(teamUnstartedId))!.available, null);
 
   // Grant in CNY to freeNoBalance (sets currency to CNY) and verify entries include actor.
   ok(await api(admin, 'POST', `/api/admin/accounts/${accountIdOf(freeNoBalance)}/grants`, { amount: 50, currency: 'CNY', reason: 'Welcome bonus' }), 'grant CNY');
