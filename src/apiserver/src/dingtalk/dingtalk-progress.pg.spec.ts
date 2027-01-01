@@ -68,10 +68,15 @@ test('DingTalk: a reply in the owner’s chat is shown while it is written, and 
     await live(alice);
     const on = (await dm(alice, '/new Fix the export')).sessionId!;
     const card = async () => until('the card', async () => (await cardsOf(alice, on))[0]);
-    // A turn that ends before the card is drawn again has only its end drawn, so this one waits for that.
-    await write(alice, on, await chat.firstTurn(on), REPLY, card, async () => {
+    // A card is drawn again only while the app made fewer than half of a second's calls, and not later if it was not: this
+    // second's are forgotten, so that those the test itself made do not count. The turn ends once it is drawn.
+    const shownFirst = async () => {
+      await card();
+      await db.dingTalkCallLimit.deleteMany({ where: { scope: alice.clientId } });
+    };
+    await write(alice, on, await chat.firstTurn(on), REPLY, shownFirst, async () => {
       const { outTrackId } = await card();
-      await until('the card drawn again', () => chat.redrawn(outTrackId as string).length > 0);
+      await until('the card drawn again', () => chat.redrawn(outTrackId as string).some((u) => u.flowStatus === 'INPUTTING'));
     });
     assert.deepEqual(await replies(on, 1), await replies(off, 1));
     const params = fake.requestsTo(SEND_TO_USERS_PATH).map((r) => r.body.msgParam as string).filter((p) => p.includes('the **export** works'));
