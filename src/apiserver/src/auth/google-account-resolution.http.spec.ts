@@ -213,6 +213,18 @@ function memoryPrisma(db: Tables, beforeInsert?: BeforeInsert) {
         const [flow] = db.flows.splice(index, 1);
         return [{ intent: flow.intent, clientChallenge: flow.clientChallenge, ticketExpiresAt: flow.ticketExpiresAt, claims: structuredClone(flow.claims), linkUserId: flow.linkUserId ?? null }];
       }
+      if (statement.includes('"password_hash"')) {
+        // The password sign-in's own look for the email in any letter case, when no account has it as typed.
+        assert.equal(
+          statement,
+          'SELECT "id", "email", "name", "password_hash" AS "passwordHash", "disabled_at" AS "disabledAt" '
+            + 'FROM "user" WHERE lower("email") = ? LIMIT 2',
+        );
+        return db.users
+          .filter((user) => user.email.toLowerCase() === values[0])
+          .slice(0, 2)
+          .map(({ id, email, name, passwordHash, disabledAt }) => ({ id, email, name, passwordHash, disabledAt }));
+      }
       // §5.2 cases 3 and 4: the accounts with the email in any letter case.
       assert.equal(
         statement,
