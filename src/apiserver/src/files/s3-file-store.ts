@@ -37,6 +37,7 @@ export class S3FileStore implements FileStore {
   constructor(
     private readonly config: S3FilesConfig,
     private readonly now: () => Date = () => new Date(),
+    private readonly readTimeoutMs: number = S3_READ_TIMEOUT_MS,
   ) {
     this.endpoint = new URL(config.endpoint);
   }
@@ -247,9 +248,25 @@ export class S3FileStore implements FileStore {
           headers: { ...headers, authorization },
         },
         (response) => {
-          // The timeout covers reaching the service and sending to it. Once it answers, the body is read
-          // at the pace of whoever it is going to, and a client that leaves ends it (streamable()).
+          // The send timeout covered reaching the service and sending to it. Once headers arrive, the body is read at
+          // the pace of whoever it is going to (a client that leaves ends it via streamable()), bounded by an idle
+          // window so a stalled bucket connection fails cleanly instead of hanging a download forever.
           request.setTimeout(0);
+          if (!response.complete && this.readTimeoutMs > 0) {
+            const socket = response.socket;
+            const onActivity = () => timer.refresh();
+            const clear = () => {
+              clearTimeout(timer);
+              socket?.off('data', onActivity);
+            };
+            const timer = setTimeout(() => {
+              clear();
+              if (!response.complete) response.destroy(new Error(`S3 ${method} ${key} body read timed out`));
+            }, this.readTimeoutMs);
+            socket?.on('data', onActivity);
+            response.once('end', clear);
+            response.once('close', clear);
+          }
           resolve(response);
         },
       );
@@ -364,6 +381,8 @@ export class S3DirectSigner {
 
 /** How long a request may go without progress before it is given up, until the service answers. */
 const S3_SEND_TIMEOUT_MS = 60_000;
+/** How long an open response body may go with no bytes from the bucket before the read is failed. */
+const S3_READ_TIMEOUT_MS = 60_000;
 
 /** sha256 of no bytes: the payload hash of a request without a body. */
 const EMPTY_PAYLOAD_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
