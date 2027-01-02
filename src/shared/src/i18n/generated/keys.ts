@@ -3536,7 +3536,7 @@ export interface MessageParams {
   "auth.resetPasswordSubtitle": undefined;
   "auth.resetPasswordVerifySubtitle": { email: string };
   "auth.forgotPassword": undefined;
-  "auth.nameOptional": undefined;
+  "auth.resetPasswordLink": undefined;
   "auth.newPassword": undefined;
   "auth.newPasswordPlaceholder": undefined;
   "auth.verificationCode": undefined;
@@ -3558,6 +3558,14 @@ export interface MessageParams {
   "auth.couldNotSendCode": undefined;
   "auth.couldNotCreateAccount": undefined;
   "auth.couldNotResetPassword": undefined;
+  "auth.errorEmailAlreadyExists": undefined;
+  "auth.errorInvalidVerificationCode": undefined;
+  "auth.errorCodeCooldown": undefined;
+  "auth.errorCodeRateLimited": undefined;
+  "auth.errorEmailSendFailed": undefined;
+  "auth.errorEmailSignupDisabled": undefined;
+  "auth.errorPasswordResetDisabled": undefined;
+  "auth.errorTooManyCodeAttempts": undefined;
   "sessions.title": undefined;
   "sessions.newSession": undefined;
   "sessions.translationTranslated": undefined;
