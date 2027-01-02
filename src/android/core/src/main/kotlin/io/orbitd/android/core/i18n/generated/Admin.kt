@@ -686,6 +686,10 @@ object Admin {
     const val billingPlanUnknownRefreshing = "admin.billingPlanUnknownRefreshing"
     const val billingPlanUnknownRefreshed = "admin.billingPlanUnknownRefreshed"
     const val billingPlanUnknownRefreshFailed = "admin.billingPlanUnknownRefreshFailed"
+    const val billingStartUnknownRefreshedSame = "admin.billingStartUnknownRefreshedSame"
+    const val billingStartUnknownAlreadyStarted = "admin.billingStartUnknownAlreadyStarted"
+    const val billingEndUnknownRefreshedSame = "admin.billingEndUnknownRefreshedSame"
+    const val billingEndUnknownAlreadyEnded = "admin.billingEndUnknownAlreadyEnded"
     const val billingPlanErrorClosed = "admin.billingPlanErrorClosed"
     const val billingPlanErrorAlreadyStarted = "admin.billingPlanErrorAlreadyStarted"
     const val billingPlanErrorSeatsInUse = "admin.billingPlanErrorSeatsInUse"
@@ -1394,7 +1398,11 @@ private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
     m["admin.billingEndErrorGeneric"] = listOf(Node.Text("Couldn’t end plan: "), Node.Arg("message"))
     m["admin.billingPlanUnknownRefreshing"] = listOf(Node.Text("The connection was lost or timed out before the server answered. Refreshing the account list now so you can check the plan before trying again."))
     m["admin.billingPlanUnknownRefreshed"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The account list has been refreshed so you can check the plan before trying again."))
-    m["admin.billingPlanUnknownRefreshFailed"] = listOf(Node.Text("The connection was lost or timed out before the server answered, and refreshing the account list failed. Check the account before trying again."))
+    m["admin.billingPlanUnknownRefreshFailed"] = listOf(Node.Text("The connection was lost or timed out before the server answered, and refreshing the account list failed. The current plan is not known; check the account before trying again."))
+    m["admin.billingStartUnknownRefreshedSame"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The account list has been refreshed; current plan: "), Node.Arg("plan"), Node.Text("."))
+    m["admin.billingStartUnknownAlreadyStarted"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The account list has been refreshed; current plan: "), Node.Arg("plan"), Node.Text(". The plan has already started."))
+    m["admin.billingEndUnknownRefreshedSame"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The account list has been refreshed; current plan: "), Node.Arg("plan"), Node.Text("."))
+    m["admin.billingEndUnknownAlreadyEnded"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The account list has been refreshed; current plan: "), Node.Arg("plan"), Node.Text(". The plan has already ended."))
     m["admin.billingPlanErrorClosed"] = listOf(Node.Text("This account is closed and its plan cannot be changed."))
     m["admin.billingPlanErrorAlreadyStarted"] = listOf(Node.Text("This account’s plan has already started: "), Node.Arg("message"))
     m["admin.billingPlanErrorSeatsInUse"] = listOf(Node.Text("Too few seats for this team’s members: "), Node.Arg("message"))
@@ -1403,7 +1411,7 @@ private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
     m["admin.billingPlanErrorSeatsRequired"] = listOf(Node.Text("Seats are required for Team and not allowed for Pro: "), Node.Arg("message"))
 }
 
-internal val adminEn: Map<String, List<Node>> = buildMap(688) {
+internal val adminEn: Map<String, List<Node>> = buildMap(692) {
     putAdminEn0(this)
     putAdminEn1(this)
     putAdminEn2(this)
@@ -2113,7 +2121,11 @@ private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
     m["admin.billingEndErrorGeneric"] = listOf(Node.Text("无法结束方案："), Node.Arg("message"))
     m["admin.billingPlanUnknownRefreshing"] = listOf(Node.Text("在服务器响应前连接已断开或超时。正在重新读取账号列表，请先核对当前方案再决定是否重试。"))
     m["admin.billingPlanUnknownRefreshed"] = listOf(Node.Text("在服务器响应前连接已断开或超时。账号列表已重新读取，请先核对当前方案再决定是否重试。"))
-    m["admin.billingPlanUnknownRefreshFailed"] = listOf(Node.Text("在服务器响应前连接已断开或超时，且重新读取账号列表失败。请先核对账号状态再决定是否重试。"))
+    m["admin.billingPlanUnknownRefreshFailed"] = listOf(Node.Text("在服务器响应前连接已断开或超时，且重新读取账号列表失败。当前方案未知，请先核对账号状态再决定是否重试。"))
+    m["admin.billingStartUnknownRefreshedSame"] = listOf(Node.Text("在服务器响应前连接已断开或超时。账号列表已重新读取，当前方案："), Node.Arg("plan"), Node.Text("。"))
+    m["admin.billingStartUnknownAlreadyStarted"] = listOf(Node.Text("在服务器响应前连接已断开或超时。账号列表已重新读取，当前方案："), Node.Arg("plan"), Node.Text("。方案已开启。"))
+    m["admin.billingEndUnknownRefreshedSame"] = listOf(Node.Text("在服务器响应前连接已断开或超时。账号列表已重新读取，当前方案："), Node.Arg("plan"), Node.Text("。"))
+    m["admin.billingEndUnknownAlreadyEnded"] = listOf(Node.Text("在服务器响应前连接已断开或超时。账号列表已重新读取，当前方案："), Node.Arg("plan"), Node.Text("。方案已结束。"))
     m["admin.billingPlanErrorClosed"] = listOf(Node.Text("此账号已关闭，无法更改方案。"))
     m["admin.billingPlanErrorAlreadyStarted"] = listOf(Node.Text("此账号的方案已经开启："), Node.Arg("message"))
     m["admin.billingPlanErrorSeatsInUse"] = listOf(Node.Text("席位数少于团队当前占用席位的成员数："), Node.Arg("message"))
@@ -2122,7 +2134,7 @@ private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
     m["admin.billingPlanErrorSeatsRequired"] = listOf(Node.Text("Team 方案需要填写席位数，Pro 方案不能填写席位数："), Node.Arg("message"))
 }
 
-internal val adminZhHans: Map<String, List<Node>> = buildMap(688) {
+internal val adminZhHans: Map<String, List<Node>> = buildMap(692) {
     putAdminZhHans0(this)
     putAdminZhHans1(this)
     putAdminZhHans2(this)

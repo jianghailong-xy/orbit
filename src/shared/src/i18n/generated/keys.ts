@@ -14975,6 +14975,10 @@ export interface MessageParams {
   "admin.billingPlanUnknownRefreshing": undefined;
   "admin.billingPlanUnknownRefreshed": undefined;
   "admin.billingPlanUnknownRefreshFailed": undefined;
+  "admin.billingStartUnknownRefreshedSame": { plan: string };
+  "admin.billingStartUnknownAlreadyStarted": { plan: string };
+  "admin.billingEndUnknownRefreshedSame": { plan: string };
+  "admin.billingEndUnknownAlreadyEnded": { plan: string };
   "admin.billingPlanErrorClosed": undefined;
   "admin.billingPlanErrorAlreadyStarted": { message: string };
   "admin.billingPlanErrorSeatsInUse": { message: string };

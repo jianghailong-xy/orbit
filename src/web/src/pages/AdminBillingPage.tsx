@@ -522,10 +522,17 @@ function planErrorMessage(
   return t(fallbackKey, { message: error.message });
 }
 
-function unknownPlanRefreshDescription(refreshState: RefreshState, t: ReturnType<typeof useLocale>['t']): string {
+function unknownPlanRefreshDescription(
+  refreshState: RefreshState,
+  currentPlan: string,
+  alreadyApplied: boolean,
+  alreadyAppliedKey: 'admin.billingStartUnknownAlreadyStarted' | 'admin.billingEndUnknownAlreadyEnded',
+  refreshedSameKey: 'admin.billingStartUnknownRefreshedSame' | 'admin.billingEndUnknownRefreshedSame',
+  t: ReturnType<typeof useLocale>['t'],
+): string {
   if (refreshState === 'refreshing') return t('admin.billingPlanUnknownRefreshing');
   if (refreshState === 'failed') return t('admin.billingPlanUnknownRefreshFailed');
-  return t('admin.billingPlanUnknownRefreshed');
+  return alreadyApplied ? t(alreadyAppliedKey, { plan: currentPlan }) : t(refreshedSameKey, { plan: currentPlan });
 }
 
 export function StartPlanDialog({
@@ -557,6 +564,8 @@ export function StartPlanDialog({
   const currency: Currency = account.currency ?? chosenCurrency;
   const seats = plan === 'TEAM' ? parsePlanSeats(seatsInput) : null;
   const seatsInvalid = plan === 'TEAM' && (submitAttempted || seatsInput.trim() !== '') && seats === null;
+  const alreadyStarted = account.plan === 'PRO' || account.plan === 'TEAM';
+  const currentPlanText = planLabel(account.plan, t);
 
   const start = useMutation({
     retry: false,
@@ -590,7 +599,7 @@ export function StartPlanDialog({
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (inFlightRef.current || start.isPending) return;
+    if (inFlightRef.current || start.isPending || alreadyStarted) return;
     setSubmitAttempted(true);
     if (plan === 'TEAM' && seats === null) return;
     setServerError(null);
@@ -613,24 +622,33 @@ export function StartPlanDialog({
           <Button onClick={onClose} disabled={start.isPending}>
             {unknownResult ? t('admin.billingClose') : t('admin.billingCancel')}
           </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            form="admin-billing-start-plan-form"
-            disabled={start.isPending}
-            loading={start.isPending}
-          >
-            {t('admin.billingStartSubmit', { plan: planName })}
-          </Button>
+          {!(unknownResult && refreshState === 'refreshed' && alreadyStarted) && (
+            <Button
+              variant="primary"
+              type="submit"
+              form="admin-billing-start-plan-form"
+              disabled={start.isPending}
+              loading={start.isPending}
+            >
+              {t('admin.billingStartSubmit', { plan: planName })}
+            </Button>
+          )}
         </div>
       }
     >
       <form id="admin-billing-start-plan-form" className="admin-billing-dialog-body" onSubmit={handleSubmit} noValidate>
         {unknownResult && (
           <Alert
-            type="warning"
+            type={refreshState === 'refreshed' && alreadyStarted ? 'info' : 'warning'}
             title={t('admin.billingStartUnknownTitle')}
-            description={unknownPlanRefreshDescription(refreshState, t)}
+            description={unknownPlanRefreshDescription(
+              refreshState,
+              currentPlanText,
+              alreadyStarted,
+              'admin.billingStartUnknownAlreadyStarted',
+              'admin.billingStartUnknownRefreshedSame',
+              t,
+            )}
           />
         )}
         {serverError && <Alert type="error" title={serverError} />}
@@ -706,9 +724,11 @@ export function EndPlanDialog({
   const qc = useQueryClient();
   const cancelRef = useRef<HTMLButtonElement>(null);
 
-  const plan: 'PRO' | 'TEAM' = account.plan === 'TEAM' ? 'TEAM' : 'PRO';
+  const plan: 'PRO' | 'TEAM' = account.kind === 'TEAM' ? 'TEAM' : 'PRO';
   const planName = plan === 'PRO' ? t('admin.billingPlanPro') : t('admin.billingPlanTeam');
   const accountLabel = account.email ? `${account.name} (${account.email})` : account.name;
+  const alreadyEnded = (account.kind === 'PERSONAL' && account.plan === 'FREE') || (account.kind === 'TEAM' && account.plan === null);
+  const currentPlanText = planLabel(account.plan, t);
 
   const [serverError, setServerError] = useState<string | null>(null);
   const [unknownResult, setUnknownResult] = useState(false);
@@ -745,7 +765,7 @@ export function EndPlanDialog({
   });
 
   const handleConfirm = () => {
-    if (inFlightRef.current || end.isPending) return;
+    if (inFlightRef.current || end.isPending || alreadyEnded) return;
     setServerError(null);
     setUnknownResult(false);
     setRefreshState('idle');
@@ -767,43 +787,54 @@ export function EndPlanDialog({
           <Button ref={cancelRef} onClick={onClose} disabled={end.isPending}>
             {unknownResult ? t('admin.billingClose') : t('admin.billingCancel')}
           </Button>
-          <Button
-            variant="primary"
-            danger
-            onClick={handleConfirm}
-            disabled={end.isPending}
-            loading={end.isPending}
-          >
-            {t('admin.billingEndSubmit', { plan: planName })}
-          </Button>
+          {!(unknownResult && refreshState === 'refreshed' && alreadyEnded) && (
+            <Button
+              variant="primary"
+              danger
+              onClick={handleConfirm}
+              disabled={end.isPending}
+              loading={end.isPending}
+            >
+              {t('admin.billingEndSubmit', { plan: planName })}
+            </Button>
+          )}
         </div>
       }
     >
       <div className="admin-billing-dialog-body">
         {unknownResult && (
           <Alert
-            type="warning"
+            type={refreshState === 'refreshed' && alreadyEnded ? 'info' : 'warning'}
             title={t('admin.billingEndUnknownTitle')}
-            description={unknownPlanRefreshDescription(refreshState, t)}
+            description={unknownPlanRefreshDescription(
+              refreshState,
+              currentPlanText,
+              alreadyEnded,
+              'admin.billingEndUnknownAlreadyEnded',
+              'admin.billingEndUnknownRefreshedSame',
+              t,
+            )}
           />
         )}
         {serverError && <Alert type="error" title={serverError} />}
 
-        <Alert
-          type="warning"
-          title={
-            plan === 'PRO'
-              ? t('admin.billingEndProWarning', {
-                  plan: planName,
-                  account: accountLabel,
-                  coreHours: String(PLAN_CORE_HOURS.FREE),
-                })
-              : t('admin.billingEndTeamWarning', {
-                  plan: planName,
-                  account: accountLabel,
-                })
-          }
-        />
+        {!(unknownResult && refreshState === 'refreshed' && alreadyEnded) && (
+          <Alert
+            type="warning"
+            title={
+              plan === 'PRO'
+                ? t('admin.billingEndProWarning', {
+                    plan: planName,
+                    account: accountLabel,
+                    coreHours: String(PLAN_CORE_HOURS.FREE),
+                  })
+                : t('admin.billingEndTeamWarning', {
+                    plan: planName,
+                    account: accountLabel,
+                  })
+            }
+          />
+        )}
       </div>
     </Dialog>
   );

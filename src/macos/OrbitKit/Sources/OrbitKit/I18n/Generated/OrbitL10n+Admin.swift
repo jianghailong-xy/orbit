@@ -683,6 +683,10 @@ extension OrbitL10n {
         public static let billingPlanUnknownRefreshing = "admin.billingPlanUnknownRefreshing"
         public static let billingPlanUnknownRefreshed = "admin.billingPlanUnknownRefreshed"
         public static let billingPlanUnknownRefreshFailed = "admin.billingPlanUnknownRefreshFailed"
+        public static let billingStartUnknownRefreshedSame = "admin.billingStartUnknownRefreshedSame"
+        public static let billingStartUnknownAlreadyStarted = "admin.billingStartUnknownAlreadyStarted"
+        public static let billingEndUnknownRefreshedSame = "admin.billingEndUnknownRefreshedSame"
+        public static let billingEndUnknownAlreadyEnded = "admin.billingEndUnknownAlreadyEnded"
         public static let billingPlanErrorClosed = "admin.billingPlanErrorClosed"
         public static let billingPlanErrorAlreadyStarted = "admin.billingPlanErrorAlreadyStarted"
         public static let billingPlanErrorSeatsInUse = "admin.billingPlanErrorSeatsInUse"
@@ -692,7 +696,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 688)
+        var m = [String: [Node]](minimumCapacity: 692)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -1403,7 +1407,11 @@ extension OrbitL10n {
         m["admin.billingEndErrorGeneric"] = [.text("Couldn’t end plan: "), .arg("message")]
         m["admin.billingPlanUnknownRefreshing"] = [.text("The connection was lost or timed out before the server answered. Refreshing the account list now so you can check the plan before trying again.")]
         m["admin.billingPlanUnknownRefreshed"] = [.text("The connection was lost or timed out before the server answered. The account list has been refreshed so you can check the plan before trying again.")]
-        m["admin.billingPlanUnknownRefreshFailed"] = [.text("The connection was lost or timed out before the server answered, and refreshing the account list failed. Check the account before trying again.")]
+        m["admin.billingPlanUnknownRefreshFailed"] = [.text("The connection was lost or timed out before the server answered, and refreshing the account list failed. The current plan is not known; check the account before trying again.")]
+        m["admin.billingStartUnknownRefreshedSame"] = [.text("The connection was lost or timed out before the server answered. The account list has been refreshed; current plan: "), .arg("plan"), .text(".")]
+        m["admin.billingStartUnknownAlreadyStarted"] = [.text("The connection was lost or timed out before the server answered. The account list has been refreshed; current plan: "), .arg("plan"), .text(". The plan has already started.")]
+        m["admin.billingEndUnknownRefreshedSame"] = [.text("The connection was lost or timed out before the server answered. The account list has been refreshed; current plan: "), .arg("plan"), .text(".")]
+        m["admin.billingEndUnknownAlreadyEnded"] = [.text("The connection was lost or timed out before the server answered. The account list has been refreshed; current plan: "), .arg("plan"), .text(". The plan has already ended.")]
         m["admin.billingPlanErrorClosed"] = [.text("This account is closed and its plan cannot be changed.")]
         m["admin.billingPlanErrorAlreadyStarted"] = [.text("This account’s plan has already started: "), .arg("message")]
         m["admin.billingPlanErrorSeatsInUse"] = [.text("Too few seats for this team’s members: "), .arg("message")]
@@ -1413,7 +1421,7 @@ extension OrbitL10n {
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 688)
+        var m = [String: [Node]](minimumCapacity: 692)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -2124,7 +2132,11 @@ extension OrbitL10n {
         m["admin.billingEndErrorGeneric"] = [.text("无法结束方案："), .arg("message")]
         m["admin.billingPlanUnknownRefreshing"] = [.text("在服务器响应前连接已断开或超时。正在重新读取账号列表，请先核对当前方案再决定是否重试。")]
         m["admin.billingPlanUnknownRefreshed"] = [.text("在服务器响应前连接已断开或超时。账号列表已重新读取，请先核对当前方案再决定是否重试。")]
-        m["admin.billingPlanUnknownRefreshFailed"] = [.text("在服务器响应前连接已断开或超时，且重新读取账号列表失败。请先核对账号状态再决定是否重试。")]
+        m["admin.billingPlanUnknownRefreshFailed"] = [.text("在服务器响应前连接已断开或超时，且重新读取账号列表失败。当前方案未知，请先核对账号状态再决定是否重试。")]
+        m["admin.billingStartUnknownRefreshedSame"] = [.text("在服务器响应前连接已断开或超时。账号列表已重新读取，当前方案："), .arg("plan"), .text("。")]
+        m["admin.billingStartUnknownAlreadyStarted"] = [.text("在服务器响应前连接已断开或超时。账号列表已重新读取，当前方案："), .arg("plan"), .text("。方案已开启。")]
+        m["admin.billingEndUnknownRefreshedSame"] = [.text("在服务器响应前连接已断开或超时。账号列表已重新读取，当前方案："), .arg("plan"), .text("。")]
+        m["admin.billingEndUnknownAlreadyEnded"] = [.text("在服务器响应前连接已断开或超时。账号列表已重新读取，当前方案："), .arg("plan"), .text("。方案已结束。")]
         m["admin.billingPlanErrorClosed"] = [.text("此账号已关闭，无法更改方案。")]
         m["admin.billingPlanErrorAlreadyStarted"] = [.text("此账号的方案已经开启："), .arg("message")]
         m["admin.billingPlanErrorSeatsInUse"] = [.text("席位数少于团队当前占用席位的成员数："), .arg("message")]

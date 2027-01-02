@@ -560,4 +560,100 @@ describe('AdminBillingPage', () => {
     expect(d.textContent).toContain('account list has been refreshed');
     expect(listReadsAfter).toBeGreaterThanOrEqual(1);
   });
+
+  it('on lost answer when Start or End already took effect, shows current plan, never calls Team Free, and blocks resending', async () => {
+    // 1. Start Pro (person): server updates plan to PRO then answer is lost
+    await open();
+    const startPersonBtn = [...container!.querySelectorAll('tr[data-account-id="acc-free-new"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(startPersonBtn);
+    const dStartP = dialog();
+    let startPersonCalls = 0;
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/billing' && !opts?.method) return structuredClone(accounts);
+      if (path === '/admin/accounts/acc-free-new/plan' && opts?.method === 'POST') {
+        startPersonCalls += 1;
+        accounts.find((a) => a.id === 'acc-free-new')!.plan = 'PRO';
+        throw new TypeError('Failed to fetch');
+      }
+      throw new Error(`Unexpected: ${opts?.method ?? 'GET'} ${path}`);
+    });
+    await click(dStartP.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    expect(startPersonCalls).toBe(1);
+    expect(dStartP.textContent).toContain('current plan: Pro');
+    expect(dStartP.textContent).toContain('The plan has already started.');
+    expect(dStartP.querySelector('button[type="submit"]')).toBeNull();
+    await click([...dStartP.querySelectorAll('.admin-billing-dialog-footer button')].find((b) => b.textContent === 'Close')!);
+
+    // 2. Start Team (team): server updates plan to TEAM then answer is lost
+    const startTeamBtn = [...container!.querySelectorAll('tr[data-account-id="acc-team-unstarted"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(startTeamBtn);
+    const dStartT = dialog();
+    await setInput(dStartT.querySelector<HTMLInputElement>('input[inputmode="numeric"]'), '4');
+    let startTeamCalls = 0;
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/billing' && !opts?.method) return structuredClone(accounts);
+      if (path === '/admin/accounts/acc-team-unstarted/plan' && opts?.method === 'POST') {
+        startTeamCalls += 1;
+        accounts.find((a) => a.id === 'acc-team-unstarted')!.plan = 'TEAM';
+        throw new TypeError('Failed to fetch');
+      }
+      throw new Error(`Unexpected: ${opts?.method ?? 'GET'} ${path}`);
+    });
+    await click(dStartT.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    expect(startTeamCalls).toBe(1);
+    expect(dStartT.textContent).toContain('current plan: Team');
+    expect(dStartT.textContent).toContain('The plan has already started.');
+    expect(dStartT.querySelector('button[type="submit"]')).toBeNull();
+    await click([...dStartT.querySelectorAll('.admin-billing-dialog-footer button')].find((b) => b.textContent === 'Close')!);
+
+    // 3. End Pro (person): server updates plan to FREE then answer is lost
+    const endPersonBtn = [...container!.querySelectorAll('tr[data-account-id="acc-pro-usd"] button')]
+      .find((b) => b.textContent === 'End plan…')!;
+    await click(endPersonBtn);
+    const dEndP = dialog();
+    let endPersonCalls = 0;
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/billing' && !opts?.method) return structuredClone(accounts);
+      if (path === '/admin/accounts/acc-pro-usd/plan' && opts?.method === 'DELETE') {
+        endPersonCalls += 1;
+        accounts.find((a) => a.id === 'acc-pro-usd')!.plan = 'FREE';
+        throw new TypeError('Failed to fetch');
+      }
+      throw new Error(`Unexpected: ${opts?.method ?? 'GET'} ${path}`);
+    });
+    await click([...dEndP.querySelectorAll('.admin-billing-dialog-footer button')][1]);
+    expect(endPersonCalls).toBe(1);
+    expect(dEndP.textContent).toContain('current plan: Free');
+    expect(dEndP.textContent).toContain('The plan has already ended.');
+    expect(dEndP.textContent).not.toContain('will end now');
+    expect(dEndP.querySelectorAll('.admin-billing-dialog-footer button')).toHaveLength(1);
+    await click(dEndP.querySelector('.admin-billing-dialog-footer button')!);
+
+    // 4. End Team (team): server updates plan to null then answer is lost — must never say Pro or Free!
+    const endTeamBtn = [...container!.querySelectorAll('tr[data-account-id="acc-team-cny"] button')]
+      .find((b) => b.textContent === 'End plan…')!;
+    await click(endTeamBtn);
+    const dEndT = dialog();
+    let endTeamCalls = 0;
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/billing' && !opts?.method) return structuredClone(accounts);
+      if (path === '/admin/accounts/acc-team-cny/plan' && opts?.method === 'DELETE') {
+        endTeamCalls += 1;
+        accounts.find((a) => a.id === 'acc-team-cny')!.plan = null;
+        throw new TypeError('Failed to fetch');
+      }
+      throw new Error(`Unexpected: ${opts?.method ?? 'GET'} ${path}`);
+    });
+    await click([...dEndT.querySelectorAll('.admin-billing-dialog-footer button')][1]);
+    expect(endTeamCalls).toBe(1);
+    expect(dEndT.textContent).toContain('End Team plan');
+    expect(dEndT.textContent).toContain('current plan: Plan not started');
+    expect(dEndT.textContent).toContain('The plan has already ended.');
+    expect(dEndT.textContent).not.toContain('Pro');
+    expect(dEndT.textContent).not.toContain('Free');
+    expect(dEndT.textContent).not.toContain('will end now');
+    expect(dEndT.querySelectorAll('.admin-billing-dialog-footer button')).toHaveLength(1);
+  });
 });
