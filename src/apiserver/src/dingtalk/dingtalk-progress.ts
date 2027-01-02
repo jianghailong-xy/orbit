@@ -56,7 +56,7 @@ export class DingTalkProgress implements OnModuleDestroy {
     for (const release of this.followed) release();
   }
 
-  /** Show what the turn writes, from its first words to its end. Called once, by the handling that wrote the turn. */
+  /** Show what the turn writes, from its first thought or words to its end. Called once, by the handling that wrote the turn. */
   follow(app: { id: string; liveReplies: boolean }, message: { conversationId: string | null; staffId: string | null }, sessionId: string, turnId: string): void {
     const { conversationId, staffId } = message;
     if (!app.liveReplies || conversationId === null || staffId === null || this.followed.size >= MAX_FOLLOWED) return;
@@ -78,6 +78,14 @@ export class DingTalkProgress implements OnModuleDestroy {
     let shown = false;
     /** The turn was heard of. */
     let begun = false;
+    const begin = () => {
+      idle.refresh();
+      if (shown) return;
+      shown = true;
+      void this.show(reply).catch((error: unknown) => {
+        this.logger.warn(`session ${sessionId}: its reply is no longer shown in DingTalk while it is written: ${error instanceof Error ? error.message : String(error)}`);
+      }).finally(() => reply.finish('stopped'));
+    };
     const hear = (event: NormalizedRunEvent) => {
       const payload = event.payload as { text?: unknown; parentToolUseId?: unknown; subtype?: unknown; final?: unknown };
       const own = event.turnId === turnId;
@@ -89,16 +97,16 @@ export class DingTalkProgress implements OnModuleDestroy {
         if (event.type !== RunEventType.TEXT_DELTA) listen();
       }
       switch (event.type) {
+        // What it thinks is not shown, and a model may keep it to itself: the text can be empty.
+        case RunEventType.THINKING_DELTA:
+        case RunEventType.THINKING:
+          if (own && !payload.parentToolUseId) begin();
+          return;
         case RunEventType.TEXT_DELTA:
           if (!own || payload.parentToolUseId || typeof payload.text !== 'string' || payload.text === '') return;
           reply.text = whole ? payload.text : reply.text + payload.text;
           whole = false;
-          idle.refresh();
-          if (shown || reply.text.trim() === '') return;
-          shown = true;
-          void this.show(reply).catch((error: unknown) => {
-            this.logger.warn(`session ${sessionId}: its reply is no longer shown in DingTalk while it is written: ${error instanceof Error ? error.message : String(error)}`);
-          }).finally(() => reply.finish('stopped'));
+          if (reply.text.trim() !== '') begin();
           return;
         case RunEventType.ASSISTANT:
           if (own && !payload.parentToolUseId) whole = true;
@@ -142,7 +150,7 @@ export class DingTalkProgress implements OnModuleDestroy {
     listen();
   }
 
-  /** The card, from the first words to the end. One call at a time, so an older text never replaces a newer one. */
+  /** The card, from the first thought or words to the end. One call at a time, so an older text never replaces a newer one. */
   private async show(reply: Followed): Promise<void> {
     const pause = (ms: number) => Promise.race([sleep(ms, undefined, { ref: false }), reply.over]);
     let drawn = reply.text;
@@ -157,7 +165,7 @@ export class DingTalkProgress implements OnModuleDestroy {
     if (!app) return;
     for (let redraws = 0; redraws < MAX_REDRAWS && !reply.end;) {
       await pause(Math.min(this.timing.progressBaseMs * 2 ** redraws, this.timing.progressCapMs));
-      if (reply.end || reply.text === drawn) continue;
+      if (reply.end || reply.text === drawn || reply.text.trim() === '') continue;
       redraws++;
       drawn = reply.text;
       // Not tried again when it is refused: the next one has all the words.

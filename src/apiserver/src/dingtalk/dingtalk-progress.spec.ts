@@ -40,7 +40,7 @@ function setUp(over: Partial<typeof APP> = {}, answers: { create?: Answer | unde
     assert.equal(++calling, 1, 'one call at a time');
     const text = JSON.stringify(messages);
     const words = /"content":"((?:[^"\\]|\\.)*)"/.exec(text)?.[1];
-    const line = /"text":"((?:Finished|Still)[^"]*)"/.exec(text)?.[1];
+    const line = /"text":"((?:Finished|Still|Thinking)[^"]*)"/.exec(text)?.[1];
     drawn.push([words, line].filter((part) => part !== undefined).join(' | '));
     at.push(Date.now());
     await sleep(2);
@@ -79,6 +79,7 @@ function setUp(over: Partial<typeof APP> = {}, answers: { create?: Answer | unde
   };
   return { events, streams, updates, rows, drawn, at, turn, progress, follow, hear, say, until };
 }
+const THINKING = 'Thinking…';
 const FINISHED = 'Finished. The reply is sent as a message.';
 const STOPPED = 'Finished. Any reply is sent as a message.';
 const WORKING = 'Still working. The reply is sent as a message.';
@@ -86,7 +87,6 @@ const WORKING = 'Still working. The reply is sent as a message.';
 test('a card shows the first words, then what there is each time, and at the end only that the reply comes as a message', async () => {
   const s = setUp();
   s.follow();
-  s.hear('thinking_delta', { text: 'hm' });
   s.say('Look');
   s.say('ing');
   await s.until('the card', () => s.drawn.length === 1);
@@ -104,6 +104,38 @@ test('a card shows the first words, then what there is each time, and at the end
   await s.until('the end', () => s.drawn.length === 4);
   assert.deepEqual(s.drawn, ['Looking', 'Looking at it.', 'Done.', FINISHED]);
   assert.ok(!s.events.observed && !s.updates.observed, 'nothing is listened to any more');
+});
+
+test('the card is there from the first thought, without it, and the words take its place', async () => {
+  for (const [type, payload] of [['thinking_delta', { text: 'hm' }], ['thinking_delta', { text: '' }], ['thinking', { text: '[redacted thinking]', redacted: true }]] as const) {
+    const s = setUp();
+    s.follow();
+    s.hear(type, { ...payload, parentToolUseId: 'tool-1' });
+    s.hear(type, payload, randomUUID());
+    await sleep(20);
+    assert.deepEqual(s.drawn, [], 'not for a sub-agent’s, nor another turn’s');
+    s.hear(type, payload);
+    await s.until('the card', () => s.drawn.length === 1);
+    s.hear('thinking_delta', { text: 'more' });
+    s.say('\n');
+    await sleep(60);
+    assert.equal(s.drawn.length, 1, 'thinking on is not drawn again');
+    s.say('Done.');
+    await s.until('the words', () => s.drawn.length === 2);
+    s.hear('thinking_delta', { text: 'again' });
+    await sleep(60);
+    s.hear('turn_end', { subtype: 'success' });
+    await s.until('the end', () => s.drawn.length === 3);
+    assert.deepEqual(s.drawn, [THINKING, '\\nDone.', FINISHED], 'one card, and words stay once there are some');
+  }
+
+  const stopped = setUp();
+  stopped.follow();
+  stopped.hear('thinking_delta', { text: 'hm' });
+  await stopped.until('the card', () => stopped.drawn.length === 1);
+  stopped.hear('interrupt');
+  await stopped.until('the end', () => stopped.drawn.length === 2);
+  assert.deepEqual(stopped.drawn, [THINKING, STOPPED], 'no empty words above the line');
 });
 
 test('what is not of the turn’s own words is left out', async () => {
@@ -259,7 +291,11 @@ test('a silent turn is given up, fifty are followed at once, and a process that 
   s.follow();
   s.say('Running the tests');
   await s.until('the card', () => s.drawn.length === 1);
-  await sleep(6_100);
+  await sleep(4_000);
+  s.hear('thinking_delta', { text: 'hm' });
+  await sleep(4_000);
+  assert.equal(s.drawn.length, 1, 'one that thinks is not silent');
+  await s.until('the end', () => s.drawn.length === 2);
   assert.deepEqual(s.drawn, ['Running the tests', `Running the tests | ${WORKING}`]);
 
   const turns = Array.from({ length: 51 }, () => randomUUID());

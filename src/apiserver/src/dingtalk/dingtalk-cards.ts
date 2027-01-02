@@ -114,27 +114,35 @@ export function progressWords(text: string): string {
 const words = (text: string) => ({ id: 'words', component: 'Markdown', content: progressWords(text) });
 const reply = (children: string[]) => ({ id: 'reply', component: 'Column', gap: 8, children });
 const progress = (components: Record<string, unknown>[]) => message({ updateComponents: { surfaceId: PROGRESS, components } });
+/** The words so far, if there are any, above the card's last line. */
+const replyAs = (text: string, state: string) => {
+  const some = text.trim() !== '';
+  return [
+    reply(some ? ['words', 'state'] : ['state']),
+    ...(some ? [words(text)] : []),
+    { id: 'state', component: 'Text', variant: 'caption', text: state },
+  ];
+};
+const underWay = (text: string) => replyAs(text, text.trim() === '' ? 'Thinking…' : 'Writing…');
 
-/** A reply while the agent writes it (docs/design/dingtalk-images-model-streaming.md §4): whose it is, and the words so far. */
+/** A reply while the agent thinks and writes (docs/design/dingtalk-images-model-streaming.md §4): whose it is, and the words so far. */
 export function progressCard(sessionTitle: string, text: string): { summary: string; messages: CardMessages } {
   const title = sessionTitle.trim() || 'Orbit';
   return {
-    summary: `${title}: writing a reply`.slice(0, 200),
+    summary: `${title}: working on a reply`.slice(0, 200),
     messages: [
       message({ createSurface: { surfaceId: PROGRESS, catalogId: CATALOG } }),
       progress([
         { id: 'root', component: 'Column', gap: 8, children: ['title', 'reply'] },
         { id: 'title', component: 'CardHeader', title },
-        reply(['words', 'state']),
-        words(text),
-        { id: 'state', component: 'Text', variant: 'caption', text: 'Writing…' },
+        ...underWay(text),
       ]),
     ],
   };
 }
 
 /** The card with the words there are now. */
-export const progressRedrawn = (text: string): CardMessages => [progress([words(text)])];
+export const progressRedrawn = (text: string): CardMessages => [progress(underWay(text))];
 
 /** How a progress card ends: its turn finished, ended in some other way, or goes on without it. */
 export type ProgressEnd = 'finished' | 'stopped' | 'working';
@@ -145,8 +153,4 @@ const PROGRESS_ENDS: Readonly<Record<ProgressEnd, string>> = {
 };
 
 /** The card's last state. The words go only when the whole reply comes as a message; otherwise the last of them stay. */
-export const progressEnded = (end: ProgressEnd, text: string): CardMessages => [progress([
-  reply(end === 'finished' ? ['state'] : ['words', 'state']),
-  ...(end === 'finished' ? [] : [words(text)]),
-  { id: 'state', component: 'Text', variant: 'caption', text: PROGRESS_ENDS[end] },
-])];
+export const progressEnded = (end: ProgressEnd, text: string): CardMessages => [progress(replyAs(end === 'finished' ? '' : text, PROGRESS_ENDS[end]))];
