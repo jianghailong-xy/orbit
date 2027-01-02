@@ -127,7 +127,8 @@ final class SessionProjectPauseTests: XCTestCase {
         let row = try source("SessionProjectPage.swift")
         XCTAssertEqual(count("mayDecide: mayDecide)", in: row), 3, "swipe, menu, and Mac menu nodes")
         XCTAssertEqual(count("mayDecide(standing: project?.standing", in: row), 1, "the sessions page resume")
-        XCTAssertEqual(count("Actions(in: view)", in: row) + count("menuGroup(in: view, mayWork:", in: row), 0)
+        XCTAssertEqual(count("menuGroup(in: view, mayWork: app.accounts.mayWork)", in: row), 0,
+                       "pause and resume must also gate on who is in charge")
 
         let project = try source("ProjectsView.swift")
         XCTAssertTrue(project.contains("model.accounts.mayDecide(standing: model.projectWork(document.id)?.standing"),

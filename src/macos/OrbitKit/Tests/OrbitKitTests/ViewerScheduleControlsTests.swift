@@ -16,7 +16,7 @@ final class ViewerScheduleControlsTests: XCTestCase {
         XCTAssertTrue(row.contains("let toggle: RowSwipeAction? = !mayWork ? nil\n"))
         XCTAssertTrue(row.contains("let runNow: RowSwipeAction? = held || !mayWork ? nil\n"))
         XCTAssertTrue(row.contains("leading = [toggle, runNow].compactMap { $0 }"))
-        XCTAssertTrue(row.contains("menu = [[runNow, toggle, rename, change, openLastRun].compactMap { $0 }, [delete]]"))
+        XCTAssertTrue(row.contains("menu = [[runNow, toggle, rename, change, openLastRun].compactMap { $0 }, [delete].compactMap { $0 }]"))
         XCTAssertTrue(row.contains("leadingFullSwipe = mayWork\n"), "a full swipe must not reach Run now in the toggle's place")
         XCTAssertEqual(count("scheduled.pause(", in: row), 1)
         XCTAssertEqual(count("scheduled.resume(", in: row), 1)
@@ -24,6 +24,7 @@ final class ViewerScheduleControlsTests: XCTestCase {
 
     func testTheSchedulesDoorsLeaveItOutForAViewer() throws {
         let page = try source("ScheduledPage.swift")
+        XCTAssertTrue(page.contains("if model.accounts.mayWork {\n                        doorButton(l10n.t(SC.Actions.runNow), prominent: true)"))
         XCTAssertTrue(page.contains("if model.accounts.mayWork {\n                        if s.state == \"PAUSED\" || s.state == \"HELD\" {\n                            doorButton(l10n.t(SC.Actions.resume))"),
                       "the schedule's page")
         XCTAssertEqual(count("scheduled.pause(", in: page), 1)
