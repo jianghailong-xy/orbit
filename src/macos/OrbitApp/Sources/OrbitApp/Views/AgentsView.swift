@@ -4010,6 +4010,12 @@ struct StatusGlyphView: View {
                 // The one state that moves without spinning: a background job in flight. Same
                 // symbol, same neutral tone as the still case — only the claim changes.
                 BreathingGlyph(systemImage: name)
+            #if os(macOS)
+            case .symbol("message"):
+                VectorMark(pathData: WebSessionListIcon.messageOutlined)
+                    .foregroundStyle(color)
+                    .frame(width: box, height: box)
+            #endif
             case .symbol(let name):
                 Image(systemName: name).font(.orbitGlyph).foregroundStyle(color)
             }
