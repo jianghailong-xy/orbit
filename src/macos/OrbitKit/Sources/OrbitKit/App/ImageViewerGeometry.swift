@@ -19,13 +19,17 @@ public struct ImageViewerGeometry: Equatable, Sendable {
     /// between a viewer's own bars it is shorter than a screenshot of a phone, which would all read as
     /// long. Nil measures against the viewport, which is then the screen.
     public let longerThan: Double?
+    /// When true, any image opens aspect-fit in the viewport regardless of how tall it is (used for
+    /// landing card screenshots on iPad).
+    public let fitsWhole: Bool
 
     public init(imageWidth: Double, imageHeight: Double, viewportWidth: Double, viewportHeight: Double,
-                longerThan: Double? = nil) {
+                fitsWhole: Bool = false, longerThan: Double? = nil) {
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
         self.viewportWidth = viewportWidth
         self.viewportHeight = viewportHeight
+        self.fitsWhole = fitsWhole
         self.longerThan = longerThan
     }
 
@@ -33,7 +37,7 @@ public struct ImageViewerGeometry: Equatable, Sendable {
     /// short side rather than the viewport as it stands, because turned to landscape an ordinary photo
     /// is taller than the viewport's shape too, and should still just fit.
     public var fillsWidth: Bool {
-        guard imageWidth > 0, imageHeight > 0, viewportWidth > 0, viewportHeight > 0 else { return false }
+        guard !fitsWhole, imageWidth > 0, imageHeight > 0, viewportWidth > 0, viewportHeight > 0 else { return false }
         if let longerThan { return imageHeight > longerThan * imageWidth }
         return imageHeight * min(viewportWidth, viewportHeight) > max(viewportWidth, viewportHeight) * imageWidth
     }

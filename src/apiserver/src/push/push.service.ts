@@ -48,6 +48,7 @@ import { WebPushTransport, webPushMessage, type WebPushKeys } from './web-push-t
 import type { ChatChannel, ChatTransport } from './chat-transport';
 import { FeishuChannel, FeishuChatTransport } from './feishu-chat-transport';
 import { FeishuTransport } from './feishu-transport';
+import { publicOrigin } from '../email/email-settings.service';
 import { fcmData } from './fcm-payload';
 import { namingAccount, type PushAccount } from './push-account';
 import { claudeRegionPushBody, regionMachineName } from '../runners/runner-region';
@@ -1379,19 +1380,26 @@ export class PushService {
     }
   }
 
-  /** Somebody asked to join a team by its link: news to each of its owners and admins, by the address, since anybody can choose their name. */
-  async notifyJoinAsked(input: { accountId: string; userId: string }): Promise<void> {
+  /**
+   * Somebody asked to join a team by its link: news to each of its owners and admins, by the address, since anybody can choose
+   * their name. The tap opens the request in Waiting on you: the apps by `joinRequestID`, a browser by `url`.
+   */
+  async notifyJoinAsked(input: { accountId: string; userId: string; requestId: string }): Promise<void> {
     if (!this.enabled) return;
     try {
       const [team, person, managers] = await Promise.all([
-        this.prisma.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { name: true } }),
+        this.prisma.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { name: true, slug: true } }),
         this.prisma.user.findUniqueOrThrow({ where: { id: input.userId }, select: { email: true } }),
         this.prisma.accountMember.findMany({
           where: { accountId: input.accountId, removedAt: null, role: { in: ['OWNER', 'ADMIN'] } }, select: { userId: true },
         }),
       ]);
       const alert = { title: `${person.email} asks to join ${team.name}`, body: 'Let them in or decline in Waiting on you.' };
-      for (const { userId } of managers) await this.tellPerson(input.accountId, userId, input.accountId, 'join-asked', alert);
+      const opens = {
+        joinRequestID: input.requestId,
+        url: `${publicOrigin()}/a/${team.slug}/account/waiting#join-${uuidToBase62(input.requestId)}`,
+      };
+      for (const { userId } of managers) await this.tellPerson(input.accountId, userId, input.accountId, 'join-asked', alert, opens);
     } catch (err) {
       this.log.warn(`join request notify failed: ${(err as Error).message}`);
     }
@@ -1411,12 +1419,14 @@ export class PushService {
     }
   }
 
-  /** One alert that leads nowhere, as an agent's without a session is: the Android app drops a kind it does not know. */
-  private async tellPerson(ownerId: string, person: string, teamId: string, kind: string, alert: { title: string; body: string }): Promise<void> {
+  /** One alert of a team, sent as an agent's, since the Android app drops a kind it does not know. It leads nowhere but where `opens` says. */
+  private async tellPerson(
+    ownerId: string, person: string, teamId: string, kind: string, alert: { title: string; body: string }, opens: Record<string, string> = {},
+  ): Promise<void> {
     const { tokens, chats, preferences } = await this.channels(ownerId, person);
     if (chats.length > 0) this.background(this.chatOther(chats, { kind, ...alert }, await this.accountLocale(person, preferences)));
     if (tokens.length === 0) return;
-    await this.deliver(tokens, JSON.stringify({ aps: { alert, sound: 'default', 'thread-id': `account-${teamId}` }, kind: 'agent-message' }), 'alert', '10');
+    await this.deliver(tokens, JSON.stringify({ aps: { alert, sound: 'default', 'thread-id': `account-${teamId}` }, kind: 'agent-message', ...opens }), 'alert', '10');
   }
 
   /** The projection's successful OPEN → DONE edge, after its compare-and-set commits. */

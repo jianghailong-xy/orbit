@@ -1376,6 +1376,34 @@ runner 上的 `/root/.local/bin/agy` 在 2026-10-20 从 1.4.2 自升级到 1.4.3
   （`antigravity_approval_test.go` 的 `TestAntigravityApprovalPolicyDecides`、`TestAntigravityApprovalSubjectIsWhatTheCardShows`，
   `antigravity_test.go` 的 `TestAntigravityRenamedFileToolsReadAsBefore`）。
 
+## 18. ACP `update_steps` 线缆形态与未完步骤结束提示（agy 1.6.7，2027-01-02）
+
+### 18.1 `update_steps` 在 ACP 上的原始帧【实测】
+
+离线用 `mockgemini` 驱动 `agy 1.6.7`（`agy acp --stdio`）调用 `update_steps` 时，agy **不会**发送 ACP 的 `sessionUpdate: "plan"` 帧（与 Kimi / Cursor / Grok 不同），而是发送标准 `tool_call` 与 `tool_call_update`：
+
+```jsonc
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"…","update":{"sessionUpdate":"tool_call","toolCallId":"…","name":"update_steps","args":{"steps":[{"status":"in_progress","title":"Inspect billing"},{"status":"pending","title":"Review with Fable"}]},"status":"in_progress","kind":"other","title":"Run update_steps","rawInput":{"steps":[{"status":"in_progress","title":"Inspect billing"},{"status":"pending","title":"Review with Fable"}]}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"…","update":{"sessionUpdate":"tool_call_update","toolCallId":"…","name":"update_steps","args":{"steps":[…]},"status":"completed","kind":"other","title":"Run update_steps","rawInput":{"steps":[…]}}}}
+```
+
+`canonicalAgyTool` 原名原参透传 `update_steps` 为 `evToolUse` / `evToolResult`，因此 `antigravity_acp.go` 不需要 `case "plan"` 分支。
+
+### 18.2 步骤仍在进行中却提前 `end_turn`（`antigravity-steps-incomplete`）
+
+模型偶发在长思考后仅输出过渡性说明（如“接下来调用…”）而漏发 `tool_call` 直接返回 `STOP`，agy 随即以 `{"stopReason":"end_turn"}` 正常结算该轮。为避免在 `auto` / `bypassPermissions` 下静默代发“继续”误越过用户的纯文本确认或外部唤醒，runner 只记录、不静默续跑：
+
+- **触发条件**（`antigravity_acp.go` `shouldEmitStepsIncompleteNotice`，全部同时成立）：
+  1. 本轮正常 `SUCCEEDED` 结束，无未闭合工具调用（`!unanswered`），无工具权限拒绝（`refusedTools`、`unasked` 均空且 `refusalCarries == 0`），且权限模式不是 `plan` 或 `dontAsk`；
+  2. 本轮内最近一次成功完成的 `update_steps` 仍含 `status: "in_progress"` 的步骤；
+  3. 该次 `update_steps` 之后未调用会合法暂停或交接回合的工具：`ask_question`、`schedule`、`invoke_subagent`、`send_message`、`run_workflow`、`swarm`、非只读 `mcp__orbit__*`（含 `background: true` 或返回 `"status": "running"` 的 `delegate`）、通过 `Bash` 执行的非只读 `orbit` CLI（如 `orbit watch create` / `orbit session create`），以及被 agy 放入后台的 `run_command`（输出含 `Tool is running as a background task with task id:`）；
+  4. 最后一段无工具回复中没有任何一行以 `?` 或 `？` 结尾（排除纯文本向用户提问）。
+- **发出的事件**：在 `evTurnEnd` 前写一条 `evSystem`：
+  ```json
+  {"notice":"Antigravity ended this turn with steps still in progress.","noticeKind":"antigravity-steps-incomplete","provider":"antigravity"}
+  ```
+  `TurnCompleteRequest` 状态保持 `SUCCEEDED`。Web Transcript 在会话空闲且该通知尚未被后续 `user` 消息结算（`settled`）时，在提示行旁展示一键 `Continue` 按钮（发送 `CONTINUE_MESSAGE`）。
+
 ## 附录：实测记录索引
 
 全部在 2026-10-03、agy 1.2.15、本机 runner 上进行。"样本"一栏指 `src/runner-go/testdata/antigravity/` 下的目录；

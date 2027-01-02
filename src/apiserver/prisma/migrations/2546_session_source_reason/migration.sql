@@ -1,4 +1,4 @@
--- 2549: why a task's run starts where it does (docs/project-source-contract.md SR18, v1.5).
+-- 2546: why a task's run starts where it does (docs/project-source-contract.md SR18, v1.5).
 --
 -- `session.source_reason` is the one sentence the source resolver gives with its answer. It is written in the session's own
 -- INSERT and read by people only; no decision reads it. NULL is a session that executes no task, and every session made
@@ -15,7 +15,9 @@
 --
 -- NUMBERING
 -- ---------
--- 2549: on 2027-01-02 main held 2548 (2548_billing_registered_runner_limit); this branch's column follows it.
+-- 2546: main holds 2549 (2549_email_signup_and_reset) and skips 2546 between 2545_feedback_replies and
+-- 2547_team_cloud_machine. Using a free number below main's highest avoids colliding with main's next migrations;
+-- `prisma migrate deploy` applies every unrecorded migration regardless of number, and this column needs nothing later.
 
 DO $$
 DECLARE

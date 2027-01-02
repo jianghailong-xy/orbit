@@ -178,6 +178,31 @@ class TeamAccountsShellTest {
         await { asked.any { it == """POST account/join-requests/q1/approve $acme {"role":"VIEWER"}""" } && !exists(hasTestTag("join-request:q1")) }
     }
 
+    /** The notification of somebody who asks to join, pressed in the person's own account: that team, on their request. */
+    @Test fun aJoinNotificationOpensItsRequest() {
+        val request = "34A05cJoinRequest00009"
+        val rest = (1..9).joinToString("") { """,{"id":"q$it","name":"Lee","email":"lee$it@acme.test"}""" }
+        NavShell.inAccount = { account, api ->
+            if (api.path.joinToString("/") == "account/join-requests") ok("""[{"id":"q0","name":"Lee","email":"lee0@acme.test"}$rest,{"id":"$request","name":"Wang","email":"wang@acme.test"}]""")
+            else answer(account, api)
+        }
+        signIn()
+        await { app().accounts.state.value.all.size == 3 }
+        compose.activityRule.scenario.onActivity {
+            val launch = it.intent
+            MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).apply { isAccessible = true }
+                .invoke(it, Intent(Intent.ACTION_VIEW, Uri.parse("orbit://join-request/${ObjectId.canonical(request)}")).setClass(it, MainActivity::class.java)
+                    .putExtra(EXTRA_ACCOUNT, ObjectId.canonical(acme)).setIdentifier("orbit:push"))
+            it.intent = launch
+        }
+        await { app().accounts.state.value.team?.name == "Acme" && exists(hasTestTag("join-request:$request")) }
+        compose.waitForIdle()
+        compose.onNodeWithText("wang@acme.test asks to join Acme").assertIsDisplayed()
+        compose.onNodeWithText("lee0@acme.test asks to join Acme").assertIsNotDisplayed()
+        compose.onNodeWithTag("team-page-close").performClick()
+        await { !exists(hasTestTag("team-pages")) }
+    }
+
     /** Nor on a task's page: its run still waits for them, in the words it always had. */
     @Test fun somebodyInNoTeamSeesTheTaskPageAsItWas() {
         NavShell.inAccount = { _, api ->

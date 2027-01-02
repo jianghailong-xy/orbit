@@ -6808,6 +6808,11 @@ final class AppModel {
         case .openProviders:
             // The key's or pool's row is on Providers: Settings' page on iOS, Machines & models on the Mac.
             openProviders()
+        case .openJoinRequest(let id):
+            // Only a team has requests to join, and its page is drawn in the team alone.
+            guard accounts.team != nil else { return }
+            teamPages.removeAll { if case .waiting = $0 { true } else { false } }
+            open(.waiting(joinRequest: id))
         case .openShare(let entryID):
             requestShareClaim(entryID: entryID)
         case let .openSchedule(scheduleID, sessionID):

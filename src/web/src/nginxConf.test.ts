@@ -245,6 +245,7 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
   it('serves home.html at the root where the deployment put it there, and index.html otherwise', () => {
     expect(root).toContain('add_header Cache-Control "no-cache" always');
     expect(conf).toContain('orbitd.work /home-cny.html;');
+    expect(conf).toContain('www.orbitd.work /home-cny.html;');
     expect(conf).toContain('default /home.html;');
     expect(locationDirectives('= /home-cny.html')).toEqual(['return 301 /']);
     expect(root).toContain('try_files $home_page /index.html =404');

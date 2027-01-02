@@ -62,7 +62,8 @@ billing to land.
 
 - One link per team, made when an owner or admin first copies it. Replacing it stops the old one, and so does its maker
   leaving or no longer being an owner or admin, because the page names them as the inviter.
-- A request is a card in Waiting on you and a notification for owners and admins. The first answer counts. A declined
+- A request is a card in Waiting on you and a notification for owners and admins, which opens on that card. The first
+  answer counts. A declined
   person is told, and can ask again only through a new link.
 - Email takes several addresses at once, as Member or Viewer. Admin and Owner are given to people already in the team.
 - A request takes no seat. Letting somebody in as Member does, and is refused when seats are full, with the reason.

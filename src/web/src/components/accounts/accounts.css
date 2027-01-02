@@ -210,6 +210,9 @@
   border: 1px solid var(--border);
   border-radius: 12px;
 }
+.waiting-card.is-named {
+  border-color: var(--brand);
+}
 .waiting-card > :is(h2, p) {
   margin: 0 0 8px;
 }

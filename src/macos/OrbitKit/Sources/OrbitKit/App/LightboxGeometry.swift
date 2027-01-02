@@ -21,29 +21,35 @@ public struct LightboxGeometry: Equatable, Sendable {
     /// picture, less a gap. A picture that fits is lifted clear of it.
     public let visibleBottom: Double
     public let backingScale: Double
+    /// When true, the picture opens scaled down if needed so the whole picture fits above
+    /// `visibleBottom` (used for landing card screenshots on Mac).
+    public let fitsWhole: Bool
 
     public static let maxScale = 50.0
     /// A zoom button's step: the scale times or over 1.5.
     public static let step = 1.5
 
     public init(imageWidth: Double, imageHeight: Double, areaWidth: Double, areaHeight: Double,
-                visibleBottom: Double? = nil, backingScale: Double) {
+                visibleBottom: Double? = nil, backingScale: Double, fitsWhole: Bool = false) {
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
         self.areaWidth = areaWidth
         self.areaHeight = areaHeight
         self.visibleBottom = min(areaHeight, visibleBottom ?? areaHeight)
         self.backingScale = max(1, backingScale)
+        self.fitsWhole = fitsWhole
     }
 
-    /// The whole picture in the area's width and 70% of its height, never above `backingScale`.
+    /// The whole picture in the area's width and 70% of its height (or `visibleBottom` when
+    /// `fitsWhole` is set, if tighter), never above `backingScale`.
     public var fit: Double {
         guard imageWidth > 0, imageHeight > 0, areaWidth > 0, areaHeight > 0 else { return 1 }
-        return min(backingScale, areaWidth / imageWidth, areaHeight * 0.7 / imageHeight)
+        let maxHeight = fitsWhole && visibleBottom > 0 ? min(areaHeight * 0.7, visibleBottom) : areaHeight * 0.7
+        return min(backingScale, areaWidth / imageWidth, maxHeight / imageHeight)
     }
 
-    /// The scale a picture opens at.
-    public var openingScale: Double { max(1, fit) }
+    /// The scale a picture opens at: whole when `fitsWhole` is set, else at least its actual size.
+    public var openingScale: Double { fitsWhole ? fit : max(1, fit) }
 
     /// The smallest a zoom out goes: the fit, or the actual size when that is smaller still.
     public var minScale: Double { min(1, fit) }

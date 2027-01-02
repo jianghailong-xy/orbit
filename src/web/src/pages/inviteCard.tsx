@@ -35,10 +35,15 @@ export async function signInAsAnother(path: string): Promise<void> {
   window.location.href = loginFor(path);
 }
 
-/** Whether somebody with no account can open one here, and how: a server opens them by Google or Apple sign-in only, or not at all. */
+/** Whether somebody with no account can open one here, and how: email verification, Google, Apple, or not at all. */
 export function signupLine(methods: SignInMethods) {
+  const email = Boolean(methods.emailSignup);
   const google = methods.google && methods.googleSignup;
   const apple = methods.appleWeb && methods.appleSignup;
+  if (email && google && apple) return 'settings.teamJoinSignupEmailAndOAuth';
+  if (email && google) return 'settings.teamJoinSignupEmailAndGoogle';
+  if (email && apple) return 'settings.teamJoinSignupEmailAndApple';
+  if (email) return 'settings.teamJoinSignupEmail';
   if (google && apple) return 'settings.teamJoinSignupBoth';
   if (google) return 'settings.teamJoinSignupGoogle';
   return apple ? 'settings.teamJoinSignupApple' : 'settings.teamJoinNoSignup';

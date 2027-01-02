@@ -1,0 +1,90 @@
+# Standalone deployment for Orbit's bare-domain entry (README.md beside this file; docs/app-domains-design.md §6.5).
+# Runs on its own host with a fixed public IPv4 address (ports 80 and 443) and no admin endpoint.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  allowlist:
+    build:
+      context: ./allowlist
+      args:
+        ORBIT_SOURCE_SHA: ${ORBIT_SOURCE_SHA:-dev}
+    image: ${ENTRY_ALLOWLIST_IMAGE:-orbit-app-domains-entry-allowlist:local}
+    container_name: orbit-app-domains-entry-allowlist
+    restart: unless-stopped
+    logging: *logging
+    user: "65532:65532"
+    mem_limit: ${ENTRY_ALLOWLIST_MEM_LIMIT:-128m}
+    cpus: ${ENTRY_ALLOWLIST_CPUS:-1}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ORBIT_ALLOWED_URL: ${ORBIT_ALLOWED_URL:?ORBIT_ALLOWED_URL is required}
+      ORBIT_ENTRY_SECRET_FILE: /run/secrets/allowlist-secret
+      ALLOWLIST_CACHE_FILE: /var/lib/entry-allowlist/hosts.json
+      ALLOWLIST_POLL_INTERVAL: ${ALLOWLIST_POLL_INTERVAL:-10s}
+      ALLOWLIST_FETCH_TIMEOUT: ${ALLOWLIST_FETCH_TIMEOUT:-5s}
+      CADDY_CERTS_DIR: /data/caddy/certificates
+      RATE_LIMIT_RPS: ${RATE_LIMIT_RPS:-50}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-200}
+    volumes:
+      - ./secrets/allowlist-secret:/run/secrets/allowlist-secret:ro
+      - ./data/allowlist:/var/lib/entry-allowlist
+      - ./data/caddy:/data/caddy:ro
+    ports:
+      # Never publish :8081 (/ask, /limit) on the host. Expose :9103 (/metrics) only on loopback or a private network.
+      - "${ENTRY_METRICS_BIND:-127.0.0.1}:9103:9103"
+    healthcheck:
+      test: ["CMD", "/entry-allowlist", "-healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+  caddy:
+    # Caddy 2.11.9-alpine pinned by digest (docs/dependency-security.md).
+    image: ${ENTRY_CADDY_IMAGE:-docker.io/library/caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0}
+    container_name: orbit-app-domains-entry-caddy
+    restart: unless-stopped
+    logging: *logging
+    user: "65532:65532"
+    mem_limit: ${ENTRY_CADDY_MEM_LIMIT:-512m}
+    cpus: ${ENTRY_CADDY_CPUS:-2}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    sysctls:
+      - net.ipv4.ip_unprivileged_port_start=80
+    depends_on:
+      allowlist:
+        condition: service_healthy
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+      ACME_RENEW_INTERVAL: ${ACME_RENEW_INTERVAL:-10m}
+      ENTRY_UPSTREAM: ${ENTRY_UPSTREAM:-https://apps-entry.orbitd.app}
+      ENTRY_UPSTREAM_HOST: ${ENTRY_UPSTREAM_HOST:-apps-entry.orbitd.app}
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /config
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./secrets/entry-key:/run/secrets/entry-key:ro
+      - ./data/caddy:/data/caddy
+    tmpfs:
+      - /tmp:uid=65532,gid=65532,mode=0700
+      - /config:uid=65532,gid=65532,mode=0700
+    ports:
+      - "${ENTRY_PUBLIC_BIND:-0.0.0.0}:80:80"
+      - "${ENTRY_PUBLIC_BIND:-0.0.0.0}:443:443"
+      # Metrics only on loopback or a private monitoring address — never on the public IP.
+      - "${ENTRY_METRICS_BIND:-127.0.0.1}:9102:9102"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9102/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s

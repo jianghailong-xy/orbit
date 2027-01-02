@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentProps, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError, decideWaitingApproval, type ApprovalInfo, type SessionListItem } from '../api';
 import { AccountChip, PageAccountChip } from '../components/accounts/AccountMark';
 import { WAITING_PATH } from '../components/accounts/AccountSwitcher';
@@ -51,6 +51,9 @@ function Waiting({ account, others }: { account: Account; others: Account[] }) {
   const conversations = worker ? (sessions.data ?? []).filter((session) => sessionNeedsOwner(session) && !shown.has(session.id)) : [];
   const moving = moves.data ?? [];
   const joining = joins.data ?? [];
+  // A notification's address names the request it is about.
+  const named = useLocation().hash.slice(1);
+  const namedIsHere = joining.some((request) => `join-${request.id}` === named);
   const count = (pushAsMe.data?.ask ? 1 : 0) + cards.length + asked.length + conversations.length + moving.length + joining.length;
 
   const reads = [approvals, requests, sessions];
@@ -60,6 +63,9 @@ function Waiting({ account, others }: { account: Account; others: Account[] }) {
   useEffect(() => {
     if (!reading) void refreshAccounts().catch(() => {});
   }, [reading, count]);
+  useEffect(() => {
+    if (!reading && namedIsHere) document.getElementById(named)?.scrollIntoView({ block: 'center' });
+  }, [reading, named, namedIsHere]);
 
   return (
     <div className="waiting-page">
@@ -80,7 +86,7 @@ function Waiting({ account, others }: { account: Account; others: Account[] }) {
         <WaitingApproval key={approval.id} approval={approval} session={sessions.data?.find((session) => session.id === approval.sessionId)} />
       ))}
       {team && joining.map((request) => (
-        <section key={request.id} className="waiting-card" aria-labelledby={`join-${request.id}`}>
+        <section key={request.id} className={`waiting-card${`join-${request.id}` === named ? ' is-named' : ''}`} aria-labelledby={`join-${request.id}`}>
           <h2 id={`join-${request.id}`}>{t('settings.teamAskCard', { email: request.email, team: team.name })}</h2>
           <p>{t('settings.teamAskCardText', { name: request.name })}</p>
           <div className="waiting-card-actions"><JoinRequestAnswer request={request} /></div>

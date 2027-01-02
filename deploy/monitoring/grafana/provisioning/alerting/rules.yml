@@ -1611,6 +1611,198 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.85]}}]}
+  # Orbit's bare-domain entry proxy (deploy/app-domains-entry/README.md; docs/app-domains-design.md §6.5). Every rule
+  # has noDataState: OK so a deployment without the entry stays quiet. The outside probe runs from the monitoring host
+  # and checks public ports 80 and 443; Caddy (:9102) and allowlist (:9103) are scraped under job app-domains-entry.
+  - orgId: 1
+    name: orbit-app-domains-entry-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-app-domains-entry-down
+        title: 'Bare-domain entry not answering from outside'
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Bare-domain entry not answering from outside: {{ .Labels.target }}'
+          description: 'The outside probe could not reach port 80 (HTTPS redirect) or port 443 (TLS) on the bare-domain entry for 2 minutes. Bare domains whose DNS is outside Cloudflare are unreachable while this holds. Check docker compose ps and logs on the entry host.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (target) (last_over_time(orbit_app_domains_entry_outside_probe_up[3m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-app-domains-entry-probe-stale
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-app-domains-entry-probe-stale
+        title: 'Bare-domain entry outside probe stopped'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Outside probe of bare-domain entry has not run for over 5 minutes: {{ .Labels.target }}'
+          description: 'The outside probe textfile for the bare-domain entry has not been updated for more than 5 minutes. Check systemctl status orbit-app-domains-entry-probe.timer on the monitoring host.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'time() - max by (target) (last_over_time(orbit_app_domains_entry_outside_probe_timestamp_seconds[10m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [300]}}]}
+  - orgId: 1
+    name: orbit-app-domains-entry-target-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-app-domains-entry-target-down
+        title: 'Bare-domain entry metrics unreachable'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Prometheus cannot scrape the bare-domain entry: {{ .Labels.instance }}'
+          description: 'Caddy (:9102) or the allowlist helper (:9103) of the bare-domain entry has not answered Prometheus for 5 minutes. Traffic, allowlist sync and certificate expiry alerts are blind meanwhile.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job="app-domains-entry"}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-app-domains-entry-cert-expiring
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-app-domains-entry-cert-expiring
+        title: 'Bare-domain entry certificate expires within 14 days'
+        condition: C
+        for: 1h
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Certificate on the bare-domain entry ends in less than 14 days: {{ .Labels.domain }}'
+          description: 'An active bare-domain certificate stored by Caddy ends within 14 days. Caddy renews 30 days before expiry, so renewals have been failing for two weeks. Check Caddy logs, DNS records (A and CAA), and allowlist sync on the entry host.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (domain) (orbit_app_domains_entry_cert_not_after_seconds{job="app-domains-entry",allowed="1"}) - time()', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1209600]}}]}
+  - orgId: 1
+    name: orbit-app-domains-entry-allowlist-stale
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-app-domains-entry-allowlist-stale
+        title: 'Bare-domain entry allowlist sync stale'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Bare-domain entry has not synced its allowlist from Orbit for over 5 minutes'
+          description: 'The allowlist helper has not refreshed /api/app-domains/entry/allowed from Orbit for over 5 minutes. Existing sites stay up from the disk cache, but newly added domains cannot obtain certificates and removed domains stay cached until sync recovers.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'time() - max by (instance) (orbit_app_domains_entry_allowlist_last_sync_timestamp_seconds{job="app-domains-entry"})', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [300]}}]}
+  - orgId: 1
+    name: orbit-app-domains-entry-5xx
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-app-domains-entry-5xx
+        title: 'High bare-domain entry 5xx rate'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'More than 5% of bare-domain entry requests fail with 5xx'
+          description: 'Over 5% of proxied requests on the bare-domain entry returned 5xx over the last 5 minutes. Check apps-entry.orbitd.app, the Cloudflare tunnel, and the gateway entry listener.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(sum(rate(caddy_http_request_duration_seconds_count{job="app-domains-entry",handler="reverse_proxy",code=~"5.."}[5m])) or vector(0)) / sum(rate(caddy_http_request_duration_seconds_count{job="app-domains-entry",handler="reverse_proxy"}[5m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.05]}}]}
+  - orgId: 1
+    name: orbit-app-domains-entry-traffic-high
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-app-domains-entry-traffic-high
+        title: 'High traffic on bare-domain entry'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Bare-domain entry traffic has been above 100 req/s for 5 minutes'
+          description: 'The bare-domain entry does not sit behind Cloudflare DDoS protection. Sustained high request volume can affect all bare domains on it and the host beside it. Inspect Caddy logs, rate-limit counters, and host load.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'sum(rate(caddy_http_requests_total{job="app-domains-entry",handler!="subroute"}[5m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [100]}}]}
   - orgId: 1
     name: orbit-watchdog
     folder: Orbit

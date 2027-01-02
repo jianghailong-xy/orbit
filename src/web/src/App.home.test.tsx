@@ -464,14 +464,18 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain(
       'First-month $1 trial applies once per new Pro account and renews at $15 / month unless cancelled.',
     );
-    expect(pricing!.textContent).toContain('$20/ seat / month');
+    expect(pricing!.textContent).toContain(
+      'Each account may trial at most one Team at $1 / seat for the first month, renewing at $20 / seat / month unless cancelled.',
+    );
+    expect(pricing!.textContent).toContain('First month $1 / seat');
+    expect(pricing!.textContent).toContain('$1first month / seat · then $20 / seat / mo');
+    expect(pricing!.textContent).not.toContain('Coming soon');
+    expect(pricing!.textContent).not.toContain('Request early access');
     expect(pricing!.textContent).not.toContain('Pre-1.0 pricing');
     expect(pricing!.textContent).not.toContain('after 1.0');
     expect(hrefOf('Start for free')).toEqual(['/login']);
     expect(hrefOf('Try Pro for $1')).toEqual(['/login']);
-    const [earlyAccess] = hrefOf('Request early access');
-    expect(earlyAccess).toMatch(/^mailto:jianghailong\.rd@gmail\.com\?/);
-    expect(new URL(earlyAccess!).searchParams.get('subject')).toBe('Orbit Team early access');
+    expect(hrefOf('Try Team for $1')).toEqual(['/login']);
     expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);
   });

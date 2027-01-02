@@ -511,4 +511,28 @@ describe('7 · the compact card', () => {
     await press(card().querySelector('[data-landing-details]'));
     expect(details()!.querySelectorAll('.candidate-shot')).toHaveLength(3);
   });
+
+  it('opens a large landing screenshot whole (fit to the viewer area) instead of at actual size', async () => {
+    const w = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('orbit-image-preview-body') ? 1280 : 0;
+    });
+    const h = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('orbit-image-preview-body') ? 600 : 0;
+    });
+    const nw = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(1080);
+    const nh = vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(2400);
+    try {
+      await inConversation(wikovaCandidate(QUIET, [three()]));
+      await press(shots()[0]);
+      const img = viewer()!.querySelector<HTMLImageElement>('.orbit-image-preview-img')!;
+      await act(async () => { img.dispatchEvent(new Event('load')); });
+      expect(img.style.transform).toContain('scale3d(0.25, 0.25, 1)');
+      expect(viewer()!.querySelector('.orbit-image-preview-scale')?.textContent).toBe('25%');
+    } finally {
+      w.mockRestore();
+      h.mockRestore();
+      nw.mockRestore();
+      nh.mockRestore();
+    }
+  });
 });

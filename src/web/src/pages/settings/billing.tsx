@@ -3,6 +3,7 @@ import { formatUiDate, formatUiNumber, PRICE_LIST, type AccountBillingView, type
 import { api } from '../../api';
 import { Alert } from '../../components/ui/Alert';
 import { useLocale, type Translator } from '../../lib/locale';
+import { isOrbitdWorkHost } from '../../lib/uiLanguage';
 import { meQuery } from '../../lib/queries';
 import { HOLD_REASON_KEY, SANDBOX_OS, isEphemeral } from '../../lib/sandboxRows';
 
@@ -24,7 +25,7 @@ export function useAccountBilling() {
  * domain shows, as HomePage.tsx chooses it. It is a view alone: the account's currency is set with its first amount or plan.
  */
 export function noBalanceYet(hostname = window.location.hostname): BillingMoneyView {
-  const currency = hostname === 'orbitd.work' ? 'CNY' : 'USD';
+  const currency = isOrbitdWorkHost(hostname) ? 'CNY' : 'USD';
   return { currency, planPrice: null, coreHourPrice: Number(PRICE_LIST[currency].CORE_HOUR) / 1_000_000, extraCost: 0, available: 0, spendCap: null };
 }
 

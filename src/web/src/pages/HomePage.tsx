@@ -51,6 +51,7 @@ import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { runnerInstallCommandUnix, runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
+import { isOrbitdWorkHost } from '../lib/uiLanguage';
 import { AppleMark } from './LoginPage';
 import './HomePage.css';
 
@@ -1848,17 +1849,12 @@ function MachineInstallBar() {
   );
 }
 
-/** Opens a ready-to-send early access request for the Team plan, which has no sign-up yet. */
-const teamEarlyAccessMailto = (t: HomeTranslator) => `mailto:jianghailong.rd@gmail.com?subject=${encodeURIComponent(
-  t('teamSubject'),
-)}&body=${encodeURIComponent(t('teamBody'))}`;
-
 /**
  * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
  * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
 export function HomePage({
-  currency = typeof window !== 'undefined' && window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD',
+  currency = typeof window !== 'undefined' && isOrbitdWorkHost(window.location.hostname) ? 'CNY' : 'USD',
 }: { currency?: 'USD' | 'CNY' }) {
   const seo = homeSeo(currency);
   return (
@@ -1876,7 +1872,12 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
   const amount = (micros: bigint) => `${currency === 'CNY' ? '¥' : '$'}${Number(micros) / 1_000_000}`;
   const list = PRICE_LIST[currency];
   const price = {
-    zero: amount(0n), trial: amount(list.PRO_FIRST_MONTH), pro: amount(list.PRO), team: amount(list.TEAM), overage: amount(list.CORE_HOUR),
+    zero: amount(0n),
+    trial: amount(list.PRO_FIRST_MONTH),
+    pro: amount(list.PRO),
+    teamTrial: amount(list.TEAM_FIRST_MONTH),
+    team: amount(list.TEAM),
+    overage: amount(list.CORE_HOUR),
   };
   const navigate = useNavigate();
   const { hash } = useLocation();
@@ -3290,11 +3291,11 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Team</b>
-                  <span className="home-tag">{t('comingSoon')}</span>
+                  <span className="home-tag home-tag--live">{t('teamFirstMonth', price)}</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>{price.team}</strong>
-                  <span>{t('seatMonth')}</span>
+                  <strong>{price.teamTrial}</strong>
+                  <span>{t('teamRenewal', price)}</span>
                 </p>
                 <p className="home-plan-desc">
                   {t('teamDescription')}
@@ -3330,9 +3331,9 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 </div>
               </div>
               <div className="home-plan-foot">
-                <a className="home-pill" href={teamEarlyAccessMailto(t)}>
-                  {t('requestEarlyAccess')}
-                </a>
+                <Link className="home-pill" to="/login">
+                  {t('tryTeam', price)}
+                </Link>
               </div>
             </article>
           </div>

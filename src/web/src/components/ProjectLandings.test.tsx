@@ -197,4 +197,28 @@ describe('the Landings list', () => {
     // The panel is beside the page, so the list over it is gone.
     expect(rows()).toHaveLength(0);
   });
+
+  it('opens a large landing screenshot whole from the project page instead of at actual size', async () => {
+    const w = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('orbit-image-preview-body') ? 1280 : 0;
+    });
+    const h = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('orbit-image-preview-body') ? 600 : 0;
+    });
+    const nw = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(1080);
+    const nh = vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(2400);
+    try {
+      await mount([landed('l', '2026-12-25T00:00:00Z', ['a', 'b'])]);
+      await press(block()!.querySelector('.latest-landing-picture'));
+      const img = document.querySelector<HTMLImageElement>('.orbit-image-preview-img')!;
+      await act(async () => { img.dispatchEvent(new Event('load')); });
+      expect(img.style.transform).toContain('scale3d(0.25, 0.25, 1)');
+      expect(document.querySelector('.orbit-image-preview-scale')?.textContent).toBe('25%');
+    } finally {
+      w.mockRestore();
+      h.mockRestore();
+      nw.mockRestore();
+      nh.mockRestore();
+    }
+  });
 });

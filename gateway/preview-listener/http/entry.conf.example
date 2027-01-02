@@ -1,0 +1,60 @@
+# Fixed bare-domain entry origin over the private cloudflared network (docs/app-domains-design.md §6.5).
+# Install with server/entry.conf, entry-key.inc, and trusted-proxies/tunnel.conf.example as documented in ../README.md.
+map $http_x_orbit_original_host $orbit_entry_host {
+    default "";
+    # Refuse every Orbit domain (orbitd.app, .cn, .io, .work) and their subdomains, case-insensitively,
+    # with or without a trailing dot.
+    "~*(?:^|\.)orbitd\.(?:app|cn|io|work)\.?$" "";
+    # Accept a valid DNS hostname with at least two labels, ASCII/punycode, no port, and no IPv4 literal.
+    "~*^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$" $http_x_orbit_original_host;
+}
+
+server {
+    listen 80;
+    server_name apps-entry.orbitd.app;
+    access_log off;
+    absolute_redirect off;
+    client_max_body_size 100m;
+
+    # A public Tunnel hostname alone does not authenticate the entry. Check the actual tunnel peer as well
+    # as the shared secret. Without a parseable visitor address realip leaves the peer intact.
+    set_real_ip_from 10.251.7.3;
+    real_ip_header X-Orbit-Client-IP;
+    if ($realip_remote_addr != 10.251.7.3) { return 403; }
+    include /etc/nginx/preview-listener/entry-key.inc;
+    if ($http_x_orbit_entry_key = "") { return 403; }
+    if ($http_x_orbit_entry_key != $orbit_entry_key) { return 403; }
+    if ($remote_addr = 10.251.7.3) { return 400; }
+    if ($orbit_entry_host = "") { return 400; }
+
+    location / {
+        # Re-enter the preview listener on 127.0.0.1:18083 so it sets X-Orbit-Preview-Via: entry,
+        # tells apps https, replaces CF-Connecting-IP (which held the entry's address) with the
+        # visitor's address, and applies auth_request and all per-route/IP budgets.
+        proxy_pass http://127.0.0.1:18083;
+        proxy_http_version 1.1;
+        proxy_set_header Host $orbit_entry_host;
+        proxy_set_header X-Forwarded-Host $orbit_entry_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Scheme "";
+        proxy_set_header X-Forwarded-Server "";
+        proxy_set_header Forwarded "";
+        proxy_set_header CF-Connecting-IP $remote_addr;
+        proxy_set_header X-Orbit-Preview-Via "";
+        proxy_set_header X-Orbit-ESA-Key "";
+        proxy_set_header X-Orbit-Entry-Key "";
+        proxy_set_header X-Orbit-Original-Host "";
+        proxy_set_header X-Orbit-Client-IP "";
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $orbit_preview_connection;
+        proxy_redirect off;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}

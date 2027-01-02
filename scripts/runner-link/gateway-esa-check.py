@@ -116,9 +116,13 @@ http {{
         request(403, **{'X-Orbit-ESA-Key': 'wrong'})
         request(400, **{'X-Orbit-Client-IP': 'invalid'})
         for bad in ['', 'nested.app.orbitd.cn', 'demo.orbitd.cn.evil', 'demo.orbitd.app', 'demoxorbitdxcn',
-                    'www.orbitd.work', 'sub.orbitd.work', 'orbitd.work.evil', 'orbitd.io', 'ORBITD.WORK',
+                    'sub.orbitd.work', 'orbitd.work.evil', 'orbitd.io', 'ORBITD.WORK', 'WWW.ORBITD.WORK',
                     'orbitd.work:443']:
             request(400, **{'X-Orbit-Original-Host': bad})
+        assert not seen
+        request(403, '/login?next=%2Fsessions', **{'X-Orbit-Original-Host': 'www.orbitd.work', 'X-Orbit-ESA-Key': 'wrong'})
+        www_redirect = request(301, '/login?next=%2Fsessions', **{'X-Orbit-Original-Host': 'www.orbitd.work'})
+        assert www_redirect['Location'] == 'https://orbitd.work/login?next=%2Fsessions', www_redirect
         assert not seen
         headers = request(200, '/path?q=1', **{'Cookie': 'private=secret', 'CF-Connecting-IP': '192.0.2.1',
                                               'X-Forwarded-For': '192.0.2.2', 'X-Forwarded-Host': 'forged'})

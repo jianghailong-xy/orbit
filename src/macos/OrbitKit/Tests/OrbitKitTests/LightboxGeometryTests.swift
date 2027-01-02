@@ -49,4 +49,39 @@ final class LightboxGeometryTests: XCTestCase {
         XCTAssertEqual(offset.x, 200, accuracy: 0.001)
         XCTAssertEqual(offset.y, -100, accuracy: 0.001)
     }
+
+    func testLandingPictureLargerThanWindowOpensWholeAboveTheCaption() {
+        let g = LightboxGeometry(imageWidth: 1785, imageHeight: 1213, areaWidth: 1000, areaHeight: 650,
+                                 visibleBottom: 560, backingScale: 2, fitsWhole: true)
+        XCTAssertEqual(g.openingScale, g.fit, accuracy: 0.0001)
+        XCTAssertLessThan(g.openingScale, 1)
+        let offset = g.openingOffset
+        XCTAssertEqual(offset.x, 0, accuracy: 0.001)
+        let drawnBottom = 325 + offset.y + (1213 * g.openingScale) / 2
+        XCTAssertLessThanOrEqual(drawnBottom, 560.001)
+        XCTAssertEqual(g.minScale, g.openingScale, accuracy: 0.0001)
+    }
+
+    func testLandingPictureWithTallCaptionFitsAboveVisibleBottom() {
+        // Tall caption + controls leaves 380 pt (< 70% of 650 = 455 pt).
+        let large = LightboxGeometry(imageWidth: 1785, imageHeight: 1213, areaWidth: 1000, areaHeight: 650,
+                                     visibleBottom: 380, backingScale: 2, fitsWhole: true)
+        XCTAssertEqual(large.openingScale, 380.0 / 1213.0, accuracy: 0.0001)
+        XCTAssertEqual(325 + large.openingOffset.y + (1213 * large.openingScale) / 2, 380, accuracy: 0.001)
+
+        // A picture that would fit in 70% of the area still shrinks to stay above a tall caption.
+        let medium = LightboxGeometry(imageWidth: 400, imageHeight: 420, areaWidth: 1000, areaHeight: 650,
+                                      visibleBottom: 380, backingScale: 1, fitsWhole: true)
+        XCTAssertEqual(medium.openingScale, 380.0 / 420.0, accuracy: 0.0001)
+        XCTAssertEqual(325 + medium.openingOffset.y + (420 * medium.openingScale) / 2, 380, accuracy: 0.001)
+    }
+
+    func testLandingPictureThatAlreadyFitsKeepsItsOpeningSizeWhenClearOfCaption() {
+        let icon = LightboxGeometry(imageWidth: 64, imageHeight: 64, areaWidth: 1000, areaHeight: 650,
+                                    visibleBottom: 560, backingScale: 2, fitsWhole: true)
+        XCTAssertEqual(icon.openingScale, 2)
+        let mid = LightboxGeometry(imageWidth: 600, imageHeight: 300, areaWidth: 1000, areaHeight: 650,
+                                   visibleBottom: 560, backingScale: 2, fitsWhole: true)
+        XCTAssertEqual(mid.openingScale, 650 * 0.7 / 300, accuracy: 0.0001)
+    }
 }

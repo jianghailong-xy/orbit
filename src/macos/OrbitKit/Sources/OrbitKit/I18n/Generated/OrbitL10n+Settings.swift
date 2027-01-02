@@ -2697,6 +2697,10 @@ extension OrbitL10n {
         public static let teamJoinSignupBoth = "settings.teamJoinSignupBoth"
         public static let teamJoinSignupGoogle = "settings.teamJoinSignupGoogle"
         public static let teamJoinSignupApple = "settings.teamJoinSignupApple"
+        public static let teamJoinSignupEmail = "settings.teamJoinSignupEmail"
+        public static let teamJoinSignupEmailAndOAuth = "settings.teamJoinSignupEmailAndOAuth"
+        public static let teamJoinSignupEmailAndGoogle = "settings.teamJoinSignupEmailAndGoogle"
+        public static let teamJoinSignupEmailAndApple = "settings.teamJoinSignupEmailAndApple"
         public static let teamJoinNoSignup = "settings.teamJoinNoSignup"
         public static let teamJoinOpenAgain = "settings.teamJoinOpenAgain"
         public static let teamJoinSignIn = "settings.teamJoinSignIn"
@@ -2852,7 +2856,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2848)
+        var m = [String: [Node]](minimumCapacity: 2852)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -5660,13 +5664,17 @@ extension OrbitL10n {
         m["settings.teamJoinSignupBoth"] = [.text("New here? Google or Apple sign-in creates your account.")]
         m["settings.teamJoinSignupGoogle"] = [.text("New here? Google sign-in creates your account.")]
         m["settings.teamJoinSignupApple"] = [.text("New here? Apple sign-in creates your account.")]
+        m["settings.teamJoinSignupEmail"] = [.text("New here? Create an account with your email on the sign-in page.")]
+        m["settings.teamJoinSignupEmailAndOAuth"] = [.text("New here? Create an account with your email, Google or Apple.")]
+        m["settings.teamJoinSignupEmailAndGoogle"] = [.text("New here? Create an account with your email or Google.")]
+        m["settings.teamJoinSignupEmailAndApple"] = [.text("New here? Create an account with your email or Apple.")]
+    }
+
+    private static func fillSettingsEn27(_ m: inout [String: [Node]]) {
         m["settings.teamJoinNoSignup"] = [.text("No account here yet? Ask this server's administrator for one.")]
         m["settings.teamJoinOpenAgain"] = [.text("If signing in takes you to another browser, open the invitation there again afterwards.")]
         m["settings.teamJoinSignIn"] = [.text("Sign in to join")]
         m["settings.teamJoinSees"] = [.text("The team sees your name, your email and the work you share there.")]
-    }
-
-    private static func fillSettingsEn27(_ m: inout [String: [Node]]) {
         m["settings.teamJoinDoesNotSee"] = [.text("The team does not see your own account or anything in it.")]
         m["settings.teamJoinAction"] = [.text("Join "), .arg("team")]
         m["settings.teamJoinAs"] = [.text("You are signed in as "), .arg("email"), .text(".")]
@@ -5763,13 +5771,13 @@ extension OrbitL10n {
         m["settings.teamGuideModelPoolAction"] = [.text("Configure pool")]
         m["settings.teamGuideModelOwnGroup"] = [.text("Sign in with your own subscription on this machine (used only for sessions you start, never shared)")]
         m["settings.teamGuideModelOwnWaiting"] = [.text("Personal subscription sign-ins appear here once "), .arg("machine"), .text(" finishes starting.")]
+    }
+
+    private static func fillSettingsEn28(_ m: inout [String: [Node]]) {
         m["settings.teamGuideModelOwnDesc"] = [.text("Stored in your slot on "), .arg("machine"), .text("; other members cannot run on it")]
         m["settings.teamGuideModelSignIn"] = [.text("Sign in")]
         m["settings.teamGuideModelFreePrompt"] = [.text("No team key yet? Start on a free model: "), .arg("model"), .text(", through OpenCode.")]
         m["settings.teamGuideModelUseFree"] = [.text("Use free model for now")]
-    }
-
-    private static func fillSettingsEn28(_ m: inout [String: [Node]]) {
         m["settings.teamGuideModelSkipPrompt"] = [.text("No key ready yet? Create your workspace and invite teammates first, then connect a model before your first message.")]
         m["settings.teamGuideModelSkip"] = [.text("Skip for now →")]
         m["settings.teamGuideModelDoneSub"] = [.text("Model connected · ready for sessions")]
@@ -5821,7 +5829,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2848)
+        var m = [String: [Node]](minimumCapacity: 2852)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -8629,13 +8637,17 @@ extension OrbitL10n {
         m["settings.teamJoinSignupBoth"] = [.text("还没有账号？用 Google 或 Apple 登录即可创建。")]
         m["settings.teamJoinSignupGoogle"] = [.text("还没有账号？用 Google 登录即可创建。")]
         m["settings.teamJoinSignupApple"] = [.text("还没有账号？用 Apple 登录即可创建。")]
+        m["settings.teamJoinSignupEmail"] = [.text("还没有账号？在登录页用邮箱即可创建。")]
+        m["settings.teamJoinSignupEmailAndOAuth"] = [.text("还没有账号？用邮箱、Google 或 Apple 即可创建。")]
+        m["settings.teamJoinSignupEmailAndGoogle"] = [.text("还没有账号？用邮箱或 Google 即可创建。")]
+        m["settings.teamJoinSignupEmailAndApple"] = [.text("还没有账号？用邮箱或 Apple 即可创建。")]
+    }
+
+    private static func fillSettingsZhHans27(_ m: inout [String: [Node]]) {
         m["settings.teamJoinNoSignup"] = [.text("在这里还没有账号？请联系此服务器的管理员开通。")]
         m["settings.teamJoinOpenAgain"] = [.text("如果登录时转到了另一个浏览器，登录后请在那里重新打开邀请链接。")]
         m["settings.teamJoinSignIn"] = [.text("登录并加入")]
         m["settings.teamJoinSees"] = [.text("团队能看到你的姓名、邮箱，以及你在团队里分享的工作。")]
-    }
-
-    private static func fillSettingsZhHans27(_ m: inout [String: [Node]]) {
         m["settings.teamJoinDoesNotSee"] = [.text("团队看不到你自己的账号，也看不到其中的任何内容。")]
         m["settings.teamJoinAction"] = [.text("加入 "), .arg("team")]
         m["settings.teamJoinAs"] = [.text("你当前登录的账号是 "), .arg("email"), .text("。")]
@@ -8732,13 +8744,13 @@ extension OrbitL10n {
         m["settings.teamGuideModelPoolAction"] = [.text("配置账号池")]
         m["settings.teamGuideModelOwnGroup"] = [.text("在此机器登录你自己的订阅（仅你自己发起的会话可用，不会共享给他人）")]
         m["settings.teamGuideModelOwnWaiting"] = [.arg("machine"), .text(" 启动完成后即可在此登录你的个人订阅（仅你自己发起的会话可用）。")]
+    }
+
+    private static func fillSettingsZhHans28(_ m: inout [String: [Node]]) {
         m["settings.teamGuideModelOwnDesc"] = [.text("登录在 "), .arg("machine"), .text(" 你的专属槽位中，其他成员无法调用")]
         m["settings.teamGuideModelSignIn"] = [.text("登录")]
         m["settings.teamGuideModelFreePrompt"] = [.text("还没有团队密钥？可先使用免费模型："), .arg("model"), .text("（通过 OpenCode）。")]
         m["settings.teamGuideModelUseFree"] = [.text("先用免费模型")]
-    }
-
-    private static func fillSettingsZhHans28(_ m: inout [String: [Node]]) {
         m["settings.teamGuideModelSkipPrompt"] = [.text("暂时还没准备好密钥？可先创建工作区和邀请同事，首次发消息前再连接模型。")]
         m["settings.teamGuideModelSkip"] = [.text("暂时跳过 →")]
         m["settings.teamGuideModelDoneSub"] = [.text("已连接可用模型 · 团队会话可直接运行")]

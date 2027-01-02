@@ -177,11 +177,12 @@ function useImageTransform(
     if (frame.current === null) {
       queue.current = [];
       frame.current = requestAnimationFrame(() => {
+        const batch = queue.current;
+        frame.current = null;
+        queue.current = [];
         setTransform((state) => {
           let merged = state;
-          for (const queued of queue.current) merged = { ...merged, ...queued };
-          frame.current = null;
-          queue.current = [];
+          for (const queued of batch) merged = { ...merged, ...queued };
           return merged;
         });
       });

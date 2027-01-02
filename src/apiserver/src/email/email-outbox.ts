@@ -297,7 +297,9 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
       : null;
     const adminName = admin ? admin.name?.trim() || admin.email : serverTranslator(locale).t('server.emailAdminDefaultName');
     const signIn: WelcomeSignIn = !row.createdById
-      ? { kind: 'GOOGLE_SIGNUP' }
+      ? user?.passwordHash
+        ? { kind: 'EMAIL_SIGNUP' }
+        : { kind: 'GOOGLE_SIGNUP' }
       : user?.passwordHash
         ? { kind: 'ADMIN_PASSWORD', admin: adminName }
         : { kind: 'ADMIN_PASSWORDLESS', admin: adminName };

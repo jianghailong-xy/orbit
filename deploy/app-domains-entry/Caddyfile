@@ -1,0 +1,79 @@
+# Orbit bare-domain entry proxy (deploy/app-domains-entry/README.md; docs/app-domains-design.md §6.5).
+# Terminates TLS with on-demand Let's Encrypt certificates approved by the local allowlist helper,
+# strips visitor-supplied Orbit/Cloudflare/Forwarded headers, applies per-address rate limits, and
+# forwards traffic over HTTPS to the fixed origin apps-entry.orbitd.app.
+{
+	admin off
+	email {$ACME_EMAIL}
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+	renew_interval {$ACME_RENEW_INTERVAL:10m}
+	on_demand_tls {
+		ask http://allowlist:8081/ask
+	}
+	storage file_system {
+		root /data/caddy
+	}
+	servers :443 {
+		strict_sni_host on
+	}
+	metrics
+}
+
+http://:80 {
+	@not_acme {
+		not path /.well-known/acme-challenge/*
+	}
+	handle @not_acme {
+		forward_auth allowlist:8081 {
+			uri /limit
+			header_up X-Orbit-Limit-IP {remote_host}
+			header_up -Upgrade
+			header_up -Connection
+		}
+		redir https://{host}{uri} 301
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+
+	# Strip visitor-supplied headers before reverse_proxy attaches the entry's own headers.
+	request_header -X-Orbit-*
+	request_header -CF-*
+	request_header -Forwarded
+	request_header -X-Forwarded-*
+
+	forward_auth allowlist:8081 {
+		uri /limit
+		header_up X-Orbit-Limit-IP {remote_host}
+		header_up -Upgrade
+		header_up -Connection
+	}
+
+	reverse_proxy {$ENTRY_UPSTREAM:https://apps-entry.orbitd.app} {
+		flush_interval -1
+		header_up Host {$ENTRY_UPSTREAM_HOST:apps-entry.orbitd.app}
+		header_up X-Orbit-Original-Host {http.request.host}
+		header_up X-Orbit-Client-IP {remote_host}
+		header_up X-Orbit-Entry-Key {file./run/secrets/entry-key}
+		transport http {
+			tls_server_name {$ENTRY_UPSTREAM_HOST:apps-entry.orbitd.app}
+			dial_timeout 10s
+		}
+	}
+}
+
+# Internal metrics and health endpoint — bound only to loopback or a private monitoring address in docker-compose.yml.
+http://:9102 {
+	handle /metrics {
+		metrics
+	}
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle {
+		respond 404
+	}
+}

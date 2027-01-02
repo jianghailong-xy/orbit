@@ -2653,3 +2653,418 @@ func TestAntigravityACPRealSeededStartCarriesHandoff(t *testing.T) {
 		t.Fatalf("session_handoff events = %+v, want one naming %q", handoffs, c1.RuntimeSessionID)
 	}
 }
+
+func TestAntigravityACPStepsIncompleteNotice(t *testing.T) {
+	newDriver := func(t *testing.T, mode string) (*agyACPDriver, <-chan agyACPRPCMessage, *[]agyACPTestEvent, *[]TurnCompleteRequest) {
+		t.Helper()
+		job := &ClaimedSession{
+			SessionID:        "01950000-0000-7000-8000-000000000201",
+			Provider:         providerAntigravity,
+			Agent:            AgentExecConfig{Provider: providerAntigravity, PermissionMode: mode},
+			RuntimeSessionID: "agy-steps-1",
+		}
+		client, seen := newMockAgyACPClient(t, nil)
+		var events []agyACPTestEvent
+		var completed []TurnCompleteRequest
+		emit := func(kind string, payload map[string]interface{}) {
+			events = append(events, agyACPTestEvent{kind: kind, payload: payload})
+		}
+		d := &agyACPDriver{
+			ctx:       context.Background(),
+			job:       job,
+			client:    client,
+			sessionID: "agy-steps-1",
+			emit:      emit,
+			emitFor:   func(_, kind string, payload map[string]interface{}) { emit(kind, payload) },
+			setTurn:   func(string) {},
+			completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+				completed = append(completed, req)
+				return nil
+			},
+		}
+		return d, seen, &events, &completed
+	}
+	sendTool := func(d *agyACPDriver, id, name string, rawInput map[string]interface{}, status, output string) {
+		d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{
+			"sessionUpdate": "tool_call",
+			"toolCallId":    id,
+			"name":          name,
+			"status":        "in_progress",
+			"rawInput":      rawInput,
+		}})
+		if status != "" {
+			upd := map[string]interface{}{
+				"sessionUpdate": "tool_call_update",
+				"toolCallId":    id,
+				"name":          name,
+				"status":        status,
+				"rawInput":      rawInput,
+			}
+			if output != "" {
+				upd["rawOutput"] = output
+			}
+			d.handleUpdate(map[string]interface{}{"update": upd})
+		}
+	}
+	sendSteps := func(d *agyACPDriver, id string, statuses ...string) {
+		var steps []interface{}
+		for i, st := range statuses {
+			steps = append(steps, map[string]interface{}{
+				"title":  fmt.Sprintf("Step %d", i+1),
+				"status": st,
+			})
+		}
+		sendTool(d, id, "update_steps", map[string]interface{}{"steps": steps}, "completed", "OK")
+	}
+	sendText := func(d *agyACPDriver, text string) {
+		d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]interface{}{"type": "text", "text": text},
+		}})
+	}
+	countIncompleteNotices := func(events []agyACPTestEvent) int {
+		n := 0
+		for _, ev := range events {
+			if ev.kind == evSystem && ev.payload["noticeKind"] == noticeAntigravityStepsIncomplete {
+				if ev.payload["notice"] != antigravityStepsIncompleteNotice {
+					t.Fatalf("unexpected notice text: %+v", ev.payload)
+				}
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("emits notice when turn ends with steps in_progress and transitional prose", func(t *testing.T) {
+		d, seen, events, completed := newDriver(t, "auto")
+		d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "Design and review billing emails"}, nil)
+		_ = readNextAgyPromptText(t, seen)
+		sendSteps(d, "s1", "in_progress", "pending", "pending")
+		sendTool(d, "r1", "read_file", map[string]interface{}{"Path": "/work/billing.ts"}, "completed", "file body")
+		sendTool(d, "b1", "run_command", map[string]interface{}{"CommandLine": "rg -n BILLING src/"}, "completed", "matches")
+		sendTool(d, "m1", "call_mcp_tool", map[string]interface{}{
+			"ServerName": "orbit",
+			"ToolName":   "wiki_search",
+			"Arguments":  map[string]interface{}{"query": "billing"},
+		}, "completed", "entries")
+		sendTool(d, "d1", "call_mcp_tool", map[string]interface{}{
+			"ServerName": "orbit",
+			"ToolName":   "delegate",
+			"Arguments":  map[string]interface{}{"description": "Quick check", "prompt": "check"},
+		}, "completed", "Duration: 4s\n{\"status\":\"DONE\",\"result\":\"ok\"}")
+		sendText(d, "已梳理清现有的计费巡检与邮件发件箱，接下来调用 Claude Fable 5.2 进行架构评审。")
+		d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+
+		if len(*completed) != 1 || (*completed)[0].Status != stSucceeded {
+			t.Fatalf("completions = %+v, want one succeeded", *completed)
+		}
+		if got := countIncompleteNotices(*events); got != 1 {
+			t.Fatalf("incomplete notices = %d, want 1; events=%+v", got, *events)
+		}
+		// Subsequent turn that does not call update_steps must not inherit prior turn's checklist.
+		*events = nil
+		d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t2", Content: "Quick reply"}, nil)
+		_ = readNextAgyPromptText(t, seen)
+		sendText(d, "All done.")
+		d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+		if got := countIncompleteNotices(*events); got != 0 {
+			t.Fatalf("turn 2 leaked incomplete notice = %d, want 0", got)
+		}
+	})
+
+	t.Run("carries across mid-turn steer handoff without firing on handoff", func(t *testing.T) {
+		d, seen, events, completed := newDriver(t, "auto")
+		d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "Start"}, nil)
+		_ = readNextAgyPromptText(t, seen)
+		sendSteps(d, "s1", "in_progress", "pending")
+		steerDone := make(chan struct{})
+		d.handleSteerSubmit(agyACPSteerSubmit{
+			resp:       &RunInboxResponse{Kind: "steer", TurnID: "st1", TargetTurnID: "t1", Content: "Also ask Fable"},
+			promptText: "Also ask Fable",
+			done:       steerDone,
+		})
+		_ = readNextAgyPromptText(t, seen)
+		prevReq := d.turn.pendingSteer.prevReqID
+		d.handlePromptSettled(agyACPPromptSettled{reqID: prevReq, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+		if got := countIncompleteNotices(*events); got != 0 {
+			t.Fatalf("steer handoff emitted premature notice: %d", got)
+		}
+		sendText(d, "接下来调用 Fable 评审。")
+		d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+		// 2 completions: acknowledgeSteer settles st1, finishTurn settles t1.
+		if len(*completed) != 2 || (*completed)[0].TurnID != "st1" || (*completed)[1].TurnID != "t1" || countIncompleteNotices(*events) != 1 {
+			t.Fatalf("post-steer completions = %+v notices=%d, want [st1, t1] and 1", *completed, countIncompleteNotices(*events))
+		}
+	})
+
+	legitimateCases := []struct {
+		name  string
+		mode  string
+		drive func(d *agyACPDriver)
+	}{
+		{
+			name: "all steps done",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendSteps(d, "s2", "done", "done")
+				sendText(d, "Completed everything.")
+			},
+		},
+		{
+			name: "all steps pending draft",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "pending", "pending")
+				sendText(d, "Here is the proposed plan.")
+			},
+		},
+		{
+			name: "plain-text question with bullet options",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendText(d, "邮件在哪些时机发送？\n- [1] 30 分钟预警\n- [2] 仅归零停机")
+			},
+		},
+		{
+			name: "english plain-text question",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendText(d, "Should we include **Hosted Services** as well?")
+			},
+		},
+		{
+			name: "ask_question tool",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendTool(d, "q1", "ask_question", map[string]interface{}{"questions": []interface{}{}}, "completed", "A1: yes")
+				sendText(d, "Waiting for answer.")
+			},
+		},
+		{
+			name: "orbit watch_create via MCP",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendTool(d, "w1", "call_mcp_tool", map[string]interface{}{
+					"ServerName": "orbit",
+					"ToolName":   "watch_create",
+					"Arguments":  map[string]interface{}{},
+				}, "completed", `{"ok":true}`)
+				sendText(d, "已注册完成唤醒监听，待子会话结束后继续。")
+			},
+		},
+		{
+			name: "orbit watch create via Bash CLI",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendTool(d, "b1", "run_command", map[string]interface{}{
+					"CommandLine": "'/root/.orbit/bin/orbit' session create --workspace orbit-ws01 && '/root/.orbit/bin/orbit' watch create --receipt",
+				}, "completed", `{"ok":true}`)
+				sendText(d, "已启动评审会话并注册完成唤醒监听；待完成后我将继续更新。")
+			},
+		},
+		{
+			name: "delegate returned status running after 5m wait cap",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendTool(d, "d1", "call_mcp_tool", map[string]interface{}{
+					"ServerName": "orbit",
+					"ToolName":   "delegate",
+					"Arguments":  map[string]interface{}{"description": "Review", "prompt": "review"},
+				}, "completed", "Duration: 5m0s\n{\n  \"runId\": \"35PBRco12Judl5hGavoon\",\n  \"status\": \"running\"\n}")
+				sendText(d, "评审仍在后台运行中，完成后会自动唤醒本会话。")
+			},
+		},
+		{
+			name: "agy backgrounded run_command",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendTool(d, "b1", "run_command", map[string]interface{}{"CommandLine": "make test"}, "completed",
+					"Tool is running as a background task with task id: conv/task-42\n")
+				sendText(d, "测试已在后台启动，等完成后继续。")
+			},
+		},
+		{
+			name: "plan mode",
+			mode: "plan",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendText(d, "Here is the design plan for review.")
+			},
+		},
+		{
+			name: "dontAsk mode",
+			mode: "dontAsk",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendText(d, "Stopped in dontAsk mode.")
+			},
+		},
+		{
+			name: "permission denied on tool",
+			mode: "default",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				d.turn.permMu.Lock()
+				d.turn.refusedTools["tc-denied"] = "Denied by user."
+				d.turn.permMu.Unlock()
+				sendTool(d, "tc-denied", "run_command", map[string]interface{}{"CommandLine": "rm -rf /tmp/x"}, "failed", "denied")
+				sendText(d, "The command was denied.")
+			},
+		},
+		{
+			name: "unanswered open tool on early end",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendTool(d, "open-1", "run_command", map[string]interface{}{"CommandLine": "sleep 10"}, "", "")
+			},
+		},
+		{
+			name: "inline error",
+			mode: "auto",
+			drive: func(d *agyACPDriver) {
+				sendSteps(d, "s1", "in_progress", "pending")
+				sendText(d, "⚠ Individual quota reached.")
+			},
+		},
+	}
+	for _, tc := range legitimateCases {
+		t.Run("suppressed on "+tc.name, func(t *testing.T) {
+			d, seen, events, _ := newDriver(t, tc.mode)
+			d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "Work"}, nil)
+			_ = readNextAgyPromptText(t, seen)
+			tc.drive(d)
+			d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+			if got := countIncompleteNotices(*events); got != 0 {
+				t.Fatalf("%s emitted %d incomplete notices, want 0; events=%+v", tc.name, got, *events)
+			}
+		})
+	}
+}
+
+func TestAntigravityACPRealStepsIncompleteNotice(t *testing.T) {
+	var (
+		mu        sync.Mutex
+		mainCalls int
+	)
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Billing alerts"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		mu.Lock()
+		mainCalls++
+		call := mainCalls
+		mu.Unlock()
+
+		switch call {
+		case 1:
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"functionCall": map[string]interface{}{
+							"name": "update_steps",
+							"args": map[string]interface{}{
+								"steps": []map[string]interface{}{
+									{"title": "Inspect billing sweep", "status": "in_progress"},
+									{"title": "Review with Fable", "status": "pending"},
+								},
+							},
+						}},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 50, "candidatesTokenCount": 15, "totalTokenCount": 65},
+			})
+		case 2:
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"text": "Next I will invoke Fable to review the billing email design."},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 60, "candidatesTokenCount": 12, "totalTokenCount": 72},
+			})
+		case 3:
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"functionCall": map[string]interface{}{
+							"name": "update_steps",
+							"args": map[string]interface{}{
+								"steps": []map[string]interface{}{
+									{"title": "Inspect billing sweep", "status": "done"},
+									{"title": "Review with Fable", "status": "done"},
+								},
+							},
+						}},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 70, "candidatesTokenCount": 15, "totalTokenCount": 85},
+			})
+		default:
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"text": "Completed both steps."},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 80, "candidatesTokenCount": 8, "totalTokenCount": 88},
+			})
+		}
+	})
+
+	job := h.job("acp-steps-real", "bypassPermissions", "")
+	cancel, done := h.start(job)
+
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Design email alerts"}
+	c1 := h.nextCompletion(30 * time.Second)
+	if c1.TurnID != "t1" || c1.Status != stSucceeded {
+		t.Fatalf("t1 completion = %+v, want succeeded", c1)
+	}
+
+	h.inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "Continue"}
+	c2 := h.nextCompletion(30 * time.Second)
+	if c2.TurnID != "t2" || c2.Status != stSucceeded {
+		t.Fatalf("t2 completion = %+v, want succeeded", c2)
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for driver exit")
+	}
+
+	var t1Notices, t2Notices int
+	for _, ev := range h.snapshotEvents() {
+		if ev.kind == evSystem && ev.payload["noticeKind"] == noticeAntigravityStepsIncomplete {
+			switch ev.turnID {
+			case "t1":
+				t1Notices++
+			case "t2":
+				t2Notices++
+			}
+		}
+	}
+	if t1Notices != 1 || t2Notices != 0 {
+		t.Fatalf("real agy acp incomplete notices: t1=%d (want 1), t2=%d (want 0)", t1Notices, t2Notices)
+	}
+}

@@ -24,18 +24,26 @@ vi.mock('../api', async (importOriginal) => ({
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() };
 vi.mock('../lib/toast', () => ({ useToast: () => toast }));
 const { api } = await import('../api');
-const { AdminSignInPage, INCOMPLETE_WARNING, OPEN_SIGNUP_WARNING, SECRET_UNREADABLE_WARNING } =
-  await import('./AdminSignInPage');
+const {
+  AdminSignInPage,
+  EMAIL_CHANNEL_OFF_WARNING,
+  EMAIL_OPEN_SIGNUP_WARNING,
+  INCOMPLETE_WARNING,
+  OPEN_SIGNUP_WARNING,
+  SECRET_UNREADABLE_WARNING,
+} = await import('./AdminSignInPage');
 
 const REDIRECT_URI = 'https://orbit.example.com/api/auth/google/callback';
 const SECRET = 'GOCSPX-never-shown-again';
 
 /** The `sign_in_provider` row the stand-in keeps: the secret as stored, which no answer carries. */
 let stored: { enabled: boolean; clientId: string; secret: string; signupPolicy: 'EXISTING_ACCOUNTS' | 'OPEN' } | null;
+let emailStored: { allowSignup: boolean; emailChannelOn: boolean };
 let readable: boolean;
 /** The row holds a secret the key in force cannot decrypt: what rotating PROVIDER_SECRET_KEY leaves. */
 let secretUnreadable: boolean;
 let puts: unknown[];
+let emailPuts: unknown[];
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -126,15 +134,21 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   for (const fn of Object.values(toast)) fn.mockReset();
   stored = null;
+  emailStored = { allowSignup: false, emailChannelOn: false };
   readable = true;
   secretUnreadable = false;
   puts = [];
+  emailPuts = [];
   vi.mocked(api).mockReset();
   vi.mocked(api).mockImplementation(async (path: string, options: { method?: string; body?: unknown } = {}) => {
     const method = options.method ?? 'GET';
     if (path === '/admin/sign-in/google' && method === 'GET') {
       if (!readable) throw new ApiError('admin only', 403);
       return settings();
+    }
+    if (path === '/admin/sign-in/email' && method === 'GET') {
+      if (!readable) throw new ApiError('admin only', 403);
+      return { ...emailStored };
     }
     if (path === '/admin/sign-in/google' && method === 'PUT') {
       const body = options.body as { enabled: boolean; clientId: string; clientSecret?: string; signupPolicy: 'EXISTING_ACCOUNTS' | 'OPEN' };
@@ -149,7 +163,13 @@ beforeEach(() => {
       if (body.clientSecret) secretUnreadable = false;
       return settings();
     }
-    if (path === '/auth/methods') return { password: true, google: false, googleSignup: false };
+    if (path === '/admin/sign-in/email' && method === 'PUT') {
+      const body = options.body as { allowSignup: boolean };
+      emailPuts.push(structuredClone(body));
+      emailStored = { ...emailStored, allowSignup: body.allowSignup };
+      return { ...emailStored };
+    }
+    if (path === '/auth/methods') return { password: true, google: false, googleSignup: false, emailSignup: false, passwordReset: false };
     throw new Error(`the stand-in server has no ${method} ${path}`);
   });
 });
@@ -269,5 +289,30 @@ describe('Admin → Sign-in', { timeout: 60_000 }, () => {
     await open();
     expect(container!.querySelector('[role="alert"]')?.textContent).toContain('admin only');
     expect(container!.querySelector('form')).toBeNull();
+  });
+
+  it('saves the Email & password sign-up switch and warns while outgoing email is off', async () => {
+    await open();
+    const switches = container!.querySelectorAll<HTMLElement>('[role="switch"]');
+    const emailSwitch = switches[1];
+    const sectionActions = container!.querySelectorAll('.settings-section-action');
+    expect(emailSwitch?.getAttribute('aria-checked')).toBe('false');
+    expect(sectionActions[1]?.textContent).toBe('Off');
+
+    await click(emailSwitch, 'Allow email sign-up');
+    expect(container!.textContent).toContain(EMAIL_OPEN_SIGNUP_WARNING);
+    expect(container!.textContent).toContain(EMAIL_CHANNEL_OFF_WARNING);
+
+    await click(button('Save'), 'Save');
+    expect(emailPuts).toEqual([{ allowSignup: true }]);
+    expect(puts).toEqual([]);
+    // Saved on, but outgoing email is still off so the section badge stays Off.
+    expect(container!.querySelectorAll('.settings-section-action')[1]?.textContent).toBe('Off');
+
+    // Once Admin → Email is turned on, reloading shows Email & password On and Forgot password On.
+    emailStored.emailChannelOn = true;
+    await open();
+    expect(container!.querySelectorAll('.settings-section-action')[1]?.textContent).toBe('On');
+    expect(container!.textContent).not.toContain(EMAIL_CHANNEL_OFF_WARNING);
   });
 });

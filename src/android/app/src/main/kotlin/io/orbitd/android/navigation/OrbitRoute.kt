@@ -232,8 +232,11 @@ object OrbitLinks {
 
     /** `orbit://owner-request/<id>`, an owner request push's action: the request, by its canonical id. It names no page of its own:
      * the request's read says which conversation asked, and that conversation opens on its card ([io.orbitd.android.cards.OwnerRequestLinks]). */
-    fun ownerRequest(raw: String): String? = try {
-        URI(raw).takeIf { it.scheme.equals("orbit", ignoreCase = true) && it.host.equals("owner-request", ignoreCase = true) }
+    fun ownerRequest(raw: String): String? = request(raw, "owner-request")
+    /** `orbit://join-request/<id>`, the push of somebody who asks to join a team: the request, which opens in Waiting on you. */
+    fun joinRequest(raw: String): String? = request(raw, "join-request")
+    private fun request(raw: String, host: String): String? = try {
+        URI(raw).takeIf { it.scheme.equals("orbit", ignoreCase = true) && it.host.equals(host, ignoreCase = true) }
             ?.path.orEmpty().trim('/').takeIf { it.isNotEmpty() && '/' !in it }?.let(ObjectId::canonical)
     } catch (_: Exception) { null }
     /** iOS DeepLink's `case "active", ""` (A05h, DL-1): an `orbit:` link with no host, an empty one or `active` (percent-decoded,

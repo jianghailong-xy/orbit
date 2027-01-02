@@ -104,6 +104,20 @@ final class MacSidebarAccountTests: XCTestCase {
         }
     }
 
+    /// The alert of somebody who asks to join, pressed in the person's own account: that team, and their request.
+    func testAJoinAlertOpensItsRequestInItsTeam() async throws {
+        let asking = (1...9).map { #"{"id":"q\#($0)","name":"Lee","email":"lee\#($0)@acme.test"}"# }
+        try await shell(accounts: Self.teams, more: ["/api/account/join-requests": Data("[\(asking.joined(separator: ","))]".utf8)]) { app, window in
+            app.handle(.openJoinRequest(requestID: "q8"), in: Self.acmeID)
+            try await pump(2)
+            XCTAssertEqual(app.accounts.team?.name, "Acme")
+            XCTAssertEqual(app.teamPages, [.waiting(joinRequest: "q8")])
+            let card = try XCTUnwrap(nodes(window).first { $0.text == "lee8@acme.test asks to join Acme" }, "\(nodes(window))")
+            XCTAssertTrue(window.frame.contains(card.frame), "\(card.frame) in \(window.frame)")
+            try picture("join-request", window)
+        }
+    }
+
     /// However many teams, the menu stays in the window, and the arrow keys and a scroll reach every row of it.
     func testTheMenuStaysInTheWindowWithTwoTeamsAndWithSix() async throws {
         for count in [2, 6] {
@@ -247,7 +261,7 @@ final class MacSidebarAccountTests: XCTestCase {
 
     /// The app signed in as Hailong on a stub server, its window up, and `team` on screen.
     private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false, height: CGFloat = 720, runners: String = "[]",
-                       assistant: Bool = false, dark: Bool = false,
+                       assistant: Bool = false, dark: Bool = false, more: [String: Data] = [:],
                        _ body: (AppModel, NSWindow) async throws -> Void) async throws {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -264,7 +278,7 @@ final class MacSidebarAccountTests: XCTestCase {
             "/api/sessions": Data("[]".utf8),
             "/api/auth/capabilities": Data(#"{"helpAsk":{"enabled":\#(assistant)}}"#.utf8),
             "/api/accounts": Data("[\(accounts.joined(separator: ","))]".utf8),
-        ])
+        ].merging(more) { $1 })
         let url = try await stub.start()
         defer { stub.stop() }
         let app = AppModel()

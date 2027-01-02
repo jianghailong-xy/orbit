@@ -194,6 +194,13 @@ describe('the page an invitation opens', () => {
     expect(document.body.textContent).toContain("Ask this server's administrator for one.");
   });
 
+  it('tells somebody with no account they can create one by email when email sign-up is open', async () => {
+    token = null;
+    methods = { password: true, google: false, googleSignup: false, emailSignup: true };
+    await open('/team-invite#s3cret');
+    expect(document.body.textContent).toContain('Create an account with your email on the sign-in page.');
+  });
+
   it('can be opened again when the server did not answer', async () => {
     const answer = view;
     view = () => { throw new Error('Failed to fetch'); };

@@ -2,7 +2,7 @@
 # main-server/esa.conf and trusted-proxies/tunnel.conf.example as documented in ../README.md.
 map $http_x_orbit_original_host $orbit_esa_host {
     default "";
-    "~^(?:orbitd\.work|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.orbitd\.cn)$" $http_x_orbit_original_host;
+    "~^(?:(?:www\.)?orbitd\.work|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.orbitd\.cn)$" $http_x_orbit_original_host;
 }
 
 map $orbit_esa_host $orbit_esa_upstream {
@@ -27,6 +27,7 @@ server {
     if ($http_x_orbit_esa_key != $orbit_esa_key) { return 403; }
     if ($remote_addr = 10.251.7.3) { return 400; }
     if ($orbit_esa_host = "") { return 400; }
+    if ($orbit_esa_host = www.orbitd.work) { return 301 https://orbitd.work$request_uri; }
 
     location / {
         # Re-enter the normal main or preview listener with the restored Host and visitor IP.
