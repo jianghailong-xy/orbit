@@ -18,11 +18,100 @@ final class SidebarLogicTests: XCTestCase {
         XCTAssertEqual(SidebarLogic.selection(section: .agents, agentID: nil,
                                               machineDraftRunnerID: nil, projectID: nil),
                        .section(.agents))
+        // On Projects, an open project's detail page lights its row in the sidebar's Projects group;
+        // a closed project (nil projectID) keeps the top Projects row lit.
+        XCTAssertEqual(SidebarLogic.selection(section: .projects, agentID: "a1",
+                                              machineDraftRunnerID: nil, projectID: "p1"),
+                       .project("p1"))
+        XCTAssertEqual(SidebarLogic.selection(section: .projects, agentID: "a1",
+                                              machineDraftRunnerID: nil, projectID: nil),
+                       .section(.projects))
         // A workspace and a project both stay selected while another section is on screen; the
         // section is what shows.
         XCTAssertEqual(SidebarLogic.selection(section: .wiki, agentID: "a1",
                                               machineDraftRunnerID: nil, projectID: "p1"),
                        .section(.wiki))
+    }
+
+    func testActiveProjectRowIDMatchesWebSidebarDestinationRules() {
+        let uuid = "0196a000-0000-7000-8000-000000000003"
+        let publicID = PublicID.toPublic(uuid)
+
+        // Sidebar project row destination on Agents lights the project row in the group's spelling.
+        XCTAssertEqual(
+            SidebarLogic.activeProjectRowID(
+                section: .agents,
+                destinationProjectID: uuid,
+                detailProjectID: nil,
+                openProjectIDs: [publicID]
+            ),
+            publicID
+        )
+        // Before the open projects list finishes loading, keeps the destination id lit.
+        XCTAssertEqual(
+            SidebarLogic.activeProjectRowID(
+                section: .agents,
+                destinationProjectID: publicID,
+                detailProjectID: nil,
+                openProjectIDs: []
+            ),
+            publicID
+        )
+        // A project column opened from a session list (`destinationProjectID == nil`) leaves the workspace lit.
+        XCTAssertNil(
+            SidebarLogic.activeProjectRowID(
+                section: .agents,
+                destinationProjectID: nil,
+                detailProjectID: publicID,
+                openProjectIDs: [publicID]
+            )
+        )
+        // Composing, guest sessions, and machine setup drafts do not light the project row.
+        XCTAssertNil(
+            SidebarLogic.activeProjectRowID(
+                section: .agents,
+                destinationProjectID: publicID,
+                detailProjectID: nil,
+                composingSession: true,
+                openProjectIDs: [publicID]
+            )
+        )
+        XCTAssertNil(
+            SidebarLogic.activeProjectRowID(
+                section: .agents,
+                destinationProjectID: publicID,
+                detailProjectID: nil,
+                guestSessionID: "guest-1",
+                openProjectIDs: [publicID]
+            )
+        )
+        XCTAssertNil(
+            SidebarLogic.activeProjectRowID(
+                section: .agents,
+                destinationProjectID: publicID,
+                detailProjectID: nil,
+                machineDraftRunnerID: "runner-1",
+                openProjectIDs: [publicID]
+            )
+        )
+        // On Projects, an open project listed in the sidebar lights its row; a closed one keeps Projects lit.
+        XCTAssertEqual(
+            SidebarLogic.activeProjectRowID(
+                section: .projects,
+                destinationProjectID: nil,
+                detailProjectID: uuid,
+                openProjectIDs: [publicID]
+            ),
+            publicID
+        )
+        XCTAssertNil(
+            SidebarLogic.activeProjectRowID(
+                section: .projects,
+                destinationProjectID: nil,
+                detailProjectID: "closed-proj",
+                openProjectIDs: [publicID]
+            )
+        )
     }
 
     /// Every stored value maps to its one navigation action, and nil maps to none.
@@ -127,7 +216,9 @@ final class SidebarLogicTests: XCTestCase {
         XCTAssertEqual(CollapsedRailLogic.selectedSection(for: .section(.wiki)), .wiki)
         XCTAssertEqual(CollapsedRailLogic.selectedSection(for: .drive(.trash)), .drive)
         XCTAssertNil(CollapsedRailLogic.selectedSection(for: .agent("a1")))
+        XCTAssertNil(CollapsedRailLogic.selectedSection(for: .project("p1")))
         XCTAssertEqual(CollapsedRailLogic.selectedAgentID(for: .agent("a1")), "a1")
+        XCTAssertNil(CollapsedRailLogic.selectedAgentID(for: .project("p1")))
         XCTAssertNil(CollapsedRailLogic.selectedAgentID(for: .section(.projects)))
         XCTAssertEqual(CollapsedRailLogic.workspaceTooltip(name: "orbit-ws01", runnerLabel: "HPC", shortcut: 0),
                        "orbit-ws01 · HPC  ⌘1")

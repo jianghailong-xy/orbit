@@ -304,13 +304,29 @@ final class ProjectsWiringTests: XCTestCase {
         for gone in ["newSessionInCurrentAgent", ".following", "AppSection.visible"] {
             XCTAssertFalse(rail.contains(gone), "the rail has no \(gone)")
         }
-        // A project row opens the project's sessions page in the session column, as the iPad's does.
-        XCTAssertTrue(sidebar.contains("model.openProjectSessions(id, inColumn: true)"))
+        // A project row opens its coordinator without the workspace's session list and lights the
+        // project row (web `TasksSidePanel.openProject` + `WorkspaceView` `projectRowPage`, owner 2026-12-16).
+        XCTAssertTrue(sidebar.contains("model.openMacSidebarProject(id)"))
+        XCTAssertTrue(sidebar.contains("SidebarLogic.activeProjectRowID("))
         // Each project row matches the web's ProjectRow: a leading status dot (not square.grid.2x2)
         // in the icon column and an independent trailing needs-you count (no trailing spinner).
         let macProjectRow = try slice(sidebar, from: "private func projectRow(_ row: SidebarProjectRow) -> some View {", to: "\n    }\n")
         XCTAssertTrue(macProjectRow.contains("SidebarProjectDot(working: row.working)"))
         XCTAssertTrue(macProjectRow.contains("if row.needsYou > 0 {\n                NeedsYouCountCapsule(count: row.needsYou)"))
+        XCTAssertTrue(macProjectRow.contains("reselectProject(row.id)"),
+                      "re-clicking a lit project row returns to its coordinator when a member is open")
+        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private struct MacPageHeader: View {")
+        XCTAssertTrue(panel.contains("let projectRowPage = section == .agents && model.projectSessionsColumnDestination != nil"),
+                      "a sidebar project row's conversation drops the workspace's session list column")
+        XCTAssertTrue(panel.contains("let pageOnly = detail && (\n            projectRowPage"))
+        let app = code(try appSource("AppModel.swift"))
+        let macSidebarProject = try slice(app, from: "func openMacSidebarProject(_ projectID: String) {", to: "\n    }\n")
+        XCTAssertTrue(macSidebarProject.contains("nav.enterProjectSessions(address, asDestination: true)"))
+        XCTAssertTrue(macSidebarProject.contains("openProjectMember(coordinator, push: false)"))
+        let openAgent = try slice(app, from: "func openAgent(_ id: String) {", to: "\n    }\n")
+        XCTAssertTrue(openAgent.contains("else if let destination = nav.projectSessionsColumnDestination {"),
+                      "clicking the workspace row brings its session list back")
+        XCTAssertTrue(openAgent.contains("nav.enterProjectSessions(destination, asDestination: false)"))
         XCTAssertFalse(macProjectRow.contains("AppSection.projects.systemImage"),
                        "project list rows draw the status dot, not the section's 2x2 grid icon")
         XCTAssertFalse(macProjectRow.contains("SpinnerGlyph"),

@@ -3672,8 +3672,29 @@ final class AppModel {
             nav.switchWorkspace(from: selectedAgentID, to: id, folders: sessionFolders)
             selectedAgentID = id
             openApprovalArrivedSinceLeft(in: id)
-        } else if nav.machineDraftOnTop != nil {
+        } else if nav.machineDraftOnTop != nil || nav.guestSessionOnTop != nil {
             nav.popToRoot()
+        } else if let destination = nav.projectSessionsColumnDestination {
+            // Leaving a sidebar project row's destination for its workspace brings the workspace's
+            // session list back (`asDestination: false`) and lights the workspace row (web
+            // `WorkspaceView`, owner 2026-12-16). If a cross-workspace member was open from the
+            // project column, land back on this workspace's coordinator or newest session.
+            let currentSession = selectedAgentSessionID.flatMap { session(id: $0) }
+            let inThisWorkspace = (currentSession?.agent?.id ?? currentSession?.agentId).map { $0 == id } ?? true
+            if inThisWorkspace {
+                nav.enterProjectSessions(destination, asDestination: false)
+            } else if let coordinator = heldCoordinator(for: destination.projectID),
+                      (coordinator.agent?.id ?? coordinator.agentId) == id {
+                nav.enterProjectSessions(destination, asDestination: false)
+                openProjectMember(coordinator, push: false)
+            } else {
+                nav.leaveProjectSessions()
+                if let newest = SessionFilter.forAgent(sessions, agentID: id, view: .open).first {
+                    selectedAgentSessionID = newest.id
+                } else {
+                    nav.popToRoot()
+                }
+            }
         }
     }
 
@@ -5520,6 +5541,66 @@ final class AppModel {
         }
     }
 
+    /// Clicking a project row in the Mac's sidebar (`SectionSidebar`): opens the project's
+    /// coordinator conversation as that row's destination (`asDestination: true`), dropping the
+    /// workspace's middle session list and lighting the project's row instead of the workspace's
+    /// (web `TasksSidePanel.openProject` + `WorkspaceView` `projectRowPage`, owner 2026-12-16,
+    /// docs/mocks/project-row-opens-coordinator). With no workspace or no sessions in the project,
+    /// opens the project's own page (`/projects/<id>`).
+    func openMacSidebarProject(_ projectID: String) {
+        let coordinator = heldCoordinator(for: projectID)
+        guard let agentID = coordinator.flatMap({ $0.agent?.id ?? $0.agentId })
+                ?? selectedAgentID ?? orderedAgents.first?.id else { return openProject(projectID) }
+        let hadActiveConversation = selectedSection == .agents
+            && !composingAgentSession && guestSessionID == nil && machineDraftRunnerID == nil
+            && selectedAgentSessionID != nil
+        selectedSection = .agents
+        if selectedAgentID != agentID {
+            selectedAgentID = agentID
+            nav.popToRoot()
+        } else if !hadActiveConversation {
+            nav.popToRoot()
+        }
+        let address = SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open)
+        nav.enterProjectSessions(address, asDestination: true)
+        if let coordinator {
+            openProjectMember(coordinator, push: false)
+        } else {
+            openMacSidebarProjectDefaultSession(address)
+        }
+    }
+
+    private func openMacSidebarProjectDefaultSession(_ address: SessionProjectAddress) {
+        Task {
+            await loadProjectSessions(address)
+            guard selectedSection == .agents,
+                  nav.projectSessionsColumnDestination == address else { return }
+            let members = projectSessions.filter { !$0.isLanding }
+            if let coordinator = members.first(where: { $0.projectMembership?.role == .coordinator }) {
+                if let coordAgentID = coordinator.agent?.id ?? coordinator.agentId,
+                   coordAgentID != address.agentID {
+                    let resolved = SessionProjectAddress(projectID: address.projectID, agentID: coordAgentID, view: address.view)
+                    projectSessionsAddress = resolved
+                    nav.enterProjectSessions(resolved, asDestination: true)
+                }
+                openProjectMember(coordinator, push: false)
+                return
+            }
+            let key = PublicID.storageKey(address.projectID)
+            if let selectedID = selectedAgentSessionID,
+               let currentProject = session(id: selectedID)?.projectMembership?.projectId,
+               PublicID.storageKey(currentProject) == key {
+                return
+            }
+            if let first = members.first {
+                openProjectMember(first, push: false)
+            } else if projectSessionsError == nil {
+                nav.leaveProjectSessions(address.projectID)
+                openProject(address.projectID)
+            }
+        }
+    }
+
     /// Clicking a project row in the Mac's session list: keeps the workspace list in place, opens
     /// the waiting session (at its waiting card) or the coordinator, and attaches the project's
     /// right-hand column. A hand fold stays folded, matching web desktop.
@@ -5604,7 +5685,7 @@ final class AppModel {
 
     private func heldCoordinator(for projectID: String) -> Session? {
         let key = PublicID.storageKey(projectID)
-        return (sessions + (agents?.allSessions ?? [])).first {
+        return (sessions + (agents?.allSessions ?? []) + (projectCompletedSessions[key] ?? [])).first {
             $0.projectMembership?.role == .coordinator
                 && $0.projectMembership.map { PublicID.storageKey($0.projectId) } == key
         }
@@ -6254,7 +6335,11 @@ final class AppModel {
             nav.replaceTop(with: node)
         }
         #if os(macOS)
-        if case .console(let id, _) = node { syncProjectColumn(for: id) }
+        if case .console(let id, _) = node {
+            syncProjectColumn(for: id)
+        } else if case .compose = node, nav.projectSessionsColumnDestination != nil {
+            nav.leaveProjectSessions()
+        }
         #endif
     }
 

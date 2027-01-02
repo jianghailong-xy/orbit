@@ -18,9 +18,16 @@ struct CollapsedSidebarRail: View {
     @State private var opensAddMachine = false
 
     private var selectedProjectID: String? {
-        guard model.selectedSection == .agents, let address = model.projectSessionsColumnDestination else { return nil }
-        let key = PublicID.storageKey(address.projectID)
-        return model.projects?.projects.first { PublicID.storageKey($0.id) == key }?.id ?? address.projectID
+        let openProjects = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
+        return SidebarLogic.activeProjectRowID(
+            section: model.selectedSection,
+            destinationProjectID: model.projectSessionsColumnDestination?.projectID,
+            detailProjectID: model.selectedProjectID,
+            composingSession: model.composingAgentSession,
+            guestSessionID: model.guestSessionID,
+            machineDraftRunnerID: model.machineDraftRunnerID,
+            openProjectIDs: openProjects.map(\.id)
+        )
     }
 
     private var currentSelection: SidebarSelection {
@@ -64,6 +71,7 @@ struct CollapsedSidebarRail: View {
                         let selected = activeSection == row.section
                         CollapsedRailSectionItem(row: row, selected: selected) {
                             if row.section == .drive { model.drive?.place = .drive }
+                            if row.section == .projects, model.selectedProjectID != nil { model.selectedProjectID = nil }
                             model.selectedSection = row.section
                         }
                     }
@@ -132,7 +140,6 @@ struct CollapsedSidebarRail: View {
     }
 
     private func openWorkspace(_ id: String) {
-        if model.selectedAgentID == id, model.projectSessionsColumn != nil { model.leaveProjectSessions() }
         if model.selectedAgentID == id, model.folderColumn != nil { model.leaveFolder() }
         model.openAgent(id)
     }

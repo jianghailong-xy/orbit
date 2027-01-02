@@ -2666,6 +2666,14 @@ struct AgentConsoleDetail: View {
         return app.composingFolderID
     }
 
+    private var isMacProjectDestinationLoading: Bool {
+        #if os(macOS)
+        return app.projectSessionsColumnDestination != nil && !app.composingAgentSession
+        #else
+        return false
+        #endif
+    }
+
     /// Whether an active session conversation is currently shown (not guest, machine draft, or compose).
     private var showsActiveConversation: Bool {
         app.guestSessionID == nil && app.machineDraftRunnerID == nil && !showsDraft && app.selectedAgentSessionID != nil
@@ -2758,9 +2766,9 @@ struct AgentConsoleDetail: View {
             MachineDraftPage(runnerID: runnerID)
                 .id(runnerID)
         } else if app.selectedAgentSessionID == nil,
-                  app.launchSnapshotRestoring || app.provisionalSessionPreloading {
-            // Local snapshot / provisional transcript decode is finishing off-main (~5–15 ms):
-            // hold a clean canvas instead of flashing the empty draft.
+                  app.launchSnapshotRestoring || app.provisionalSessionPreloading || isMacProjectDestinationLoading {
+            // Local snapshot / provisional transcript decode, or a sidebar project row's initial
+            // session read, is finishing: hold a clean canvas instead of flashing the empty draft.
             Color.clear
         } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
                   let id = draftAgentID, let agent = agents.agent(id) {

@@ -62,9 +62,41 @@ public enum SidebarLogic {
         if section == .drive, drivePlace != .drive { return .drive(drivePlace) }
         if section == .agents, let guestSessionID { return .guestSession(guestSessionID) }
         if let runnerID = machineDraftRunnerID { return .machine(runnerID) }
-        if section == .agents, let projectID { return .project(projectID) }
+        if (section == .agents || section == .projects), let projectID { return .project(projectID) }
         if section == .agents, let id = agentID { return .agent(id) }
         return .section(section)
+    }
+
+    /// Which project row in the sidebar's `Projects` group owns the screen, in `openProjectIDs`'s
+    /// own spelling, or nil when none does (matching web `TasksSidePanel`: `fromProjectRow` on console
+    /// routes, or an open project's `/projects/:id` page when that project is listed in the group; a
+    /// closed project keeps `.section(.projects)` lit, and a column opened from a session list keeps
+    /// `.agent(...)` lit).
+    public static func activeProjectRowID(
+        section: AppSection,
+        destinationProjectID: String?,
+        detailProjectID: String?,
+        composingSession: Bool = false,
+        guestSessionID: String? = nil,
+        machineDraftRunnerID: String? = nil,
+        openProjectIDs: [String]
+    ) -> String? {
+        let candidate: String?
+        switch section {
+        case .agents:
+            guard !composingSession, guestSessionID == nil, machineDraftRunnerID == nil else { return nil }
+            candidate = destinationProjectID
+        case .projects:
+            candidate = detailProjectID
+        default:
+            return nil
+        }
+        guard let candidate else { return nil }
+        let key = PublicID.storageKey(candidate)
+        if let listed = openProjectIDs.first(where: { PublicID.storageKey($0) == key }) {
+            return listed
+        }
+        return section == .agents ? candidate : nil
     }
 
     /// What a stored selection does when the List has finished its update.

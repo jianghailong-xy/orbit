@@ -702,13 +702,21 @@ struct SectionSidebar: View {
     /// Where the drawn rows sit in the scrolling list, so a selection only scrolls it when its row is out of view.
     @State private var rowFrames = SidebarRowFrames()
 
-    /// The project the session column is showing, in the project list's own spelling of the id (the
-    /// spelling the row's tag uses), or nil when no project's sessions page is in the column. A page a
-    /// session list's coordinator row opened leaves the workspace selected (owner, 2026-11-14).
+    /// The project row in the sidebar's `Projects` group that owns the screen, in the group's own
+    /// spelling of the id, or nil when none does (web `TasksSidePanel`, owner 2026-12-16): a sidebar
+    /// project row's conversation (`projectSessionsColumnDestination`), or an open project's own
+    /// `/projects/:id` page. A column a session list's row opened leaves the workspace selected.
     private var selectedProjectID: String? {
-        guard model.selectedSection == .agents, let address = model.projectSessionsColumnDestination else { return nil }
-        let key = PublicID.storageKey(address.projectID)
-        return model.projects?.projects.first { PublicID.storageKey($0.id) == key }?.id ?? address.projectID
+        let openProjects = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
+        return SidebarLogic.activeProjectRowID(
+            section: model.selectedSection,
+            destinationProjectID: model.projectSessionsColumnDestination?.projectID,
+            detailProjectID: model.selectedProjectID,
+            composingSession: model.composingAgentSession,
+            guestSessionID: model.guestSessionID,
+            machineDraftRunnerID: model.machineDraftRunnerID,
+            openProjectIDs: openProjects.map(\.id)
+        )
     }
 
     /// The navigation state as one value — what a deep link, a shortcut or a notification moved.
@@ -832,6 +840,7 @@ struct SectionSidebar: View {
                 switch SidebarLogic.target(now) {
                 case .section(let section):
                     if section == .drive { model.drive?.place = .drive }
+                    if section == .projects, model.selectedProjectID != nil { model.selectedProjectID = nil }
                     model.selectedSection = section
                 case .drive(let place):
                     model.drive?.place = place
@@ -841,9 +850,7 @@ struct SectionSidebar: View {
                 case .machine(let runnerID):
                     model.openMachineDraft(runnerID)
                 case .project(let id):
-                    model.openProjectSessions(id, inColumn: true)
-                    // Wide-screen sidebar lights the coordinator's workspace, not the project row
-                    // (web TasksSidePanel, owner 2026-11-14). Sync immediately when the workspace did not change.
+                    model.openMacSidebarProject(id)
                     let resolved = modelSelection
                     if selection != resolved {
                         applied = resolved
@@ -946,7 +953,11 @@ struct SectionSidebar: View {
                 .accessibilityHidden(row.waiting == 0)
                 .accessibilityLabel(l10n.t(OrbitL10n.Common.waitingOnYou, ["count": .number(row.waiting)]))
         }
-        .sidebarRow(tag, selection: $selection, frames: rowFrames)
+        .sidebarRow(tag, selection: $selection, frames: rowFrames) {
+            if row.section == .projects, model.selectedProjectID != nil {
+                model.selectedProjectID = nil
+            }
+        }
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")
     }
 
@@ -1110,7 +1121,23 @@ struct SectionSidebar: View {
                 NeedsYouCountCapsule(count: row.needsYou)
             }
         }
-        .sidebarRow(.project(row.id), selection: $selection, frames: rowFrames)
+        .sidebarRow(.project(row.id), selection: $selection, frames: rowFrames) {
+            reselectProject(row.id)
+        }
+    }
+
+    /// Re-clicking the lit project row returns to its coordinator when another member is open, and
+    /// otherwise does nothing (web `TasksSidePanel.openProject`, owner 2026-12-16).
+    private func reselectProject(_ id: String) {
+        guard model.selectedSection == .agents else { return }
+        let key = PublicID.storageKey(id)
+        if let sid = model.selectedAgentSessionID,
+           let session = model.session(id: sid),
+           session.projectMembership?.role == .coordinator,
+           session.projectMembership.map({ PublicID.storageKey($0.projectId) }) == key {
+            return
+        }
+        model.openMacSidebarProject(id)
     }
 }
 
@@ -2437,9 +2464,14 @@ struct MacPagePanel: View {
         // untouched, so each is there again when it closes. On Tasks and Scheduled the detail is such a panel.
         let assistant = model.macAssistantOpen ? model.assistant : nil
         let detail = showsDetail && !(assistant != nil && (taskBesideTable || section == .scheduled))
-        // The web's project page, Wiki Settings, Trash and Review are full-panel pages with no directory column.
+        // The web's project page, a sidebar project row's conversation (`projectRowPage`, owner 2026-12-16,
+        // docs/mocks/project-row-opens-coordinator), Wiki Settings, Trash and Review are full-panel pages
+        // with no directory or session-list column.
+        let projectRowPage = section == .agents && model.projectSessionsColumnDestination != nil
+            && !model.composingAgentSession && model.guestSessionID == nil && model.machineDraftRunnerID == nil
         let pageOnly = detail && (
-            (section == .projects && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil))
+            projectRowPage
+            || (section == .projects && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil))
             || (section == .wiki && (model.nav.wikiSettingsOnTop || model.nav.wikiTrashOnTop || model.nav.wikiReviewOnTop))
         )
         let range = Self.listWidth(section)
@@ -2561,9 +2593,9 @@ struct MacPagePanel: View {
             }
             // Clamp the panel's minimum width to 0 before clipping/measuring so wide children (or a docked
             // right column while shrinking from fullscreen) never push the outer HStack past the window edge.
-            .frame(width: filePreviewExpanded && !pageOnly ? width : nil, alignment: .leading)
-            .frame(minWidth: filePreviewExpanded && !pageOnly ? nil : 0,
-                   maxWidth: filePreviewExpanded && !pageOnly ? nil : .infinity,
+            .frame(width: filePreviewExpanded ? (pageOnly ? 0 : width) : nil, alignment: .leading)
+            .frame(minWidth: filePreviewExpanded ? nil : 0,
+                   maxWidth: filePreviewExpanded ? nil : .infinity,
                    maxHeight: .infinity, alignment: .leading)
             // Content and column dividers clip cleanly inside all four 12pt rounded corners of the card, which starts
             // under the window bar (y = 52pt); every column's head is inside the card too.
@@ -2593,7 +2625,7 @@ struct MacPagePanel: View {
                 }
             } else if dockedFilePreview, let file = openFilePreview, let layout = filePreviewLayout {
                 if filePreviewExpanded {
-                    Spacer().frame(width: OrbitTokens.Space.panelGap)
+                    if !pageOnly { Spacer().frame(width: OrbitTokens.Space.panelGap) }
                     FilePreviewPanel(
                         file: file,
                         back: filePreviewBack,
