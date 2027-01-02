@@ -4616,6 +4616,7 @@ export const messages: Messages = {
   "sessions.transcriptKeyRejected": [["arg","key"],["text"," 被拒绝。请在“机器与模型”页面更新，然后重新发送消息。"]],
   "sessions.transcriptTheApiKey": [["text","API 密钥"]],
   "sessions.transcriptContinue": [["text","继续"]],
+  "sessions.transcriptStepsIncomplete": [["text","Antigravity 在步骤仍在进行中时结束了本轮。"]],
   "sessions.transcriptSendsMessage": [["text","将发送“"],["arg","message"],["text","”"]],
   "sessions.transcriptQuotaModelTitle": [["text","已达到 "],["arg","model"],["text"," 用量上限"]],
   "sessions.transcriptQuotaFiveHourTitle": [["text","已达到 5 小时用量上限"]],

@@ -4617,6 +4617,7 @@ export interface MessageParams {
   "sessions.transcriptKeyRejected": { key: string };
   "sessions.transcriptTheApiKey": undefined;
   "sessions.transcriptContinue": undefined;
+  "sessions.transcriptStepsIncomplete": undefined;
   "sessions.transcriptSendsMessage": { message: string };
   "sessions.transcriptQuotaModelTitle": { model: string };
   "sessions.transcriptQuotaFiveHourTitle": undefined;

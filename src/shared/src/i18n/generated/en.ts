@@ -4616,6 +4616,7 @@ export const messages: Messages = {
   "sessions.transcriptKeyRejected": [["arg","key"],["text"," was rejected. Update it on the Machines & models page, then send your message again."]],
   "sessions.transcriptTheApiKey": [["text","The API key"]],
   "sessions.transcriptContinue": [["text","Continue"]],
+  "sessions.transcriptStepsIncomplete": [["text","Antigravity ended this turn with steps still in progress."]],
   "sessions.transcriptSendsMessage": [["text","Sends “"],["arg","message"],["text","”"]],
   "sessions.transcriptQuotaModelTitle": [["arg","model"],["text"," limit reached"]],
   "sessions.transcriptQuotaFiveHourTitle": [["text","5-hour limit reached"]],

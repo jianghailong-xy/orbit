@@ -9,6 +9,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AcceptedTurnCancelCtx,
+  ANTIGRAVITY_STEPS_INCOMPLETE_NOTICE_KIND,
   AutoRetryCtx,
   type AutoRetryHelp,
   AuthErrorCtx,
@@ -20,6 +21,7 @@ import {
   SandboxFixCtx,
   SteerWithdrawCtx,
   type SteerWithdrawHandle,
+  StepsIncompleteContinueCtx,
   Transcript,
   UndeliveredCtx,
   resultText,
@@ -3632,5 +3634,61 @@ describe('a message accepted for the next turn and not echoed yet', () => {
       dom.window.close();
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('antigravity-steps-incomplete notice', () => {
+  const incompleteNotice = (seq: number): RunEvent => ({
+    seq,
+    type: 'system',
+    payload: {
+      notice: 'Antigravity ended this turn with steps still in progress.',
+      noticeKind: ANTIGRAVITY_STEPS_INCOMPLETE_NOTICE_KIND,
+      provider: 'antigravity',
+    },
+  });
+
+  it('renders localized notice with Continue when active, and settles without Continue once a user turn follows', async () => {
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+    vi.stubGlobal('window', dom.window);
+    vi.stubGlobal('document', dom.window.document);
+    vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
+    vi.stubGlobal('Element', dom.window.Element);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const root = createRoot(dom.window.document.getElementById('root')!);
+    const onContinue = vi.fn();
+    try {
+      await act(async () => {
+        root.render(
+          <StepsIncompleteContinueCtx.Provider value={{ onContinue }}>
+            <Transcript events={[incompleteNotice(1)]} />
+          </StepsIncompleteContinueCtx.Provider>,
+        );
+      });
+      const btn = dom.window.document.querySelector<HTMLButtonElement>('.chat-notice-action');
+      expect(btn?.textContent).toBe('Continue');
+      await act(async () => btn!.click());
+      expect(onContinue).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        root.render(
+          <StepsIncompleteContinueCtx.Provider value={{ onContinue }}>
+            <Transcript events={[incompleteNotice(1), { seq: 2, type: 'user', payload: { text: 'continue' } }]} />
+          </StepsIncompleteContinueCtx.Provider>,
+        );
+      });
+      expect(dom.window.document.querySelector('.chat-notice-settled')).toBeTruthy();
+      expect(dom.window.document.querySelector('.chat-notice-action')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      dom.window.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('omits Continue when no continue context is provided', () => {
+    const html = renderToStaticMarkup(<Transcript events={[incompleteNotice(1)]} />);
+    expect(html).toContain('Antigravity ended this turn with steps still in progress.');
+    expect(html).not.toContain('chat-notice-action');
   });
 });
