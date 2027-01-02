@@ -112,6 +112,8 @@ import { roleCovers } from '../auth/team-role';
 import { seenWhere, seesAll, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { importForkSessionId } from '../sessions/import-fork';
 import { type AuditActor, type By, changedFields, recordForTeam } from '../accounts/team-audit';
+import { checkRegisteredRunnerLimit, lockRegisteredRunnerAccount, recordRegisteredRunnerLimit } from '../accounts/billing-limits';
+import { billingEnabled } from '../accounts/billing-switch';
 
 // Cap device-enrollment userCode lookups per user, so an authenticated insider
 // cannot brute-force another user's pending enrollment code online.
@@ -661,13 +663,6 @@ export class RunnersService {
     const s = await this.openDeviceEnrollment(ownerId, userCode);
     const runnerName = s.name;
     if (s.status !== 'PENDING') return deviceDecidedAlready(s, 'APPROVED');
-    const claimed = await this.prisma.deviceEnrollment.updateMany({
-      where: { id: s.id, status: 'PENDING', expiresAt: { gt: new Date() } },
-      data: { status: 'APPROVED', approvedById: actorId, accountId: ownerId, approvedAt: new Date() },
-    });
-    if (claimed.count !== 1) {
-      return deviceDecidedAlready(await this.openDeviceEnrollment(ownerId, userCode), 'APPROVED');
-    }
 
     // One Runner per machine. Re-registering reuses the same runner (reissuing its
     // credential) rather than duplicating, so the machine keeps its identity and
@@ -684,15 +679,26 @@ export class RunnersService {
       tokenHash: sha256(runnerToken),
       ...(registerDir ? { registerDir } : {}),
     };
-    // Never a managed runner: its identity and credential belong to its mapping, not to a name.
-    const existing = await this.prisma.runner.findFirst({
-      where: { ownerId, name: runnerName, managedRunner: { is: null } },
-      orderBy: { enrolledAt: 'desc' },
-    });
-    const runner = await withTransactionRetry(this.prisma, async (tx) => {
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      const now = new Date();
+      if (billingEnabled()) await lockRegisteredRunnerAccount(tx, ownerId);
+      // Never a managed runner: its identity and credential belong to its mapping, not to a name.
+      const existing = await tx.runner.findFirst({
+        where: { ownerId, name: runnerName, managedRunner: { is: null } },
+        orderBy: { enrolledAt: 'desc' },
+      });
+      const recordLimit = billingEnabled() && !existing
+        ? await checkRegisteredRunnerLimit(tx, ownerId, now)
+        : false;
+      const claimed = await tx.deviceEnrollment.updateMany({
+        where: { id: s.id, status: 'PENDING', expiresAt: { gt: now } },
+        data: { status: 'APPROVED', approvedById: actorId, accountId: ownerId, approvedAt: now },
+      });
+      if (claimed.count !== 1) return { kind: 'decided' as const };
       const registered = existing
         ? await tx.runner.update({ where: { id: existing.id }, data })
         : await tx.runner.create({ data: { ...data, name: runnerName, ownerId } });
+      if (recordLimit) await recordRegisteredRunnerLimit(tx, ownerId, registered.id);
       await tx.deviceEnrollment.update({
         where: { id: s.id },
         data: { runnerId: registered.id, runnerToken },
@@ -700,9 +706,12 @@ export class RunnersService {
       await recordForTeam(tx, ownerId, actorId, 'team.runner_registered', {
         runnerId: registered.id, name: registered.displayName || registered.name, replaced: !!existing,
       });
-      return registered;
+      return { kind: 'registered' as const, runner: registered, replaced: !!existing };
     }, loggedRetry(this.logger, 'runners.approveDeviceEnrollment'));
-    return { ok: true, name: runnerName, replaced: !!existing, runnerId: runner.id };
+    if (outcome.kind === 'decided') {
+      return deviceDecidedAlready(await this.openDeviceEnrollment(ownerId, userCode), 'APPROVED');
+    }
+    return { ok: true, name: runnerName, replaced: outcome.replaced, runnerId: outcome.runner.id };
   }
 
   /**

@@ -4422,7 +4422,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2545_feedback_replies',
       // 2547 adds two default-false flags to managed_runner, widens its seat CHECK and adds a trigger there, then renames
       // the Cloud Machines of team accounts in managed_runner and runner. No task, preserved relation or DONE fence is named.
-      '2547_team_cloud_machine'],
+      '2547_team_cloud_machine',
+      // 2548 widens billing_limit_record_said_chk so `asked` may also say REGISTERED_RUNNER. Catalog only: no row is written,
+      // and no task, preserved relation, trigger, function or DONE fence is named.
+      '2548_billing_registered_runner_limit'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
