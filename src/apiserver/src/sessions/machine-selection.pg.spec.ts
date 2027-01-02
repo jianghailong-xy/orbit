@@ -600,9 +600,9 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
       ownerId, projectId: project.id, canonicalRepoUrl: 'https://github.com/acme/widgets',
       remoteName: 'origin', refAuthority: 'REMOTE', upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
     } });
-    const newTask = (codeless = false) => db.task.create({ data: {
+    const newTask = (codeless = false, pinnedRevision: string | null = null) => db.task.create({ data: {
       ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
-      projectId: project.id, assigneeId: ws.id, title: 'Source check ' + randomUUID(), engine: 'codex', codeless,
+      projectId: project.id, assigneeId: ws.id, title: 'Source check ' + randomUUID(), engine: 'codex', codeless, pinnedRevision,
     } });
     const probe = (id: string, isGit: boolean | null) => db.workspaceMachine.update({
       where: { id }, data: { workDirExists: true, workDirIsGit: isGit },
@@ -618,8 +618,10 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await probe(m2.id, true);
     await run(m2.id);
 
+    // No machine has a checkout: an ordinary task runs in the folder, and one that names a commit is refused.
     await probe(m2.id, false);
-    const task = await newTask();
+    await run(m1.id);
+    const task = await newTask(false, 'a'.repeat(40));
     const refused = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
     assert.equal(refused.status, 409, refused.text);
     assert.equal(refused.json.code, 'SOURCE_WORK_DIR_NOT_GIT');
@@ -667,11 +669,14 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     assert.equal(started.session?.workspaceMachineId, machine.id);
     assert.equal(started.session?.sourceState, 'UNBOUND');
 
-    // A line that started did so from a real checkout: the binding counts, and this folder still cannot supply it.
+    // With integrationStartedAt set the binding is in force under LIVE_BINDING_WHERE; offProjectCodebase finds
+    // no git checkout on any of the workspace's machines, so the run resolves UNBOUND in that folder.
     await db.projectCodebase.update({ where: { id: codebase.id }, data: { integrationStartedAt: new Date() } });
-    const refused = await execute();
-    assert.equal(refused.reply.json.code, 'SOURCE_WORK_DIR_NOT_GIT', refused.reply.text);
-    assert.equal(refused.session, null);
+    const stillUnbound = await execute();
+    assert.ok(stillUnbound.reply.status === 200 || stillUnbound.reply.status === 201, stillUnbound.reply.text);
+    assert.equal(stillUnbound.session?.workspaceMachineId, machine.id);
+    assert.equal(stillUnbound.session?.sourceState, 'UNBOUND');
+    assert.match(stillUnbound.session?.sourceReason ?? '', /not a git checkout on any of its machines/);
   });
 
 });

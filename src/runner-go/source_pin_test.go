@@ -658,3 +658,103 @@ func TestSourcePinWorkDirRefusalCodes(t *testing.T) {
 		}
 	}
 }
+
+// verificationJob is a run pinned to the commit its subject landed (P1): a SHA the remote has, which this
+// machine may never have fetched.
+func verificationJob(workDir, id, sha string) *ClaimedSession {
+	job := selectedJob(workDir)
+	job.SessionID = id
+	job.Branch = "orbit/verify-" + id[len(id)-2:]
+	job.Source.State = sourceStatePinned
+	job.Source.Kind = "VERIFICATION_SUBJECT"
+	job.Source.Ref = ""
+	job.Source.RevisionSha = sha
+	job.Source.BaseSha = sha
+	return job
+}
+
+// A REMOTE pin this clone does not hold is fetched as an object and checked out (G4, SR41), even after
+// the branch it landed on has moved past it.
+func TestSourceRemotePinMissingLocallyIsFetched(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	origin, clone, _ := originAndClone(t)
+	landed := originBranch(t, origin, "project/line")
+	mustGit(t, origin, "checkout", "project/line")
+	mustGit(t, origin, "commit", "--allow-empty", "-m", "the line moved on")
+	tip := mustGit(t, origin, "rev-parse", "HEAD")
+	if _, err := git(clone, "cat-file", "-e", landed+"^{commit}"); err == nil {
+		t.Fatal("CONTROL: the clone already holds the pinned commit")
+	}
+
+	job := verificationJob(clone, "0190aaaa-0000-7000-8000-0000000000a1", landed)
+	execDir := setupWorktree(job, clone)
+	if execDir == "" || job.WT == nil || job.SourceRefusal != nil {
+		t.Fatalf("setupWorktree = %q, WT %+v, refusal %+v", execDir, job.WT, job.SourceRefusal)
+	}
+	if got := mustGit(t, execDir, "rev-parse", "HEAD"); got != landed {
+		t.Fatalf("HEAD = %s, want the pinned commit %s (the line is at %s)", got, landed, tip)
+	}
+	if job.WT.BaseSha != landed {
+		t.Fatalf("base = %s, want %s", job.WT.BaseSha, landed)
+	}
+	if out, err := git(clone, "rev-parse", "--verify", "--quiet", sourcePinRefName(job.SessionID)); err == nil {
+		t.Fatalf("the fetch left its own ref behind at %s", out)
+	}
+}
+
+// What cannot be fetched is refused under the code that says why, and never replaced by another commit.
+func TestSourcePinThatCannotBeFetchedIsRefusedByCause(t *testing.T) {
+	origPause := sourceFetchNetworkPause
+	var pauses int
+	sourceFetchNetworkPause = func(time.Duration) { pauses++ }
+	t.Cleanup(func() { sourceFetchNetworkPause = origPause })
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer authSrv.Close()
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	nowhere := strings.Repeat("ab", 20)
+
+	for i, c := range []struct {
+		name    string
+		arrange func(origin, clone string, job *ClaimedSession)
+		code    string
+		retries int
+	}{
+		{"the remote does not have it", func(string, string, *ClaimedSession) {}, sourceRefusalShaUnavailable, 0},
+		{"no such remote", func(_, clone string, _ *ClaimedSession) {
+			mustGit(t, clone, "remote", "remove", "origin")
+		}, sourceRefusalRemoteMissing, 0},
+		{"credentials refused", func(_, clone string, _ *ClaimedSession) {
+			mustGit(t, clone, "remote", "set-url", "origin", authSrv.URL+"/acme/widgets.git")
+		}, sourceRefusalAuthorityUnreachable, 0},
+		{"remote unreachable", func(_, clone string, _ *ClaimedSession) {
+			mustGit(t, clone, "remote", "set-url", "origin", closed.URL+"/acme/widgets.git")
+		}, sourceRefusalAuthorityUnreachable, sourceFetchNetworkAttempts - 1},
+		// Only this machine's repository can answer for it, so the remote is not asked, even though it has it.
+		{"a RUNNER_LOCAL pin", func(origin, _ string, job *ClaimedSession) {
+			job.Source.BaseSha = originBranch(t, origin, "orbit/elsewhere")
+			job.Source.RevisionSha = job.Source.BaseSha
+			job.Source.RefAuthority = refAuthorityRunnerLocal
+		}, sourceRefusalShaUnavailable, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			origin, clone, _ := originAndClone(t)
+			job := verificationJob(clone, fmt.Sprintf("0190aaaa-0000-7000-8000-0000000000b%d", i), nowhere)
+			c.arrange(origin, clone, job)
+			pauses = 0
+			if execDir := setupWorktree(job, clone); execDir != "" || job.WT != nil {
+				t.Fatalf("a pin that cannot be had still produced a checkout: %q %+v", execDir, job.WT)
+			}
+			if job.SourceRefusal == nil || job.SourceRefusal.Code != c.code {
+				t.Fatalf("refusal = %+v, want %s", job.SourceRefusal, c.code)
+			}
+			if pauses != c.retries {
+				t.Fatalf("network retries = %d, want %d", pauses, c.retries)
+			}
+		})
+	}
+}

@@ -25,6 +25,8 @@ type regionRig struct {
 	clock *fakePoolClock
 	check *claudeRegionCheck
 	done  chan struct{}
+	// behind is what is queued behind the turn in flight (queueTheFix): the inbox has it once that turn completes.
+	behind []RunInboxResponse
 }
 
 // newRegionRig runs a session whose env is env, against a region-check route answering answer. status answers

@@ -147,7 +147,10 @@ func TestManagedWakeBeatsWhileItsCredentialRecordAndDriveLinkAreSlow(t *testing.
 	released := time.Now()
 	must(t, os.WriteFile(hold, nil, 0o600))
 
-	p.waitFor(t, 60*time.Second, "the startup reclaim", func() bool { return len(p.sessionCalls()) > 0 })
+	// The call reaches the gateway before the log line written ahead of it is read from the runner's pipe: wait for both.
+	p.waitFor(t, 60*time.Second, "the startup reclaim", func() bool {
+		return len(p.sessionCalls()) > 0 && strings.Contains(p.logText(), "the startup reclaim waited ")
+	})
 	config = readVolumeJSON(t, filepath.Join(v.orbitHome(), "config.json"))
 	marker = readVolumeJSON(t, filepath.Join(v.orbitHome(), "managed-instance.json"))
 	if config["runnerToken"] != "generation-4-credential" || marker["generation"] != float64(4) {

@@ -102,7 +102,8 @@ import {
   sessionHasEnded,
 } from '../projects/project-open-item';
 import { LANDING_SERVING_WORK_SELECT, LIVE_BINDING_WHERE, branchName } from '../projects/project-criterion-landing';
-import { forkSourceLine } from '../projects/session-source';
+import { forkSourceLine, offProjectCodebase, verificationSubject } from '../projects/session-source';
+import { pinsRevision } from '../projects/source-selector';
 import { projectAwaitingStart, projectNotStartedRefusal } from '../projects/project-started';
 import {
   cancelledProjectOf,
@@ -17611,22 +17612,31 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   ) {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
-    const codebase = await this.prisma.projectCodebase.findFirst({
-      where: {
-        ownerId: reads.ownerId, ...LIVE_BINDING_WHERE, project: { tasks: { some: { id: task.id, codeless: false } } },
+    const bound = await this.prisma.projectCodebase.findFirst({
+      where: { ownerId: reads.ownerId, ...LIVE_BINDING_WHERE, project: { tasks: { some: { id: task.id, codeless: false } } } },
+      select: {
+        canonicalRepoUrl: true, remoteName: true, refAuthority: true, upstreamRef: true, integrationRef: true,
+        project: { select: { tasks: { where: { id: task.id }, select: { pinnedRevision: true, verifiesTaskId: true } } } },
       },
-      select: { canonicalRepoUrl: true, remoteName: true, refAuthority: true },
     });
+    // What the session create will decide (`decideSessionSource`): a run off the project's codebase needs no
+    // checkout of it, unless the task names a commit there.
+    const codebase = bound && (pinsRevision(bound.project.tasks[0]?.pinnedRevision ?? null)
+      || await offProjectCodebase(this.prisma, workspaceId, bound) === null) ? bound : null;
+    // A verification of an unlanded commit runs only on the machine that has it. One with no commit to
+    // check yet is refused by the create.
+    const subjectId = codebase?.project.tasks[0]?.verifiesTaskId;
+    const subject = codebase && subjectId ? await verificationSubject(this.prisma, subjectId, codebase) : null;
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
       ownerId: reads.ownerId, requestedById: runRequester(task), workspace, freeTrial: null,
       worktree: task.forkRunnerId ? 'fork' : undefined,
       sourceRepoUrl: codebase?.canonicalRepoUrl,
-      sourceRemote: codebase?.refAuthority === 'REMOTE' ? codebase.remoteName ?? 'origin' : undefined,
+      sourceRemote: codebase?.refAuthority === 'REMOTE' && !subject?.runner ? codebase.remoteName ?? 'origin' : undefined,
       dto: { workspaceId, taskId: task.id, prompt, engine: task.engine ?? undefined, provider: task.provider ?? undefined,
         model: task.model ?? undefined, permissionMode: PermissionMode.AUTO },
       anchor: () => taskRunAnchor(this.prisma, task.id),
       taskRoute: machine => this.routeFreshRun(reads, task, { id: workspaceId, runnerId: machine.runnerId, machine }, prompt, undefined, true),
-    }, { forkRunnerId: task.forkRunnerId ?? undefined, taskId: task.id, silentRunnerId, ownerPick: false });
+    }, { forkRunnerId: task.forkRunnerId ?? undefined, subjectRunner: subject?.runner, taskId: task.id, silentRunnerId, ownerPick: false });
   }
 
   /**

@@ -79,6 +79,8 @@ const NON_CODE_TOKENS = new Set([
   'NOT NULL',
   // G7 的环境子因：errno 名，不是拒绝码。
   'ENOSPC',
+  // `task.completionPolicy` 的既有取值：纯闸门（§4 的 subjectCandidate，v1.5）
+  'VERIFICATION_PASSED',
 ]);
 
 test('SR47 正文没有码表之外的错误码', () => {

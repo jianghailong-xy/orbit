@@ -47,6 +47,8 @@ base, err := git(baseDir, "rev-parse", "HEAD")   // workDir 的当前 HEAD
 
 任何实现里出现"因为跑在 workspace X 上，所以基线是 Y"都是对 SR3 的违反。反向同样禁止：SOURCE 不得参与 WHERE 的候选集计算（Project 的 workspace 候选集由 PAC §7.3 决定；SOURCE 只在候选被选定之后，对该候选**提出要求**（仓库身份与隔离能力），要求不满足就拒绝，见 §5 G1 与 G6）。
 
+v1.5 起，执行位置只能回答一个是非题：这次运行**是不是**在本项目的代码库上（SR17 的 `onProjectCodebase`）。答"不是"时没有基线可谈，结论是 `UNBOUND`；答"是"时，基线是哪一条照旧只由任务与绑定决定，换一个同样在本项目代码库上的 workspace 不改 selector 的任何一列。
+
 **SR4（意图与事实分离）**：SOURCE 有且只有两半，任何实现不得把它们合并成一列：
 
 - **SourceSelector（意图）**：从哪个仓库的哪条线开始。用 ref / 显式 revision / 依赖 closure 表达，在 **Session create** 冻结。
@@ -56,7 +58,9 @@ Branch 表达意图，commit SHA 表达运行事实，**两者必须同时留痕
 
 **SR5（非代码 Project 不被强迫使用 Git）**：一个 Project 可以没有 `ProjectCodebase`。没有绑定代码库的 Project，其任务的 SOURCE 状态恒为 `UNBOUND`（§6），走 Legacy 路径（§9），**不产生任何 Git 要求、不产生任何拒绝**。"这个 Project 需要代码"是一个**被显式记录的事实**，不是从任务文字里猜出来的。
 
-A binding counts as none here when the project's coordination folder is known not to be a git repository and nothing ever landed through it: it was made from a Repository URL naming one of the repositories inside that folder, and its tasks start in the folder.
+v1.5 起有两处延伸，判据都是平台已经记录的事实，未知一律不算：
+- **绑定要在生效中才算绑定**：Project 的文件夹已知不是 git 仓库（GitHub 来源的除外，它的文件夹就是它的 clone）、且从没有东西经这条绑定落地过，则这条绑定读作没有（条件定义在 `src/apiserver/src/projects/project-criterion-landing.ts`，与落地、提示词读的是同一个）。这类绑定往往来自一个 Repository URL，指名文件夹里的某一个仓库；它的任务就在那个文件夹里跑。
+- **绑定了代码库的 Project，也可以有不在这个代码库上跑的任务**：它的 workspace 已知指向另一个仓库，或它的每一台机器都已知没有 git 检出。这样的运行同样是 `UNBOUND`，就在那个文件夹里跑，不钉任何提交；显式写了 `pinnedRevision` 的任务除外，它点名要这个代码库的一个提交（§4.1 P0'）。
 
 ---
 
@@ -78,7 +82,7 @@ A binding counts as none here when the project's coordination folder is known no
 | **candidate commit（候选提交）** | 一个 verification 任务**正在判定的那个** commit：其 subject task 的最新 `ACCEPTED` `TaskCheckpoint` 的 `commitSha`。 | 不是 subject 分支的当前 tip |
 | **accepted checkpoint** | `task_checkpoint` 中 `kind = 'ACCEPTED'` 的行。只有它能成为下游代码基线（SR24）。 | `WIP_RED` 不是 |
 | **landed（已落地）** | 某个 commit 已被 `integrationRef` 的当前 tip **包含**（`git merge-base --is-ancestor <sha> <tip>` 退出码为 0）。 | 不是"有一条 receipt 说合过" —— receipt 是证据，包含关系才是事实（SR25） |
-| **代码任务 / 非代码任务** | 代码任务 = 其 Project 绑定了 `ProjectCodebase` **且** 该任务未被标记 `codeless`。非代码任务不解析 SOURCE。 | 不由任务标题/描述推断 |
+| **代码任务 / 非代码任务** | 代码任务 = 其 Project 绑定了 `ProjectCodebase` **且** 该任务未被标记 `codeless`、它的执行位置不是已知在这个代码库之外（SR5，v1.5）。非代码任务不解析 SOURCE。 | 不由任务标题/描述推断 |
 | **Legacy session** | `sourceState = 'UNBOUND'` 的 session（§9）。 | 不由"有没有 projectId"判定 |
 
 **SR6（"revision" 单独出现即为契约违规）**：本契约、schema 注释、API 字段与 UI 文案中，`revision` 一词**不得单独使用**，必须写作 `configRevision` 或 `pinnedRevision`。两者一个是计数器、一个是 git 对象引用，同名会让"改了 revision"这句话有两个互相矛盾的意思。
@@ -129,6 +133,7 @@ A binding counts as none here when the project's coordination folder is known no
 | `sourceResolvedByRunnerId` | uuid? | 首次 claim | 哪台机器解析的（溯源，从不作为决策输入） |
 | `sourceRefusalCode` | text? | 拒绝时 | §10 的错误码 |
 | `sourceRefusalDetail` | jsonb? | 拒绝时 | 结构化细节 + `fixAction` |
+| `sourceReason` | text? | create | v1.5：SR18 的理由句，`UNBOUND` 也有。只供人读，从不作为决策输入。不执行任务的 session 与 v1.5 之前的行为 NULL |
 
 **SR11（selector 与 pin 恰好一个封条，各自唯一）**：快照被分成两个**不相交**的集合，各有一个封条，因此"这一列现在还能不能写"永远只有一个答案：
 
@@ -137,7 +142,7 @@ A binding counts as none here when the project's coordination folder is known no
 | **create-frozen** | `sourceKind`、`sourceCodebaseId`、`sourceRepoUrl`、`sourceRootCommitSha`、`sourceRef`、`sourceRevisionSha`、`sourceConfigRevision`、`sourceRefAuthority`、`sourceRequiredContains` | `sourceState != 'UNBOUND'` | 无 |
 | **claim-frozen** | `sourceBaseSha`、`sourceResolvedAt`、`sourceResolvedByRunnerId` | `sourceBaseSha IS NOT NULL` | 无 |
 
-两个集合没有交集，并集就是上表减去 `sourceState` / `sourceRefusalCode` / `sourceRefusalDetail` 三列（那三列是状态机自身，由 §6 的转移表管辖）。
+两个集合没有交集，并集就是上表减去 `sourceState` / `sourceRefusalCode` / `sourceRefusalDetail` 三列（那三列是状态机自身，由 §6 的转移表管辖）与 `sourceReason`（v1.5，对前者的一句说明，不是快照的一部分）。
 
 **SR12（claim-frozen 集合无 `retiredPin` 类例外）**：PAC §6 S4 给 `model` 留了"模型被下架时改写一次"的例外，因为一个不存在的模型无法运行。SOURCE **没有对应的例外**：一个不可达的 SHA 不是"换一个"的理由，是**拒绝的理由**（SR33）。换基线会让运行结果与它声称验证的东西无关。
 
@@ -179,8 +184,10 @@ resolveSource(input: SourceResolutionInput) -> SourceSelector | Refusal
           attemptGeneration, inheritedKnownGoodSha, dependsOnTaskIds,
           fork: { sessionId, sessionTitle, sha, includesUncommitted } | null },
   codebase: ProjectCodebase | null,
+  onProjectCodebase: boolean,
   integrationLineHasLanding: boolean,
-  subjectCandidate: { taskId, commitSha } | null,
+  subjectCandidate: { kind: 'COMMIT', taskId, commitSha, refAuthority }
+                  | { kind: 'NO_COMMIT', taskId } | null,
   prerequisiteCheckpoints: Array<{ taskId, commitSha, kind }> }
 ```
 
@@ -188,7 +195,14 @@ resolveSource(input: SourceResolutionInput) -> SourceSelector | Refusal
 
 `task.fork`（v1.4 新增）是 PF 行的输入：任务创建时写下的快照事实（SR55），`sessionTitle` 只用于 SR18 的理由句。快照所在的那台机器**不在**这里——它是权威，与绑定的 `authorityRunnerId` 一样在 selector 之外读取，所以 SR17 禁的字段仍然不可表达。
 
-**SR18（解析结论自带理由）**：返回值必须携带 `reason`：命中了哪一条优先级、依据的输入是什么。一个说不出为什么的基线，用户无法在 UI 上得到"这次运行为什么从这里开始"的回答（Project AC7）。
+`onProjectCodebase`（v1.5 新增）是调用方先答好的一个是非题：这次运行的执行位置是否在 `codebase` 这个仓库上。只有两种情况为 false：workspace 记着另一个仓库的地址（按 SR36 规范化后与绑定不等），或 workspace 的每一台机器都已被探测为不是 git 检出。没探测过的机器、没记地址的 workspace、GitHub 来源的 workspace 都答 true（失败关闭：宁可在闸门上被拒，也不悄悄降级成没有基线的运行）；只要有一台机器是 git 或没探测过，也答 true，由选机器那一步跳过不是 git 的机器。进入输入集的只有这个布尔值：是哪个 workspace、哪个目录、哪台机器仍然不可表达，所以它能决定**有没有**基线，决定不了基线**是哪一条**。
+
+`subjectCandidate`（v1.5 起三态）是 P1 的输入，由调用方从 subject 的落地回执、checkpoint 与工作会话读出：
+- **有提交**：`commitSha` 是要核验的提交。`refAuthority` 说这个提交在哪里取得到：已经落地的，取绑定的权威（`REMOTE`）；还没落地的，只在 subject 工作会话那台机器的仓库里，所以是 `RUNNER_LOCAL`。是**哪一台**机器不进输入集，与 `task.fork` 的机器同理，由调用方在 selector 之外交给选机器那一步。
+- **没有提交**：subject 在这条线上不会有自己的提交。它是纯闸门（`completionPolicy` 为 `VERIFICATION_PASSED`，自己不开工），或者做完了而没有提交，或者它的工作在别的仓库或不是 git 仓库的文件夹里。没有候选可钉，P1 的谓词不成立，继续看 P2–P5。
+- **`null`**：subject 还没有给出候选：没开过工、工作还在动、上一次开工失败，或者留下了没有提交的改动。这是输入不可用，按 SR19 拒绝。
+
+**SR18（解析结论自带理由）**：返回值必须携带 `reason`：命中了哪一条优先级、依据的输入是什么。一个说不出为什么的基线，用户无法在 UI 上得到"这次运行为什么从这里开始"的回答（Project AC7）。v1.5 起，这句理由与 session 行写在同一条 INSERT 里（`sourceReason`）；`UNBOUND` 的运行也要说清为什么没有基线。
 
 ### 4.1 优先级表
 
@@ -198,12 +212,21 @@ resolveSource(input: SourceResolutionInput) -> SourceSelector | Refusal
 |---|---|---|---|---|
 | **P0** | `codebase == null` ∧ 任务需要代码 | — | — | **拒绝** `PROJECT_CODEBASE_UNBOUND` |
 | **PF** | `codebase == null` ∧ `task.forkSha != null` | `SESSION_FORK` | `task.forkSha` | SHA 值，`refAuthority = RUNNER_LOCAL`，权威机器 = fork 会话的 runner |
-| **P0'** | `codebase == null` ∧ `task.codeless` 或非 Project 任务 | — | — | `UNBOUND`（Legacy，§9） |
-| **P1** | `verifiesTaskId != null` | `VERIFICATION_SUBJECT` | subject 的 candidate commit | SHA 值 |
+| **P0'** | `codebase == null`，或 `task.codeless`，或（`!onProjectCodebase` ∧ `pinnedRevision == null`） | — | — | `UNBOUND`（Legacy，§9） |
+| **P1** | `verifiesTaskId != null` ∧ subject 不是"没有提交" | `VERIFICATION_SUBJECT` | subject 的 candidate commit；还没有候选则拒绝 `BASE_SHA_UNAVAILABLE` | SHA 值，`refAuthority` 随候选（已落地 = 绑定的权威，未落地 = `RUNNER_LOCAL`） |
 | **P2** | `pinnedRevision != null` | `PINNED_REVISION` | 该 SHA，或该 ref 在权威处的解析结果 | SHA 值或 ref 值 |
 | **P3** | `attemptGeneration > 0` ∧ `inheritedKnownGoodSha != null` | `TASK_KNOWN_GOOD` | 该 SHA | SHA 值 |
 | **P4** | 存在 ≥1 个**代码**前置任务 | `DEPENDENCY_CLOSURE` | `integrationLineHasLanding` 为真 → `integrationRef` 的 tip；否则 `upstreamRef` 的 tip；且 `requiredContains` = 所有前置的 accepted checkpoint SHA | ref 值 + 包含约束 |
 | **P5** | 以上皆否 | `PROJECT_UPSTREAM` | `integrationLineHasLanding` 为真 → `integrationRef` 的 tip；否则 `upstreamRef` 的 tip | ref 值 |
+
+P0' 的第三支（v1.5）排在 P1–P5 之前，不是回退：不在这个代码库上的运行，没有哪一序的基线是它的。只有 `pinnedRevision` 例外——人点名了这个代码库的一个提交，就照 P2 选出它；执行位置给不出来时，由选机器那一步或闸门拒绝，不降级成没有基线。`PF` 不读这个输入：带 fork 的任务落在有绑定的项目里，仍按 SR55 拒绝。
+
+P1 的"没有提交"也不是回退（SR19）：那是一个已经知道的事实，不是一个取不到的输入。subject 在这条线上没有自己的提交，核验的就是这条线本身，所以基线由 P2–P5 照常选出。取不到的那一种（`null`）仍然拒绝。
+
+P1 的候选这样定（v1.5）：
+- 已落地的，取它最新一条落地回执指向的提交，读法与 P4 的 `requiredContains` 同一条规则：线上已有这份工作的落地时，它在 upstream 上的回执不另算一个提交，因为 landing candidate 的回执留着 rebase 之前的 `source_sha`，没有任何分支持有它。
+- 未落地的，取 SR43 的 accepted checkpoint；没有 checkpoint 的任务，取交付时冻结的提交，再没有就取最近一条留下了自己的提交、且已经结束的工作会话的分支 tip。落地之后又做出的新提交算未落地，胜过旧的落地。
+- 未落地的提交只在一台机器上，所以这次运行只能放到那台机器；verifier 的 workspace 没有挂那台机器时，建运行的那一刻以 409 拒绝，并说出机器的名字。
 
 P4 与 P5 的两个取值不是回退（SR19 说的回退是"换一序"），而是**同一序下同一条线的两种写法**：`docs/project-integration-line-contract.md` §1.5 L10 第一行，项目分支要等第一条落地回执才被创建，在那之前它与 upstream 逐字节是同一棵树；第一条落地之后，upstream 就少了本项目已完成的每一件工作，再从它起跑等于让新任务把兄弟们解过的问题重解一遍。所以基线仍然只有一条——项目集成的那条线——只是它在被创建之前只能用 upstream 的名字称呼。`MAIN` 线项目两个 ref 相等，这条规则对它无差别。
 
@@ -258,7 +281,7 @@ P4 与 P5 的两个取值不是回退（SR19 说的回退是"换一序"），而
 
 **SR22**：G5 对**每一个** selector 生效，包括 P1/P2/P3 这三种 SHA 值 selector。D4 的定序不豁免依赖检查，它只是决定了**在哪个基线上**做这个检查。
 
-**SR23（G1 早于 G4 的理由，非任意）**：仓库不匹配时，那个 commit 对象**必然**也不在本机。若先报 `BASE_SHA_UNAVAILABLE`，用户会去找一个"丢失的提交"，而真正要改的是绑定。先报身份不匹配，把人指向唯一能修好它的动作。
+**SR23（G1 早于 G4 的理由，非任意）**：仓库不匹配时，那个 commit 对象**必然**也不在本机。若先报 `BASE_SHA_UNAVAILABLE`，用户会去找一个"丢失的提交"，而真正要改的是绑定。先报身份不匹配，把人指向唯一能修好它的动作。v1.5 起，workspace **已记录**的仓库地址与绑定不同，不会走到 G1：那是一个不在这个代码库上的运行，解析时就是 `UNBOUND`（P0'）。G1 管的是解析时答"在"、到了检出才发现不是的那些。
 
 **SR24（G6/G7 最后的理由，非任意）**：G0–G5 是 **Project 级**问题（改绑定、改 ref、把前置合进去），换一个 workspace 修不好；G6/G7 是 **Workspace/机器级**问题（那台机器的那个目录不能隔离，或那台机器建不出检出），换一个 workspace 就能绕开。先报项目级的因，用户才不会在换过机器之后又撞上同一个 ref 错误。G6 与 G7 再分两级，是因为两者的修复不同：G6 要改的是**配置**（workDir 不是 git 仓库、隔离被关掉、pinned 运行没有分支可隔离），G7 要修的是**机器环境**（磁盘满、路径残留、`git worktree add` 报错），前者重试一万次都一样，后者腾出空间后重试即可成功——混在一个码里，对环境故障说"去开隔离"就是指着错误的方向（§10.2 的同一论据）。
 
@@ -266,7 +289,7 @@ P4 与 P5 的两个取值不是回退（SR19 说的回退是"换一序"），而
 
 **SR26（landed 是包含关系，不是 receipt）**：G5 判定的是 `merge-base --is-ancestor`，**不是**"存在一条 `result = 'MERGED'` 的 receipt"。receipt 是**证据**（谁在何时报告合过），包含关系是**事实**。目标分支被重写、合并被回滚、receipt 属于另一条 integration 线，三种情况下 receipt 都在而事实不在。已有记忆写明这一点：`ok:true` 不等于已合并。
 
-**SR27（非代码前置不制造 Git 要求）**：前置任务中 `codeless = true` 的，或所在 Project 无 codebase 的，**不进入** `requiredContains`，也不使本任务成为 P4。一个"写文档"的前置不该让下游任务要求一个不存在的 checkpoint。
+**SR27（非代码前置不制造 Git 要求）**：前置任务中 `codeless = true` 的，或所在 Project 无 codebase 的，**不进入** `requiredContains`，也不使本任务成为 P4。一个"写文档"的前置不该让下游任务要求一个不存在的 checkpoint。按 v1.5 的 P0' 在这个代码库之外运行的前置同理：它在这条线上没有落地任何东西，也就没有东西可要求。
 
 ---
 
@@ -394,7 +417,7 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 - 依赖产物 = `task_checkpoint`（`kind='ACCEPTED'`）。
 - 合并结果 = `session_merge_receipt`。
 - 重试继承 = `task_attempt.inheritedKnownGoodSha` / `task.knownGoodSha`。
-- 候选提交 = subject 的最新 accepted `task_checkpoint.commitSha`（按 `seq` 取最大，**不按 `createdAt`** —— 两个写入方可以在 `createdAt` 上打平，schema 注释已经写明这一点）。
+- 候选提交 = subject 的最新 accepted `task_checkpoint.commitSha`；没有 checkpoint 的任务按 §4.1 P1 的次序取（按 `seq` 取最大，**不按 `createdAt`** —— 两个写入方可以在 `createdAt` 上打平，schema 注释已经写明这一点）。
 
 **SR44（默认合并目标是 `integrationRef`，优先级明写）**：Project 代码任务的默认合并目标序为：`session.mergeTarget`（用户在这条 session 上显式选过）→ `ProjectCodebase.integrationRef` → `workspace.defaultMergeTarget` → runner 自动探测。第三项保留**只为 Legacy session**（`sourceState = 'UNBOUND'`）：对 `PINNED` 的 session，序列在第二项必然命中，`defaultMergeTarget` 结构上不可达。一次显式的"合到别处"**只写 `session.mergeTarget`**，绝不回写 `ProjectCodebase`（否则一次一次性合并就给整个 Project 换了 integration 线 —— SR2 的同一个病）。
 
@@ -405,7 +428,7 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 **SR45（分流判据是一列，不是一次推断）**：`sourceState = 'UNBOUND'` ⇔ Legacy 路径。
 - 该列在 **create 时决定一次**，此后不再重算；
 - 迁移把**所有既有行**置为 `UNBOUND`（列默认值即 `UNBOUND`，历史行不需要 backfill —— 常量默认值只写 `attmissingval`，不重写表）；
-- 因此任何历史 session、任何非 Project session、任何 `codeless` 任务、任何未绑定 codebase 的 Project 的任务，行为**逐字节不变**：`setupWorktree` 走原路径，从 workDir HEAD 分叉，失败时照旧降级到 `shared` / `shared-nogit`；
+- 因此任何历史 session、任何非 Project session、任何 `codeless` 任务、任何未绑定 codebase 的 Project 的任务（以及 v1.5 起按 P0' 不在本项目代码库上的运行），行为**逐字节不变**：`setupWorktree` 走原路径，从 workDir HEAD 分叉，失败时照旧降级到 `shared` / `shared-nogit`；
 - 新式行为**只在**这一列非 `UNBOUND` 时生效。
 
 一个"根据 task 有没有 projectId 来判断"的分流会在 Project 功能上线的那一刻改变一批既有 session 的行为；一个存下来的列不会。
@@ -492,9 +515,9 @@ v1 冻结时这一条读作"尚未落地"，自检那时断言的是它的**缺�
 | # | 断言方式 | 位置 |
 |---|---|---|
 | SR1 / SR2 / SR17 | 解析器输入类型不含 `workspace` / `workDir` / `defaultMergeTarget` / `runnerId` 字段名（类型级 + 源码级断言） | `project-source-contract.spec.ts` |
-| SR3 | 对同一 task 用两个不同 workspace 各解析一次，selector 九列全等 | `source-selector.spec.ts` |
+| SR3 | 对同一 task 用两个不同 workspace（都在本项目代码库上）各解析一次，selector 九列全等 | `source-selector.spec.ts` |
 | SR4 / SR11 | 冻结集合划分：两集合交集为空，并集等于声明的列集 | `project-source-contract.spec.ts` |
-| SR5 / SR27 | 无 codebase 的 Project、`codeless` 任务、`codeless` 前置：解析返回 `UNBOUND`，无拒绝 | `source-selector.spec.ts` |
+| SR5 / SR27 | 无 codebase 的 Project、`codeless` 任务、`codeless` 前置、`onProjectCodebase` 为 false 的任务：解析返回 `UNBOUND`，无拒绝；建会话的真实路径上同样如此，且 `sourceReason` 说明原因 | `source-selector.spec.ts` / `session-source-workspace.pg.spec.ts` |
 | SR6 | 全仓 grep：schema / DTO / 契约文档中不存在裸 `revision` 标识符（白名单：`configRevision`、`pinnedRevision`、`scopeRevision`、`verdictRevision`、`scopeRevisions`、`TaskListRevision`） | `project-source-contract.spec.ts` |
 | SR7 / SR8 / SR9 / SR10 | PostgreSQL：唯一约束、`configRevision` 触发器单调、短名 ref 被拒、禁列名缺席 | `project-codebase-schema.pg.spec.ts` |
 | SR12 / SR29 / 恢复表 | pin 后改配置 / 推 `configRevision` / 前移 tip / resume / reclaim / takeover，`sourceBaseSha` 与九列不变 | `source-freeze.pg.spec.ts` |
@@ -672,3 +695,4 @@ v1 冻结时这一条读作"尚未落地"，自检那时断言的是它的**缺�
 - **v1.2**（2026-10-07）：§4.1 的 P4 行改为与 P5 同款的两种写法（`integrationLineHasLanding` 为真 → `integrationRef` 的 tip；否则 `upstreamRef` 的 tip），`requiredContains` 一字未动。理由是 §1.5 L10 第一行对 P4 同样成立：P4 与 P5 读的是**同一条线**（D5 只声明两者的谓词结构互斥，不是两条线），而项目分支要等这条线上的第一条落地回执才被创建。偏离只在派发时刻可见：2026-10-07 实测项目 `34bZ3i4AvgJaaoaw5E9tH` 的集成线从未被创建（三次 LAND_TASK 全以 CHECK_FAILED 终态，工作直接并进 main），走 P4 的任务据此钉到 `refs/heads/project/34bZ3i4AvgJaaoaw5E9tH`，runner 的 `git fetch` 得到 `fatal: couldn't find remote ref` → `BASE_REF_NOT_FOUND`。本次只改一条取值，不改输入集（`integrationLineHasLanding` 自 v1.1 起已在 SR17 的封闭集合内），优先级序、错误码表、闸门与状态机不变。
 - **v1.3**（2026-11-06）：新增 SR54，wiki 聊天会话的 SOURCE（`docs/wiki-chat-design.md` §5.2，wiki 契约 `chat.source`）：SR1 原本只规定了项目任务，聊天是第一个冻结 selector 的非任务会话——ref 为 `refs/heads/main`、权威 `REMOTE`，`sourceKind` 新增 `CHAT_UPSTREAM`。它放在 §9 的 SR45 旁边，因为它限定的正是 SR45 的那句话；编号接在 SR53 之后，已有编号不重排（编号约定以唯一与连续为准，自检照旧断言）。优先级表、错误码表、闸门与状态机不变；数据模型的三条 CHECK 由建聊天的迁移改写。
 - **v1.4**（2026-11-11）：新增 SR55 与 §4.1 的 PF 行（`docs/task-fork-from-session-design.md` §2.3、§2.4）：从调用会话 fork 出的任务，`sourceKind` 新增 `SESSION_FORK`，SHA 值、`RUNNER_LOCAL` 权威、权威机器是 fork 会话的 runner。SR17 的封闭输入集增加 `task.fork`（任务上的创建时事实，不是机器的事实）；§4.2 增加 D7（PF 胜 P0'）与 D8（与 P1–P5 结构互斥，落在有绑定的项目里则拒绝）；§10.1 增加两个码 `FORK_SOURCE_NOT_REACHABLE` 与 `FORK_IN_BOUND_PROJECT`，各配一个新的 `fixAction`。闸门与状态机不变；数据模型由迁移 0615/0616 改写会话的三条 SOURCE CHECK 与拒绝码 CHECK，并给 `task` 加上五列 fork 事实。
+- **v1.5**（2026-12-31）：SR17 的封闭输入集增加 `onProjectCodebase: boolean`，§4.1 的 P0' 行增加一支：不在本项目代码库上、又没有写 `pinnedRevision` 的运行解析为 `UNBOUND`。两种情况算"不在"：workspace 记着另一个仓库的地址（此前这样的任务会被钉到那个仓库里同名的 ref 上）；workspace 的每一台机器都已知没有 git 检出（负责人 2026-12-31 的裁定：就在那个文件夹里跑）。SR5 同时写明，文件夹不是 git 仓库、又没有东西落地过的旧绑定读作没有绑定。§3.2 增加 `sourceReason`，把 SR18 的理由句留在 session 上（迁移 2546）。优先级序、错误码表、闸门与状态机不变；进入输入集的是一个是非题的答案，SR1/SR2 禁的字段仍不可表达。 同一修订里，`subjectCandidate` 改为三态（有提交、没有提交、`null`），P1 因此第一次有了输入：在此之前，有绑定的项目里每一个核验任务都在解析之前被 503 拒绝。subject 没有自己的提交时，P1 的谓词不成立，落到 P2–P5；未落地的候选以 `RUNNER_LOCAL` 钉住，运行只能放在持有它的那台机器上；已落地的候选本机没有时，runner 按 SR41 从权威取回那个对象，取不到才拒绝。

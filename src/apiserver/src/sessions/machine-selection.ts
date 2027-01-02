@@ -16,6 +16,8 @@ export interface MachinePlacement {
   machineId?: string;
   assignedRunnerId?: string;
   forkRunnerId?: string;
+  /** The only machine that has the unlanded commit this verification checks. */
+  subjectRunner?: { id: string; name: string };
   taskId?: string;
   /** The silent runner a lost run is being replaced from: never a candidate for its replacement. */
   silentRunnerId?: string;
@@ -29,6 +31,14 @@ export function runnerNotAttached() {
 
 export function forkRunnerNotAttached() {
   return new ConflictException({ code: 'FORK_RUNNER_NOT_ATTACHED', message: 'The machine holding this fork is no longer attached to the workspace.' });
+}
+
+export function subjectRunnerRequired(name: string) {
+  return new ConflictException({
+    code: 'SUBJECT_RUNNER_REQUIRED',
+    message: `The commit this task verifies has not landed, and it is only on ${name}, where the task that made it ran. `
+      + `Run this task in a workspace on ${name}, or land that commit first.`,
+  });
 }
 
 export function machineManualOnly(name: string) {
@@ -55,14 +65,16 @@ function priority(a: Machine, b: Machine): number {
 export function workspaceMachineCandidates<M extends Machine>(
   active: readonly M[], placement: MachinePlacement, excluded: readonly { machine: M; refusal: HttpException }[] = [],
 ): M[] {
-  const { machineId, assignedRunnerId, forkRunnerId } = placement;
+  const { machineId, assignedRunnerId, forkRunnerId, subjectRunner } = placement;
+  const onlyRunnerId = forkRunnerId ?? subjectRunner?.id;
   const explicit = machineId || assignedRunnerId;
   const target = explicit && active.find(m => (!machineId || m.id === machineId) && (!assignedRunnerId || m.runnerId === assignedRunnerId));
   if (forkRunnerId && !active.some(m => m.runnerId === forkRunnerId)) {
     throw forkRunnerNotAttached();
   }
+  if (subjectRunner && !active.some(m => m.runnerId === subjectRunner.id)) throw subjectRunnerRequired(subjectRunner.name);
   if (explicit && !target) throw runnerNotAttached();
-  const barred = excluded.find(row => (target ? row.machine === target : row.machine.runnerId === forkRunnerId));
+  const barred = excluded.find(row => (target ? row.machine === target : row.machine.runnerId === onlyRunnerId));
   if (barred) throw barred.refusal;
   if (target) {
     if (forkRunnerId && target.runnerId !== forkRunnerId) {
@@ -73,12 +85,13 @@ export function workspaceMachineCandidates<M extends Machine>(
         { taskId: placement.taskId ?? null, forkRunnerId, runnerId: target.runnerId },
       ));
     }
+    if (subjectRunner && target.runnerId !== subjectRunner.id) throw subjectRunnerRequired(subjectRunner.name);
     if (target.schedulingMode === 'MANUAL' && !placement.ownerPick) {
       throw machineManualOnly(target.runner.displayName || target.runner.name);
     }
     return [target];
   }
-  const automatic = active.filter(m => m.schedulingMode === 'AUTO' && (!forkRunnerId || m.runnerId === forkRunnerId)
+  const automatic = active.filter(m => m.schedulingMode === 'AUTO' && (!onlyRunnerId || m.runnerId === onlyRunnerId)
     && !excluded.some(row => row.machine === m));
   const candidates = automatic.filter(m => m.runnerId !== placement.silentRunnerId);
   if (automatic.length && !candidates.length) throw lostRunnerStillSilent();

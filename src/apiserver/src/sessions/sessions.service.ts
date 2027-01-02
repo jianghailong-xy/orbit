@@ -2,7 +2,7 @@ import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff'
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
 import type {
   AgyHooksTrustCardInput, BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
-import { AGY_HOOKS_TRUST_COPY, BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
+import { AGY_HOOKS_TRUST_COPY, BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath, SOURCE_FIX_ACTIONS } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
 import { attemptsOf, modelLabels, subagentRunView } from '../runner-api/subagent-run';
@@ -16,7 +16,7 @@ import { checkedWorkSubdir } from './work-subdir';
 import {
   chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput, type SkippedMachineRecord,
 } from './session-machine-start';
-import { forkRunnerNotAttached, machineManualOnly, runnerNotAttached } from './machine-selection';
+import { forkRunnerNotAttached, machineManualOnly, runnerNotAttached, subjectRunnerRequired } from './machine-selection';
 import { visibleQuestions, questionsWithCoordinator } from './run-question';
 import { isRunNotifyTurn, runNotifyContent } from './run-notify';
 import {
@@ -308,7 +308,7 @@ import {
   LANDING_FIX_TURN_KEY_PREFIX,
   deterministicTurnAttachmentCopyId,
 } from './landing-fix-turn-key';
-import { branchName } from '../projects/project-criterion-landing';
+import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import { landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
 import { recordMergeLeftInTx, recordMergeWaitsInTx, recordSkipInTx, type DelayedLeft } from '../projects/landing-hold-figures';
 import { lockHoldInTx } from '../projects/landing-hold-line';
@@ -1848,28 +1848,36 @@ export class SessionsService implements OnModuleDestroy {
     // nine columns of that same insert (SR28) — a session that is claimable before its selector is
     // written is a session a claim starts Legacy.
     //
-    // Deliberately reads only the task and its project's code binding: no workspace, no workDir, no
-    // `defaultMergeTarget` (SR1/SR3). Machine admission happens below and takes the fork runner as
-    // a constraint. A session that executes no task, or whose project has no binding, resolves
-    // `UNBOUND` and behaves exactly as it did before migration 0231 (SR45).
+    // Deliberately reads only the task and its project's code binding: no workDir, no `defaultMergeTarget`
+    // (SR1/SR3), and of the workspace one yes or no: whether it is known to be off that codebase (SR17).
+    // Machine admission happens below and takes the fork runner as a constraint. A session that executes no
+    // task, or whose project has no binding in force, resolves `UNBOUND` and behaves exactly as it did before
+    // migration 0231 (SR45).
     //
     // A wiki chat is the one session that executes no task and still freezes a selector: origin/main,
     // by a constant rule rather than the table (SR54).
-    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> = opts?.candidateCommit
+    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId' | 'subjectRunner'> & Partial<Pick<SessionSourceDecision, 'reason'>> = opts?.candidateCommit
       ? { columns: candidateCommitSourceColumns(opts.candidateCommit) }
       : wikiChat
         ? { columns: chatSourceColumns(wikiChat.repository) }
-        : await decideSessionSource(this.prisma, sourceTask).catch((error: unknown) => {
+        : await decideSessionSource(this.prisma, sourceTask, dto.workspaceId).catch((error: unknown) => {
           // SR55's resolution-time refusal (a binding added to the project after the fork was filed),
           // answered in the shape the task's create door answers it in, rather than as a bare error.
           if (error instanceof SourceResolutionRefusal && error.code === 'FORK_IN_BOUND_PROJECT') {
             throw new ConflictException(forkRefusalBody('FORK_IN_BOUND_PROJECT', error.message, error.detail));
           }
+          // §10.1 answers this one 409 too: most often a verification whose subject has no commit yet (SR19).
+          if (error instanceof SourceResolutionRefusal && error.code === 'BASE_SHA_UNAVAILABLE') {
+            throw new ConflictException({
+              code: error.code, kind: 'REFUSAL', requiredAction: SOURCE_FIX_ACTIONS[error.code], message: error.message, detail: error.detail,
+            });
+          }
           throw error;
         });
     if (source.forkRunnerId && !workspace) throw forkRunnerNotAttached();
-    // A fork must use its attachment even while ordinary starts still read the rollout mirror.
-    const selectMachine = !!workspace && (source.forkRunnerId || multiMachineReads() || dto.machineId != null ||
+    if (source.subjectRunner && !workspace) throw subjectRunnerRequired(source.subjectRunner.name);
+    // A run only one machine can start must use its attachment even while ordinary starts still read the rollout mirror.
+    const selectMachine = !!workspace && (source.forkRunnerId || source.subjectRunner || multiMachineReads() || dto.machineId != null ||
       (dto.assignedRunnerId != null && dto.assignedRunnerId !== workspace.runnerId));
     const legacyRunnerId = selectMachine ? undefined : dto.assignedRunnerId ?? workspace?.runnerId;
     if (!selectMachine) {
@@ -1896,7 +1904,7 @@ export class SessionsService implements OnModuleDestroy {
     const start = selectMachine
       ? await resolveWorkspaceMachineStart(this.prisma, this.engineProviderDeps(), input, {
           assignedRunnerId: dto.assignedRunnerId, machineId: dto.machineId, ownerPick,
-          forkRunnerId: source.forkRunnerId, taskId: dto.taskId,
+          forkRunnerId: source.forkRunnerId, subjectRunner: source.subjectRunner, taskId: dto.taskId,
         })
       : { ...await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!), skippedMachines: [] };
     const assignedRunnerId = start.runnerId;
@@ -2034,6 +2042,8 @@ export class SessionsService implements OnModuleDestroy {
         // database agrees — migration 0231's freeze guard refuses every later write to these nine
         // columns, so there is no second statement that could write them.
         ...source.columns,
+        // SR18: why the task's run starts where it does, or from no commit.
+        sourceReason: sourceTask ? source.reason?.because : undefined,
         // A chat for its whole life, from this statement (wiki contract `chat.binding`); 0476's guard
         // refuses every later write of it.
         ...(wikiChat ? { wikiChatSpaceId: wikiChat.spaceId } : {}),
@@ -6399,7 +6409,7 @@ export class SessionsService implements OnModuleDestroy {
             id: true,
             title: true,
             codebases: {
-              where: { slot: 'primary' },
+              where: LIVE_BINDING_WHERE,
               select: { integrationRef: true },
               take: 1,
             },
@@ -6415,7 +6425,7 @@ export class SessionsService implements OnModuleDestroy {
             project: {
               select: {
                 codebases: {
-                  where: { slot: 'primary' },
+                  where: LIVE_BINDING_WHERE,
                   select: { integrationRef: true },
                   take: 1,
                 },
@@ -16209,7 +16219,7 @@ export class SessionsService implements OnModuleDestroy {
         project: {
           select: {
             codebases: {
-              where: { slot: 'primary' },
+              where: LIVE_BINDING_WHERE,
               select: { integrationRef: true },
               take: 1,
             },

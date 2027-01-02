@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { SOURCE_FIX_ACTIONS, toUuid } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
+import { LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 
 /**
  * A task forked from the session that creates it (docs/task-fork-from-session-design.md §2,
@@ -179,7 +180,7 @@ export async function assertForkPlacement(
   const { forkRunnerId, forkSessionId } = fork;
   if (placement.projectId) {
     const binding = await prisma.projectCodebase.findFirst({
-      where: { projectId: placement.projectId, slot: 'primary' },
+      where: { projectId: placement.projectId, ...LIVE_BINDING_WHERE },
       select: { id: true },
     });
     if (binding) {

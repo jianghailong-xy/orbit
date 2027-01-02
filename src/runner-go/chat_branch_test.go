@@ -133,7 +133,7 @@ func TestAChatThatEndsWithNoCommitLeavesNoBranch(t *testing.T) {
 			if req.Branch != branch || req.CaptureError != "" {
 				t.Fatalf("CONTROL: finalize reported branch %q, capture error %q", req.Branch, req.CaptureError)
 			}
-			if !dropEmptyChatBranch(job) {
+			if !dropEmptyPinnedBranch(job) {
 				t.Fatal("an empty chat kept its branch")
 			}
 			if got := branchAt(clone, branch); got != "" {
@@ -183,7 +183,7 @@ func TestAChatWithWorkKeepsItsBranch(t *testing.T) {
 
 			var req RunFinalizeRequest
 			finalizeWorktreeReport(&req, job.SessionID, job.WT, tc.status)
-			if dropEmptyChatBranch(job) {
+			if dropEmptyPinnedBranch(job) {
 				t.Fatal("a chat with work of its own lost its branch")
 			}
 			tip := branchAt(clone, branch)
@@ -197,28 +197,91 @@ func TestAChatWithWorkKeepsItsBranch(t *testing.T) {
 	}
 }
 
-// Only a chat drops its branch: any other pinned run that changed nothing keeps it, as it always has.
-func TestAPinnedRunThatIsNotAChatKeepsAnEmptyBranch(t *testing.T) {
-	t.Setenv("ORBIT_HOME", t.TempDir())
-	_, clone, _ := originAndClone(t)
+// pinnedTask is a project task's run whose first claim pinned its line and made its checkout, as runLoop does.
+func pinnedTask(t *testing.T, clone string) *ClaimedSession {
+	t.Helper()
 	job := selectedJob(clone)
+	job.TaskID = "task-pinned"
 	if err := ensureSourcePinned(context.Background(), NewTransport(newPinServer(t).URL, "tok"), job); err != nil {
 		t.Fatalf("ensureSourcePinned: %v", err)
 	}
 	if setupWorktree(job, clone) == "" || job.WT == nil {
 		t.Fatalf("CONTROL: no checkout, refusal %+v", job.SourceRefusal)
 	}
+	return job
+}
 
-	var req RunFinalizeRequest
-	finalizeWorktreeReport(&req, job.SessionID, job.WT, stSucceeded)
-	if dropEmptyChatBranch(job) {
-		t.Fatal("a project task's run dropped its branch")
+// A task's pinned run that changed nothing leaves no branch or checkout, and comes back on its pin; one
+// with a commit, or work its end commits, keeps both.
+func TestAPinnedTaskRunDropsOnlyAnEmptyBranch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		work  func(t *testing.T, checkout string)
+		keeps bool
+	}{
+		"no commit": {func(*testing.T, string) {}, false},
+		"a commit of its own": {func(t *testing.T, checkout string) {
+			commitFile(t, checkout, "fix.txt", "fixed\n", "the task's work")
+		}, true},
+		"uncommitted work": {func(t *testing.T, checkout string) {
+			if err := os.WriteFile(filepath.Join(checkout, "draft.txt"), []byte("draft\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ORBIT_HOME", t.TempDir())
+			_, clone, _ := originAndClone(t)
+			job := pinnedTask(t, clone)
+			pin, path := job.Source.BaseSha, job.WT.Path
+			tc.work(t, path)
+
+			var req RunFinalizeRequest
+			finalizeWorktreeReport(&req, job.SessionID, job.WT, stSucceeded)
+			if got := dropEmptyPinnedBranch(job); got == tc.keeps {
+				t.Fatalf("dropped = %v, want %v", got, !tc.keeps)
+			}
+			tip := branchAt(clone, job.Branch)
+			if tc.keeps {
+				if tip == "" || tip == pin || checkoutAbsent(path) {
+					t.Fatalf("branch at %q (pin %s), checkout absent %v: the run's work went", tip, pin, checkoutAbsent(path))
+				}
+				return
+			}
+			if tip != "" || !checkoutAbsent(path) {
+				t.Fatalf("branch at %q, checkout absent %v: the empty run left them behind", tip, checkoutAbsent(path))
+			}
+			if setupWorktree(job, clone) == "" || job.SourceRefusal != nil {
+				t.Fatalf("the run did not come back: %+v", job.SourceRefusal)
+			}
+			if got := branchAt(clone, job.Branch); got != pin {
+				t.Fatalf("the run came back at %q, want its pin %s", got, pin)
+			}
+		})
 	}
-	if got := branchAt(clone, job.Branch); got != job.Source.BaseSha {
-		t.Fatalf("branch %s is at %q, want it kept at the pin %s", job.Branch, got, job.Source.BaseSha)
-	}
-	if checkoutAbsent(job.WT.Path) {
-		t.Fatal("a project task's checkout was removed at its end")
+}
+
+// A run forked from a session keeps its branch even when it is empty: the snapshot it starts from may be
+// on no other branch. So does a pinned session that runs no task and is no chat.
+func TestAPinnedRunWhosePinMayBeItsOwnKeepsAnEmptyBranch(t *testing.T) {
+	for name, change := range map[string]func(*ClaimedSession){
+		"forked from a session": func(job *ClaimedSession) { job.Source.Kind = sourceKindSessionFork },
+		"no task":               func(job *ClaimedSession) { job.TaskID = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ORBIT_HOME", t.TempDir())
+			_, clone, _ := originAndClone(t)
+			job := pinnedTask(t, clone)
+			change(job)
+
+			var req RunFinalizeRequest
+			finalizeWorktreeReport(&req, job.SessionID, job.WT, stSucceeded)
+			if dropEmptyPinnedBranch(job) {
+				t.Fatal("the run dropped its branch")
+			}
+			if got := branchAt(clone, job.Branch); got != job.Source.BaseSha || checkoutAbsent(job.WT.Path) {
+				t.Fatalf("branch at %q (pin %s), checkout absent %v, want both kept", got, job.Source.BaseSha, checkoutAbsent(job.WT.Path))
+			}
+		})
 	}
 }
 
@@ -240,7 +303,7 @@ func TestAChatCheckoutOffItsBranchIsKept(t *testing.T) {
 			job := pinnedChat(t, clone, "sess-chat-moved")
 			move(t, job.WT.Path)
 
-			if dropEmptyChatBranch(job) {
+			if dropEmptyPinnedBranch(job) {
 				t.Fatal("a chat whose checkout left its branch dropped it")
 			}
 			if branchAt(clone, job.WT.Branch) != job.Source.BaseSha || checkoutAbsent(job.WT.Path) {
@@ -259,7 +322,7 @@ func TestADroppedChatComesBackOnItsPin(t *testing.T) {
 	pin, path := job.Source.BaseSha, job.WT.Path
 	var req RunFinalizeRequest
 	finalizeWorktreeReport(&req, job.SessionID, job.WT, stCancelled)
-	if !dropEmptyChatBranch(job) {
+	if !dropEmptyPinnedBranch(job) {
 		t.Fatal("CONTROL: the empty chat kept its branch")
 	}
 	// main moves on meanwhile; the chat is still about the commit it was pinned to (SR29).

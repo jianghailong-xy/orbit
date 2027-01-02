@@ -3345,6 +3345,9 @@ model Session {
   /// that cannot be written down becomes a run that started from somewhere nobody chose.
   sourceRefusalCode        String?   @map("source_refusal_code")
   sourceRefusalDetail      Json?     @map("source_refusal_detail")
+  /// Why this task's run starts where it does, or from no commit (SR18, migration 2546): one sentence, written in the
+  /// row's own INSERT and read by people only. NULL on a session that executes no task, and on every older one.
+  sourceReason             String?   @map("source_reason")
   /// The wiki space this session is a chat of (migration 0476, wiki contract `chat.binding`): a session
   /// is a chat exactly when it is set. Written by the chat's create in this row's own INSERT and never
   /// afterwards (a trigger refuses the UPDATE), so a session is a chat for its whole life or never. No

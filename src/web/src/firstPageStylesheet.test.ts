@@ -74,5 +74,6 @@ describe('the first page stylesheet', () => {
     // CSS only a lazy chunk imports still comes with that chunk.
     expect(sheet).not.toContain('@xyflow/react/dist/style.css');
     expect([...cssOf.values()].some((css) => css.includes('@xyflow/react/dist/style.css'))).toBe(true);
-  });
+    // This runs a full production build in memory and regularly exceeds the 30 s default on busy hosts.
+  }, 120_000);
 });

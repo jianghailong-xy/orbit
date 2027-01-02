@@ -981,8 +981,8 @@ const MAX_DIRECTORY_PROBES = 200;
 
 /**
  * The directory probes (the heartbeat route's `dto.agentDirProbes` write): what the runner found at each working
- * directory, and the repository address a git checkout there names, kept only where the workspace still has that
- * directory and no address of its own. Two UPDATEs of the same readings, chained in lock order: this runner's live
+ * directory, written only where the row still has that directory (a beat may have looked before the owner moved it),
+ * and the repository address a git checkout there names, kept only where the workspace has none of its own. Two UPDATEs of the same readings, chained in lock order: this runner's live
  * workspaces (rank 15), then this runner's active machine rows of those workspaces (rank 18,
  * docs/workspace-machines-design.md §3.3), so the legacy columns and the machine row they mirror agree after the
  * statement. The checkout's git remotes have no legacy column: only the machine row keeps them
@@ -1039,11 +1039,12 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
            "work_dir_total_bytes" = v."totalBytes",
            "work_dir_probed_at" = (now() AT TIME ZONE 'UTC'),
            "repo_url" = CASE
-             WHEN v."learnRepoUrl" AND w."work_dir" = v."workDir" AND (w."repo_url" IS NULL OR w."repo_url" = '') THEN v."repoUrl"
+             WHEN v."learnRepoUrl" AND (w."repo_url" IS NULL OR w."repo_url" = '') THEN v."repoUrl"
              ELSE w."repo_url"
            END
       FROM ${recordset}
      WHERE w."id" = v."agentId" AND w."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL
+       AND (v."workDir" IS NULL OR w."work_dir" = v."workDir")
        -- Never the owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7d), as the heartbeat route
        -- writes it: its directory is the mounted drive, whose top-level .git is no repository of the workspace's and
        -- whose quota is no free disk, so whatever a runner not yet updated reports of it is not written.
@@ -1064,6 +1065,7 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
            END
       FROM ${recordset}, "workspace" w
      WHERE wm."workspace_id" = v."agentId" AND wm."runner_id" = ${runnerId}::uuid AND wm."deleted_at" IS NULL
+       AND (v."workDir" IS NULL OR wm."work_dir" = v."workDir")
        AND w."id" = wm."workspace_id" AND w."deleted_at" IS NULL AND w."system_purpose" IS NULL AND ${after}
     RETURNING wm."id", wm."work_dir_free_bytes" AS "freeBytes"`,
   };

@@ -127,12 +127,12 @@ import {
 } from '../common/transaction-retry';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RunnerHints } from '../realtime/runner-hints';
-import { forkAuthorityBindings, sessionSourceSnapshot } from '../projects/session-source';
+import { localAuthorityBindings, sessionSourceSnapshot } from '../projects/session-source';
 import { currentWatchRollout, watchClaimFields } from '../watches/watch-rollout';
 import { currentWikiRollout, wikiClaimFields } from '../wiki/wiki-rollout';
 import { documentsClaimFields } from '../drive/drive-switch';
 import { workflowClaimFields } from '../runner-api/workflow-run';
-import { branchName } from '../projects/project-criterion-landing';
+import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import { codelessClaimFields } from '../sessions/codeless-checkout';
 import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
@@ -1129,7 +1129,7 @@ export class QueueService {
             project: {
               select: {
                 codebases: {
-                  where: { slot: 'primary' },
+                  where: LIVE_BINDING_WHERE,
                   select: { integrationRef: true },
                   take: 1,
                 },
@@ -1462,12 +1462,11 @@ export class QueueService {
     // §6.3 step 1: hand the runner the frozen SOURCE snapshot. `undefined` for a Legacy session —
     // and that absence is the compatibility guarantee, not an omission: it is exactly the payload
     // every runner has always received, so nothing about their behaviour changes (SR46).
-    // A fork (SR55) has no binding; its authority is the machine its task's snapshot is on.
+    // A commit only one machine has (a fork's snapshot, an unlanded verification subject) has that machine as its authority.
     const source = sessionSourceSnapshot(
       session,
-      session.sourceKind === 'SESSION_FORK'
-        ? ((await forkAuthorityBindings(this.prisma, [session])).get(session.id) ?? null)
-        : await this.sourceBinding(session.sourceCodebaseId),
+      (await localAuthorityBindings(this.prisma, [session])).get(session.id)
+        ?? await this.sourceBinding(session.sourceCodebaseId),
     );
     // The mode as asked, but for the substitutions that are not predictions: a scheduled run on Claude Code runs in
     // Auto (one its schedule's condition started in Default), and Bypass reaching a root runner (a session that would exit during startup) runs as Auto. A Claude model
