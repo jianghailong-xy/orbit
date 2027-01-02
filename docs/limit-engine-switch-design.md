@@ -1,7 +1,7 @@
 # Continue on another engine when a limit is reached
 
-Status: approved 2027-01-02 with every recommendation (D1 A, D2 A, D3 A). The server, the runner
-and the web are built; iOS, macOS and Android are not. Board: `docs/mocks/limit-engine-switch/`.
+Status: approved 2027-01-02 with every recommendation (D1 A, D2 A, D3 A). The server, the
+runner, the web, iOS, macOS and Android are built; a switch between real accounts is not tried yet. Board: `docs/mocks/limit-engine-switch/`.
 
 ## Today
 
