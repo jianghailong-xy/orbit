@@ -90,7 +90,7 @@ import {
   runnerIntegrationJobsView,
 } from './runner-capacity';
 import { runnerResourcesAnswerOf } from './runner-resources';
-import { DIR_PROBE_MAX_PATH, dirProbeAnswerOf } from './dir-probe';
+import { DIR_PROBE_MAX_PATH, dirProbeAnswerOf, sanitizeProbeRepoUrl } from './dir-probe';
 import { worktreeReclaimAnswerOf } from './worktree-reclaim';
 import { isInternalAddress } from '../shared/public-surface.guard';
 import { blockedRunnerRegion, claudeRegionSignInRefusal, regionMachineName, runnerRegionView } from './runner-region';
@@ -1819,6 +1819,9 @@ export class RunnersService {
   /**
    * What this runner last reported about a path — the answer the folder picker waits on
    * (docs/first-workspace-contract.md §2.2): only ever one about the path asked for (dirProbeAnswerOf).
+   * Enriches existing paths with `inUse` (whether an active workspace on this runner already uses that
+   * directory) and, for older runners that have not yet reported `repoUrl`, falls back to the caller's
+   * most recent workspace checkout record at that path.
    */
   async getDirProbe(ownerId: string, id: string, asked: unknown): Promise<DirProbeAnswer> {
     const path = typeof asked === 'string' ? asked.trim() : '';
@@ -1827,7 +1830,44 @@ export class RunnersService {
       select: { dirProbeStatus: true, dirProbePath: true, dirProbeResult: true },
     });
     if (!runner) throw new NotFoundException('runner not found');
-    return dirProbeAnswerOf(runner, path);
+    const answer = dirProbeAnswerOf(runner, path);
+    if (!answer.result?.exists) return answer;
+    const paths = answer.result.path === path ? [answer.result.path] : [answer.result.path, path];
+    const rows = (await this.prisma.workspaceMachine?.findMany({
+      where: { runnerId: id, workDir: { in: paths }, workspace: { systemPurpose: null } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+      select: {
+        ownerId: true,
+        deletedAt: true,
+        gitRemotes: true,
+        workspace: { select: { deletedAt: true, repoUrl: true } },
+      },
+    })) ?? [];
+    const inUse = rows.some((row) => row.deletedAt === null && row.workspace.deletedAt === null);
+    let repoUrl = answer.result.repoUrl;
+    if (repoUrl === undefined && answer.result.isGit) {
+      for (const row of rows) {
+        if (row.ownerId !== ownerId) continue;
+        const remotes = row.gitRemotes && typeof row.gitRemotes === 'object' && !Array.isArray(row.gitRemotes)
+          ? (row.gitRemotes as Record<string, unknown>)
+          : null;
+        const candidate = sanitizeProbeRepoUrl(remotes?.origin) ?? sanitizeProbeRepoUrl(row.workspace.repoUrl);
+        if (candidate) {
+          repoUrl = candidate;
+          break;
+        }
+      }
+    }
+    if (!inUse && repoUrl === answer.result.repoUrl) return answer;
+    return {
+      ...answer,
+      result: {
+        ...answer.result,
+        ...(repoUrl !== undefined ? { repoUrl } : {}),
+        ...(inUse ? { inUse: true } : {}),
+      },
+    };
   }
 
   async requestWorktreeReclaim(ownerId: string, id: string, includeIdle: boolean): Promise<WorktreeReclaimAnswer> {

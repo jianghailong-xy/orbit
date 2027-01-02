@@ -7,6 +7,29 @@ import type { DirProbe, DirProbeAnswer, RunnerDirProbeResult } from '@orbit/shar
 
 /** The longest path the relay takes, asked or answered: PATH_MAX on Linux. */
 export const DIR_PROBE_MAX_PATH = 4096;
+/** The longest checkout origin URL kept on a probe answer. */
+export const DIR_PROBE_MAX_REPO_URL = 2048;
+
+/** Strip credentials/query/fragment from a reported git remote URL; reject inline HTTP(S) userinfo, which
+ *  cloneOfSameRepository also refuses on the runner. */
+export function sanitizeProbeRepoUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > DIR_PROBE_MAX_REPO_URL || /[\r\n]/.test(trimmed)) return null;
+  if (!trimmed.includes('://')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) {
+      if (parsed.protocol.toLowerCase() !== 'ssh:') return null;
+      parsed.password = '';
+    }
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 /** The relay's one slot, as the runner row holds it (runner.dir_probe_*, migration 0457). */
 export interface DirProbeSlot {
@@ -59,6 +82,8 @@ export function readDirProbeResult(body: unknown): RunnerDirProbeResult | null {
     typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
   const error = text(found.error, 500);
   const freeBytes = found.freeBytes;
+  const hasRepoUrl = Object.prototype.hasOwnProperty.call(found, 'repoUrl');
+  const repoUrl = hasRepoUrl ? sanitizeProbeRepoUrl(found.repoUrl) : undefined;
   return {
     path,
     result: {
@@ -70,6 +95,7 @@ export function readDirProbeResult(body: unknown): RunnerDirProbeResult | null {
       branch: text(found.branch, 255) ?? null,
       isHome: found.isHome === true,
       freeBytes: typeof freeBytes === 'number' && Number.isFinite(freeBytes) && freeBytes >= 0 ? Math.floor(freeBytes) : null,
+      ...(hasRepoUrl ? { repoUrl } : {}),
       ...(error ? { error } : {}),
     },
   };
