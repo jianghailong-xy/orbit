@@ -31,8 +31,13 @@ server {
         proxy_set_header X-Forwarded-Host $orbit_esa_host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Scheme "";
+        proxy_set_header X-Forwarded-Server "";
         proxy_set_header Forwarded "";
         proxy_set_header CF-Connecting-IP $remote_addr;
+        proxy_set_header X-Orbit-Preview-Via "";
         proxy_set_header X-Orbit-ESA-Key "";
         proxy_set_header X-Orbit-Original-Host "";
         proxy_set_header X-Orbit-Client-IP "";

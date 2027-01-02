@@ -14,6 +14,7 @@ it via one glob (`include /etc/nginx/preview-listener/http/*.conf;`), which matc
 | `trusted-proxies/tunnel.conf.example` | The same for a Cloudflare tunnel: trusts cloudflared's one fixed address. Copy to the same `trusted-proxies/cloudflare.conf` instead ([Behind a Cloudflare tunnel](#behind-a-cloudflare-tunnel)). |
 | `tunnel.compose.yml` | The Compose file that fixes that address, on a network only cloudflared and the gateway share. |
 | `server/listen.conf.example` | Optional TLS listener (`listen 443 ssl;`) included inside the preview server block. Render to `server/listen.conf` if terminating TLS for `*.PREVIEW_DOMAIN` on the gateway. |
+| `server/custom-domains.conf.example` | Optional listener (`listen 10.251.7.2:8082 default_server;`) for owners' custom domains via the Cloudflare tunnel's catch-all ([Custom domains](#custom-domains)). Copy to `server/custom-domains.conf`. |
 
 ## Switching it on
 
@@ -120,6 +121,79 @@ indicates a peer or key mismatch. A 400 indicates a missing or invalid original 
 **Rollback.** Move `http/esa.conf` and `server/esa.conf` out of the `*.conf` globs, then test and
 reload nginx. This disables the fixed origin. The API will continue returning `.cn` links for
 work accounts, so keep the existing `.app` addresses available during recovery.
+
+## Custom domains
+
+Owners' custom domains (`docs/app-domains-design.md` §6.1) arrive through the Cloudflare tunnel's
+catch-all on a listener of their own (`10.251.7.2:8082`), bound to the gateway's fixed address on
+the private tunnel network. Port 80 keeps Orbit's web client as its default server, so sending
+unknown hosts there would serve Orbit on someone else's domain; `10.251.7.2:8082` serves only the
+preview routes (`/.orbit/*` and `/`) for every Host, and never Orbit's web client.
+
+- **Tunnel peer only.** The listener refuses any TCP peer other than `10.251.7.3` (checked via
+  `$realip_remote_addr` before `realip` rewrites `$remote_addr`) with `403`, and is bound only to
+  `10.251.7.2`, so neither the published port nor other containers on the default network can reach
+  it.
+- **HTTPS and `X-Forwarded-Proto`.** `preview.conf` believes `X-Forwarded-Proto` only from
+  `10.251.7.3` (accepting only `https`; anything else falls back to `$scheme`). Apps behind the
+  tunnel — on custom domains and on `*.orbitd.app` — receive `X-Forwarded-Proto: https` when the
+  visitor used HTTPS. On `10.251.7.2:8082`, plain HTTP requests receive a `301` redirect to
+  `https://$host$request_uri` with `Cache-Control: no-store`. The loopback re-entry on
+  `127.0.0.1:18082` stays pinned to `https` so ESA traffic cannot redirect in a loop.
+- **Path identity and header hygiene.** Requests arriving on `10.251.7.2:8082` send
+  `X-Orbit-Preview-Via: cloudflare` to `/api/preview/authorize` and `/.orbit/*`; all other listeners
+  (`*.orbitd.app` on 80/443, ESA on `127.0.0.1:18082`) send a blank header. Visitor-supplied
+  `X-Orbit-*` and `X-Forwarded-*` headers are overwritten or stripped before forwarding.
+
+### Switching it on
+
+Prerequisites: the [private tunnel network](#behind-a-cloudflare-tunnel) (`tunnel.compose.yml`,
+gateway at `10.251.7.2`, `cloudflared` at `10.251.7.3`) and `trusted-proxies/tunnel.conf.example`
+installed as `trusted-proxies/cloudflare.conf`. If the tunnel addresses differ from `10.251.7.2` and
+`10.251.7.3`, update them in `http/preview.conf`, `server/custom-domains.conf`,
+`trusted-proxies/cloudflare.conf`, `http/esa.conf` (if used) and `tunnel.compose.yml`.
+
+1. Re-render `http/preview.conf` from the current `http/preview.conf.example` (if not already up to
+   date) and enable `server/custom-domains.conf`:
+
+   ```sh
+   sed -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
+       -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30742/g' \
+       gateway/preview-listener/http/preview.conf.example > gateway/preview-listener/http/preview.conf
+   cp gateway/preview-listener/server/custom-domains.conf.example \
+      gateway/preview-listener/server/custom-domains.conf
+   docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload
+   ```
+
+   Because `gateway/preview-listener` is mounted as a directory, `nginx -s reload` picks up both
+   files without recreating the gateway container. (If `gateway/nginx.conf` itself changed, recreate
+   the gateway instead.)
+
+2. Point the Cloudflare tunnel's catch-all rule to `http://10.251.7.2:8082` (or `http://gateway:8082`,
+   which `tunnel.compose.yml` maps to `10.251.7.2` via `extra_hosts`), leaving existing named routes
+   (`*.orbitd.app`, `cn-origin.orbitd.app`, etc.) unchanged.
+
+**Verification.** Run `scripts/runner-link/gateway-custom-domains-check.sh` on an isolated Linux host
+with Docker, `curl` and `node`. It runs `nginx -t` on both `nginx:alpine` and `nginx:1.25-alpine`,
+boots the real `gateway/nginx.conf` + `gateway/preview-listener` + `tunnel.compose.yml` against
+stand-ins for `orbit-web`, `apiserver`, `preview-edge` and `cloudflared`, and checks custom-domain
+routing, peer enforcement, HTTP→HTTPS redirects, `X-Forwarded-Proto: https`, header stripping, shared
+per-route request and open-stream budgets, access logs, existing `orbitd.app`/`orbitd.cn` paths, and
+switching the listener back off.
+
+### Switching it off
+
+Point the tunnel's catch-all away from port 8082 (or restore its previous catch-all), remove
+`server/custom-domains.conf`, test, and reload:
+
+```sh
+rm -f gateway/preview-listener/server/custom-domains.conf
+docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload
+```
+
+If you are also undoing `tunnel.compose.yml`, remove `server/custom-domains.conf` and reload **before**
+disconnecting `orbit_tunnel` from `orbit-gateway`; otherwise `10.251.7.2` is no longer present on the
+container and `nginx -t` will fail to bind `10.251.7.2:8082`.
 
 ## Behind a Cloudflare tunnel
 
@@ -233,9 +307,11 @@ docker logs --since 1m orbit-gateway 2>&1 | grep forged-check
 ### Undoing it
 
 The same interruption as step 5, and the main Orbit host is not interrupted. If the gateway has been recreated since, the
-next deploy recreates it once more.
+next deploy recreates it once more. If [Custom domains](#custom-domains) is enabled, remove
+`server/custom-domains.conf` before disconnecting `orbit_tunnel`.
 
 ```sh
+rm -f gateway/preview-listener/server/custom-domains.conf
 mv gateway/preview-listener/trusted-proxies/cloudflare.conf.before-tunnel \
    gateway/preview-listener/trusted-proxies/cloudflare.conf
 docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload
@@ -294,17 +370,23 @@ What Cloudflare documents (read on 2026-12-31):
 - **Crawler suppression:** `X-Robots-Tag: noindex, nofollow, noarchive` is enforced on every response, except those of an app
   its owner made public until they turn it off. The apiserver marks these with `X-Orbit-Preview-Indexable: 1`, and they
   carry the app's own `X-Robots-Tag`, or none. Orbit's own pages under `/.orbit/` are never indexed.
-- **Access-log redaction:** `gateway/nginx.conf`'s `$logged_request` map strips the query string on `/.orbit/auth`
-  requests carrying `code=`, so one-time authorization codes never appear in `access.log`.
+- **Access-log redaction and Host:** The preview listener logs in `orbit_preview` format, which
+  matches `gateway/nginx.conf`'s `orbit` format, strips the query string on `/.orbit/auth` requests
+  carrying `code=` so one-time authorization codes never appear in `access.log`, and writes `"$host"`
+  right before the trailing `$request_id` (preserving Alloy's trailing `$request_id` match).
 - **Rate and stream limiting:** Before authorization, each host has a 200-request-a-second ceiling with a burst of
   400, and each visitor has 50 with a burst of 200, so refused floods can also return `429` at the gateway. The visitor
   zone is checked first, so an over-limit visitor spends none of the shared host budget; many addresses together can
   still fill it, as intended. After authorization, a loopback-only listener
-  on port 18081 applies the selected budgets and `limit_conn`. Timed Apps and previews keep 30 requests a second per
-  host with a burst of 60, and 20 per visitor with a burst of 40. An App public until turned off gets 200 a second per
-  host with a burst of 400, and 50 per visitor with a burst of 200, so one visitor cannot use the whole App budget.
-  Every App keeps its 64-open-stream cap at the edge. A timed request refused at this second hop has already cost one
-  apiserver authorization and one timed counter hit. An apiserver that does not send `X-Orbit-Preview-Permanent`
-  selects the old limits; an old gateway ignores the new header.
+  on port 18081 applies the selected budgets and `limit_conn`, keyed by the apiserver's
+  `X-Orbit-Preview-Route` response header (falling back to `$host` when an older apiserver omits it)
+  so a second name on the same app shares one budget rather than doubling it. Timed Apps and previews
+  keep 30 requests a second per route with a burst of 60, and 20 per visitor with a burst of 40. An
+  App public until turned off gets 200 a second per route with a burst of 400, and 50 per visitor
+  with a burst of 200, so one visitor cannot use the whole App budget.
+  Every App keeps its 64-open-stream cap per route at the edge, and `X-Orbit-Preview-Route` is
+  stripped before proxying to `orbit-preview-edge`. A timed request refused at this second hop has
+  already cost one apiserver authorization and one timed counter hit. An apiserver that does not send
+  `X-Orbit-Preview-Permanent` selects the old limits; an old gateway ignores the new headers.
 - **Request bodies:** Both preview hops set `client_max_body_size 100m`, the usual Cloudflare limit. The original
   one-hop listener used nginx's 1 MiB default and returned 413 for a tested 2 MiB upload; both hops now pass all 2 MiB.

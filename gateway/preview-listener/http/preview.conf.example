@@ -5,11 +5,59 @@
 #       -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30421/g' \
 #       preview.conf.example > preview.conf
 
-# The optional ESA ingress accepts HTTPS traffic and forwards it over loopback.
-map "$server_addr:$server_port" $orbit_preview_scheme {
+# 10.251.7.2:8082 is the tunnel's catch-all for owners' custom domains (server/custom-domains.conf).
+# Every other listener sends a blank X-Orbit-Preview-Via so a visitor can never claim a custom-domain path.
+variables_hash_max_size 2048;
+
+map "$server_addr:$server_port" $orbit_preview_via {
+    default "";
+    10.251.7.2:8082 cloudflare;
+}
+
+# Only the tunnel peer on the private tunnel network (10.251.7.3) may use the custom-domain listener or vouch for
+# X-Forwarded-Proto. $realip_remote_addr is the TCP peer before realip rewrites $remote_addr from CF-Connecting-IP.
+map $realip_remote_addr $orbit_preview_from_tunnel {
+    default 0;
+    10.251.7.3 1;
+}
+
+map "$orbit_preview_via:$orbit_preview_from_tunnel" $orbit_preview_peer_denied {
+    default 0;
+    "cloudflare:0" 1;
+}
+
+# Believe X-Forwarded-Proto only from the tunnel peer, and accept only "https"; any other value or peer falls back
+# to nginx's own $scheme.
+map "$orbit_preview_from_tunnel:$http_x_forwarded_proto" $orbit_preview_tunnel_scheme {
     default $scheme;
+    "~*^1:https$" https;
+}
+
+# The optional ESA ingress accepts HTTPS traffic and forwards it over loopback. Keep 127.0.0.1:18082 at https so
+# loopback re-entry tells apps https and can never redirect in a loop.
+map "$server_addr:$server_port" $orbit_preview_scheme {
+    default $orbit_preview_tunnel_scheme;
     127.0.0.1:18082 https;
 }
+
+# Plain HTTP on custom domains redirects to HTTPS.
+map "$orbit_preview_via:$orbit_preview_scheme" $orbit_preview_redirect_https {
+    default 0;
+    "cloudflare:http" 1;
+}
+
+# Redact one-time authorization codes in /.orbit/auth?code=... (matching gateway/nginx.conf's $logged_request),
+# self-contained here so this template also validates standalone.
+map $request $orbit_preview_logged_request {
+    "~^(?<method>\S+) (?<path>/\.orbit/auth/?)\?.*code=" "$method $path $server_protocol";
+    default                                                $request;
+}
+
+# Like `orbit` in gateway/nginx.conf, adding "$host" before $request_id so preview and custom-domain access logs
+# identify the requested Host while keeping $request_id last for Alloy's structured-metadata regex.
+log_format orbit_preview '$remote_addr - $remote_user [$time_local] "$orbit_preview_logged_request" '
+                         '$status $body_bytes_sent "$http_referer" "$http_user_agent" '
+                         '"$http_x_forwarded_for" $request_time $upstream_response_time "$host" $request_id';
 
 map $http_upgrade $orbit_preview_connection {
     default upgrade;
@@ -87,10 +135,16 @@ map $orbit_preview_public $orbit_preview_surrogate_control {
     1       $upstream_http_surrogate_control;
 }
 
-# Authorization decides which budgets apply. An empty limit key skips that zone; an apiserver from before
-# X-Orbit-Preview-Permanent therefore keeps every existing limit.
+# Authorization decides which route and budgets apply. Post-authorization rate and open-stream limits count by
+# X-Orbit-Preview-Route rather than $host so a custom domain beside *.PREVIEW_DOMAIN shares one budget; an apiserver
+# from before this header sends none and falls back to $host. An empty limit key skips that zone; an apiserver from
+# before X-Orbit-Preview-Permanent therefore keeps every existing limit.
+map $http_x_orbit_preview_route $orbit_preview_route_key {
+    default $http_x_orbit_preview_route;
+    ""      $host;
+}
 map $http_x_orbit_preview_permanent $orbit_preview_host_key {
-    default $host;
+    default $orbit_preview_route_key;
     1       "";
 }
 map $http_x_orbit_preview_permanent $orbit_preview_addr_key {
@@ -99,7 +153,7 @@ map $http_x_orbit_preview_permanent $orbit_preview_addr_key {
 }
 map $http_x_orbit_preview_permanent $orbit_permanent_host_key {
     default "";
-    1       $host;
+    1       $orbit_preview_route_key;
 }
 map $http_x_orbit_preview_permanent $orbit_permanent_addr_key {
     default "";
@@ -112,11 +166,11 @@ limit_req_zone $orbit_preview_host_key zone=orbit_preview_per_host:10m rate=30r/
 limit_req_zone $orbit_preview_addr_key zone=orbit_preview_per_addr:10m rate=20r/s;
 limit_req_zone $orbit_permanent_host_key zone=orbit_permanent_per_host:10m rate=200r/s;
 limit_req_zone $orbit_permanent_addr_key zone=orbit_permanent_per_addr:10m rate=50r/s;
-limit_conn_zone $host zone=orbit_preview_open_streams:10m;
+limit_conn_zone $orbit_preview_route_key zone=orbit_preview_open_streams:10m;
 limit_req_status 429;
 
 server {
-    access_log /var/log/nginx/access.log orbit;
+    access_log /var/log/nginx/access.log orbit_preview;
 
     listen 80;
     server_name *.__PREVIEW_DOMAIN__;
@@ -133,8 +187,20 @@ server {
     # Every answer made in this server without headers of its own, the refusals in @orbit_preview_denied included.
     add_header Cache-Control "no-store" always;
 
+    if ($orbit_preview_peer_denied) {
+        return 403;
+    }
+
     if ($http_x_orbit_gateway) {
         return 502 "orbit gateway: upstream resolved to the gateway itself\n";
+    }
+
+    if ($http_host = "") {
+        return 400;
+    }
+
+    if ($orbit_preview_redirect_https) {
+        return 301 https://$host$request_uri;
     }
 
     # Preview control-plane routes go straight to the apiserver — never to tenant code.
@@ -147,12 +213,38 @@ server {
         proxy_set_header X-Orbit-Gateway 1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $orbit_preview_scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Scheme "";
+        proxy_set_header X-Forwarded-Server "";
+        proxy_set_header Forwarded "";
         proxy_set_header X-Request-Id $request_id;
-        proxy_set_header X-Orbit-Request-Host $http_host;
-        proxy_set_header X-Orbit-Request-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Orbit-Request-Host $host;
+        proxy_set_header X-Orbit-Request-Proto $orbit_preview_scheme;
+        proxy_set_header X-Orbit-Original-Method $request_method;
         proxy_set_header X-Orbit-Original-URI $request_uri;
+        proxy_set_header X-Orbit-Preview-Via $orbit_preview_via;
+        proxy_set_header X-Orbit-Preview-Target "";
+        proxy_set_header X-Orbit-Preview-Route "";
+        proxy_set_header X-Orbit-Preview-Permanent "";
+        proxy_set_header X-Orbit-Preview-Public "";
+        proxy_set_header X-Orbit-Preview-Indexable "";
+        proxy_set_header X-Orbit-Preview-Action "";
+        proxy_set_header X-Orbit-Preview-Location "";
+        proxy_set_header X-Orbit-Original-Host "";
+        proxy_set_header X-Orbit-Client-IP "";
+        proxy_set_header X-Orbit-ESA-Key "";
+        proxy_set_header X-Orbit-Entry-Key "";
+        proxy_set_header X-Orbit-Session "";
+        proxy_set_header X-Orbit-Session-Id "";
+        proxy_set_header X-Orbit-Session-Token "";
+        proxy_set_header X-Orbit-Caller-Session "";
+        proxy_set_header X-Orbit-Account "";
+        proxy_set_header X-Orbit-Agent-Id "";
+        proxy_set_header X-Orbit-Direct "";
         proxy_hide_header X-Robots-Tag;
         add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
         proxy_hide_header Cache-Control;
@@ -172,13 +264,38 @@ server {
         proxy_set_header X-Orbit-Gateway 1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $orbit_preview_scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Scheme "";
+        proxy_set_header X-Forwarded-Server "";
+        proxy_set_header Forwarded "";
         proxy_set_header X-Request-Id $request_id;
-        proxy_set_header X-Orbit-Request-Host $http_host;
-        proxy_set_header X-Orbit-Request-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Orbit-Request-Host $host;
+        proxy_set_header X-Orbit-Request-Proto $orbit_preview_scheme;
         proxy_set_header X-Orbit-Original-Method $request_method;
         proxy_set_header X-Orbit-Original-URI $request_uri;
+        proxy_set_header X-Orbit-Preview-Via $orbit_preview_via;
+        proxy_set_header X-Orbit-Preview-Target "";
+        proxy_set_header X-Orbit-Preview-Route "";
+        proxy_set_header X-Orbit-Preview-Permanent "";
+        proxy_set_header X-Orbit-Preview-Public "";
+        proxy_set_header X-Orbit-Preview-Indexable "";
+        proxy_set_header X-Orbit-Preview-Action "";
+        proxy_set_header X-Orbit-Preview-Location "";
+        proxy_set_header X-Orbit-Original-Host "";
+        proxy_set_header X-Orbit-Client-IP "";
+        proxy_set_header X-Orbit-ESA-Key "";
+        proxy_set_header X-Orbit-Entry-Key "";
+        proxy_set_header X-Orbit-Session "";
+        proxy_set_header X-Orbit-Session-Id "";
+        proxy_set_header X-Orbit-Session-Token "";
+        proxy_set_header X-Orbit-Caller-Session "";
+        proxy_set_header X-Orbit-Account "";
+        proxy_set_header X-Orbit-Agent-Id "";
+        proxy_set_header X-Orbit-Direct "";
     }
 
     location @orbit_preview_denied {
@@ -227,6 +344,7 @@ server {
 
         auth_request /_orbit_preview_authorize;
         auth_request_set $orbit_preview_target $upstream_http_x_orbit_preview_target;
+        auth_request_set $orbit_preview_route $upstream_http_x_orbit_preview_route;
         auth_request_set $orbit_preview_cookie $upstream_http_cookie;
         auth_request_set $orbit_preview_retry_after $upstream_http_retry_after;
         auth_request_set $orbit_preview_indexable $upstream_http_x_orbit_preview_indexable;
@@ -243,13 +361,40 @@ server {
         proxy_set_header X-Orbit-Gateway 1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $orbit_preview_scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Scheme "";
+        proxy_set_header X-Forwarded-Server "";
+        proxy_set_header Forwarded "";
         proxy_set_header X-Request-Id $request_id;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $orbit_preview_connection;
         proxy_set_header X-Orbit-Preview-Target $orbit_preview_target;
+        proxy_set_header X-Orbit-Preview-Route $orbit_preview_route;
         proxy_set_header X-Orbit-Preview-Permanent $orbit_preview_permanent;
+        proxy_set_header X-Orbit-Preview-Via "";
+        proxy_set_header X-Orbit-Preview-Public "";
+        proxy_set_header X-Orbit-Preview-Indexable "";
+        proxy_set_header X-Orbit-Preview-Action "";
+        proxy_set_header X-Orbit-Preview-Location "";
+        proxy_set_header X-Orbit-Request-Host "";
+        proxy_set_header X-Orbit-Request-Proto "";
+        proxy_set_header X-Orbit-Original-Method "";
+        proxy_set_header X-Orbit-Original-URI "";
+        proxy_set_header X-Orbit-Original-Host "";
+        proxy_set_header X-Orbit-Client-IP "";
+        proxy_set_header X-Orbit-ESA-Key "";
+        proxy_set_header X-Orbit-Entry-Key "";
+        proxy_set_header X-Orbit-Session "";
+        proxy_set_header X-Orbit-Session-Id "";
+        proxy_set_header X-Orbit-Session-Token "";
+        proxy_set_header X-Orbit-Caller-Session "";
+        proxy_set_header X-Orbit-Account "";
+        proxy_set_header X-Orbit-Agent-Id "";
+        proxy_set_header X-Orbit-Direct "";
         proxy_set_header Cookie $orbit_preview_cookie;
         proxy_buffering off;
         proxy_request_buffering off;
@@ -303,10 +448,17 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $http_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Scheme "";
+        proxy_set_header X-Forwarded-Server "";
+        proxy_set_header Forwarded "";
         proxy_set_header X-Request-Id $http_x_request_id;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $orbit_preview_connection;
         proxy_set_header X-Orbit-Preview-Target $http_x_orbit_preview_target;
+        proxy_set_header X-Orbit-Preview-Route "";
         proxy_set_header X-Orbit-Preview-Permanent "";
         proxy_set_header Cookie $http_cookie;
         proxy_buffering off;
