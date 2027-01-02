@@ -224,10 +224,10 @@ test('reorderRunners handles workspaceless runners, filters invalid ids, and app
       installCommand: true,
       installMessage: true,
       installMode: true,
-      // Whether other members' agents run on it too (runners/added-runner.ts sharedRunnerNotice).
-      ...SHARED_RUNNER,
       // Whose login each one on it is (providers/runner-logins.ts), by name for a team's admins.
       ...RUNNER_LOGINS,
+      // Whether other members' agents run on it too (runners/added-runner.ts sharedRunnerNotice).
+      ...SHARED_RUNNER,
       logins: { select: MEMBER_LOGINS },
       // The account-removal relay, beside the install one: the Providers page reads a machine's
       // refusal from here (RunnerCodexAccountRemoveState).
@@ -247,6 +247,7 @@ test('reorderRunners handles workspaceless runners, filters invalid ids, and app
       managedRunner: {
         select: {
           id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true, assignedToId: true,
+          teamShared: true, seat: true, customName: true,
           assignedTo: { select: { user: { select: { id: true, name: true } } } },
         },
       },

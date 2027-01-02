@@ -108,6 +108,8 @@ struct NoMachineWelcomeGate<Fallback: View>: View {
     @Environment(AppModel.self) private var app
     @ViewBuilder let fallback: () -> Fallback
     @State private var welcomes: Bool?
+    @State private var connects = false
+    @State private var triedCloud = false
 
     var body: some View {
         Group {
@@ -116,6 +118,8 @@ struct NoMachineWelcomeGate<Fallback: View>: View {
                 // Machine of their own while the team has one for them.
                 ContentUnavailableView(TeamAccounts.noMachine(team.name), systemImage: "desktopcomputer",
                                        description: Text(TeamAccounts.noMachineHelp))
+            } else if onPhone {
+                phone
             } else if welcomes == true {
                 NoMachineWelcomePage()
             } else {
@@ -129,6 +133,56 @@ struct NoMachineWelcomeGate<Fallback: View>: View {
         .onChange(of: decision, initial: true) { _, decided in
             if welcomes == nil, let decided { welcomes = decided }
         }
+    }
+
+    private var onPhone: Bool {
+        #if os(iOS)
+        PhoneWelcome.isPhone
+        #else
+        false
+        #endif
+    }
+
+    /// The iPhone's own pages (docs/mocks/iphone-welcome-redesign). Once it asks for a computer it keeps asking until
+    /// one comes online, as the card does.
+    @ViewBuilder private var phone: some View {
+        #if os(iOS)
+        if connects {
+            PhoneConnectPage()
+        } else if noMachine {
+            Group {
+                switch phoneStep {
+                case .machines:
+                    if opensCloud { PhoneWelcomeChecking().task { await openCloud() } } else { fallback() }
+                case .failed: PhoneWelcomeFailed()
+                case .checking, .connect: PhoneWelcomeChecking()
+                }
+            }
+            .onChange(of: phoneStep, initial: true) { _, step in if step == .connect { connects = true } }
+        } else {
+            fallback()
+        }
+        #endif
+    }
+
+    /// A new account whose Orbit Cloud machine the list does not have yet, as after a read that failed at launch.
+    private var opensCloud: Bool { !triedCloud && app.newAccount == true && app.accounts.manages }
+
+    /// Its page, where the welcome goes on with the model. One that is only offered is set up first, as signing in
+    /// does; where that is refused the machine list says why.
+    private func openCloud() async {
+        if app.managedRunner?.display?.ensure == true { await app.managedRunner?.ensure() }
+        await app.agents?.refreshRunnerSnapshot()
+        guard !Task.isCancelled else { return }
+        triedCloud = true
+        if let id = app.managedRunner?.status?.runnerId, app.agents?.runnerRow(id) != nil { app.openMachineDraft(id) }
+    }
+
+    private var phoneStep: Welcome.PhoneStep {
+        let offered = ManagedRunnerLogic.onboarding(app.managedRunner?.display, runnerCount: 0,
+                                                    status: app.managedRunner?.status, teamRole: app.accounts.team?.role) != nil
+        return Welcome.phoneStep(cloud: app.managedRunner?.read ?? .unread, cloudOffered: offered,
+                                 sessions: app.newAccountRead, isNew: app.newAccount == true)
     }
 
     /// The machine list has answered, and it is empty.

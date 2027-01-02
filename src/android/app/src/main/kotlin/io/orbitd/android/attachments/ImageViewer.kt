@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,8 +29,10 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,12 +65,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -85,6 +93,8 @@ import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.formatDate
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Drive
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.OrbitTheme
@@ -105,8 +115,18 @@ class ImageViewerPage(
     val key: String,
     val name: String,
     val mime: String,
+    /** What a screen reader calls the picture, when its file name does not say it. */
+    val description: String = name,
+    /** Said under the picture; without one the viewer is only the picture and its position. */
+    val caption: ImageViewerCaption? = null,
     val bytes: suspend () -> ByteArray,
 )
+
+/**
+ * What a landing card's picture says under itself (board docs/mocks/landing-card-screenshots part 5): [mark] and [name] on one line,
+ * and the check's conclusion in [text]. [check] names the check for the control that opens a long [text].
+ */
+class ImageViewerCaption(val name: String?, val text: String?, val check: String?, val mark: @Composable () -> Unit)
 
 private sealed interface ViewerPageState {
     data object Loading : ViewerPageState
@@ -122,6 +142,7 @@ private data class SaveNotice(val saved: Boolean, val id: String = UUID.randomUU
 private enum class DragMode { IDLE, PAGE, DISMISS, PAN, SCROLL, PINCH }
 
 private val PAGE_GAP = 24.dp
+private val CAPTION_FILL = Color(0xFF18181B).copy(alpha = 0.92f)
 private val MENU_FILL = Color(0xFF2B2B2B).copy(alpha = 0.94f)
 private val MENU_ACCENT = Color(0xFF0A84FF)
 private val MENU_SHAPE = RoundedCornerShape(22.dp)
@@ -219,6 +240,13 @@ private fun ImageViewerBody(
     val scope = rememberCoroutineScope()
 
     var index by remember { mutableIntStateOf(startIndex) }
+    // A page can leave while the viewer is open (a file that is no picture): stay on the one being looked at.
+    val pageKeys = pages.map { it.key }
+    var knownKeys by remember { mutableStateOf(pageKeys) }
+    if (pageKeys != knownKeys) {
+        pageKeys.indexOf(knownKeys.getOrNull(index)).let { if (it >= 0) index = it }
+        knownKeys = pageKeys
+    }
     if (index > pages.lastIndex) index = pages.lastIndex
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var notice by remember { mutableStateOf<SaveNotice?>(null) }
@@ -238,17 +266,18 @@ private fun ImageViewerBody(
 
     val currentPage = pages[index]
     val currentBitmap = loaded[currentPage.key]
+    // The picture rests above the collapsed caption, at one height for every page, so nothing is covered and nothing jumps.
+    var captionHeight by remember { mutableIntStateOf(0) }
+    val room = IntSize(viewport.width, (viewport.height - captionHeight).coerceAtLeast(0))
+    /** The page whose caption is open: any other starts collapsed. */
+    var expandedKey by remember { mutableStateOf<String?>(null) }
 
-    fun geometryFor(bitmap: Bitmap?): ImageViewerGeometry = ImageViewerGeometry(
-        imageWidth = bitmap?.width?.toDouble() ?: 0.0,
-        imageHeight = bitmap?.height?.toDouble() ?: 0.0,
-        viewportWidth = viewport.width.toDouble(),
-        viewportHeight = viewport.height.toDouble(),
-    )
+    fun geometryFor(bitmap: Bitmap?) = viewerFit(bitmap, room, viewport)
 
     val latestPages by rememberUpdatedState(pages)
     val latestIndex by rememberUpdatedState(index)
     val latestViewport by rememberUpdatedState(viewport)
+    val latestRoom by rememberUpdatedState(room)
     val latestMenuOpen by rememberUpdatedState(menuOpen)
     val latestCurrentBitmap by rememberUpdatedState(currentBitmap)
     val latestClose by rememberUpdatedState(close)
@@ -312,12 +341,7 @@ private fun ImageViewerBody(
                         },
                         onDoubleTap = {
                             if (latestMenuOpen) return@detectTapGestures
-                            val fit = ImageViewerGeometry(
-                                imageWidth = latestCurrentBitmap?.width?.toDouble() ?: 0.0,
-                                imageHeight = latestCurrentBitmap?.height?.toDouble() ?: 0.0,
-                                viewportWidth = latestViewport.width.toDouble(),
-                                viewportHeight = latestViewport.height.toDouble(),
-                            )
+                            val fit = viewerFit(latestCurrentBitmap, latestRoom, latestViewport)
                             val next = if (scale.value > 1.01f) 1f else 2.6f
                             val target = fit.pan(panX.value.toDouble(), panY.value.toDouble(), scale.value.toDouble(), next.toDouble())
                             val spec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
@@ -347,12 +371,7 @@ private fun ImageViewerBody(
                         val touchSlop = viewConfiguration.touchSlop
                         var hadGesture = false
 
-                        fun currentFit() = ImageViewerGeometry(
-                            imageWidth = latestCurrentBitmap?.width?.toDouble() ?: 0.0,
-                            imageHeight = latestCurrentBitmap?.height?.toDouble() ?: 0.0,
-                            viewportWidth = latestViewport.width.toDouble(),
-                            viewportHeight = latestViewport.height.toDouble(),
-                        )
+                        fun currentFit() = viewerFit(latestCurrentBitmap, latestRoom, latestViewport)
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -423,6 +442,7 @@ private fun ImageViewerBody(
                                 startedPanY = panY.value
                                 velocityTracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
                                 hadGesture = true
+                                expandedKey = null
                             }
                             velocityTracker?.addPosition(change.uptimeMillis, change.position)
                             change.consume()
@@ -543,6 +563,7 @@ private fun ImageViewerBody(
                         panX = if (isCurrent) panX.value else 0f,
                         panY = if (isCurrent) panY.value else 0f,
                         geometry = ::geometryFor,
+                        captionHeight = captionHeight,
                         onReady = { bmp ->
                             if (bmp != null) loaded[page.key] = bmp else loaded.remove(page.key)
                         },
@@ -554,28 +575,24 @@ private fun ImageViewerBody(
             }
         }
 
-        // Page counter pill ("1 / N") at the bottom when viewing more than one image.
-        if (pages.size > 1) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 30.dp)
-                    .alpha(1f - dismissProgress)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .testTag("image-viewer:counter")
-                    .semantics { contentDescription = l10n.t(Sessions.transcriptImageOf,
-                        mapOf("index" to "${index + 1}", "count" to "${pages.size}")) },
-            ) {
-                Text(
-                    "${index + 1} / ${pages.size}",
-                    color = Color.White.copy(alpha = 0.92f),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                )
+        val counter: (@Composable (Modifier) -> Unit)? = if (pages.size > 1) { modifier -> CounterPill(index, pages.size, modifier) } else null
+        val caption = currentPage.caption
+        if (caption == null) {
+            // Page counter pill ("1 / N") at the bottom when viewing more than one image.
+            counter?.invoke(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 30.dp).alpha(1f - dismissProgress))
+        } else {
+            // The room the caption takes at rest: two lines and Show more, whatever this page says.
+            ViewerCaption(ImageViewerCaption(" ", "\n", null) {}, counter, open = false, onToggle = null, maxHeight = Dp.Unspecified,
+                Modifier.align(Alignment.BottomCenter).alpha(0f).clearAndSetSemantics { }.onSizeChanged { captionHeight = it.height })
+            // Zooming in past 1x fades it, as pulling down does; faded, it takes no touches.
+            val shown by animateFloatAsState(if (scale.value > 1.01f) 0f else 1f, label = "caption")
+            if (shown > 0f) key(currentPage.key) {
+                val most = with(density) { maxOf(viewport.height * 0.4f, captionHeight.toFloat()).toDp() }
+                ViewerCaption(caption, counter, open = expandedKey == currentPage.key,
+                    onToggle = { expandedKey = if (expandedKey == currentPage.key) null else currentPage.key }, maxHeight = most,
+                    // Touches on the caption never close the viewer.
+                    Modifier.align(Alignment.BottomCenter).alpha(shown * (1f - dismissProgress)).pointerInput(Unit) { detectTapGestures { } }
+                        .testTag("image-viewer:caption"))
             }
         }
 
@@ -615,6 +632,102 @@ private fun ImageViewerBody(
     }
 }
 
+/** How [bitmap] lies in [room], the part of the [screen] the caption leaves; long is still measured against the whole screen. */
+private fun viewerFit(bitmap: Bitmap?, room: IntSize, screen: IntSize) = ImageViewerGeometry(
+    imageWidth = bitmap?.width?.toDouble() ?: 0.0,
+    imageHeight = bitmap?.height?.toDouble() ?: 0.0,
+    viewportWidth = room.width.toDouble(),
+    viewportHeight = room.height.toDouble(),
+    longerThan = if (room == screen) null else maxOf(screen.width, screen.height).toDouble() / minOf(screen.width, screen.height).coerceAtLeast(1),
+)
+
+@Composable
+private fun CounterPill(index: Int, count: Int, modifier: Modifier) {
+    val l10n = LocalOrbitL10n.current
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.16f))
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .testTag("image-viewer:counter")
+            .semantics { contentDescription = l10n.t(Sessions.transcriptImageOf,
+                mapOf("index" to "${index + 1}", "count" to "$count")) },
+    ) {
+        Text(
+            "${index + 1} / $count",
+            color = Color.White.copy(alpha = 0.92f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+        )
+    }
+}
+
+/** The position, the check's name and its conclusion under a picture. Open, the text scrolls inside [maxHeight]. */
+@Composable
+private fun ViewerCaption(
+    caption: ImageViewerCaption,
+    counter: (@Composable (Modifier) -> Unit)?,
+    open: Boolean,
+    /** Null for the stand-in that only takes the collapsed caption's height, with the control drawn. */
+    onToggle: (() -> Unit)?,
+    maxHeight: Dp,
+    modifier: Modifier,
+) {
+    if (counter == null && caption.name == null && caption.text == null) return
+    var cut by remember(caption.text) { mutableStateOf(onToggle == null) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .then(if (open) Modifier.heightIn(max = maxHeight) else Modifier)
+            .background(CAPTION_FILL)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets(bottom = 30.dp)))
+            .padding(start = 16.dp, top = 12.dp, end = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        counter?.invoke(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp))
+        caption.name?.let { name ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                caption.mark()
+                Text(name, Modifier.testTag("image-viewer:caption:name"), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+            }
+        }
+        caption.text?.let { text ->
+            Text(
+                text,
+                Modifier.testTag("image-viewer:caption:text")
+                    .then(if (open) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier),
+                color = Color.White.copy(alpha = if (open) 0.86f else 0.72f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (open) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!open && onToggle != null) cut = it.hasVisualOverflow },
+            )
+            if (open || cut) ConclusionToggle(open, caption.check, Color.White, Modifier.testTag("image-viewer:caption:toggle").padding(vertical = 4.dp)) { onToggle?.invoke() }
+        }
+    }
+}
+
+/** Show more / Show less under a check's conclusion, on the landing card and in the viewer; its touch target grows to 48 dp by itself. */
+@Composable
+internal fun ConclusionToggle(open: Boolean, check: String?, color: Color, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val label = check?.let { l10n.t(if (open) Projects.landingShotShowLessOf else Projects.landingShotShowMoreOf, mapOf("check" to it)) }
+    Text(
+        l10n.t(if (open) Common.showLess else Projects.landingChangeShowMore),
+        Modifier
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics {
+                if (label != null) contentDescription = label
+                if (open) collapse { onToggle(); true } else expand { onToggle(); true }
+            }
+            .then(modifier),
+        color = color,
+        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+    )
+}
+
 /** `EvidenceFiles.expiredLine` in the reader's language: "Expired Dec 2", or "Expired" from a server that does not say when. */
 internal fun expiredLine(at: String?, l10n: OrbitL10n): String {
     val date = at?.let { EvidenceFiles.expiryDate(it) } ?: return l10n.t(Sessions.transcriptExpired)
@@ -632,13 +745,16 @@ private fun ViewerPage(
     panX: Float,
     panY: Float,
     geometry: (Bitmap?) -> ImageViewerGeometry,
+    captionHeight: Int,
     onReady: (Bitmap?) -> Unit,
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
-    val state by produceState<ViewerPageState>(ViewerPageState.Loading, page.key) {
+    var attempt by remember(page.key) { mutableIntStateOf(0) }
+    val state by produceState<ViewerPageState>(ViewerPageState.Loading, page.key, attempt) {
         val producer = this
         withContext(Dispatchers.Main.immediate) {
+            producer.value = ViewerPageState.Loading
             producer.value = try {
                 val data = page.bytes()
                 val bitmap = withContext(Dispatchers.Default) {
@@ -663,7 +779,7 @@ private fun ViewerPage(
         onDispose { onReady(null) }
     }
 
-    Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+    Box(modifier.clipToBounds().padding(bottom = with(density) { captionHeight.toDp() }), contentAlignment = Alignment.Center) {
         when (val s = state) {
             ViewerPageState.Loading -> CircularProgressIndicator(color = Color.White)
             is ViewerPageState.Expired -> Text(
@@ -672,12 +788,32 @@ private fun ViewerPage(
                 color = Color.White.copy(alpha = 0.6f),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            ViewerPageState.Failed -> Icon(
+            ViewerPageState.Failed -> if (page.caption == null) Icon(
                 painterResource(R.drawable.ic_image),
                 contentDescription = LocalOrbitL10n.current.t(Sessions.transcriptViewerUnavailable),
                 modifier = Modifier.size(48.dp).testTag("image-viewer:failed"),
                 tint = Color.White.copy(alpha = 0.4f),
-            )
+            ) else Column(
+                Modifier.padding(horizontal = 24.dp).testTag("image-viewer:failed"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val l10n = LocalOrbitL10n.current
+                Text(l10n.t(Drive.viewerPictureFailed), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    l10n.t(Common.retry),
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.1f))
+                        .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                        .clickable(role = Role.Button) { attempt++ }
+                        .semantics { contentDescription = l10n.t(Sessions.transcriptRetryOpening, mapOf("name" to page.description)) }
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .testTag("image-viewer:retry"),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
             is ViewerPageState.Ready -> {
                 val fit = geometry(s.bitmap)
                 val sizeModifier = if (fit.restWidth > 0.0 && fit.restHeight > 0.0 && viewport.width > 0 && viewport.height > 0) {
@@ -688,7 +824,7 @@ private fun ViewerPage(
                 val restOffsetY = fit.restOffsetY.toFloat()
                 Image(
                     bitmap = s.bitmap.asImageBitmap(),
-                    contentDescription = if (isCurrent) page.name else null,
+                    contentDescription = if (isCurrent) page.description else null,
                     modifier = sizeModifier
                         .then(if (isCurrent) Modifier.testTag("image-viewer:image") else Modifier)
                         .graphicsLayer {

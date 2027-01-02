@@ -31,6 +31,51 @@ public enum StickySummary {
     /// The arrow every label opens with — the bar points up at the turn it names.
     public static let arrow = "↑ "
 
+    /// Maximum character budget handed to the single-line sticky question capsule / jump-up pill so
+    /// multi-hundred-KB pasted logs or diffs never force CoreText / `_UIHostingView` to lay out
+    /// invisible off-screen characters in the navigation bar.
+    public static let maxCapsuleCharacters = 240
+
+    /// Single-line preview for the sticky question capsule and header jump-up pill: trims leading
+    /// whitespace, collapses internal whitespace and newlines to single spaces (matching web's
+    /// single-line pill), and stops in O(1) prefix time at `maxCharacters`.
+    public static func capsuleText(_ text: String, maxCharacters: Int = maxCapsuleCharacters) -> String {
+        guard maxCharacters > 0, !text.isEmpty else { return "" }
+        var result = ""
+        result.reserveCapacity(min(text.utf8.count, maxCharacters + 1))
+        var count = 0
+        var pendingSpace = false
+        var scanned = 0
+        let scanLimit = max(4096, maxCharacters * 64)
+        for ch in text {
+            scanned += 1
+            if ch.isWhitespace || ch.isNewline {
+                if count > 0 { pendingSpace = true }
+                if scanned >= scanLimit {
+                    if count > 0 { result.append("…") }
+                    return result
+                }
+                continue
+            }
+            if pendingSpace {
+                if count + 1 >= maxCharacters {
+                    result.append("…")
+                    return result
+                }
+                result.append(" ")
+                count += 1
+                pendingSpace = false
+            }
+            if count >= maxCharacters {
+                result.append("…")
+                return result
+            }
+            result.append(ch)
+            count += 1
+        }
+        return result
+    }
+
     /// The label over the person's question — the only turn the bar names.
     public static let yourQuestion = yourQuestionLabel(OrbitL10n(.en))
     /// The same label in one UI language.

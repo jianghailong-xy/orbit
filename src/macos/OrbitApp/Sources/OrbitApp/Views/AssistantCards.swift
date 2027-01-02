@@ -1,9 +1,9 @@
 import OrbitKit
 import SwiftUI
 
-// What an answer of the assistant's can carry on macOS and iOS (the web's GuideActions, GuideChecks and GuideFeedback):
+// What an answer of the assistant's can carry on macOS and iOS (the web's GuideActions, GuideChecks, GuideFeedback and GuideReply):
 // a change that waits for the person, a command to copy, a machine to check and what it collected, a report to the
-// administrators. Every word but the assistant's own reason is the server's, and nothing leaves a card without a press.
+// administrators, a reply on one. Every word but the assistant's own reason is the server's, and nothing leaves a card without a press.
 
 // MARK: - a card's parts
 
@@ -25,6 +25,7 @@ extension View {
 private struct AssistantCardHead: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
+    var ink = AssistantInk.text1
     var tag: String? = nil
 
     var body: some View {
@@ -33,7 +34,7 @@ private struct AssistantCardHead: View {
         row {
             Text(title)
                 .font(AssistantType.card.weight(.semibold))
-                .foregroundStyle(AssistantInk.text1)
+                .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let tag {
                 Text(tag)
@@ -137,6 +138,70 @@ private struct AssistantNote: View {
 
     var body: some View {
         Text(text).font(AssistantType.note).foregroundStyle(AssistantInk.text2).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Why a card's press did not go through.
+private struct AssistantProblem: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(AssistantType.note)
+            .foregroundStyle(AssistantInk.warning)
+            .assistantCardRow()
+            .background(AssistantInk.warningBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// Words, and what stands at their right: under them at an accessibility size, as in `AssistantCardHead`.
+private struct AssistantSplitRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let spacing: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: spacing))
+        layout { content() }
+    }
+}
+
+/// One line in place of a draft the conversation has a later card for.
+private struct AssistantEarlierDraft: View {
+    @Environment(\.l10n) private var l10n
+    let show: () -> Void
+
+    var body: some View {
+        AssistantSplitRow(spacing: 8) {
+            AssistantNote(l10n.t(OrbitL10n.Common.feedbackEarlierDraft)).frame(maxWidth: .infinity, alignment: .leading)
+            Button(l10n.t(OrbitL10n.Common.feedbackEarlierShow), action: show).buttonStyle(AssistantLinkButton())
+        }
+        .assistantCardRow()
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(AssistantInk.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+    }
+}
+
+/// Words the person edits on a card before they are sent.
+private struct AssistantField: View {
+    @Environment(\.l10n) private var l10n
+    let label: String
+    let text: Binding<String>
+    let lines: ClosedRange<Int>
+
+    var body: some View {
+        TextField(l10n.t(label), text: text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .labelsHidden()
+            .font(AssistantType.card)
+            .foregroundStyle(AssistantInk.text1)
+            .lineLimit(lines)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AssistantInk.border))
+            .accessibilityLabel(l10n.t(label))
     }
 }
 
@@ -455,10 +520,9 @@ private struct AssistantCheckResult: View {
 // MARK: - a report to the administrators
 
 /// A bug report or a feature request the assistant filled in. The person reads it, who gets it and what goes with it;
-/// nothing is sent before they confirm. What the administrators say afterwards is on the same card.
+/// nothing is sent before they confirm. What the administrators say afterwards is on the same card, and the person answers there.
 struct AssistantFeedbackCard: View {
     @Environment(\.l10n) private var l10n
-    @Environment(\.dynamicTypeSize) private var typeSize
     let store: AssistantStore
     let card: GuideFeedbackCard
     /// Every report of the conversation: an unsent one before the last of them folds.
@@ -467,9 +531,7 @@ struct AssistantFeedbackCard: View {
     let page: String?
     @State private var showsSent = false
     @State private var showsAll = false
-    /// The middle of an update's first line, where its dot stands: measured, as a line grows faster than a scaled metric.
-    @State private var firstLine: CGFloat = 8.5
-    /// The updates that were unread when the card was drawn: their dots stay while the person reads.
+    /// The updates that were unread when the card was drawn: their marks stay while the person reads.
     @State private var fresh: Set<String> = []
     /// The updates that stand on screen now.
     @State private var onScreen: Set<String> = []
@@ -487,7 +549,11 @@ struct AssistantFeedbackCard: View {
         if card.state == .sent {
             sent
         } else if !store.putAway.contains(card.id) {
-            if HelpAskLogic.foldsDraft(card, in: cards, opened: store.edits(of: card).opened) { earlierDraft } else { drafted }
+            if HelpAskLogic.foldsDraft(card, in: cards, opened: store.edits(of: card).opened) {
+                AssistantEarlierDraft { draft.wrappedValue.opened = true }
+            } else {
+                drafted
+            }
         }
     }
 
@@ -499,24 +565,6 @@ struct AssistantFeedbackCard: View {
 
     private var draft: Binding<AssistantStore.ReportEdits> {
         Binding(get: { store.edits(of: card) }, set: { store.reports[card.id] = $0 })
-    }
-
-    /// Words, and what stands at their right: under them at an accessibility size, as in `AssistantCardHead`.
-    private func row(spacing: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: spacing))
-        return layout { content() }
-    }
-
-    /// One line in place of a draft the conversation has a later card for.
-    private var earlierDraft: some View {
-        row(spacing: 8) {
-            AssistantNote(l10n.t(OrbitL10n.Common.feedbackEarlierDraft)).frame(maxWidth: .infinity, alignment: .leading)
-            Button(l10n.t(OrbitL10n.Common.feedbackEarlierShow)) { draft.wrappedValue.opened = true }
-                .buttonStyle(AssistantLinkButton())
-        }
-        .assistantCardRow()
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(AssistantInk.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 
     @ViewBuilder private var drafted: some View {
@@ -534,8 +582,8 @@ struct AssistantFeedbackCard: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
-                    field(OrbitL10n.Common.feedbackTitleAria, text: draft.title, limit: GuideFeedbackCard.titleLimit, lines: 1...3)
-                    field(OrbitL10n.Common.feedbackReportAria, text: draft.report, limit: GuideFeedbackCard.reportLimit, lines: 4...16)
+                    AssistantField(label: OrbitL10n.Common.feedbackTitleAria, text: cut(draft.title, to: GuideFeedbackCard.titleLimit), lines: 1...3)
+                    AssistantField(label: OrbitL10n.Common.feedbackReportAria, text: cut(draft.report, to: GuideFeedbackCard.reportLimit), lines: 4...16)
                 } else {
                     Text(l10n.t(OrbitL10n.Common.feedbackSentLine, ["kind": .text(kindName(edits.kind)), "title": .text(edits.title)]))
                         .font(AssistantType.card.weight(.semibold))
@@ -557,13 +605,7 @@ struct AssistantFeedbackCard: View {
                     .toggleStyle(AssistantCheckbox())
                 }
                 AssistantNote(l10n.t(images.isEmpty ? OrbitL10n.Common.feedbackSendsOnly : OrbitL10n.Common.feedbackSendsOnlyImages))
-                if let problem = edits.problem {
-                    Text(problem)
-                        .font(AssistantType.note)
-                        .foregroundStyle(AssistantInk.warning)
-                        .assistantCardRow()
-                        .background(AssistantInk.warningBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
+                if let problem = edits.problem { AssistantProblem(problem) }
             }
             .assistantCardRow()
             AssistantDivider()
@@ -584,17 +626,8 @@ struct AssistantFeedbackCard: View {
         .disabled(store.panel.pressing.contains(card.id))
     }
 
-    private func field(_ label: String, text: Binding<String>, limit: Int, lines: ClosedRange<Int>) -> some View {
-        TextField(l10n.t(label), text: Binding(get: { text.wrappedValue }, set: { text.wrappedValue = String($0.prefix(limit)) }), axis: .vertical)
-            .textFieldStyle(.plain)
-            .labelsHidden()
-            .font(AssistantType.card)
-            .foregroundStyle(AssistantInk.text1)
-            .lineLimit(lines)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AssistantInk.border))
-            .accessibilityLabel(l10n.t(label))
+    private func cut(_ text: Binding<String>, to limit: Int) -> Binding<String> {
+        Binding(get: { text.wrappedValue }, set: { text.wrappedValue = String($0.prefix(limit)) })
     }
 
     /// The report as plain text, the headings the server writes in it small grey labels, with a short gap for the empty
@@ -625,22 +658,25 @@ struct AssistantFeedbackCard: View {
         let updates = HelpAskLogic.updates(of: card, fresh: fresh, all: showsAll)
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                row(spacing: 10) {
+                AssistantSplitRow(spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
                         AssistantNote(l10n.t(card.feedback == .request ? OrbitL10n.Common.feedbackYourRequest : OrbitL10n.Common.feedbackYourBug))
                         Text(card.title).font(AssistantType.card.weight(.semibold)).foregroundStyle(AssistantInk.text1).textSelection(.enabled)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if let status = card.status { statusTag(status) }
+                    if let status = card.status { AssistantStatusTag(status: status, sent: true) }
                 }
-                ForEach(updates.shown) { update in
-                    self.update(update, last: update.id == updates.shown.last?.id, earlier: updates.earlier)
+                if updates.earlier > 0 {
+                    Button(l10n.t(OrbitL10n.Common.feedbackEarlier, ["count": .number(updates.earlier)])) { showsAll = true }
+                        .buttonStyle(AssistantLinkButton())
                 }
+                ForEach(updates.shown) { entry($0) }
+                if card.receivable { AssistantReplyBox(store: store, card: card) }
             }
             .assistantCardRow()
             AssistantDivider()
             VStack(alignment: .leading, spacing: 8) {
-                row(spacing: 8) {
+                AssistantSplitRow(spacing: 8) {
                     AssistantNote(l10n.t(OrbitL10n.Common.feedbackSentAt, ["time": .text(HelpAskLogic.time(card.sentAt, l10n: l10n))]))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button(l10n.t(showsSent ? OrbitL10n.Common.feedbackHideSent : OrbitL10n.Common.feedbackShowSent)) { showsSent.toggle() }
@@ -654,12 +690,8 @@ struct AssistantFeedbackCard: View {
             .assistantCardRow()
         }
         .assistantCard()
-        .background {
-            Text(verbatim: " ").font(AssistantType.card).hidden()
-                .onGeometryChange(for: CGFloat.self) { $0.size.height / 2 } action: { firstLine = $0 }
-        }
         .onChange(of: card.updates, initial: true) { _, updates in
-            fresh.formUnion(updates.filter { !$0.read }.map(\.id))
+            fresh.formUnion(updates.filter(\.unread).map(\.id))
         }
         // Not in passing: a conversation is drawn at its top before it scrolls to its end.
         .task(id: seen) {
@@ -676,15 +708,68 @@ struct AssistantFeedbackCard: View {
         HelpAskLogic.updateToSee(on: card).flatMap { onScreen.contains($0.id) ? $0.id : nil }
     }
 
-    /// Where the report stands. While nobody has decided on it, that it was sent.
-    private func statusTag(_ status: UserFeedbackStatus) -> some View {
+    /// One entry of the discussion: a box for its words, a line for a change of status.
+    private func entry(_ update: FeedbackUpdate) -> some View {
+        let isNew = update.unread || fresh.contains(update.id)
+        let note = update.note.flatMap { $0.isEmpty ? nil : $0 }
+        let time = HelpAskLogic.time(update.at, l10n: l10n)
+        return VStack(alignment: .leading, spacing: 10) {
+            if let note { AssistantSaid(sender: update.sender, time: time, isNew: isNew, note: note) }
+            if let status = update.status { AssistantStatusEvent(status: status, time: time, isNew: isNew && note == nil) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { geometry in
+            guard let shown = geometry.bounds(of: .scrollView) else { return false }
+            return shown.contains(CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2))
+        } action: { visible in
+            if visible { onScreen.insert(update.id) } else { onScreen.remove(update.id) }
+        }
+    }
+}
+
+/// Short words in a row, one under another where there is no room for it.
+private struct AssistantWords<Content: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: spacing) { content() }
+            FlowLayout(spacing: spacing, lineSpacing: 2) { content() }
+        }
+    }
+}
+
+private struct AssistantNewBadge: View {
+    @Environment(\.l10n) private var l10n
+
+    var body: some View {
+        Text(l10n.t(OrbitL10n.Common.feedbackNew))
+            .font(AssistantType.tag)
+            .foregroundStyle(AssistantInk.bgBase)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(AssistantInk.error, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}
+
+/// Where a report stands.
+private struct AssistantStatusTag: View {
+    @Environment(\.l10n) private var l10n
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let status: UserFeedbackStatus
+    /// At the card's head, a report nobody has decided on says that it was sent.
+    var sent = false
+
+    var body: some View {
         let ink: Color
         switch status {
-        case .new, .declined: ink = AssistantInk.text2
+        case .new: ink = sent ? AssistantInk.text2 : AssistantInk.brand
+        case .declined: ink = AssistantInk.text2
         case .planned: ink = AssistantInk.warning
         case .resolved: ink = AssistantInk.successSolid
         }
-        return Text(l10n.t(status == .new ? OrbitL10n.Common.feedbackSent : Self.statusKey(status)))
+        return Text(l10n.t(sent && status == .new ? OrbitL10n.Common.feedbackSent : AssistantFeedbackCard.statusKey(status)))
             .font(AssistantType.tag)
             .foregroundStyle(ink)
             .padding(.horizontal, 8)
@@ -692,43 +777,277 @@ struct AssistantFeedbackCard: View {
             .background(ink.opacity(0.13), in: Capsule())
             .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
     }
+}
 
-    private func update(_ update: FeedbackUpdate, last: Bool, earlier: Int) -> some View {
-        let unread = !update.read || fresh.contains(update.id)
-        let marked = update.status.map { l10n.t(OrbitL10n.Common.feedbackMarked, ["status": .text(l10n.t(Self.statusKey($0)))]) }
-        let note = update.note.flatMap { $0.isEmpty ? nil : $0 }
-        return VStack(alignment: .leading, spacing: 1) {
-            if let text = note ?? marked {
-                Text(text).font(AssistantType.card).foregroundStyle(AssistantInk.text1).textSelection(.enabled)
+/// One message of a report's discussion: who and when over the words, the sender's in blue.
+private struct AssistantSaid: View {
+    @Environment(\.l10n) private var l10n
+    let sender: Bool
+    let time: String
+    let isNew: Bool
+    let note: String
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            AssistantWords(spacing: 8) {
+                Text(l10n.t(sender ? OrbitL10n.Common.feedbackYou : OrbitL10n.Common.feedbackAdmins))
+                    .font(AssistantType.note.weight(.semibold)).foregroundStyle(AssistantInk.text1)
+                Text(time).font(AssistantType.note).foregroundStyle(sender ? AssistantInk.text2 : AssistantInk.text3)
+                if isNew { AssistantNewBadge() }
             }
-            FlowLayout(spacing: 4) {
-                AssistantNote([HelpAskLogic.time(update.at, l10n: l10n), note == nil ? nil : marked].compactMap { $0 }.joined(separator: " · "))
-                if last, earlier > 0 {
-                    AssistantNote("·")
-                    Button(l10n.t(OrbitL10n.Common.feedbackEarlier, ["count": .number(earlier)])) { showsAll = true }
-                        .buttonStyle(AssistantLinkButton())
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(sender ? AssistantInk.brandTint : AssistantInk.bgSubtle)
+            (sender ? AssistantInk.brand.opacity(0.2) : AssistantInk.borderSubtle).frame(height: 1)
+            Text(note)
+                .font(AssistantType.card)
+                .foregroundStyle(AssistantInk.text1)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(sender ? AssistantInk.brand.opacity(0.35) : AssistantInk.border))
+    }
+}
+
+/// A change of status in the discussion: one line of it.
+private struct AssistantStatusEvent: View {
+    @Environment(\.l10n) private var l10n
+    let status: UserFeedbackStatus
+    let time: String
+    let isNew: Bool
+
+    private var dot: Color {
+        switch status {
+        case .new: return AssistantInk.brand
+        case .planned: return AssistantInk.warningSolid
+        case .resolved: return AssistantInk.successSolid
+        case .declined: return AssistantInk.text4
+        }
+    }
+
+    var body: some View {
+        AssistantWords(spacing: 7) {
+            Text(l10n.t(OrbitL10n.Common.feedbackMarkedAs)).font(AssistantType.note).foregroundStyle(AssistantInk.text3)
+            AssistantStatusTag(status: status)
+            Text(time).font(AssistantType.note).foregroundStyle(AssistantInk.text3)
+            if isNew { AssistantNewBadge() }
+        }
+        .padding(.leading, 18)
+        .overlay(alignment: .leading) { Circle().fill(dot).frame(width: 8, height: 8).padding(.leading, 2) }
+    }
+}
+
+/// Where the person answers on their report: one line until it is used.
+private struct AssistantReplyBox: View {
+    @Environment(\.l10n) private var l10n
+    let store: AssistantStore
+    let card: GuideFeedbackCard
+    @FocusState private var focused: Bool
+
+    /// What a conversation scrolls to while the person writes.
+    static func scrollID(_ card: String) -> String { "reply:\(card)" }
+
+    var body: some View {
+        let reply = store.replies[card.id] ?? .init()
+        let sending = store.panel.pressing.contains(card.id)
+        let open = focused || !reply.text.isEmpty
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(hint, text: Binding(get: { reply.text }, set: { write($0) }), prompt: prompt, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(AssistantType.card)
+                .foregroundStyle(AssistantInk.text1)
+                .lineLimit(open ? 2...8 : 1...1)
+                .focused($focused)
+                .disabled(sending)
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.feedbackReplyAria))
+                #if os(macOS)
+                // As in `AssistantComposer`: AppKit draws an unfocused prompt in the field's own colour.
+                .overlay(alignment: .topLeading) {
+                    if !open {
+                        Text(hint)
+                            .font(AssistantType.card)
+                            .foregroundStyle(OrbitTokens.Palette.composerPlaceholder)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                #endif
+            if let problem = reply.problem { AssistantProblem(problem) }
+            if open {
+                HStack(spacing: 8) {
+                    Text(l10n.t(OrbitL10n.Common.feedbackReplyHint)).font(AssistantType.note).foregroundStyle(AssistantInk.text3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(l10n.t(OrbitL10n.Common.feedbackReply)) {
+                        Task {
+                            // A phone's keyboard would cover the reply that was just sent.
+                            if await store.reply(to: card) { focused = false }
+                        }
+                    }
+                    .buttonStyle(AssistantPrimaryButton())
+                    .disabled(sending || reply.text.allSatisfy(\.isWhitespace))
                 }
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.top, 7)
+        .padding(.bottom, open ? 8 : 7)
+        .overlay(shape.strokeBorder(focused ? AssistantInk.brand : AssistantInk.border))
+        .contentShape(shape)
+        .onTapGesture { focused = true }
+        .id(Self.scrollID(card.id))
+        .onChange(of: focused) { _, focused in
+            if focused { store.answering = Self.scrollID(card.id) } else { leave() }
+        }
+        .onDisappear(perform: leave)
+    }
+
+    private func leave() {
+        if store.answering == Self.scrollID(card.id) { store.answering = nil }
+    }
+
+    private func write(_ text: String) {
+        let text = HelpAskLogic.replyText(text)
+        guard text != store.replies[card.id]?.text ?? "" else { return }
+        store.replies[card.id, default: .init()].text = text
+    }
+
+    private var hint: String { l10n.t(OrbitL10n.Common.feedbackReplyPlaceholder) }
+
+    private var prompt: Text? {
+        #if os(macOS)
+        Text(focused ? hint : "").foregroundStyle(OrbitTokens.Palette.composerPlaceholder)
+        #else
+        nil
+        #endif
+    }
+}
+
+// MARK: - a reply to a report
+
+/// A reply to a report that the assistant drafted from the conversation. The person reads it and which report it goes to,
+/// picks that where it was not clear, and confirms; nothing is sent before.
+struct AssistantReplyCard: View {
+    @Environment(\.l10n) private var l10n
+    let store: AssistantStore
+    let card: GuideReplyCard
+    /// Every drafted reply of the conversation: an unsent one before the last of them folds.
+    let cards: [GuideReplyCard]
+
+    private var draft: Binding<AssistantStore.ReplyEdits> {
+        Binding(get: { store.edits(of: card) }, set: { store.replyDrafts[card.id] = $0 })
+    }
+
+    var body: some View {
+        let edits = store.edits(of: card)
+        if card.state == .sent {
+            sent
+        } else if card.state == .offered, !store.putAway.contains(card.id) {
+            if HelpAskLogic.foldsDraft(card, in: cards, opened: edits.opened) {
+                AssistantEarlierDraft { draft.wrappedValue.opened = true }
+            } else if let report = card.report ?? edits.picked {
+                offered(edits, on: report)
+            } else {
+                choices
+            }
+        }
+    }
+
+    private func about(_ report: GuideReplyReport) -> some View {
+        AssistantNote(l10n.t(OrbitL10n.Common.feedbackReplyAbout, ["title": .text(report.title)]))
+    }
+
+    private func words(_ note: String) -> some View {
+        Text(note).font(AssistantType.card).foregroundStyle(AssistantInk.text1).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func offered(_ edits: AssistantStore.ReplyEdits, on report: GuideReplyReport) -> some View {
+        let empty = edits.note.allSatisfy(\.isWhitespace)
+        return VStack(alignment: .leading, spacing: 0) {
+            AssistantCardHead(title: l10n.t(OrbitL10n.Common.feedbackReplyHead), tag: l10n.t(OrbitL10n.Common.feedbackDrafted))
+            AssistantDivider()
+            VStack(alignment: .leading, spacing: 8) {
+                about(report)
+                if edits.editing {
+                    AssistantField(label: OrbitL10n.Common.feedbackReplyAria,
+                                   text: Binding(get: { edits.note }, set: { draft.wrappedValue.note = HelpAskLogic.replyText($0) }), lines: 4...16)
+                } else {
+                    words(edits.note)
+                }
+                if let problem = edits.problem { AssistantProblem(problem) }
+            }
+            .assistantCardRow()
+            AssistantDivider()
+            AssistantCardFoot {
+                Button(l10n.t(OrbitL10n.Common.feedbackReplyDiscard)) { store.putAway.insert(card.id) }
+                    .buttonStyle(AssistantTextButton())
+                Button(l10n.t(edits.editing ? OrbitL10n.Common.done : OrbitL10n.Common.edit)) { draft.wrappedValue.editing.toggle() }
+                    .buttonStyle(AssistantTextButton())
+                    .disabled(edits.editing && empty)
+                Button(l10n.t(edits.problem != nil ? OrbitL10n.Common.feedbackTryAgain : OrbitL10n.Common.feedbackSend)) {
+                    Task { await store.sendReply(card, to: report) }
+                }
+                .buttonStyle(AssistantPrimaryButton())
+                .disabled(empty)
+            }
+        }
+        .assistantCard()
+        .disabled(store.panel.pressing.contains(card.id))
+    }
+
+    private var sent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AssistantCardHead(title: "✓ " + l10n.t(OrbitL10n.Common.feedbackReplySent), ink: AssistantInk.successSolid,
+                              tag: HelpAskLogic.time(card.sentAt, l10n: l10n))
+            AssistantDivider()
+            VStack(alignment: .leading, spacing: 8) {
+                if let report = card.report { about(report) }
+                words(card.note)
+            }
+            .assistantCardRow()
+            if let report = card.report {
+                AssistantDivider()
+                AssistantCardFoot {
+                    Button(l10n.t(OrbitL10n.Common.feedbackReplyOpen)) {
+                        Task { await store.show(report: report.feedbackId, in: report.askId) }
+                    }
+                    .buttonStyle(AssistantLinkButton())
+                }
+            }
+        }
+        .assistantCard()
+    }
+
+    /// The person's reports, where it is not clear which one the reply is about.
+    private var choices: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            AssistantNote(l10n.t(OrbitL10n.Common.feedbackReplyWhich))
+            ForEach(card.choices, id: \.feedbackId) { choice in
+                let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+                Button { draft.wrappedValue.picked = choice } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(choice.title).font(AssistantType.card).foregroundStyle(AssistantInk.text1)
+                        if let status = choice.status {
+                            Text(l10n.t(AssistantFeedbackCard.statusKey(status))).font(AssistantType.note).foregroundStyle(AssistantInk.text3)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .overlay(shape.strokeBorder(AssistantInk.border))
+                    .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+            }
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 16)
-        .overlay(alignment: .topLeading) {
-            Circle().fill(unread ? AssistantInk.error : AssistantInk.border)
-                .frame(width: 7, height: 7)
-                .padding(.top, firstLine - 3.5)
-                .accessibilityElement()
-                .accessibilityLabel(l10n.t(OrbitL10n.Common.feedbackNew))
-                .accessibilityHidden(!unread)
-        }
-        .overlay(alignment: .topLeading) {
-            // Down to the next dot, across the gap between the two.
-            if !last { AssistantInk.borderSubtle.frame(width: 1).padding(.top, firstLine + 7.5).padding(.leading, 3).padding(.bottom, -firstLine - 2.5) }
-        }
-        .onGeometryChange(for: Bool.self) { geometry in
-            guard let shown = geometry.bounds(of: .scrollView) else { return false }
-            return shown.contains(CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2))
-        } action: { visible in
-            if visible { onScreen.insert(update.id) } else { onScreen.remove(update.id) }
-        }
     }
 }

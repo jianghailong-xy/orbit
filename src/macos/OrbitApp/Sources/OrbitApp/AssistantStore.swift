@@ -31,6 +31,23 @@ final class AssistantStore {
         }
     }
 
+    /// What the person is writing on a report they sent, kept as `ReportEdits` are.
+    struct Reply: Equatable {
+        var text = ""
+        /// Why the last send did not go through.
+        var problem: String?
+    }
+
+    /// What the person has done to a drafted reply, kept as `ReportEdits` are.
+    struct ReplyEdits: Equatable {
+        var note: String
+        /// The report they picked, where the assistant could not tell.
+        var picked: GuideReplyReport?
+        var editing = false
+        var opened = false
+        var problem: String?
+    }
+
     let panel: HelpAskPanelModel
     /// The images of its questions and reports, which are in the person's own account.
     @ObservationIgnored let attachments: AttachmentImageStore
@@ -38,6 +55,10 @@ final class AssistantStore {
     /// The images staged for each conversation's next message, by `HelpAskPanelModel.draftKey`.
     private var staged: [String: [PendingAttachment]] = [:]
     var reports: [String: ReportEdits] = [:]
+    /// By report.
+    var replies: [String: Reply] = [:]
+    /// By card.
+    var replyDrafts: [String: ReplyEdits] = [:]
     /// The offers, by card, the person has put away.
     var putAway: Set<String> = []
     /// The approved settings the person has put back.
@@ -49,6 +70,8 @@ final class AssistantStore {
     var sharing = false
     /// The report an unread row was pressed for, until its card has been scrolled to.
     var wantedReport: String?
+    /// The reply box the person is writing in, by what the conversation scrolls to.
+    var answering: String?
 
     /// Says why something did not go through.
     @ObservationIgnored var onProblem: ((String) -> Void)?
@@ -81,9 +104,12 @@ final class AssistantStore {
     }
 
     /// Open the conversation an unread report belongs to, on its card.
-    func show(_ report: FeedbackUnread) async {
-        wantedReport = report.feedbackId
-        if panel.askID != report.askId || panel.showsHistory { await panel.pick(report.askId) }
+    func show(_ report: FeedbackUnread) async { await show(report: report.feedbackId, in: report.askId) }
+
+    /// Bring a report's card into view, in the conversation it is in.
+    func show(report feedbackID: String, in askID: String) async {
+        wantedReport = feedbackID
+        if panel.askID != askID || panel.showsHistory { await panel.pick(askID) }
     }
 
     // MARK: asking
@@ -169,11 +195,47 @@ final class AssistantStore {
                                          attachmentIds: card.attachmentIds.filter { !edits.leftOut.contains($0) })
         if await panel.sendFeedback(card, body) {
             reports[card.id] = nil
-        } else if let problem = panel.pressProblem, problem.fallback == OrbitL10n.Common.feedbackSendError {
-            panel.pressProblem = nil
+        } else if let problem = takeProblem() {
             reports[card.id] = edits
-            reports[card.id]?.problem = problem.text(l10nProvider())
+            reports[card.id]?.problem = problem
         }
+    }
+
+    /// Send what the person wrote on a report; what they wrote stays until the server has it.
+    @discardableResult
+    func reply(to card: GuideFeedbackCard) async -> Bool {
+        let text = replies[card.id]?.text ?? ""
+        replies[card.id]?.problem = nil
+        if await panel.reply(text, to: card) {
+            replies[card.id] = nil
+            return true
+        }
+        if let problem = takeProblem() { replies[card.id, default: Reply()].problem = problem }
+        return false
+    }
+
+    func edits(of card: GuideReplyCard) -> ReplyEdits { replyDrafts[card.id] ?? ReplyEdits(note: card.note) }
+
+    /// The person pressed Confirm and send on a drafted reply: the one way it is sent.
+    func sendReply(_ card: GuideReplyCard, to report: GuideReplyReport) async {
+        let edits = edits(of: card)
+        if await panel.sendReply(card, note: edits.note, to: report) {
+            replyDrafts[card.id] = nil
+        } else if let problem = takeProblem() {
+            replyDrafts[card.id] = edits
+            replyDrafts[card.id]?.problem = problem
+        }
+    }
+
+    /// Whether the card that was pressed says itself why it did not go through.
+    static func saidOnCard(_ problem: HelpAskProblem) -> Bool {
+        [OrbitL10n.Common.feedbackSendError, OrbitL10n.Common.feedbackReplyError].contains(problem.fallback)
+    }
+
+    private func takeProblem() -> String? {
+        guard let problem = panel.pressProblem, Self.saidOnCard(problem) else { return nil }
+        panel.pressProblem = nil
+        return problem.text(l10nProvider())
     }
 }
 

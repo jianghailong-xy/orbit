@@ -58,11 +58,12 @@
     "holdReason": {
       "type": "enum",
       "nullable": true,
-      "values": ["ACCOUNT_PAUSED"],
+      "values": ["ACCOUNT_PAUSED", "NO_TEAM_KEY"],
       "sharedConstant": "SESSION_HOLD_REASONS",
       "decidedBy": "deriveSessionHoldReason",
       "meaning": {
-        "ACCOUNT_PAUSED": "waitingOn is HOLD and the row carries a paused account's hold notice (Account paused until <instant>): the account the session runs on was paused by hand, so switching the session to another account or resuming that one lets it start"
+        "ACCOUNT_PAUSED": "waitingOn is HOLD and the row carries a paused account's hold notice (Account paused until <instant>): the account the session runs on was paused by hand, so switching the session to another account or resuming that one lets it start",
+        "NO_TEAM_KEY": "waitingOn is HOLD and the row carries a Team Cloud Machine no-team-key notice (Team Cloud Machine uses only the team's keys, and <team> has none for <engine>.): adding a team key for that engine starts it by itself"
       },
       "otherwise": "null: not on HOLD, or held by something a client words as the generic On hold"
     },

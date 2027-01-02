@@ -71,4 +71,25 @@ final class TranscriptLandingPutBackTests: XCTestCase {
         XCTAssertEqual(card.movedAt, at(1.05), "no tail row restarted the wait")
         XCTAssertFalse(card.keep(in: "S1", contentHeight: height + 120, at: at(6.5)), "and let go after it")
     }
+
+    /// Even if continuously shifting rows above the target keep nudging `offset` past `moveSlop` on
+    /// every put-back (resetting `movedAt` every 2 s so `quiet` never elapses), `maxHold` releases the
+    /// scroller 15 s after `startedAt` so a landing hold can never lock the transcript indefinitely.
+    func testContinuousPutBackMovementStillReleasesAtMaxHold() {
+        var card = TranscriptLanding(rowID: "card:q1", sessionID: "S1", place: .top, at: t0)
+        var offset = 100.0
+        var height = 3000.0
+
+        for second in stride(from: 2.0, through: 14.0, by: 2.0) {
+            height += 180
+            XCTAssertTrue(card.keep(in: "S1", contentHeight: height, at: at(second)))
+            card.puttingBack(from: offset)
+            offset += 180
+            card.read(offset: offset, at: at(second + 0.05))
+        }
+        XCTAssertEqual(card.movedAt, at(14.05), "each put-back moved the list and restarted quiet")
+        XCTAssertTrue(card.keep(in: "S1", contentHeight: height + 100, at: at(TranscriptLanding.maxHold - 0.1)))
+        XCTAssertFalse(card.keep(in: "S1", contentHeight: height + 100, at: at(TranscriptLanding.maxHold)),
+                       "released at maxHold despite movedAt being < 1 s ago")
+    }
 }

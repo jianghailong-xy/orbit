@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { TEST_VM_CONFIG, testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
-import { capacityBudget, NO_STORAGE_LIMIT_BYTES, storageShare } from './managed-runner-capacity';
+import { capacityBudget, NO_LIMIT_AMOUNT, NO_LIMIT_COUNT, storageShare } from './managed-runner-capacity';
 import {
   MANAGED_RUNNER_DISK_GIB_PER_CORE,
   MANAGED_VOLUME_POOL_MAX,
@@ -89,10 +89,26 @@ test('a limit on storage is optional, and both of its figures are needed when it
   assert.ok(absent.ok, JSON.stringify(absent));
   const { capacity } = absent.profile as ManagedRunnerProfile;
   assert.equal('storage' in capacity, false);
-  assert.deepEqual([capacityBudget({ capacity }).storageUsableBytes, capacityBudget({ capacity }).storageHeadroomBytes], [NO_STORAGE_LIMIT_BYTES, 0]);
+  assert.deepEqual([capacityBudget({ capacity }).storageUsableBytes, capacityBudget({ capacity }).storageHeadroomBytes], [NO_LIMIT_AMOUNT, 0]);
   for (const storage of [null, {}, { usable: '9Ti' }]) {
     const result = withChange((p) => (p.capacity.storage = storage));
     assert.ok(!result.ok && result.problems.some((p) => /capacity\.storage\.headroom must be/.test(p)), JSON.stringify(result));
+  }
+});
+
+test('limits on compute and on active users are optional, each on its own, and compute is whole when given', () => {
+  const budgetOf = (result: ReturnType<typeof withChange>) => {
+    assert.ok(result.ok, JSON.stringify(result));
+    return capacityBudget(result.profile as ManagedRunnerProfile);
+  };
+  const NONE = { cpuMillis: NO_LIMIT_AMOUNT, memoryBytes: NO_LIMIT_AMOUNT, ephemeralBytes: NO_LIMIT_AMOUNT, pods: NO_LIMIT_COUNT, attachments: NO_LIMIT_COUNT };
+  const stated = budgetOf(withChange(() => undefined));
+  assert.deepEqual(budgetOf(withChange((p) => delete p.capacity.compute)), { ...stated, ...NONE });
+  assert.deepEqual(budgetOf(withChange((p) => delete p.capacity.maxActiveUsers)), { ...stated, activeUsers: NO_LIMIT_COUNT });
+  assert.deepEqual(budgetOf(withChange((p) => delete p.capacity)), { ...NONE, activeUsers: NO_LIMIT_COUNT, storageUsableBytes: NO_LIMIT_AMOUNT, storageHeadroomBytes: 0 });
+  for (const compute of [null, {}, { cpu: '4', memory: '16Gi', ephemeralStorage: '24Gi', pods: 24 }]) {
+    const result = withChange((p) => (p.capacity.compute = compute));
+    assert.ok(!result.ok && result.problems.some((p) => /capacity\.compute\.attachments must be/.test(p)), JSON.stringify(result));
   }
 });
 
@@ -243,7 +259,7 @@ test('the shipped example is refused as it stands, and validates once an operato
       : [prefix.slice(0, -1)];
   const fixture = testManagedRunnerProfile({ files: true });
   fixture.runner.vm = TEST_VM_CONFIG;
-  fixture.capacity.compute.kvmSlots = 1;
+  fixture.capacity.compute!.kvmSlots = 1;
   assert.deepEqual(keys(example).sort(), keys(fixture).sort());
 });
 

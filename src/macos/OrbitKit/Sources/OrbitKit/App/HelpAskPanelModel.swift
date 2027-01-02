@@ -13,6 +13,8 @@ public protocol HelpAskAPI: Sendable {
     func sendGuideChecks(askID: String, checkID: String) async throws -> HelpAskConversation
     func discardGuideChecks(askID: String, checkID: String) async throws -> GuideCheck
     func sendGuideFeedback(askID: String, feedbackID: String, _ body: GuideFeedbackSendBody) async throws -> HelpAskConversation
+    func replyToFeedback(askID: String, feedbackID: String, note: String) async throws -> HelpAskConversation
+    func sendGuideReply(askID: String, replyID: String, _ body: GuideReplySendBody) async throws -> HelpAskConversation
     func helpAskStuck(_ id: String) async throws -> HelpAskStuck
     func recordHelpAskRetry(_ id: String) async throws
     func askAdmin(helpAskID id: String) async throws -> HelpAskAdminResult
@@ -69,7 +71,7 @@ public final class HelpAskPanelModel {
     /// Why the last press did not go through. The view clears it once it is shown.
     public var pressProblem: HelpAskProblem?
 
-    /// The cards (by action, check or feedback id) with a press on its way.
+    /// The cards (by action, check, feedback or reply id) with a press on its way.
     public private(set) var pressing: Set<String> = []
     /// The Yes (true) or No the person gave, by `HelpAskLogic.answerID`.
     public private(set) var votes: [String: Bool] = [:]
@@ -122,13 +124,13 @@ public final class HelpAskPanelModel {
             && (askID == nil || (conversation != nil && !working))
     }
 
-    /// Whether Still stuck is under the newest answer: the person said No to it and it is not a report they sent, or it explains a failure whose cause
+    /// Whether Still stuck is under the newest answer: the person said No to it and it is not a report or a reply they sent, or it explains a failure whose cause
     /// Orbit could not name.
     public var showsStillStuck: Bool {
         guard let askID, let conversation, !working, let last = exchanges.last else { return false }
         if let failure = conversation.failure, failure.failureKind == nil, exchanges.count == 1 { return true }
         return votes[HelpAskLogic.answerID(askID: askID, exchange: last)] == false
-            && HelpAskLogic.asksVerdict(under: last, in: conversation.feedback)
+            && HelpAskLogic.asksVerdict(under: last, in: conversation)
     }
 
     // MARK: opening and moving
@@ -413,6 +415,24 @@ public final class HelpAskPanelModel {
         }
     }
 
+    /// Send the admins the person's own words on a report they sent.
+    @discardableResult
+    public func reply(_ note: String, to card: GuideFeedbackCard) async -> Bool {
+        guard card.state == .sent, card.receivable, !HelpAskLogic.trimmed(note).isEmpty else { return false }
+        return await press(card.id, OrbitL10n.Common.feedbackReplyError) { api, ask in
+            try await api.replyToFeedback(askID: ask, feedbackID: card.id, note: note)
+        }
+    }
+
+    /// Send the admins a drafted reply, as the person edited it, on the report it is about.
+    @discardableResult
+    public func sendReply(_ card: GuideReplyCard, note: String, to report: GuideReplyReport) async -> Bool {
+        guard card.state == .offered, !HelpAskLogic.trimmed(note).isEmpty else { return false }
+        return await press(card.id, OrbitL10n.Common.feedbackReplyError) { api, ask in
+            try await api.sendGuideReply(askID: ask, replyID: card.id, GuideReplySendBody(note: note, feedbackId: report.feedbackId))
+        }
+    }
+
     /// One press on a card, at most one at a time for each. `work` answers with the conversation, or nil when it has to
     /// be read again. A press that fails reads it again too: the card may have been decided elsewhere.
     private func press(_ card: String, _ fallback: String, machine: String? = nil,
@@ -438,7 +458,7 @@ public final class HelpAskPanelModel {
 
     /// The person has a sent report on screen: its updates are read. One that does not reach the server stays unread.
     public func markUpdatesRead(_ card: GuideFeedbackCard) async {
-        guard let id = askID, let last = card.updates.last(where: { !$0.read }) else { return }
+        guard let id = askID, let last = card.updates.last(where: \.unread) else { return }
         guard (try? await api.readFeedbackUpdates(askID: id, feedbackID: card.id, updateID: last.id)) != nil else { return }
         unread.removeAll { $0.feedbackId == card.id }
         if id == askID { await reload() }

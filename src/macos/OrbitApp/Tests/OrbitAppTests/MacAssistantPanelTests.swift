@@ -226,7 +226,7 @@ final class MacAssistantPanelTests: XCTestCase {
 
     // MARK: a report
 
-    /// Newest first, a dot on each unread one, the read one folded, nobody named, and no question under it.
+    /// From the first unread one down, each unread one marked New, the read one folded, nobody named, and no question under it.
     func testASentReportsUpdates() async throws {
         try await shell { app, window, stub in
             let panel = try XCTUnwrap(app.assistant?.panel)
@@ -235,8 +235,8 @@ final class MacAssistantPanelTests: XCTestCase {
             try await pump(1.5)
             XCTAssertNotNil(find("Your bug report", window))
             XCTAssertNotNil(find("Resolved", window))
-            let newest = try XCTUnwrap(top("marked Resolved", window)), older = try XCTUnwrap(top("Found the cause.", window))
-            XCTAssertGreaterThan(newest, older, "the newest is not first")
+            let newest = try XCTUnwrap(top("Marked as", window)), older = try XCTUnwrap(top("Found the cause.", window))
+            XCTAssertLessThan(newest, older, "the newest is not last")
             XCTAssertNotNil(find("New", window))
             XCTAssertNil(find("Thanks, I can see it too.", window))
             XCTAssertNil(find("Alex Li", window))
@@ -244,10 +244,73 @@ final class MacAssistantPanelTests: XCTestCase {
             XCTAssertEqual(stub.requests.filter { $0.hasSuffix("/read") }, ["POST /api/help/ask/a6/feedback/f2/updates/u3/read"])
 
             try await press("Show 1 earlier message", window)
-            XCTAssertLessThan(try XCTUnwrap(top("Thanks, I can see it too.", window)), older)
+            XCTAssertGreaterThan(try XCTUnwrap(top("Thanks, I can see it too.", window)), try XCTUnwrap(top("Found the cause.", window)))
             XCTAssertNil(find("Show 1 earlier message", window))
             try await press("Show what was sent", window)
             XCTAssertNotNil(find("Hide what was sent", window))
+        }
+    }
+
+    /// The person's own reply is no news to them, the box opens as it is used, and what it sent stands in the list.
+    func testAReplyOnAReport() async throws {
+        try await shell { app, window, stub in
+            let store = try XCTUnwrap(app.assistant), panel = store.panel
+            func posts() -> [String] { stub.requests.filter { $0.hasPrefix("POST /api/help/ask") } }
+            app.toggleMacAssistant()
+            await panel.pick("a8")
+            try await pump(1.5)
+            XCTAssertNotNil(find("You", window))
+            XCTAssertNotNil(find("Admins", window))
+            XCTAssertNil(find("New", window), "their own reply shows as unread")
+            XCTAssertNil(find("Reply", window), "the box is open before it is used")
+            XCTAssertEqual(posts(), [])
+
+            let card = try XCTUnwrap(panel.conversation?.feedback.first)
+            store.replies[card.id] = .init(text: "A new session works.")
+            try await pump(0.6)
+            XCTAssertNotNil(find("The admins see it", window))
+            XCTAssertEqual(posts(), [], "sent without a press")
+            try await press("Reply", window)
+            XCTAssertEqual(posts(), ["POST /api/help/ask/a8/feedback/f8/replies"])
+            XCTAssertNotNil(find("A new session works.", window))
+            XCTAssertNil(store.replies[card.id])
+            XCTAssertNil(find("Reply", window))
+            XCTAssertNil(find("New", window))
+        }
+    }
+
+    /// A reply the assistant drafted names its report, or asks which one, and goes only on the person's press.
+    func testADraftedReplyWaitsForAPress() async throws {
+        try await shell { app, window, stub in
+            let store = try XCTUnwrap(app.assistant), panel = store.panel
+            func posts() -> [String] { stub.requests.filter { $0.hasPrefix("POST /api/help/ask") } }
+            app.toggleMacAssistant()
+            await panel.pick("a9")
+            try await pump(1.5)
+            XCTAssertNotNil(find("Reply to the admins", window))
+            XCTAssertNotNil(find("About: Recaps stop in long sessions", window))
+            app.closeMacAssistant()
+            app.toggleMacAssistant()
+            try await pump(1)
+            XCTAssertEqual(posts(), [], "sent without a press")
+            try await press("Confirm and send", window)
+            XCTAssertEqual(posts(), ["POST /api/help/ask/a9/replies/p1"])
+            XCTAssertNotNil(find("✓ Reply sent to the admins", window))
+            XCTAssertNil(find("Confirm and send", window))
+            XCTAssertNil(find("Did this answer it?", window))
+            try await press("Open the discussion", window)
+            try await pump(1)
+            XCTAssertEqual(panel.askID, "a8")
+            XCTAssertNil(store.wantedReport)
+
+            await panel.pick("a10")
+            try await pump(1)
+            XCTAssertNil(find("Confirm and send", window))
+            try await press("Recaps stop in long sessions", window)
+            XCTAssertNotNil(find("About: Recaps stop in long sessions", window))
+            try await press("Don't send", window)
+            XCTAssertNil(find("About: Recaps stop in long sessions", window))
+            XCTAssertEqual(posts().count, 1)
         }
     }
 
@@ -284,6 +347,51 @@ final class MacAssistantPanelTests: XCTestCase {
             try await pump(1)
             XCTAssertNotNil(find("Confirm and send", window))
         }
+    }
+
+    // MARK: citations
+
+    /// A citation in the text is its number's mark, which says its source, opens it, and copies as it was written.
+    func testACitationIsItsSourcesNumber() async throws {
+        let answer = HelpAskLogic.parseAnswer(
+            "Raise it [1][2].\n\n| Limit | Where |\n| --- | --- |\n| Sessions | Settings [2] |\n\nSources:\n[1] [Limits](orbit:/help/m/a)\n[2] [Machines](orbit:/help/m/b)")
+        let citations = HelpAskLogic.citations(answer, server: URL(string: "https://orbit.example.com"), l10n: OrbitL10n(.en))
+        var opened: [String] = []
+        // Until it is on, SwiftUI leaves the text views out of what accessibility sees.
+        _ = NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+                                         with: kCFBooleanTrue, with: "AXEnhancedUserInterface")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 300), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: MarkdownView(source: answer.body)
+            .environment(\.citations, citations)
+            .environment(\.openURL, OpenURLAction { opened.append($0.absoluteString); return .handled }))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        try await pump(0.5)
+
+        func textViews(_ view: NSView) -> [MacSelectableTextView] {
+            (view as? MacSelectableTextView).map { [$0] } ?? view.subviews.flatMap(textViews)
+        }
+        let views = textViews(try XCTUnwrap(window.contentView))
+        XCTAssertEqual(views.map { MacSelectableTextView.plainText(for: $0.attributedString()) }.sorted(),
+                       ["Raise it [1] [2].", "Settings [2]"])
+        for view in views {
+            XCTAssertFalse(view.string.contains("["), "brackets in the text drawn")
+            let text = view.attributedString()
+            text.enumerateAttribute(.orbitCitation, in: NSRange(location: 0, length: text.length)) { words, range, _ in
+                guard words != nil, let container = view.textContainer else { return }
+                let rect = view.proseLayoutManager.boundingRect(forGlyphRange: range, in: container)
+                guard let hit = view.linkAt(localPoint: NSPoint(x: rect.midX, y: rect.midY)) else {
+                    return XCTFail("nothing to press at \(range)")
+                }
+                _ = view.delegate?.textView?(view, clickedOnLink: hit.link, at: hit.charIndex)
+            }
+        }
+        XCTAssertEqual(opened.sorted(), ["https://orbit.example.com/help/m/a", "https://orbit.example.com/help/m/b",
+                                         "https://orbit.example.com/help/m/b"])
+        XCTAssertNotNil(find("Source 1: Limits", window), "VoiceOver is not told the source")
+        XCTAssertNotNil(find("Source 2: Machines", window))
     }
 
     // MARK: pictures
@@ -335,6 +443,59 @@ final class MacAssistantPanelTests: XCTestCase {
         }
     }
 
+    /// The discussion, the reply box and the drafted reply, as docs/mocks/user-feedback-replies draws them.
+    func testDiscussionPictures() async throws {
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            try await shell(dark: dark) { app, window, _ in
+                let store = try XCTUnwrap(app.assistant), panel = store.panel
+                app.toggleMacAssistant()
+                await panel.pick("a11")
+                try await pump(1.5)
+                try picture("\(look)-discussion", window)
+                store.replies["f11"] = .init(text: "Thanks, a new session works.")
+                try await pump(1)
+                try picture("\(look)-discussion-reply-typed", window)
+                store.replies["f11"] = nil
+                for (ask, name) in [("a9", "drafted-reply"), ("a10", "drafted-reply-which")] {
+                    await panel.pick(ask)
+                    try await pump(1.5)
+                    try picture("\(look)-\(name)", window)
+                }
+                await panel.pick("a9")
+                try await pump(1)
+                try await press("Confirm and send", window)
+                try picture("\(look)-drafted-reply-sent", window)
+            }
+        }
+    }
+
+    /// The empty question box without the cursor and with it, and typed words, which keep their own colour.
+    func testQuestionBoxPictures() async throws {
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            try await shell(dark: dark) { app, window, _ in
+                app.toggleMacAssistant()
+                try await pump(1.5)
+                let store = try XCTUnwrap(app.assistant)
+                window.makeFirstResponder(nil)
+                try await pump(0.5)
+                try picture("\(look)-box-empty", window)
+                store.wantsFocus = true
+                try await pump(1)
+                XCTAssertTrue(window.firstResponder is NSText, "the question box did not take the cursor")
+                try picture("\(look)-box-empty-cursor", window)
+                store.panel.text = "Why is build-box slow?"
+                try await pump(0.5)
+                try picture("\(look)-box-typed-cursor", window)
+                window.makeFirstResponder(nil)
+                try await pump(0.5)
+                try picture("\(look)-box-typed", window)
+                store.panel.text = ""
+            }
+        }
+    }
+
     // MARK: the server
 
     private static let closeSettings = SessionSettingsPanel.close
@@ -380,7 +541,7 @@ final class MacAssistantPanelTests: XCTestCase {
         """#
         func report(_ state: String) -> String { #"""
         ,"feedback":[{"id":"f1","state":"\#(state)","feedback":"bug","title":"Login sends people back to itself","receivable":true,"attachmentIds":[],
-          "status":\#(state == "sent" ? "\"new\"" : "null"),"report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again."}]
+          "status":\#(state == "sent" ? "\"new\"" : "null"),"report":"What I did\nSigned in from a shared link.\n\nWhat happened\nThe login page opened again."}]
         """# }
         func feedback(_ state: String) -> Data {
             conversation("a4", "The login page loops", "That looks like a bug in Orbit. I wrote it up for your admins.",
@@ -395,7 +556,7 @@ final class MacAssistantPanelTests: XCTestCase {
          "feedback":[
           {"id":"f1","state":"offered","feedback":"bug","title":"Login loops","receivable":true,"report":"What happened\nThe login page opened again."},
           {"id":"f2","state":"sent","feedback":"bug","title":"Login sends people back to itself from a shared link","receivable":true,"status":"resolved","sentAt":"\#(Self.at(5))",
-           "report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again.","updates":[
+           "report":"What I did\nSigned in from a shared link.\n\nWhat happened\nThe login page opened again.","updates":[
             {"id":"u1","note":"Thanks, I can see it too.","status":null,"by":"Alex Li","agent":false,"at":"\#(Self.at(4))","read":true},
             {"id":"u2","note":"Found the cause.","status":null,"by":"Alex Li","agent":true,"at":"\#(Self.at(3))","read":false},
             {"id":"u3","note":null,"status":"resolved","by":"Alex Li","agent":true,"at":"\#(Self.at(2))","read":false}]}]}
@@ -410,6 +571,30 @@ final class MacAssistantPanelTests: XCTestCase {
          "feedback":[{"id":"f3","state":"sent","feedback":"bug","title":"Login loops","status":"new","sentAt":"\#(Self.at(8))","report":"It loops.",
            "updates":[{"id":"u1","note":"Found the cause.","at":"\#(Self.at(3))","read":false}]}]}
         """#.utf8)
+        func said(_ id: String, _ note: String, mine: Bool = false, read: Bool = true, status: String = "null", at: Double) -> String {
+            #"{"id":"\#(id)","note":\#(note.isEmpty ? "null" : "\"\(note)\""),"status":\#(status),"sender":\#(mine),"by":"Alex Li","agent":false,"at":"\#(Self.at(at))","read":\#(read)}"#
+        }
+        func discussion(_ id: String, _ feedback: String, status: String, _ updates: [String]) -> Data {
+            conversation(id, "Recaps stop after a day", "That is a bug. I drafted a report.", card: #"{"kind":"send-feedback","feedbackId":"\#(feedback)"}"#, rest: #"""
+            ,"feedback":[{"id":"\#(feedback)","state":"sent","feedback":"bug","title":"Recaps stop in long sessions","receivable":true,"attachmentIds":[],"status":"\#(status)",
+              "sentAt":"\#(Self.at(7))","report":"What happened\nThe recap never comes.","updates":[\#(updates.joined(separator: ","))]}]
+            """#)
+        }
+        let answered = [said("u1", "Found the cause.", at: 6), said("r1", "It still stops.", mine: true, read: false, at: 5)]
+        let whole = [said("u1", "Thanks, I can see it too.", status: #""planned""#, at: 6),
+                     said("u2", "The fix is out. Does a long session still lose its recap?", at: 5),
+                     said("u3", "It works in a new session. An old one still stops after a day.", mine: true, at: 4),
+                     said("u4", "Old sessions keep the old timer. Start a new one for now.", read: false, at: 3),
+                     said("u5", "", read: false, status: #""resolved""#, at: 2)]
+        func draftedReply(_ id: String, _ state: String, which: Bool = false) -> Data {
+            func about(_ feedback: String, _ title: String) -> String { #"{"askId":"a8","feedbackId":"\#(feedback)","title":"\#(title)","status":"planned"}"# }
+            let named = about("f8", "Recaps stop in long sessions")
+            return conversation(id, "Tell them a new session works", "I drafted a reply. It goes to the admins once you confirm.",
+                                card: #"{"kind":"reply-feedback","replyId":"p1","feedbackId":null,"note":"A new session works. Thanks for the quick fix."}"#, rest: #"""
+            ,"replies":[{"id":"p1","state":"\#(state)","note":"A new session works. Thanks for the quick fix.","report":\#(which ? "null" : named),
+              "choices":[\#(which ? about("f9", "Pasting an image does nothing") + "," + named : "")],"sentAt":\#(state == "sent" ? "\"\(Self.at(0))\"" : "null")}]
+            """#)
+        }
         let sources = conversation("a5", "How do I add a second machine?",
                                    #"Run the install command on it, then pick it for a workspace [1][2].\n\n[Machines](orbit:/settings/machines)\n\nSources:\n[1] [Add a second machine](orbit:/help/machines/add-a-machine)\n[2] [Pick where a workspace runs](orbit:/help/workspaces/pick-a-machine)"#)
         return [
@@ -439,6 +624,13 @@ final class MacAssistantPanelTests: XCTestCase {
             "/api/help/ask/a5": sources,
             "/api/help/ask/a6": twoCards,
             "/api/help/ask/a7": readLater,
+            "/api/help/ask/a8": discussion("a8", "f8", status: "planned", answered),
+            "POST /api/help/ask/a8/feedback/f8/replies": discussion("a8", "f8", status: "planned", answered + [said("r2", "A new session works.", mine: true, read: false, at: 0)]),
+            "/api/help/ask/a9": draftedReply("a9", "offered"),
+            "POST /api/help/ask/a9/replies/p1": draftedReply("a9", "sent"),
+            "/api/help/ask/a10": draftedReply("a10", "offered", which: true),
+            "/api/help/ask/a11": discussion("a11", "f11", status: "resolved", whole),
+            "POST /api/help/ask/a11/feedback/f11/updates/u5/read": Data("{}".utf8),
             "POST /api/help/ask/a7/feedback/f3/updates/u1/read": Data("{}".utf8),
             "POST /api/help/ask/a6/feedback/f2/updates/u3/read": Data("{}".utf8),
             "/api/help/ask/a5/stuck": Data(#"{"admin":{"name":"Alex Li"},"sentToAdmin":null}"#.utf8),

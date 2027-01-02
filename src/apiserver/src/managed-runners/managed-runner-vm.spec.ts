@@ -14,7 +14,7 @@ const profile = testManagedRunnerProfile({ files: true });
 const vmProfile: ManagedRunnerProfile = {
   ...profile,
   runner: { ...profile.runner, vm: TEST_VM_CONFIG },
-  capacity: { ...profile.capacity, compute: { ...profile.capacity.compute, kvmSlots: 1 } },
+  capacity: { ...profile.capacity, compute: { ...profile.capacity.compute!, kvmSlots: 1 } },
 };
 const runnerId = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 const identity = { runnerId, ownerId: '0199a1b2-0000-7000-8000-000000000001', generation: 3, namespace: profile.kubernetes.namespace };

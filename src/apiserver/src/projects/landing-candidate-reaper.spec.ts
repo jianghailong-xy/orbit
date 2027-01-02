@@ -37,7 +37,7 @@ function reaper(t: TestContext, over: { readFails?: boolean } = {}) {
     landingHold: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   };
   const service = new LandingCandidateService(
-    prisma as never, { endSettledGateSessions: async () => 0 } as never, {} as never,
+    prisma as never, { endSettledGateSessions: async () => 0 } as never, { idleVerifierSessionIds: async () => [] } as never,
   );
   const warned: string[] = [];
   (service as unknown as { logger: unknown }).logger = {

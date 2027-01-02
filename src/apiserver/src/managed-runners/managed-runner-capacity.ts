@@ -189,22 +189,23 @@ export interface CapacityBudget {
 }
 
 /**
- * The usable bytes of a pool whose profile states no `capacity.storage`, with no headroom: more than its volumes can add up
- * to, so admission never finds it short. The columns hold no null, and the release before reads this as any other total.
+ * The total of a dimension the profile sets no limit on: more than runners can add up to, so admission never finds it short.
+ * The columns hold no null, and the release before reads this as any other total. Counts are int4 columns, hence their own.
  */
-export const NO_STORAGE_LIMIT_BYTES = Number.MAX_SAFE_INTEGER;
+export const NO_LIMIT_AMOUNT = Number.MAX_SAFE_INTEGER;
+export const NO_LIMIT_COUNT = 2 ** 31 - 1;
 
 export function capacityBudget(profile: Pick<ManagedRunnerProfile, 'capacity'>): CapacityBudget {
   const { compute, storage, maxActiveUsers } = profile.capacity;
   return {
-    cpuMillis: units(compute.cpu, 'milli'),
-    memoryBytes: units(compute.memory),
-    ephemeralBytes: units(compute.ephemeralStorage),
-    pods: compute.pods,
-    attachments: compute.attachments,
-    ...(compute.kvmSlots === undefined ? {} : { kvmSlots: compute.kvmSlots }),
-    activeUsers: maxActiveUsers,
-    storageUsableBytes: storage ? units(storage.usable) : NO_STORAGE_LIMIT_BYTES,
+    cpuMillis: compute ? units(compute.cpu, 'milli') : NO_LIMIT_AMOUNT,
+    memoryBytes: compute ? units(compute.memory) : NO_LIMIT_AMOUNT,
+    ephemeralBytes: compute ? units(compute.ephemeralStorage) : NO_LIMIT_AMOUNT,
+    pods: compute?.pods ?? NO_LIMIT_COUNT,
+    attachments: compute?.attachments ?? NO_LIMIT_COUNT,
+    ...(compute?.kvmSlots === undefined ? {} : { kvmSlots: compute.kvmSlots }),
+    activeUsers: maxActiveUsers ?? NO_LIMIT_COUNT,
+    storageUsableBytes: storage ? units(storage.usable) : NO_LIMIT_AMOUNT,
     storageHeadroomBytes: storage ? units(storage.headroom) : 0,
   };
 }

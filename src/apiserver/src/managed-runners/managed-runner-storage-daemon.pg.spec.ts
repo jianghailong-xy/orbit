@@ -113,7 +113,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
   async function pilot(vm = true) {
     const w = managedRunnerWorld(db, { files: true });
     w.profile.runner.vm = { ...TEST_VM_CONFIG };
-    w.profile.capacity.compute.kvmSlots = 4;
+    w.profile.capacity.compute!.kvmSlots = 4;
     await w.runtime.worker.stop();
     const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime));
     const adminId = await w.makeUser('admin');
@@ -671,7 +671,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
   async function mounting(log?: { warn: (m: string) => void; error: (m: string) => void }) {
     const w = managedRunnerWorld(db, { files: true, log });
     w.profile.runner.vm = { ...TEST_VM_CONFIG };
-    w.profile.capacity.compute.kvmSlots = 4;
+    w.profile.capacity.compute!.kvmSlots = 4;
     await w.runtime.worker.stop();
     const adminId = await w.makeUser('admin');
     const ownerId = await w.makeUser('pilot');

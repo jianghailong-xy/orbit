@@ -8,6 +8,8 @@ package io.orbitd.android.core.cards
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.landing.LandingEvidenceCheck
+import io.orbitd.android.core.landing.LandingEvidenceMark
 
 /** The card's own words (board ② b): [LandingFixWords] in the reader's language, [LandingFixCopy] in English. The steps and the lines
  * it quotes are the turn's; these are only what the card adds around them. */
@@ -70,6 +72,23 @@ data class LandingFixTurn(
 }
 
 object LandingFixTurns {
+    /**
+     * The turn's screenshots, one failed row per check in the turn's order. The card prints each check's failure above them, so only
+     * the viewer says it again. A file that is not an image by its own type is left out unread.
+     */
+    fun evidence(turn: LandingFixTurn): List<LandingEvidenceCheck> =
+        turn.evidenceFiles.filter { it.mimeType.startsWith("image/") }.groupBy { it.stepName }.map { (check, files) ->
+            LandingEvidenceCheck(
+                stepId = check,
+                name = check,
+                fileIds = files.map { it.fileId }.distinct(),
+                conclusion = turn.agentChecks.firstOrNull { it.name == check }?.summary,
+                mark = LandingEvidenceMark.FAILED,
+                labels = files.mapNotNull { file -> file.label?.let { file.fileId to it } }.toMap(),
+                conclusionInRow = false,
+            )
+        }
+
     private val HEAD = Regex("^Orbit could not land your work for \"(.*)\" on (\\S+)\\.$")
     private val CANDIDATE_HEAD = Regex("^Orbit could not land your work for \"(.*)\" into (\\S+) \\(candidate (\\S+)\\)\\.$")
     private val CONFLICT = Regex("^Conflict while (rebasing onto|merging into|syncing \\S+ into) (\\S+?)(?: at ([0-9a-f]{7,40}))?:$")

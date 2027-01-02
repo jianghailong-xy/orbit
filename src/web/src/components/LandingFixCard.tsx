@@ -8,7 +8,7 @@ import {
   landingFixSteps,
   type LandingFixTurn,
 } from '../lib/landingFix';
-import { EvidenceThumbnailStrip } from './CandidateReceiptCard';
+import { EvidenceThumbnailStrip, type EvidenceThumbnailItem } from './CandidateReceiptCard';
 import { useLocale } from '../lib/locale';
 import './LandingPolicy.css';
 
@@ -42,15 +42,20 @@ export function LandingFixCard({
       : copy.CHECKS_FAILED;
   const agentFailures = turn.agentFailures ?? [];
   const evidenceFiles = turn.evidenceFiles ?? [];
-  // Files whose text is the same draw as one card; only stored images draw at all (EvidenceThumbnailStrip).
-  const byCaption = new Map<string, string[]>();
+  // One row per check, in the turn's order. The card already prints each check's failure above, so the row does not
+  // say it again; the viewer, which covers the card, does.
+  const byStep = new Map<string, typeof evidenceFiles>();
   for (const file of evidenceFiles) {
-    const caption = file.label
-      ? `${file.label} · ${file.stepName}`
-      : t('projects.landingFixEvidence', { step: file.stepName });
-    byCaption.set(caption, [...(byCaption.get(caption) ?? []), file.fileId]);
+    if (file.mimeType.startsWith('image/')) byStep.set(file.stepName, [...(byStep.get(file.stepName) ?? []), file]);
   }
-  const evidenceItems = [...byCaption].map(([caption, fileIds]) => ({ fileIds, caption, failed: true }));
+  const evidenceItems = [...byStep].map(([name, files]): EvidenceThumbnailItem => ({
+    id: name,
+    fileIds: files.map((file) => file.fileId),
+    labels: files.map((file) => file.label),
+    status: 'FAILED',
+    name,
+    viewerCaption: agentFailures.find((step) => step.name === name)?.summary,
+  }));
   return (
     <div className="landing-fix-card" data-seq={seq} data-landing-fix={turn.state} data-help-error={helpError}>
       <div className="landing-fix-card-eyebrow">

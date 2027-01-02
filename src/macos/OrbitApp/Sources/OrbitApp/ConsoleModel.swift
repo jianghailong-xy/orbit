@@ -154,6 +154,13 @@ final class ConsoleModel {
     private(set) var draftAgent: Agent?
     private(set) var draftMachineID: String?
     private(set) var machinePreview: WorkspaceMachinePreview?
+    private var runnerTeamShared: Bool?
+    private var driveTeamShared: Bool?
+
+    var teamSharedMachine: Bool {
+        if let explicitMachine { return explicitMachine.runner?.teamShared ?? runnerTeamShared ?? false }
+        return driveTeamShared ?? machinePreview?.teamShared ?? automaticMachine?.runner?.teamShared ?? runnerTeamShared ?? false
+    }
 
     var automaticMachine: WorkspaceMachine? {
         guard let preview = machinePreview else { return draftAgent?.recommendedMachine }
@@ -915,14 +922,33 @@ final class ConsoleModel {
     /// `text_delta` / `thinking_delta` publish without window trimming), so derived caches that only
     /// inspect user bubbles, tool calls, or queues survive streaming deltas untouched.
     @ObservationIgnored private var structuralStateRevision = 0
+    /// Observed structural revision counter so chrome that depends only on user turns, approvals, or
+    /// row identities (such as the iOS `.principal` sticky/waiting capsule) does not invalidate on
+    /// every streamed `text_delta` / `thinking_delta` publish.
+    private(set) var structuralRevision = 0
+    /// Published `state` captured at the latest `structuralRevision` (never mutated on pure
+    /// `deltaOnly` streaming token publishes) so structural chrome reads it without registering
+    /// `@Observable` tracking on `state`.
+    @ObservationIgnored private var latestStructuralState = TranscriptState()
+    private var structuralState: TranscriptState {
+        _ = structuralRevision
+        return latestStructuralState
+    }
+    private struct StructuralSnapshot {
+        let revision: Int
+        let userBubblesByID: [String: UserBubble]
+        let hasMoreOlder: Bool
+    }
+    @ObservationIgnored private var structuralSnapshotCache: StructuralSnapshot?
     @ObservationIgnored private var pendingDeltaOnlyPublish = false
-    /// Indexed server-projected `TimelineMarker`s for the `state` published at `stateRevision`.
-    /// Rebuilt at most once per published snapshot.
+    /// Indexed server-projected `TimelineMarker`s for the `state` published at `structuralRevision`.
+    /// Rebuilt at most once per structural snapshot.
     @ObservationIgnored private var markerIndexCache: (revision: Int, index: TimelineMarkerIndex)?
     var markerIndex: TimelineMarkerIndex {
-        if let cached = markerIndexCache, cached.revision == stateRevision { return cached.index }
-        let index = TimelineMarkerIndex(state.markers)
-        markerIndexCache = (stateRevision, index)
+        let rev = structuralRevision
+        if let cached = markerIndexCache, cached.revision == rev { return cached.index }
+        let index = TimelineMarkerIndex(structuralState.markers)
+        markerIndexCache = (rev, index)
         return index
     }
     /// Local live-tail placements (strictly by `maxSeq`, never timestamp-joined) for timeline
@@ -1462,7 +1488,7 @@ final class ConsoleModel {
     /// own sign-in on the runner — never a key or an account pool: accounts are the sign-in's alone.
     /// Nil for everything else.
     var accountEngine: String? {
-        currentPool == nil && provider == engine && RunnerPageFormat.keepsAccounts(provider) ? provider : nil
+        !teamSharedMachine && currentPool == nil && provider == engine && RunnerPageFormat.keepsAccounts(provider) ? provider : nil
     }
     /// The runner's accounts of `engine`, as its heartbeat reports them.
     func engineAccounts(_ engine: String) -> [RunnerEngineAccount] {
@@ -1973,6 +1999,9 @@ final class ConsoleModel {
             reducer.reopenUnsettledOlderEdge()
             self.reducer = reducer
             self.state = reducer.state   // render the persisted transcript instantly, before SSE connects
+            self.latestStructuralState = self.state
+            self.structuralStateRevision &+= 1
+            self.structuralRevision &+= 1
         }
         reloadUnsent()
         wireWorktree()
@@ -1984,7 +2013,7 @@ final class ConsoleModel {
     /// seeded from the account's remembered choice or the owning runner's Runtime heartbeat;
     /// permission and effort remain agent/account settings.
     init(draftFor agent: Agent?, defaultModel: String,
-         driveSeed: DriveChatCloud.Seed? = nil, driveRunnerID: String? = nil,
+         driveSeed: DriveChatCloud.Seed? = nil, driveRunnerID: String? = nil, driveTeamShared: Bool? = nil,
          configuredProviders: [ConfiguredProvider] = [],
          configuredProvidersLoaded: Bool = false,
          providerPools: [ProviderPool] = [],
@@ -1998,6 +2027,7 @@ final class ConsoleModel {
         self.agentID = agent?.id
         self.draftAgent = agent
         self.driveDraftSeed = driveSeed
+        self.driveTeamShared = driveTeamShared
         self.runnerID = agent?.recommendedRunnerID ?? driveRunnerID
         self.draftFolderID = folderID
         self.attachments = attachments
@@ -2365,12 +2395,7 @@ final class ConsoleModel {
                             } else if ev.type == .user {
                                 clearServerRetryCache()
                             }
-                            foldQueuedBackIntoComposer(before: ev)   // salvage queued text before an interrupt drops it
-                            noteModeRefusals([ev])
-                            reducer.apply(ev)
-                            let isStreamingDelta = (ev.type == .textDelta || ev.type == .thinkingDelta)
-                                && (ev.payload["parentToolUseId"]?.stringValue ?? "").isEmpty
-                            scheduleStatePublish(deltaOnly: isStreamingDelta)
+                            applyLiveStreamEvent(ev)
                             reconnectPolicy.noteHealthy()   // a healthy connection resets the backoff ramp
                         }
                         return .ended
@@ -2612,6 +2637,22 @@ final class ConsoleModel {
         }
     }
     @ObservationIgnored private var heldPublish = false
+    /// Fold one live SSE `RunEvent` into `reducer` and schedule (or synchronously flush in tests)
+    /// its `state` publish, marking pure top-level `text_delta` / `thinking_delta` updates
+    /// `deltaOnly` so structural chrome is untouched.
+    func applyLiveStreamEvent(_ ev: RunEvent, immediatePublish: Bool = false) {
+        foldQueuedBackIntoComposer(before: ev)   // salvage queued text before an interrupt drops it
+        noteModeRefusals([ev])
+        reducer.apply(ev)
+        let isStreamingDelta = (ev.type == .textDelta || ev.type == .thinkingDelta)
+            && (ev.payload["parentToolUseId"]?.stringValue ?? "").isEmpty
+        if immediatePublish {
+            publishStateNow(deltaOnly: isStreamingDelta)
+        } else {
+            scheduleStatePublish(deltaOnly: isStreamingDelta)
+        }
+    }
+
     private func publishStateNow(deltaOnly: Bool = false) {
         publishScheduled = false
         pendingDeltaOnlyPublish = false
@@ -2634,6 +2675,8 @@ final class ConsoleModel {
         }
         state = shown
         if structural {
+            latestStructuralState = shown
+            structuralRevision &+= 1
             if state.imageSizes != imageSizes { imageSizes = state.imageSizes }
             keepQuestionTranslations()
             refreshSubagentRunsIfNeeded()
@@ -2814,7 +2857,7 @@ final class ConsoleModel {
         readingHistory = reading
         guard !reading else { return }
         Task { @MainActor [weak self] in
-            guard let self, !self.readingHistory, self.trimWindow() else { return }
+            guard let self, !self.readingHistory, !self.holdsPublishes, self.trimWindow() else { return }
             self.publishStateNow()
         }
     }
@@ -2863,11 +2906,35 @@ final class ConsoleModel {
     /// The record a link asked this console to open at, not yet followed. `run()` opens on it in place
     /// of the tail; a console already streaming follows it at once (`openRecord`).
     private var pendingRecord: String?
+    private var structuralSnapshot: StructuralSnapshot {
+        let rev = structuralRevision
+        if let cached = structuralSnapshotCache, cached.revision == rev {
+            return cached
+        }
+        let state = structuralState
+        var byID: [String: UserBubble] = [:]
+        for item in state.items {
+            if case .user(let b) = item { byID[b.id] = b }
+        }
+        let built = StructuralSnapshot(
+            revision: rev,
+            userBubblesByID: byID,
+            hasMoreOlder: state.hasMoreOlder)
+        structuralSnapshotCache = built
+        return built
+    }
+
+    /// O(1) user-turn lookup keyed on `structuralRevision` so sticky-question chrome never walks
+    /// `state.items` or observes per-token streaming deltas.
+    func userBubble(id: String) -> UserBubble? {
+        structuralSnapshot.userBubblesByID[id]
+    }
+
     /// Whether the load-earlier control is offered for this console (same OS floor as
     /// `TranscriptView.canPageOlder` and `trimWindow()`).
     var canPageOlder: Bool {
         guard #available(iOS 18, macOS 15, *) else { return false }
-        return state.hasMoreOlder
+        return structuralSnapshot.hasMoreOlder
     }
 
     /// Non-nil exactly while the loaded window stops short of the tail: the `after=` cursor of the page
@@ -3420,6 +3487,10 @@ final class ConsoleModel {
     /// animates on its own (a streaming assistant/thinking block or a running tool) or an approval
     /// card is pending, since each of those already signals the state.
     var showWorkingIndicator: Bool {
+        computesWorkingIndicator(for: state)
+    }
+
+    private func computesWorkingIndicator(for state: TranscriptState) -> Bool {
         guard !isDraft else { return false }
         // Held for the Claude region, nothing is working on its message (web parity).
         guard !regionHeld else { return false }
@@ -3446,6 +3517,7 @@ final class ConsoleModel {
 
     func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
+        runnerTeamShared = runner.teamShared
         runnerActiveSessions = runner.activeSessions
         runnerMaxConcurrent = runner.maxConcurrent
         runnerRegion = runner.region
@@ -3466,6 +3538,7 @@ final class ConsoleModel {
     }
 
     private func clearRunnerSnapshot() {
+        runnerTeamShared = nil
         runnerActiveSessions = nil
         runnerMaxConcurrent = nil
         runnerRegion = nil
@@ -3939,7 +4012,8 @@ final class ConsoleModel {
                       engines: runnerEngines, pools: allPools, planUsage: runnerPlanUsage,
                       antigravity: runnerAntigravity, antigravityKeyAvailable: antigravityKeyAvailable,
                       dshState: dshRunnerState, cursorState: cursorRunnerState,
-                      showsCursor: fleetKnowsCursor || engine == CursorRuntime.engine, region: runnerRegion)
+                      showsCursor: fleetKnowsCursor || engine == CursorRuntime.engine, region: runnerRegion,
+                      teamShared: teamSharedMachine)
     }
 
     /// The credentials this session's engine runs on here (`SessionProviderChoices.providers`): its own
@@ -4935,6 +5009,9 @@ final class ConsoleModel {
         }
         unsentStore.replace(in: sessionID, with: kept)
         state = reducer.state
+        latestStructuralState = state
+        structuralStateRevision &+= 1
+        structuralRevision &+= 1
     }
 
     /// Each unsent message against what the transcript now draws: one the server took — its answer
@@ -5733,7 +5810,7 @@ final class ConsoleModel {
     }
 
     private func adoptPlacementRunner(_ runners: [Runner]) {
-        let id = explicitMachine?.runnerId ?? automaticMachine?.runnerId ?? draftAgent?.recommendedRunnerID
+        let id = explicitMachine?.runnerId ?? machinePreview?.runnerId ?? automaticMachine?.runnerId ?? draftAgent?.recommendedRunnerID
         guard runnerID != id else { return }
         runnerID = id
         // Accounts and commands belong to their runner. Keep the prompt, attachments and engine pick.
@@ -5742,7 +5819,7 @@ final class ConsoleModel {
         draftAntigravityAccount = nil
         draftKimiAccount = nil
         draftCursorAccount = nil
-        let row = runners.first { $0.id == id }
+        let row = id.flatMap { id in runners.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) } }
         if let row {
             adoptRunnerSnapshot(row)
         } else {
@@ -6951,6 +7028,7 @@ final class ConsoleModel {
     /// `liveTailPlacements` for items minted live at the tail after initial hydration. Cards
     /// outside the loaded window's `state.markers` are omitted here (and reachable via `?around=`).
     var placedDecisionCards: [DeliveredDecisionCard] {
+        guard !decisionCards.isEmpty else { return [] }
         let index = markerIndex
         var out: [DeliveredDecisionCard] = []
         out.reserveCapacity(decisionCards.count)
@@ -7146,6 +7224,7 @@ final class ConsoleModel {
     /// is drawn under its own `landing_submit_candidate` call, so it scrolls out of sight as an
     /// approval would not (the owner, 2026-12-16: found as quickly as an approval).
     var waitingBelow: WaitingBelow? {
+        let state = structuralState
         let rows = openBelowRows + waitingLandingRows
         let firstRow = rows.first
         let firstRowID = firstRow?.rowID ?? state.pendingApprovals.first.map { "approval-\($0.id)" }
@@ -7219,14 +7298,14 @@ final class ConsoleModel {
 
     private func currentWaitingRowsKey() -> WaitingRowsKey {
         WaitingRowsKey(
-            stateRevision: stateRevision,
+            stateRevision: structuralRevision,
             canPageOlder: canPageOlder,
             detached: detached,
             liveBlockerIDs: liveBlockerCardIDs,
             decisionCards: placedDecisionCards,
             permissionModeCards: permissionModeCards,
             localStatusCards: localStatusCards,
-            showWorkingIndicator: showWorkingIndicator,
+            showWorkingIndicator: computesWorkingIndicator(for: structuralState),
             conversationCreatedAt: conversationCreatedAt,
             scheduleChangeOpening: scheduleChangeOpening != nil,
             scheduleRunStripID: scheduleRun?.run.id)
@@ -7243,11 +7322,12 @@ final class ConsoleModel {
         if let cached = assembledRowsCache, cached.key == key {
             return (cached.rowIDs, cached.rowIndices)
         }
+        let state = structuralState
         let built = TranscriptRows.build(
             state: state,
             statusCards: localStatusCards,
             canPageOlder: canPageOlder,
-            showWorkingIndicator: showWorkingIndicator,
+            showWorkingIndicator: key.showWorkingIndicator,
             running: state.status == .running,
             decisionCards: placedDecisionCards + permissionModeCards,
             detached: detached,
@@ -7284,11 +7364,22 @@ final class ConsoleModel {
     /// while it is drawn; one recycled off screen keeps its last answer until it is drawn again.
     private(set) var waitingLandingIDs: Set<String> = []
 
+    @ObservationIgnored private var mountedAwaitingLandingCache: (revision: Int, candidateID: String, ancestors: [String], itemID: String?)?
+
     /// The mounted `landing_submit_candidate` item in `state.items` for `awaitingLandingCandidate`,
     /// when one is waiting on the owner and its call is inside the loaded transcript window.
     private var mountedAwaitingLandingItemID: String? {
         guard let awaiting = awaitingLandingCandidate, OwnerReviewLanding.waitsOnOwner(awaiting) else { return nil }
-        return LandingCandidateCall.mountedItemID(for: awaiting, ancestors: awaitingLandingAncestors, in: state.items)
+        let rev = structuralRevision
+        if let cached = mountedAwaitingLandingCache,
+           cached.revision == rev,
+           cached.candidateID == awaiting.id,
+           cached.ancestors == awaitingLandingAncestors {
+            return cached.itemID
+        }
+        let itemID = LandingCandidateCall.mountedItemID(for: awaiting, ancestors: awaitingLandingAncestors, in: structuralState.items)
+        mountedAwaitingLandingCache = (rev, awaiting.id, awaitingLandingAncestors, itemID)
+        return itemID
     }
 
     /// Walk back from a candidate that caught up more than once to the one its call submitted. A read
@@ -7356,13 +7447,21 @@ final class ConsoleModel {
         if !mounted.isEmpty { decisionCards.removeAll { mounted.contains($0.id) } }
     }
 
+    @ObservationIgnored private var waitingLandingRowsCache: (revision: Int, ids: Set<String>, rows: [BelowRow])?
+
     /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
     /// out of the window: a press must scroll to a row that is there.
     private var waitingLandingRows: [BelowRow] {
         let ids = waitingLandingRowIDs
         guard !ids.isEmpty else { return [] }
-        return state.items.filter { ids.contains($0.id) }
+        let rev = structuralRevision
+        if let cached = waitingLandingRowsCache, cached.revision == rev, cached.ids == ids {
+            return cached.rows
+        }
+        let rows = structuralState.items.filter { ids.contains($0.id) }
             .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
+        waitingLandingRowsCache = (rev, ids, rows)
+        return rows
     }
 
     /// The content `TranscriptRow.id` at the top edge of the reader's viewport, as `TranscriptView`

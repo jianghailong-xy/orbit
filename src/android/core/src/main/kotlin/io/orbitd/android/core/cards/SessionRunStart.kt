@@ -3,6 +3,7 @@ package io.orbitd.android.core.cards
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.realtime.sameId
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
@@ -107,6 +108,7 @@ object SessionRunStart {
         nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
         engine: String? = null, signedIn: Boolean = false, queuedReason: String? = null, cloneRepository: String? = null,
         isAutoRetryError: (String) -> Boolean = { false }, readerId: String? = null, l10n: OrbitL10n = englishWords): Card? {
+        if (SessionFacts.waitingOn(detail) == "HOLD" && SessionFacts.holdReason(detail) == "NO_TEAM_KEY") return null
         refusalCard(detail, runnerName, l10n)?.let { return it }
         val status = detail.text("runStatus") ?: detail.text("status")
         val runState = detail.text("runState")

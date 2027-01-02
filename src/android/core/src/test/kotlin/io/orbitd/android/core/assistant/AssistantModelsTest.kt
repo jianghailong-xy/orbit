@@ -26,7 +26,9 @@ class AssistantModelsTest {
               "setting":{"key":"projectAutoMerge","title":"Auto-merge","path":"Projects","link":"orbit-settings:projectAutoMerge","from":false,"to":true},"decidedAt":"2026-12-30T10:02:00Z"},
               {"id":"a2","kind":"resend-message","state":"pending","title":"Send it again","reason":"It stopped.","resend":{"sessionId":"s1","sessionTitle":"Fix login","text":"Go on"},"decidedAt":null}],
             "feedback":[{"id":"f1","state":"sent","feedback":"bug","title":"It broke","report":"**What I did:** x","attachmentIds":[],"receivable":true,
-              "sentAt":"2026-12-30T10:03:00Z","status":"planned","updates":[{"id":"u1","note":"Next week","status":"planned","by":"Sam","agent":false,"at":"2026-12-30T10:04:00Z","read":false}]}]}""")
+              "sentAt":"2026-12-30T10:03:00Z","status":"planned","updates":[{"id":"u1","note":"Next week","status":"planned","by":"Sam","agent":false,"at":"2026-12-30T10:04:00Z","read":false},
+                {"id":"r1","note":"Thanks","status":null,"sender":true,"by":"Dana","agent":false,"at":"2026-12-30T10:05:00Z","read":false}]}],
+            "replies":[{"id":"p1","state":"offered","note":"It works","report":null,"choices":[{"askId":"q2","feedbackId":"f1","title":"It broke","status":"planned"},{"title":"no ids"}],"sentAt":null}]}""")
         assertTrue(ask.working && ask.collecting)
         assertEquals("build-box", ask.page?.label)
         assertEquals("engine.signed-out", ask.failure?.failureKind)
@@ -35,7 +37,8 @@ class AssistantModelsTest {
         assertEquals("Not on this machine", ask.checks[0].results[2].refused)
         assertEquals(JsonPrimitive(true), ask.actions[0].setting?.to)
         assertEquals("Go on", ask.actions[1].resend?.text)
-        assertFalse(ask.feedback[0].updates[0].read)
+        assertEquals(listOf(true, false), ask.feedback[0].updates.map { it.unread })
+        assertEquals(listOf("q2"), ask.replies[0].choices.map { it.askId })
         val exchange = AssistantLogic.exchanges(ask.messages).single()
         assertEquals("a1", AssistantLogic.actionUnder(ask, exchange)?.id)
         assertNull(AssistantLogic.feedbackUnder(ask, exchange))
@@ -49,6 +52,7 @@ class AssistantModelsTest {
         assertEquals(AssistantCard.CopyCommand("Run it there", "orbit doctor", "It only reads"),
             card("""{"kind":"copy-command","title":"Run it there","command":"orbit doctor","note":"It only reads"}"""))
         assertEquals(AssistantCard.SendFeedback("f1"), card("""{"kind":"send-feedback","feedbackId":"f1","feedback":"bug","title":"t","report":"r"}"""))
+        assertEquals(AssistantCard.ReplyFeedback("p1"), card("""{"kind":"reply-feedback","replyId":"p1","feedbackId":null,"note":"n"}"""))
         assertEquals(AssistantCard.Change("a1"), card("""{"kind":"change-setting","actionId":"a1"}"""))
         assertEquals(AssistantCard.Change("a2"), card("""{"kind":"resend-message","actionId":"a2"}"""))
         assertNull(AssistantCard.of(null))

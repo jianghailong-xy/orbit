@@ -27,7 +27,7 @@ import type {
   RunnerUpdateTurn,
   WorktreeReclaimAnswer,
 } from '@orbit/shared';
-import { acceptsBetaUpdates, CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1, WORKTREE_RECLAIM_CAPABILITY } from '@orbit/shared';
+import { acceptsBetaUpdates, CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1, TEAM_CLOUD_MACHINE_NO_SIGN_IN, WORKTREE_RECLAIM_CAPABILITY } from '@orbit/shared';
 import { loginStateOf } from './login-state';
 import type {
   RunnerSelfUpdateNowRequest,
@@ -77,8 +77,9 @@ import { deleteRunnerWithWorkspaces } from './runner-deletion';
 import { SHARED_RUNNER, sharedRunnerNotice } from './added-runner';
 import { NO_MACHINE_LOGIN_V1 } from './added-runners.service';
 import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
+import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
-import { assignMachine } from '../managed-runners/team-machines';
+import { assignMachine, canEnsureOwnCloudMachine, teamMachineDefaultName } from '../managed-runners/team-machines';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
 import { runningSessionCounts } from './runner-background-holders';
 import {
@@ -154,6 +155,7 @@ export class RunnersService {
     // What /dl publishes, for `betaHeld` on self-managed runners (docs/runner-beta-updates-design.md §2).
     // Absent in specs that build this service without it: no runner is marked betaHeld.
     @Optional() private readonly releases?: RunnerReleaseFeed,
+    @Optional() @Inject(MANAGED_RUNNER_GATE) private readonly managedGate?: ManagedRunnerGate,
   ) {}
 
   private readonly deviceLookups = new Map<string, number[]>();
@@ -280,6 +282,9 @@ export class RunnersService {
         // Where this machine's Claude connection to Anthropic comes out (docs/claude-region-check-contract.md §6), read
         // with the capabilities above: only a runner that declares claude-region/v1 has a region to show.
         region: true,
+        // Whose login each one on it is (providers/runner-logins.ts), before managedRunner and SHARED_RUNNER
+        // so neither is overwritten by the narrower selects in RUNNER_LOGINS.
+        ...RUNNER_LOGINS,
         // Whether this is the account's managed runner, which every client labels Orbit Cloud: said on
         // the row, so a client never has to wait for GET /managed-runner to name it.
         // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts), and in a
@@ -287,17 +292,18 @@ export class RunnersService {
         managedRunner: {
           select: {
             id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true, assignedToId: true,
+            teamShared: true, seat: true, customName: true,
             assignedTo: { select: { user: { select: { id: true, name: true } } } },
           },
         },
         ...SHARED_RUNNER,
-        ...RUNNER_LOGINS,
         logins: { select: MEMBER_LOGINS },
       },
     });
-    // The reader's own Cloud Machine in a team before the rest: a client takes the first it is given for theirs.
-    const theirMachine = (row: (typeof rows)[number]) => Number(row.managedRunner?.assignedToId === person);
-    rows.sort((a, b) => theirMachine(b) - theirMachine(a));
+    // In a team: the reader's own Cloud Machine first, then the Team Cloud Machine, then the rest in their own order.
+    const machineOrder = (row: (typeof rows)[number]) =>
+      !row.managedRunner ? 0 : row.managedRunner.assignedToId === person ? 2 : row.managedRunner.teamShared ? 1 : 0;
+    rows.sort((a, b) => machineOrder(b) - machineOrder(a));
     // On a team's runner, their own accounts alone (providers/runner-logins.ts).
     const runners = rows.map((row) => loginsFor(row, { ownerId, requestedById: person }));
     // A runner heartbeats every 30s; treat a missed window as offline so the UI
@@ -345,6 +351,13 @@ export class RunnersService {
         ? acceptsBetaUpdates(
             (await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } }))?.preferences,
           )
+        : false;
+    const hasTeamShared = rows.some((row) => row.managedRunner?.teamShared && isTeams({ owner: row.owner }));
+    const canEnsureOwnMachine =
+      hasTeamShared
+      && typeof this.prisma.managedRunner?.findFirst === 'function'
+      && typeof this.prisma.account?.findUniqueOrThrow === 'function'
+        ? await canEnsureOwnCloudMachine(this.prisma, ownerId, person, this.managedGate?.enabled ?? true)
         : false;
     return runners.map(({
       availableCommands,
@@ -395,11 +408,20 @@ export class RunnersService {
         integrationJobsByRunner.get(r.id),
       );
       const hasActiveWork = hasRunnerActiveWork({ activeSessions, queuedSessions, integrationJobs });
+      const teamCloud = !!(managedRunner && isTeams({ owner }));
       return {
         ...r,
+        ...(teamCloud && !managedRunner.customName ? { displayName: teamMachineDefaultName(managedRunner) } : {}),
         managed,
-        // The member a team's Cloud Machine is assigned to, null while it is nobody's.
-        ...(managedRunner && isTeams({ owner }) ? { assignedTo: managedRunner.assignedTo?.user ?? null } : {}),
+        // On a team's Cloud Machines: whether it is the shared Team Cloud Machine, whose seat machine it is (null for
+        // the team's or nobody's), and on the Team Cloud Machine whether the member can still set up their own.
+        ...(teamCloud
+          ? {
+              assignedTo: managedRunner.assignedTo?.user ?? null,
+              teamShared: managedRunner.teamShared,
+              ...(managedRunner.teamShared ? { canEnsureOwnMachine } : {}),
+            }
+          : {}),
         // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
         // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
         // no profile loaded.
@@ -441,7 +463,10 @@ export class RunnersService {
             },
         ),
         // The logins members have on a team's runner, for its admins (docs/team-design.md §6.2).
-        ...(role && roleCovers(role, 'ADMIN') && isTeams({ owner }) ? { memberLogins: memberLogins({ engines: rows[index].engines, logins }) } : {}),
+        // The Team Cloud Machine uses only the team's keys, never member logins.
+        ...(role && roleCovers(role, 'ADMIN') && isTeams({ owner })
+          ? { memberLogins: managedRunner?.teamShared ? [] : memberLogins({ engines: rows[index].engines, logins }) }
+          : {}),
         claudeAccountSwap: claudeAccountSwapStateOf(
           { claudeAccountSwapAccount, claudeAccountSwapStatus, claudeAccountSwapMessage, claudeAccountSwapForeign },
           swapWaiting.get(r.id),
@@ -707,9 +732,38 @@ export class RunnersService {
   }
 
   async updateRunner(ownerId: string, id: string, dto: UpdateRunnerDto, by: By = ownerId) {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
+    const runner = await this.prisma.runner.findFirst({
+      where: { id, ownerId },
+      select: {
+        id: true,
+        name: true,
+        displayName: true,
+        maxConcurrent: true,
+        minFreeDiskMb: true,
+        owner: { select: { kind: true } },
+        managedRunner: {
+          select: {
+            id: true,
+            seat: true,
+            teamShared: true,
+            customName: true,
+            assignedTo: { select: { user: { select: { name: true } } } },
+          },
+        },
+      },
+    });
     if (!runner) throw new NotFoundException('runner not found');
     const data = runnerSettingsData(dto);
+    const teamMachine = runner.managedRunner && runner.owner?.kind === 'TEAM' ? runner.managedRunner : null;
+    let nextCustomName: boolean | undefined;
+    if (dto.displayName !== undefined && teamMachine) {
+      if (data.displayName !== null && data.displayName !== undefined) {
+        nextCustomName = true;
+      } else {
+        nextCustomName = false;
+        data.displayName = teamMachineDefaultName(teamMachine);
+      }
+    }
     // Cap managed concurrency at the ceiling of this runner's own memory and tell the owner when it was lowered.
     let notice: string | undefined;
     if (dto.maxConcurrent !== undefined) {
@@ -722,6 +776,10 @@ export class RunnersService {
     }
     // Never echo back tokenHash.
     const updated = await withTransactionRetry(this.prisma, async (tx) => {
+      // managed_runner before runner (common/lock-order.ts).
+      if (teamMachine && nextCustomName !== undefined) {
+        await tx.managedRunner.update({ where: { id: teamMachine.id }, data: { customName: nextCustomName } });
+      }
       const written = await tx.runner.update({
         where: { id },
         data,
@@ -805,6 +863,12 @@ export class RunnersService {
     }
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, include: WHOSE_LOGINS });
     if (!runner) throw new NotFoundException('runner not found');
+    if (runner.managedRunner?.teamShared) {
+      throw new ConflictException({
+        code: TEAM_CLOUD_MACHINE_NO_SIGN_IN,
+        message: "The Team Cloud Machine uses only the team's keys. Sign in with your own account on your own Cloud Machine.",
+      });
+    }
     if (runner.status === 'OFFLINE') {
       throw new BadRequestException('Runner is offline — it can only sign in while connected');
     }
@@ -929,6 +993,12 @@ export class RunnersService {
   private async signInOf(ownerId: string, id: string, actorId: string) {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, include: WHOSE_LOGINS });
     if (!runner) throw new NotFoundException('runner not found');
+    if (runner.managedRunner?.teamShared) {
+      throw new ConflictException({
+        code: TEAM_CLOUD_MACHINE_NO_SIGN_IN,
+        message: "The Team Cloud Machine uses only the team's keys. Sign in with your own account on your own Cloud Machine.",
+      });
+    }
     const theirs = !isTeams(runner) || runner.loginById === actorId;
     return { theirs, runner: theirs ? runner : { ...runner, ...NO_SIGN_IN } };
   }

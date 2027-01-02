@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 54 |
-| `user` | 748 |
+| `user` | 754 |
 | `admin` | 80 |
 | `runner` | 316 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1202** |
+| **Total** | **1208** |
 
 ## Public routes
 
@@ -589,6 +589,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runners/:id/login` | path `id` | `RunnersController.loginState` |
 | `POST` | `/api/runners/:id/login` | body `StartLoginDto`; path `id` | `RunnersController.startLogin` |
 | `POST` | `/api/runners/:id/login/code` | body `SubmitLoginCodeDto`; path `id` | `RunnersController.submitLoginCode` |
+| `GET` | `/api/runners/:id/managed` | path `id` | `RunnerManagedController.status` |
+| `POST` | `/api/runners/:id/managed/delete` | body `ManagedRunnerWriteDto`; path `id` | `RunnerManagedController.delete` |
+| `POST` | `/api/runners/:id/managed/retry` | body `ManagedRunnerWriteDto`; path `id` | `RunnerManagedController.retry` |
+| `POST` | `/api/runners/:id/managed/sleep` | body `ManagedRunnerWriteDto`; path `id` | `RunnerManagedController.sleep` |
+| `POST` | `/api/runners/:id/managed/update-now` | body `ManagedRunnerUpdateNowDto`; path `id` | `RunnerManagedController.updateNow` |
+| `POST` | `/api/runners/:id/managed/wake` | body `ManagedRunnerWriteDto`; path `id` | `RunnerManagedController.wake` |
 | `POST` | `/api/runners/:id/refresh-models` | path `id` | `RunnersController.refreshModels` |
 | `POST` | `/api/runners/:id/region-check` | path `id` | `RunnersController.requestRegionCheck` |
 | `GET` | `/api/runners/:id/resources` | path `id` | `RunnersController.resources` |

@@ -1226,3 +1226,26 @@ describe('draftFallback: a new session’s default that can run here', () => {
     });
   });
 });
+
+describe('automatic team credentials', () => {
+  it('keeps an engine with no machine sign-in available for team key dispatch', () => {
+    const sources: ChoiceSources = {
+      teamShared: true,
+      configured: [],
+      engineHealth: [
+        { engine: CLAUDE, installed: true, auth: 'no' },
+        { engine: CODEX, installed: true, auth: 'no' },
+      ],
+    };
+    for (const engine of [CLAUDE, CODEX]) {
+      const choices = engineProviders(engine, sources);
+      expect(choices).toHaveLength(1);
+      expect(choices[0]).toMatchObject({ slug: engine, kind: 'team', label: 'Automatic' });
+      expect(choices[0].unavailable).toBeUndefined();
+      const chosen = currentEngineChoice(engine, engine, engineChoices(sources), sources);
+      expect(chosen.unavailable).toBeUndefined();
+      expect(draftFallback(chosen, engineChoices(sources), sources.engineHealth)).toBeNull();
+    }
+    expect(engineProviders(CODEX, { ...sources, teamShared: false })[0].unavailable).toBeTruthy();
+  });
+});

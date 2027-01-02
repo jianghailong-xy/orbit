@@ -164,9 +164,8 @@ struct LandingCandidateReceiptView: View {
     private var isHighRisk: Bool {
         candidate.plan?.riskLevel == .high
     }
-    private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
+    private var evidenceItems: [InlineLandingCopy.EvidenceItem] {
         InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
-            .map(LandingEvidenceThumbnailGrid.Item.init)
     }
 
     var body: some View {
@@ -283,6 +282,19 @@ struct LandingCandidateReceiptView: View {
 
     private var chatCardContent: some View {
         VStack(alignment: .leading, spacing: 10) {
+            chatCardSummary
+                .contentShape(Rectangle())
+                .onTapGesture { detailsOpen = true }
+            if !evidenceItems.isEmpty {
+                LandingEvidenceThumbnailGrid(items: evidenceItems)
+            }
+        }
+        .padding(14)
+        .sheet(isPresented: $detailsOpen) { detailsSheet }
+    }
+
+    private var chatCardSummary: some View {
+        VStack(alignment: .leading, spacing: 10) {
             header
             if candidate.state != .landed && !isDeclined {
                 LandingStageStripView(stages: reviewMode.map { OwnerReviewLanding.stages(for: candidate, mode: $0, l10n: l10n) }
@@ -318,10 +330,6 @@ struct LandingCandidateReceiptView: View {
                 }
             }
         }
-        .padding(14)
-        .contentShape(Rectangle())
-        .onTapGesture { detailsOpen = true }
-        .sheet(isPresented: $detailsOpen) { detailsSheet }
     }
 
     /// A review or a decline says its own line (or none); every other state says where the landing is.
@@ -1536,9 +1544,8 @@ struct LandingCandidateAuditSheet: View {
     private var isHighRisk: Bool { candidate.plan?.riskLevel == .high }
     private var isBlocked: Bool { candidate.state == .failed || candidate.state == .conflict }
 
-    private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
+    private var evidenceItems: [InlineLandingCopy.EvidenceItem] {
         InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
-            .map(LandingEvidenceThumbnailGrid.Item.init)
     }
 
     /// "All 7 checks verified" from an older server, the design's seal once every check is done, else nothing.

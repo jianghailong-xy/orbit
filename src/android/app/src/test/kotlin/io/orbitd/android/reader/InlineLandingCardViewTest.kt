@@ -21,6 +21,7 @@ import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.i18n.LocalOrbitL10n
 import androidx.compose.runtime.CompositionLocalProvider
+import io.orbitd.android.core.net.NetworkException
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
@@ -36,6 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Compose UI & logic tests for the inline Live Landing Card in Coordinator Chat (§11.3, mockup
@@ -409,7 +411,7 @@ class InlineLandingCardViewTest {
         return LandingEvidencePicture(bitmap.asImageBitmap(), name, "image/png", png)
     }
 
-    /** Every file loads as a picture, so a tile that is missing was left out by the card, not by the loader. */
+    /** Every file loads as a picture, so a row that is missing was left out by the card, not by the loader. */
     private val everyFileAPicture: suspend (String) -> LandingEvidencePicture? = { picture("$it.png") }
 
     private fun show(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, load: (suspend (String) -> LandingEvidencePicture?)? = everyFileAPicture) {
@@ -441,7 +443,7 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
         compose.onNodeWithTag("$row:verifier-note:body").assertTextEquals(macNote)
         compose.onNodeWithTag("$row:verifier-note").assertTextEquals("Verifier's note ⌃")
-        // Its two files are the verifier's notes, not evidence for the owner: no tile.
+        // Its two files are the verifier's notes, not evidence for the owner: no row.
         compose.onNodeWithTag("inline-landing:cand-ui-1:evidence").assertDoesNotExist()
     }
 
@@ -473,61 +475,6 @@ class InlineLandingCardViewTest {
         assertOwnerDecides()
         // The owner's to decide: its files are evidence again.
         compose.onNodeWithTag("inline-landing:cand-ui-1:evidence:mac").assertExists()
-    }
-
-    @Test fun theEvidenceRowMergesOneStepsFilesAndDrawsOnlyStoredPictures() {
-        val base = sampleCandidate(LandingCandidateStates.VERIFYING, allPassed = true)
-        val steps = base.plan!!.steps.map {
-            if (it.id == "s3") it.copy(evidenceFileIds = listOf("shot-1", "shot-2", "notes-1", "shot-1")) else it
-        } + sampleSteps()[0].copy(id = "s5", name = "Copy review", kind = LandingPlanStepKinds.AGENT_CHECK,
-            status = LandingPlanStepStatuses.PASSED, evidenceFileIds = listOf("notes-2"))
-        val candidate = base.copy(plan = base.plan!!.copy(steps = steps))
-        val asked = mutableListOf<String>()
-        // Only "shot-*" files are stored pictures; "notes-*" are text, and "shot-2" is stored under no name.
-        show(candidate, hasCoordinator = true) { id ->
-            asked += id
-            if (id.startsWith("shot")) picture(if (id == "shot-1") "menu-bar.png" else "") else null
-        }
-        val tag = "inline-landing:cand-ui-1:evidence"
-        compose.onNodeWithTag(tag).assertExists()
-        compose.onNodeWithTag("$tag:s3").assertExists()
-        compose.onNodeWithTag("$tag:s3:name", useUnmergedTree = true).assertTextEquals("menu-bar.png +1")
-        compose.onNodeWithTag("$tag:s3:caption", useUnmergedTree = true).assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
-        // One tile per step: no second tile for the same text, none for a step whose only file is not a picture.
-        compose.onAllNodes(hasTestTagStartingWith("$tag:s3"), useUnmergedTree = true).assertCountEquals(3)
-        compose.onNodeWithTag("$tag:s5").assertDoesNotExist()
-        assertEquals(listOf("shot-1", "shot-2", "notes-1", "notes-2"), asked)
-
-        // Tapping a tile opens the screenshot preview with position and full caption, and Done closes it.
-        compose.onNodeWithTag("$tag:s3").assertHasClickAction().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("$tag:preview").assertExists()
-        compose.onNodeWithTag("$tag:preview:position").assertTextEquals("1 / 2")
-        compose.onNodeWithTag("$tag:preview:caption").assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
-        // Tapping the picture opens the viewer that zooms, on that picture; closing it leaves the preview open.
-        compose.onNodeWithTag("$tag:preview:image:0").assertHasClickAction().performClick()
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasContentDescription("menu-bar.png") and hasAnyAncestor(hasTestTag("image-viewer"))).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag("image-viewer").performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        compose.onNodeWithTag("image-viewer").assertDoesNotExist()
-        compose.onNodeWithTag("$tag:preview").assertExists()
-        compose.onNodeWithTag("$tag:preview:done").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("$tag:preview").assertDoesNotExist()
-
-        // Nothing stored as a picture: no row at all.
-        show(candidate, hasCoordinator = true) { null }
-        compose.onNodeWithTag(tag).assertDoesNotExist()
-        // No reader: no row.
-        show(candidate, hasCoordinator = true, load = null)
-        compose.onNodeWithTag(tag).assertDoesNotExist()
-    }
-
-    private fun hasTestTagStartingWith(prefix: String) = SemanticsMatcher("testTag starts with $prefix") {
-        val key = androidx.compose.ui.semantics.SemanticsProperties.TestTag
-        key in it.config && it.config[key].startsWith(prefix)
     }
 
     @Test fun parseReceiptReadsSubmitCandidateToolResponse() {
@@ -601,6 +548,7 @@ class InlineLandingCardViewTest {
         onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
         review: LandingReviewContext = LandingReviewContext(),
         callLabel: Boolean = true,
+        load: (suspend (String) -> LandingEvidencePicture?)? = null,
     ) {
         compose.runOnUiThread {
             compose.activity.setContent {
@@ -615,6 +563,7 @@ class InlineLandingCardViewTest {
                             onCancel = onCancel,
                             now = now,
                             compact = true,
+                            loadEvidence = load,
                             review = review,
                         )
                     }
@@ -646,6 +595,122 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
         assertEquals("sess-verifier-1", opened.last())
         compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+    }
+
+    // The conversation's card shows the screenshot rows itself, below the summary (board landing-card-screenshots).
+
+    private val card = "inline-landing:cand-ui-1"
+    private val rows = "$card:compact-evidence"
+    private val longConclusion = "The Save button is cut off at the right edge. ".repeat(12).trim()
+
+    /** One check with three screenshots, on a landing in [state]. */
+    private fun shotCandidate(state: String, files: List<String> = listOf("shot-1", "shot-2", "shot-3")) =
+        sampleCandidate(state, allPassed = true).let { base ->
+            base.copy(plan = base.plan!!.copy(steps = base.plan!!.steps.dropLast(1) +
+                base.plan!!.steps.last().copy(name = "Settings page", evidenceFileIds = files, summary = longConclusion)))
+        }
+
+    /** The card as the conversation draws it, under the coordinator's landing_submit_candidate call. */
+    private fun showInConversation(candidate: ProjectLandingCandidate, load: suspend (String) -> LandingEvidencePicture? = everyFileAPicture) {
+        val call = RunEvent("tool_use", 1L, buildJsonObject { put("id", "toolu_1"); put("name", "mcp__orbit__landing_submit_candidate") })
+        val result = RunEvent("tool_result", 2L, buildJsonObject {
+            put("toolUseId", "toolu_1")
+            put("content", """{"projectId":"proj-1","candidateId":"${candidate.id}","state":"PREPARING","upstreamRef":"refs/heads/main"}""")
+        })
+        val host = LandingCandidateHost(candidates = mapOf(candidate.id to candidate), projectId = "proj-1", loadEvidence = load)
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    CompositionLocalProvider(LocalLandingCandidates provides host) {
+                        key(candidate, load) {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                InlineLandingToolRowView(row = TranscriptRow(call, result = result), highlighted = false, open = {})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun waitFor(matcher: SemanticsMatcher) =
+        compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+    private fun assertDetailsClosed() = compose.onNodeWithTag("$card:details-sheet").assertDoesNotExist()
+
+    @Test fun conversationCardShowsTheScreenshotRowsInEveryState() {
+        for (state in listOf(LandingCandidateStates.VERIFYING, LandingCandidateStates.JUDGING, LandingCandidateStates.AWAITING_OWNER,
+            LandingCandidateStates.LANDING, LandingCandidateStates.LANDED, LandingCandidateStates.FAILED, LandingCandidateStates.DECLINED)) {
+            showInConversation(shotCandidate(state))
+            compose.onNodeWithTag("$rows:s3:head").assertContentDescriptionEquals("Passed, Settings page, 3 screenshots")
+            // Below the summary and its buttons.
+            val summary = compose.onNodeWithTag("$card:compact").getUnclippedBoundsInRoot()
+            assertTrue(state, compose.onNodeWithTag(rows).getUnclippedBoundsInRoot().top >= summary.bottom)
+            assertDetailsClosed()
+        }
+    }
+
+    @Test fun aTapOnTheConversationCardsSecondPictureOpensTheViewerThereAndNotTheDetails() {
+        showInConversation(shotCandidate(LandingCandidateStates.VERIFYING))
+        compose.onNodeWithTag("$rows:s3:picture:1").performClick()
+        waitFor(hasText("2 / 3"))
+        compose.onNodeWithTag("image-viewer:caption:name").assertTextEquals("Settings page")
+        assertDetailsClosed()
+    }
+
+    // Native graphics measure the text, so the long conclusion is cut and offers Show more.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun retryAndShowMoreOnTheConversationCardLeaveTheDetailsClosed() {
+        var offline = true
+        showInConversation(shotCandidate(LandingCandidateStates.VERIFYING)) {
+            if (it == "shot-2" && offline) throw NetworkException() else picture("$it.png")
+        }
+        waitFor(hasText("Retry"))
+        offline = false
+        compose.onNodeWithTag("$rows:s3:picture:1").performClick()
+        waitFor(hasTestTag("$rows:s3:picture:1") and hasContentDescriptionExactly("Settings page: screenshot 2 of 3"))
+        assertDetailsClosed()
+
+        compose.onNodeWithTag("$rows:s3:toggle").assertTextEquals("Show more").performClick()
+        compose.onNodeWithTag("$rows:s3:toggle").assertTextEquals("Show less")
+        assertDetailsClosed()
+    }
+
+    @Test fun aTapOnTheConversationCardsSummaryOpensTheDetailsWithTheirOwnRows() {
+        showInConversation(shotCandidate(LandingCandidateStates.VERIFYING))
+        compose.onNodeWithTag("$card:title", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$card:details-sheet").assertExists()
+        compose.onNodeWithTag("$card:evidence:s3").assertExists()
+        compose.onNodeWithTag("$rows:s3").assertExists()
+    }
+
+    @Test fun aConversationCardWithoutScreenshotsEndsAtItsSummary() {
+        fun border() = compose.onNodeWithTag(card).getUnclippedBoundsInRoot().bottom
+        fun summary() = compose.onNodeWithTag("$card:compact").getUnclippedBoundsInRoot().bottom
+        showInConversation(shotCandidate(LandingCandidateStates.VERIFYING, files = emptyList()))
+        compose.onNodeWithTag(rows).assertDoesNotExist()
+        assertEquals(summary(), border())
+        // Files that turn out to be no pictures leave no gap either.
+        showInConversation(shotCandidate(LandingCandidateStates.VERIFYING)) { null }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag(rows).fetchSemanticsNodes().isEmpty() }
+        assertEquals(summary(), border())
+    }
+
+    @Test fun aLandingANewerOneTookOverDrawsNoScreenshots() {
+        showInConversation(shotCandidate(LandingCandidateStates.SUPERSEDED).copy(replacedByCandidateId = "cand-new"))
+        compose.onNodeWithTag("$card:title", useUnmergedTree = true).assertTextEquals("↷ This landing moved on")
+        compose.onNodeWithTag(rows).assertDoesNotExist()
+        compose.onNodeWithTag("$card:evidence").assertDoesNotExist()
+    }
+
+    @Test fun projectPagesKeepTheScreenshotsInTheDetails() {
+        showCompact(shotCandidate(LandingCandidateStates.VERIFYING), callLabel = false, load = everyFileAPicture)
+        compose.onNodeWithTag("$card:compact").assertExists()
+        compose.onNodeWithTag(rows).assertDoesNotExist()
+        compose.onNodeWithTag("$card:details").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$card:evidence:s3").assertExists()
     }
 
     @Test fun projectPageCardLeavesOutTheToolCallLabel() {

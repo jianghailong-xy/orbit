@@ -34,6 +34,12 @@ export const MANAGED_RUNNER_NOT_ELIGIBLE = 'MANAGED_RUNNER_NOT_ELIGIBLE';
 /** A team has one managed runner for each of its seats, and they are all made. An admin can assign one of them. */
 export const MANAGED_RUNNER_SEATS_TAKEN = 'MANAGED_RUNNER_SEATS_TAKEN';
 
+/** 409: a team's shared Team Cloud Machine is never assigned to an individual member. */
+export const TEAM_CLOUD_MACHINE_NOT_ASSIGNABLE = 'TEAM_CLOUD_MACHINE_NOT_ASSIGNABLE';
+
+/** 409: the Team Cloud Machine uses only the team's keys, so no member signs an engine in there. */
+export const TEAM_CLOUD_MACHINE_NO_SIGN_IN = 'TEAM_CLOUD_MACHINE_NO_SIGN_IN';
+
 /**
  * An administrator disabled the owner's account: its managed runner is not provisioned, woken or
  * kept running — a running one is put to sleep, its data kept — and every managed runner write is

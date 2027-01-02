@@ -12,7 +12,7 @@ import { billingEnabled } from './billing-switch';
  *   - TEAM:
  *       sandboxCoreHours = 200 × seats (per UTC calendar month)
  *       driveBytes       = 1 TiB × seats (unless overridden by an administrator's Drive quota)
- *       cloudMachines    = 1 × seats
+ *       cloudMachines    = 1 × seats + 1 (one per seat, plus the Team Cloud Machine, once the plan has started)
  *       runningSandboxes = 2 × seats
  *     each one pooled number for the account. Overage above `sandboxCoreHours` is unlocked by the account's spend cap
  *     (`spendCapCents`, set only by an OWNER) at $0.04 (4 cents) per extra sandbox core-hour.
@@ -144,7 +144,7 @@ export interface ComputedAccountAllowances {
   maxSandboxCoreHours: number | null;
   /** Pooled Drive storage limit in bytes (1 TiB × seats for TEAM unless admin-overridden; personal quota for PERSONAL). */
   driveBytes: number | null;
-  /** Pooled Cloud Machines for the account (1 × seats for TEAM; 1 for PERSONAL). */
+  /** Pooled Cloud Machines for the account (seats + 1 for TEAM once started, 0 before; 1 for PERSONAL). */
   cloudMachines: number;
   /** Pooled concurrently running Orbit Cloud sandboxes (2 × seats for TEAM; null for PERSONAL). */
   runningSandboxes: number | null;
@@ -164,7 +164,7 @@ export function computeAccountAllowances(input: {
   defaultPersonalDriveBytes: number | null;
 }): ComputedAccountAllowances {
   if (input.kind === 'TEAM' || input.plan === 'TEAM') {
-    const { seats, includedMillicoreMs, extraMillicoreMs } = teamTerms(input, input.seatedMembers);
+    const { started, seats, includedMillicoreMs, extraMillicoreMs } = teamTerms(input, input.seatedMembers);
     const driveBytes = input.driveQuotaUnlimited
       ? null
       : input.driveQuotaBytes !== null
@@ -174,7 +174,7 @@ export function computeAccountAllowances(input: {
       sandboxCoreHours: coreHoursOf(includedMillicoreMs),
       maxSandboxCoreHours: coreHoursOf(includedMillicoreMs + Number(input.extraAllowed ?? extraMillicoreMs)),
       driveBytes,
-      cloudMachines: TEAM_CLOUD_MACHINES_PER_SEAT * seats,
+      cloudMachines: started ? TEAM_CLOUD_MACHINES_PER_SEAT * seats + 1 : 0,
       runningSandboxes: TEAM_RUNNING_SANDBOXES_PER_SEAT * seats,
     };
   }

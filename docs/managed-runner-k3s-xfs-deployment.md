@@ -271,6 +271,12 @@ to be killed due to memory.oom.group set`. The owner approved one node setting o
 - **Undo.** Remove `95-orbit-kubelet.yaml` and restart k3s (on `.3`, `k3s-agent` since 2026-12-23). Runner containers then go back to the group kill at their
   next generation.
 
+- **The same file on `hpc` also holds back what runs there outside Kubernetes** (`systemReserved`): 8 CPU and 24 GiB
+  from 2026-12-29, 16 CPU and 56 GiB since 2027-01-02, which leaves Pods 8 CPU and about 22 GiB. In the week before,
+  half the time under 26 GiB of the host's 78 GiB was free, and at worst 0.3 GiB, while the scheduler counted about
+  49 GiB as unreserved. The restart at 2027-01-02T00:49:43Z took 6 s and restarted no container. Keep the remainder
+  above the requests of the Pods on the node, or the next restart can reject running Pods.
+
 This makes the kernel kill one process. Which one it picks, and the daemon's own watchdog before the limit, are the
 runner's job (`oom_score_adj` on its tool processes).
 

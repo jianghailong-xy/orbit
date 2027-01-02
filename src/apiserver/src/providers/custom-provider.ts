@@ -42,7 +42,7 @@ import { ANTHROPIC_HOST } from './plan-usage';
 import { decryptSecret } from './provider-crypto';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
 import {
-  NO_LOGIN_HERE, noLoginHere, noLoginRefusal, onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials,
+  NO_LOGIN_HERE, NO_TEAM_KEY, noLoginHere, noLoginRefusal, onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials,
 } from './runner-logins';
 import { followsRuntimeCatalog, noModelsRefusal, ownsNoModels, presetDefaultModel, type PresetBackedRow } from './preset-overlay';
 import { stringEnv } from '../sessions/session-settings';
@@ -603,7 +603,7 @@ export function noModelsConfigured(slug: string): BadRequestException {
 
 /** The refusals of a credential that a session waits out: a protocol its engine cannot run, an empty model list, and no
  *  login of its requester's on the runner. */
-const WAITED_OUT: readonly (string | undefined)[] = ['PROVIDER_ENGINE_INCOMPATIBLE', 'PROVIDER_NO_MODELS', NO_LOGIN_HERE];
+const WAITED_OUT: readonly (string | undefined)[] = ['PROVIDER_ENGINE_INCOMPATIBLE', 'PROVIDER_NO_MODELS', NO_LOGIN_HERE, NO_TEAM_KEY];
 
 /**
  * The sentence a session waits with when `refusal` is one its owner fixes on the key itself, or its requester by signing

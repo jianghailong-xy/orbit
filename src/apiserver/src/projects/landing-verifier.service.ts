@@ -15,6 +15,8 @@ import { ManagedRunnerBrowserService } from '../managed-runners/browser-state';
 import { theirMachine } from '../managed-runners/team-machines';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import { PrismaService } from '../prisma/prisma.service';
+import { hasPendingWakeSource } from '../sessions/session-request';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import { SessionsService } from '../sessions/sessions.service';
 import { deterministicLandingSessionId } from './landing-candidate';
 import {
@@ -206,8 +208,9 @@ export class LandingVerifierService {
 
   /**
    * Prepare `BROWSER_VISUAL` login isolation (§6.4): if the person the verifier runs for has an Orbit
-   * Cloud browser runner in the account, clear its browser logins before launching the verifier so untrusted
-   * candidate dev servers cannot read host cookies. Otherwise instruct the verifier to use a sandbox browser.
+   * Cloud browser runner in the account (their own Cloud Machine — never the Team Cloud Machine, which offers no
+   * browser), clear its browser logins before launching the verifier so untrusted candidate dev servers cannot read
+   * host cookies. Otherwise instruct the verifier to use a sandbox browser.
    */
   async prepareBrowserVisualIsolation(ownerId: string, personId: string): Promise<BrowserVisualIsolationMode> {
     if (!this.browser) return 'SANDBOX_BROWSER';
@@ -687,13 +690,79 @@ export class LandingVerifierService {
   }
 
   /**
+   * Whether a verifier between turns will be given another: a turn of its own is queued, or something will
+   * wake it (`hasPendingWakeSource` — the background job it left running, a sandbox being made). Never past
+   * its wall-clock budget, so a job that does not end cannot hold the candidate.
+   */
+  private async isWaiting(sessionId: string, now: Date): Promise<boolean> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: {
+        id: true, createdAt: true, startedAt: true, runningBgJobs: true, runningSubagents: true, retryAt: true,
+      },
+    });
+    if (!session) return false;
+    const ranMs = now.getTime() - (session.startedAt ?? session.createdAt).getTime();
+    if (ranMs >= LANDING_VERIFIER_ATTEMPT_BUDGET.maxWallClockMs!) return false;
+    const queued = await this.prisma.conversationTurn.findFirst({
+      where: { sessionId, status: { in: ['PENDING', 'IN_FLIGHT'] } },
+      select: { id: true },
+    });
+    return queued !== null || await hasPendingWakeSource(this.prisma, session);
+  }
+
+  /**
+   * The verifiers that stand between turns with their step unreported, for the minute's pass to ask
+   * `handleVerifierSessionEnded` about again: the wait its turn ended on can be over without waking it (a
+   * job started without `wakeOnExit`), or outlast its budget. Within the budget, only one that has been
+   * still for `graceMs`: a job's end is reported moments before the wake it files.
+   */
+  async idleVerifierSessionIds(now: Date, graceMs: number): Promise<string[]> {
+    const candidates = await this.prisma.projectLandingCandidate.findMany({
+      where: { state: 'VERIFYING' },
+      select: { id: true },
+    });
+    if (candidates.length === 0) return [];
+    const steps = await this.prisma.projectLandingPlanStep.findMany({
+      where: {
+        candidateId: { in: candidates.map((c) => c.id) },
+        kind: 'AGENT_CHECK',
+        status: { in: ['RUNNING', 'INCONCLUSIVE'] },
+        finishedAt: null,
+        verifierSessionId: { not: null },
+      },
+      select: { verifierSessionId: true },
+    });
+    if (steps.length === 0) return [];
+    const sessions = await this.prisma.session.findMany({
+      where: {
+        id: { in: steps.map((s) => s.verifierSessionId!) },
+        AND: [turnStateFilter([null])],
+        engineTurnActive: false,
+        cancelRequestedAt: null,
+        deletedAt: null,
+        OR: [
+          { updatedAt: { lte: new Date(now.getTime() - graceMs) } },
+          { startedAt: { lte: new Date(now.getTime() - LANDING_VERIFIER_ATTEMPT_BUDGET.maxWallClockMs!) } },
+        ],
+      },
+      select: { id: true },
+    });
+    return sessions.map((s) => s.id);
+  }
+
+  /**
    * Handle abnormal end (crash / reap / no-tool-call) of a `LANDING_VERIFIER` session (§7.2).
    * Retries once with a fresh deterministic `verifierSessionId`; second failure marks step
    * `INCONCLUSIVE` so the candidate advances to `JUDGING`. Always auto-stops sandboxes on post-commit.
+   *
+   * A turn that ended while the verifier waits for something of its own (`isWaiting`) is not such an
+   * end: nothing is handled, and the step stays with its session.
    */
   async handleVerifierSessionEnded(
     sessionId: string,
     reason: 'CRASH' | 'REAP' | 'NO_TOOL_CALL',
+    now: Date = new Date(),
   ): Promise<{
     handled: boolean;
     ownerId?: string;
@@ -714,6 +783,7 @@ export class LandingVerifierService {
       select: { id: true, candidateId: true, ownerId: true },
     });
     if (!active) return { handled: false };
+    if (reason === 'NO_TOOL_CALL' && await this.isWaiting(sessionId, now)) return { handled: false };
 
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{

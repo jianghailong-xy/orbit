@@ -28,7 +28,7 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
 
   const w = managedRunnerWorld(db, { files: true });
   w.profile.runner.vm = TEST_VM_CONFIG;
-  w.profile.capacity.compute.kvmSlots = 1;
+  w.profile.capacity.compute!.kvmSlots = 1;
   await w.runtime.worker.stop();
   const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime));
   const adminId = await w.makeUser('vm-admin');
@@ -129,7 +129,7 @@ test("each VM generation's Pod reads its own credentials though the first one's 
 
   const w = managedRunnerWorld(db, { files: true });
   w.profile.runner.vm = TEST_VM_CONFIG;
-  w.profile.capacity.compute.kvmSlots = 1;
+  w.profile.capacity.compute!.kvmSlots = 1;
   await w.runtime.worker.stop();
   const owner = await w.makeUser('vm-lingering');
   await w.service.ensure(owner, 'ensure');

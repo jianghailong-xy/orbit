@@ -122,6 +122,11 @@ private func addLinkGaps(_ spans: [NSRange], contentStart: Int, em: CGFloat, to 
     }
 }
 
+extension NSAttributedString.Key {
+    /// What Copy puts for a citation's mark (`CitationMark.attachment`), which is a picture in the text.
+    static let orbitCitation = NSAttributedString.Key("io.orbitd.citation")
+}
+
 #if os(iOS)
 
 /// A read-only, self-sizing `UITextView` that renders inline-Markdown (or plain) prose with native
@@ -177,7 +182,9 @@ struct SelectableText: UIViewRepresentable {
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
     @Environment(\.sessionFindHighlight) private var findHighlight
+    @Environment(\.citations) private var citations
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
     /// Remembers what a text view was last built from, so `updateUIView` can no-op when nothing
     /// changed. That matters twice over: the transcript re-evaluates its rows on every stream publish
@@ -193,7 +200,9 @@ struct SelectableText: UIViewRepresentable {
         hasher.combine(tail)
         hasher.combine(dynamicTypeSize)
         hasher.combine(findHighlight)
+        hasher.combine(citations)
         hasher.combine(colorScheme)
+        hasher.combine(displayScale)
         return hasher.finalize()
     }
 
@@ -396,6 +405,17 @@ struct SelectableText: UIViewRepresentable {
             let isItalic = intent?.contains(.emphasized) == true
             let isCode = intent?.contains(.code) == true
             let isFileRef = run.link.map { AttachmentLink.isFileReference($0) } == true
+
+            if let citation = run.link.flatMap({ HelpAskLogic.citation(of: $0.absoluteString) }).flatMap({ citations[$0] }) {
+                let mark = NSMutableAttributedString(attachment: CitationMark.attachment(
+                    citation, capHeight: base.capHeight, dark: colorScheme == .dark, scale: displayScale))
+                var attrs: [NSAttributedString.Key: Any] = [.font: base, .paragraphStyle: para, .orbitCitation: "[\(citation.n)]"]
+                if let url = citation.url { attrs[.link] = url }
+                mark.addAttributes(attrs, range: NSRange(location: 0, length: mark.length))
+                result.append(mark)
+                previousLink = run.link
+                continue
+            }
 
             var font = base
             if isCode && !isFileRef {
@@ -776,13 +796,40 @@ extension SelectableText {
 final class SelectableTextView: UITextView {
     override func copy(_ sender: Any?) {
         super.copy(sender)
-        guard let copied = UIPasteboard.general.string else { return }
+        guard var copied = UIPasteboard.general.string else { return }
+        let selected = NSMutableAttributedString(attributedString: attributedText.attributedSubstring(from: selectedRange))
+        var cites = false
+        selected.enumerateAttribute(.orbitCitation, in: NSRange(location: 0, length: selected.length), options: .reverse) { words, range, _ in
+            guard let words = words as? String else { return }
+            selected.replaceCharacters(in: range, with: words)
+            cites = true
+        }
+        if cites { copied = selected.string }
         let clean = copied
             .replacingOccurrences(of: "\u{2028}", with: "\n")
             .replacingOccurrences(of: "\u{FFFC}\u{202F}", with: "")
             .replacingOccurrences(of: "\u{FFFC}\u{2009}", with: "")
             .replacingOccurrences(of: "\u{FFFC}\t", with: "")
-        if clean != copied { UIPasteboard.general.string = clean }
+        if cites || clean != copied { UIPasteboard.general.string = clean }
+    }
+
+    /// UIKit gives each link an element that says the link's characters. A citation's is a picture, so it gets its label.
+    override var accessibilityElements: [Any]? {
+        get {
+            let paragraphs = super.accessibilityElements
+            var labels: [String] = []
+            textStorage.enumerateAttribute(.orbitCitation, in: NSRange(location: 0, length: textStorage.length)) { words, range, _ in
+                let attrs = textStorage.attributes(at: range.location, effectiveRange: nil)
+                guard words != nil, attrs[.link] != nil, let mark = attrs[.attachment] as? NSTextAttachment else { return }
+                labels.append(mark.accessibilityLabel ?? "")
+            }
+            guard !labels.isEmpty else { return paragraphs }
+            let marks = (paragraphs ?? []).flatMap { ($0 as? NSObject)?.accessibilityElements ?? [] }
+                .compactMap { $0 as? NSObject }.filter { $0.accessibilityLabel == "\u{FFFC}" }
+            for (mark, label) in zip(marks, labels) { mark.accessibilityLabel = label }
+            return paragraphs
+        }
+        set { super.accessibilityElements = newValue }
     }
 }
 
@@ -1546,6 +1593,28 @@ final class MacSelectableTextView: NSTextView {
         }
     }
 
+    /// Set while `accessibilityChildren` names citations: a link asked for its label asks this view for its children.
+    private var namesCitations = false
+
+    /// AppKit gives each link an element that says the link's characters. A citation's is a picture, so it gets its label.
+    override func accessibilityChildren() -> [Any]? {
+        let children = super.accessibilityChildren()
+        guard !namesCitations, let storage = textStorage else { return children }
+        var labels: [String] = []
+        storage.enumerateAttribute(.orbitCitation, in: NSRange(location: 0, length: storage.length)) { words, range, _ in
+            let attrs = storage.attributes(at: range.location, effectiveRange: nil)
+            guard words != nil, attrs[.link] != nil, let mark = attrs[.attachment] as? NSTextAttachment else { return }
+            labels.append(mark.image?.accessibilityDescription ?? "")
+        }
+        guard !labels.isEmpty else { return children }
+        namesCitations = true
+        defer { namesCitations = false }
+        let marks = (children ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+            .filter { $0.accessibilityRole() == .link && $0.accessibilityLabel() == "\u{FFFC}" }
+        for (mark, label) in zip(marks, labels) { mark.setAccessibilityLabel(label) }
+        return children
+    }
+
     /// Length of the selectable content, excluding any trailing `.orbitMarkdownTail` control
     /// ("  Translated · Show original") so dragging to the end of a translated message never
     /// visually highlights the translation toggle while keeping its link clickable.
@@ -1789,6 +1858,11 @@ final class MacSelectableTextView: NSTextView {
         attributed.enumerateAttributes(in: full, options: []) { attrs, range, _ in
             if (attrs[.orbitMarkdownTail] as? Bool) == true { return }
             if (attrs[.orbitChipSpacer] as? Bool) == true { return }
+            if let words = attrs[.orbitCitation] as? String {
+                justDroppedCheckbox = false
+                out += words
+                return
+            }
             if (attrs[.orbitDropOnCopy] as? Bool) == true {
                 let raw = (attributed.string as NSString).substring(with: range)
                 if raw == "\u{FFFC}" { justDroppedCheckbox = true }
@@ -1949,6 +2023,7 @@ struct SelectableText: NSViewRepresentable {
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
     @Environment(\.sessionFindHighlight) private var findHighlight
+    @Environment(\.citations) private var citations
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1961,6 +2036,7 @@ struct SelectableText: NSViewRepresentable {
         hasher.combine(textScale)   // the fonts are baked at the text size of the build
         hasher.combine(sessionPreview?.sessionID)
         hasher.combine(findHighlight)
+        hasher.combine(citations)
         return hasher.finalize()
     }
 
@@ -2000,7 +2076,8 @@ struct SelectableText: NSViewRepresentable {
             defaultInk: ink,
             tail: tail,
             sessionID: sessionPreview?.sessionID,
-            dark: colorScheme == .dark
+            dark: colorScheme == .dark,
+            citations: citations
         ))
         Self.applyFindHighlight(to: built, context: findHighlight)
         let priorSelection = tv.selectedRange()
@@ -2087,7 +2164,8 @@ struct SelectableText: NSViewRepresentable {
         defaultInk: ProseInk = .transcript,
         tail: MarkdownTail? = nil,
         sessionID: String? = nil,
-        dark: Bool = false
+        dark: Bool = false,
+        citations: [Int: AskCitation] = [:]
     ) -> NSAttributedString {
         let result = NSMutableAttributedString()
         var nextChipID = 0
@@ -2099,6 +2177,7 @@ struct SelectableText: NSViewRepresentable {
                 color: (seg.ink ?? defaultInk).nsColor,
                 sessionID: sessionID,
                 dark: dark,
+                citations: citations,
                 nextChipID: &nextChipID,
                 lastMarkerIndent: &lastMarkerIndent,
                 trailingNewline: i < segments.count - 1
@@ -2138,6 +2217,7 @@ struct SelectableText: NSViewRepresentable {
         color: NSColor,
         sessionID: String?,
         dark: Bool,
+        citations: [Int: AskCitation],
         nextChipID: inout Int,
         lastMarkerIndent: inout CGFloat,
         trailingNewline: Bool
@@ -2207,6 +2287,20 @@ struct SelectableText: NSViewRepresentable {
             let piece = String(attributed[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}")
             guard !piece.isEmpty else { continue }
             let intent = run.inlinePresentationIntent
+
+            if let citation = run.link.flatMap({ HelpAskLogic.citation(of: $0.absoluteString) }).flatMap({ citations[$0] }) {
+                activeCodeChipIndex = nil
+                activeFileURL = nil
+                activeRefURL = nil
+                let mark = NSMutableAttributedString(attachment: CitationMark.attachment(
+                    citation, capHeight: base.capHeight, dark: dark, scale: 2))
+                var attrs: [NSAttributedString.Key: Any] = [.font: base, .paragraphStyle: para, .orbitCitation: "[\(citation.n)]"]
+                if let url = citation.url { attrs[.link] = url }
+                if seg.isQuote { attrs[.orbitQuoteBar] = indentBase }
+                mark.addAttributes(attrs, range: NSRange(location: 0, length: mark.length))
+                result.append(mark)
+                continue
+            }
 
             if seg.markdown, let fileURL = run.link, AttachmentLink.isFileReference(fileURL) {
                 activeCodeChipIndex = nil

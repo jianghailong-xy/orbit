@@ -506,6 +506,12 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /runners/:id/browser',
       'POST /runners/:id/browser/sign-in',
       'POST /runners/:id/browser/clear',
+      'GET /runners/:id/managed',
+      'POST /runners/:id/managed/wake',
+      'POST /runners/:id/managed/sleep',
+      'POST /runners/:id/managed/retry',
+      'POST /runners/:id/managed/update-now',
+      'POST /runners/:id/managed/delete',
     ],
   },
   {

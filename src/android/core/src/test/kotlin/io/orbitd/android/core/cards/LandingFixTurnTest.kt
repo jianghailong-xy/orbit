@@ -3,6 +3,8 @@ package io.orbitd.android.core.cards
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.landing.LandingEvidenceCheck
+import io.orbitd.android.core.landing.LandingEvidenceMark
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -122,5 +124,18 @@ class LandingFixTurnTest {
         // A check's failure is the turn's own sentence, in any language.
         val check = LandingFixTurns.parse(checkFailed)!!
         assertEquals(LandingFixTurns.sentence(check), LandingFixTurns.sentence(check, zh))
+    }
+
+    @Test fun aTurnsScreenshotsAreOneFailedRowPerCheckAndOnlyImages() {
+        fun file(id: String, check: String, label: String? = null, mime: String = "image/png") = LandingFixEvidenceFile("$id.png", label, mime, id, check)
+        val turn = LandingFixTurn("Work", "main", "AGENT_CHECK_FAILED", "", null, emptyList(), emptyList(), null,
+            agentChecks = listOf(LandingFixAgentCheck("Settings page", "FAILED", "The button is cut off.")),
+            evidenceFiles = listOf(file("a", "Settings page"), file("b", "Projects list"), file("c", "Settings page", "Dark"),
+                file("log", "Settings page", mime = "text/plain")))
+        assertEquals(listOf(
+            LandingEvidenceCheck("Settings page", "Settings page", listOf("a", "c"), "The button is cut off.", LandingEvidenceMark.FAILED,
+                labels = mapOf("c" to "Dark"), conclusionInRow = false),
+            LandingEvidenceCheck("Projects list", "Projects list", listOf("b"), null, LandingEvidenceMark.FAILED, conclusionInRow = false),
+        ), LandingFixTurns.evidence(turn))
     }
 }

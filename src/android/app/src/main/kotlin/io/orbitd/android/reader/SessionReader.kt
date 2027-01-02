@@ -123,6 +123,7 @@ import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.cards.ReaderSide
 import io.orbitd.android.cards.SessionCards
 import io.orbitd.android.cards.SessionRunStartCard
+import io.orbitd.android.composer.TeamMachineKeyHold
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.ProjectDoc
 import io.orbitd.android.projects.ProjectDone
@@ -1819,6 +1820,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                     loadEvidence = landingCandidateHost.loadEvidence,
                                     readLog = landingCandidateHost.readLog,
                                     compact = true,
+                                    compactEvidence = true,
                                     review = landingReview,
                                 )
                             }
@@ -1945,6 +1947,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         jumpToTurn = { turnId -> state.window.events.lastOrNull { it.turnId == turnId }?.let { model.show(it.seq) } })
                 }
                 // A08-5: a run that never started says why, first of the band's cards under the tray — and stays while a phone types.
+                if (!isTrashed && liveDetail?.string("waitingOn") == "HOLD" && liveDetail.string("holdReason") == "NO_TEAM_KEY")
+                    Box(Modifier.conversationCard()) { TeamMachineKeyHold(handle.account.server, liveDetail.string("error")) }
                 if (!failureStands) Box(Modifier.conversationCard()) { SessionRunStartCard(app, handle, liveDetail, state.session?.fresh == true, console,
                     chat = {
                         // The composer is handed a reply about this run, in place of whatever was in it (iOS `chatAboutRefusedRun`).

@@ -27,6 +27,8 @@ function mapping(change: Partial<ManagedRunner> = {}): ManagedRunner {
     id: 'm',
     ownerId: OWNER,
     seat: 1,
+    teamShared: false,
+    customName: false,
     assignedToId: null,
     runnerId: RUNNER,
     defaultWorkspaceId: 'w',

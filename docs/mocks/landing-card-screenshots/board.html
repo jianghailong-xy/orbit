@@ -1,0 +1,295 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Landing card screenshots · rows and viewer (2026-12-31)</title>
+<!-- Open board.html for light, board.html#dark for dark. render.mjs writes both as PNG and checks the drawn sizes. -->
+<style>
+/* Board chrome is b-, everything a client draws is s- (row) or v- (viewer). */
+:root{--b-bg:#eef0f3;--b-panel:#fff;--b-ink:#1f2329;--b-ink2:#5b616b;--b-line:#d9dce1;--b-mark:#b54708}
+:root[data-theme=dark]{--b-bg:#0e0e10;--b-panel:#19191c;--b-ink:#e4e6ea;--b-ink2:#a3a8b1;--b-line:#34343a;--b-mark:#f5a35c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--b-bg);color:var(--b-ink);font:14px/1.55 Inter,-apple-system,"Segoe UI","Liberation Sans",Arial,"WenQuanYi Zen Hei",sans-serif}
+.board{width:1800px;padding:40px 44px 56px;background:var(--b-bg)}
+h1{font-size:28px;line-height:1.25;margin:0 0 8px}
+h2{font-size:20px;margin:46px 0 6px;padding-top:18px;border-top:1px solid var(--b-line)}
+h3{font-size:15px;margin:26px 0 8px}
+.b-p{max-width:1180px;margin:0 0 14px;color:var(--b-ink2);font-size:15px}
+.b-p b,.b-t b,.b-cap b,.b-rules b{color:var(--b-ink)}
+.b-rules{columns:2;column-gap:44px;max-width:1712px;margin:12px 0 0;padding-left:20px;font-size:14.5px;color:var(--b-ink2)}
+.b-rules li{margin:0 0 9px;break-inside:avoid}
+#board .b-flow{display:flex;flex-wrap:wrap;gap:30px 28px;align-items:flex-start}
+.b-fig{margin:0}.b-cap{margin:0 0 8px;font-size:13px;line-height:1.45;color:var(--b-ink2)}
+h2~.b-flow+.b-t{margin-top:28px}
+.b-t{border-collapse:collapse;width:100%;background:var(--b-panel);font-size:13px;line-height:1.5}
+.b-t th,.b-t td{border:1px solid var(--b-line);padding:7px 10px;text-align:left;vertical-align:top}
+.b-t th{font-size:12.5px;color:var(--b-ink2);font-weight:600}
+.b-t td:first-child{font-weight:600;width:150px}
+code{font:12px/1.4 "Liberation Mono",ui-monospace,Menlo,monospace;background:color-mix(in srgb,var(--b-ink) 8%,transparent);border-radius:4px;padding:1px 4px}
+.b-new{color:var(--b-mark);font-weight:700}
+
+/* ── client tokens ── */
+.web{--ink:#1f2329;--ink2:#646a73;--line:#dee0e3;--card:#fff;--cardline:#dee0e3;--row:#fff;--rowline:#dee0e3;--place:#fafbfc;--accent:#2563eb;--ok:#16a34a;--bad:#dc2626;--warn:#d97706;--badrow:rgba(220,38,38,.03);--badline:rgba(220,38,38,.3);--r-img:6px;--f-name:13px;--l-name:18px;--f-text:12px;--l-text:18px}
+[data-theme=dark] .web{--ink:#c9ced5;--ink2:#a7adb6;--line:#424246;--card:#2b2b2e;--cardline:#424246;--row:#2b2b2e;--rowline:#424246;--place:#252528;--accent:#7aa2ff;--warn:#e0a23b}
+.ios,.mac{--ink:#000;--ink2:rgba(60,60,67,.6);--card:#fafafa;--cardline:rgba(0,122,255,.28);--row:rgba(60,60,67,.04);--rowline:rgba(60,60,67,.24);--place:rgba(60,60,67,.08);--accent:#007aff;--ok:#34c759;--bad:#ff3b30;--warn:#ff9500;--badrow:rgba(255,59,48,.04);--badline:rgba(255,59,48,.24);--r-img:7px;--f-name:15px;--l-name:20px;--f-text:13px;--l-text:18px}
+[data-theme=dark] :is(.ios,.mac){--ink:#fff;--ink2:rgba(235,235,245,.6);--card:#0b0b0c;--cardline:rgba(10,132,255,.28);--row:rgba(235,235,245,.04);--rowline:rgba(235,235,245,.24);--place:rgba(235,235,245,.08);--accent:#0a84ff;--ok:#30d158;--bad:#ff453a;--warn:#ff9f0a;--badrow:rgba(255,69,58,.04);--badline:rgba(255,69,58,.24)}
+.mac{--f-name:13px;--l-name:17px;--f-text:12px;--l-text:16px}
+.and{--ink:#1c1c1e;--ink2:#555861;--card:#fdfdfe;--cardline:rgba(0,102,190,.28);--row:rgba(85,88,97,.04);--rowline:rgba(85,88,97,.24);--place:#f0f1f4;--accent:#0066be;--ok:#247344;--bad:#b3261e;--warn:#985900;--badrow:rgba(179,38,30,.06);--badline:rgba(179,38,30,.28);--r-img:6px;--f-name:13px;--l-name:18px;--f-text:13px;--l-text:18px}
+[data-theme=dark] .and{--ink:#f1f1f4;--ink2:#bfc2ca;--card:#000;--cardline:rgba(138,198,255,.28);--row:rgba(191,194,202,.04);--rowline:rgba(191,194,202,.24);--place:#292b2f;--accent:#8ac6ff;--ok:#83dda0;--bad:#ffb4ab;--warn:#ffc66d;--badrow:rgba(255,180,171,.06);--badline:rgba(255,180,171,.28)}
+
+/* ── the row ── */
+.s-card{border:1px solid var(--cardline);border-radius:12px;background:var(--card);padding:14px;color:var(--ink);display:flex;flex-direction:column;gap:8px}
+.s-card.narrow{width:361px}.s-card.wide{width:720px;padding:14px 16px}
+.s-title{font-size:14px;font-weight:600;margin-bottom:2px}
+.s-row{border:1px solid var(--rowline);border-radius:10px;background:var(--row);padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.s-row.bad{border-color:var(--badline);background:var(--badrow)}
+.s-head{display:flex;align-items:center;gap:6px;min-width:0;font-size:var(--f-name);line-height:var(--l-name)}
+.s-glyph{flex:none;width:14px;height:14px}
+.s-name{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s-count{flex:none;color:var(--ink2);font-size:var(--f-text);line-height:var(--l-text);white-space:nowrap}
+.s-pics{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;height:112px}
+.wide .s-pics{height:148px}.s-pics.one{height:160px}.wide .s-pics.one{height:220px}
+.s-pic{position:relative;border-radius:var(--r-img);overflow:hidden;background:var(--place);min-width:0}
+.s-pic::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--rowline);pointer-events:none}
+.s-pic img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center}
+.s-pic.whole img{object-fit:contain;object-position:center}
+.s-more{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.5);color:#fff;font-size:18px;font-weight:600}
+.s-pill{position:absolute;z-index:1;top:6px;right:6px;border-radius:99px;padding:0 7px;background:rgba(0,0,0,.5);color:#fff;font-size:12px;line-height:18px;font-weight:600}
+.s-wait{position:absolute;inset:0;display:grid;place-items:center}
+.s-spin{width:18px;height:18px;border-radius:50%;border:2px solid var(--rowline);border-top-color:var(--ink2)}
+.s-fail{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px;text-align:center;color:var(--ink2);font-size:11px;line-height:14px}
+.s-fail b{color:var(--accent);font-size:12px;line-height:16px;font-weight:600}
+.s-text{color:var(--ink2);font-size:var(--f-text);line-height:var(--l-text);overflow-wrap:anywhere}
+.s-text.cut{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.s-btn{align-self:flex-start;margin-top:-4px;color:var(--accent);font-size:var(--f-text);line-height:var(--l-text);font-weight:600}
+
+/* ── the viewer: always the dark theme's mark colours ── */
+.v.web{--ok:#16a34a;--bad:#dc2626}.v:is(.ios,.mac){--ok:#30d158;--bad:#ff453a}.v.and{--ok:#83dda0;--bad:#ffb4ab}
+.v{position:relative;background:#000;color:#fff;overflow:hidden;font-size:13px}
+.v.phone{width:393px;height:852px;border-radius:44px;box-shadow:0 0 0 6px #2a2a2e}
+.v.phone.and{width:412px;height:892px;border-radius:30px}
+.v.desk{width:840px;height:540px;border-radius:10px;box-shadow:0 0 0 1px var(--b-line)}
+.v-stage{position:absolute;left:0;right:0;top:0;display:grid;place-items:center;overflow:hidden}
+.v-stage img{display:block}
+.v-foot{position:absolute;left:0;right:0;bottom:0;background:rgba(24,24,27,.92);padding:12px 16px 30px;display:flex;flex-direction:column;gap:4px}
+.v-pos{align-self:center;border-radius:99px;background:rgba(255,255,255,.16);color:rgba(255,255,255,.92);font-size:15px;line-height:20px;font-weight:600;padding:4px 12px;margin-bottom:6px;white-space:nowrap;flex:none;font-variant-numeric:tabular-nums}
+.v-name{display:flex;gap:6px;align-items:center;font-size:15px;line-height:20px;font-weight:600;min-width:0}
+.v-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v-text{font-size:13px;line-height:18px;color:rgba(255,255,255,.72)}
+.v-text.cut{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.v-text.open{overflow:hidden;max-height:252px;color:rgba(255,255,255,.86)}
+.v-btn{font-size:13px;line-height:18px;font-weight:600;color:#fff;padding:4px 0}
+.v-home{position:absolute;bottom:8px;left:50%;margin-left:-67px;width:134px;height:5px;border-radius:9px;background:#fff}
+.v-fail{display:flex;flex-direction:column;gap:12px;align-items:center;color:rgba(255,255,255,.72);font-size:15px}
+.v-fail b{color:#fff;border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.1);border-radius:99px;padding:8px 18px;font-size:15px;line-height:20px}
+.v-round{position:absolute;z-index:2;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);display:grid;place-items:center}
+.v-round.off{opacity:.3}.v-round svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.v-dock{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;max-width:808px;display:flex;align-items:center;gap:14px;background:rgba(24,24,27,.84);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:7px 14px;box-shadow:0 8px 32px rgba(0,0,0,.45)}
+.v-dock .v-pos,.v-mac .v-pos{margin:0;align-self:center;font-size:12px;line-height:18px;font-weight:500;padding:2px 8px;background:rgba(255,255,255,.1)}
+.v-cap{width:440px;font-size:12.5px;line-height:18px;min-width:0}
+.v-cap .v-name{font-size:12.5px;line-height:18px}
+.v-one{display:flex;gap:10px;color:rgba(255,255,255,.72)}.v-one span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.v-one b{color:#fff;white-space:nowrap}
+.v-tools{display:flex;gap:16px;color:rgba(255,255,255,.82);border-left:1px solid rgba(255,255,255,.12);padding-left:14px;font-size:13px;white-space:nowrap}
+.v-panel{position:absolute;left:50%;transform:translateX(-50%);bottom:76px;width:640px;max-height:216px;overflow:hidden;background:#18181b;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:16px 20px;color:rgba(255,255,255,.86);font-size:13.5px;line-height:20px;z-index:3}
+.v-mac{position:absolute;left:0;right:0;bottom:24px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.v-macbox{display:flex;align-items:center;gap:12px;width:520px;background:rgba(24,24,27,.84);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:8px 14px}
+.v-macbox .v-cap{flex:1;width:auto;font-size:12px;line-height:16px}.v-macbox .v-name{font-size:13px;line-height:17px}
+.v-zoom{background:rgba(24,24,27,.84);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:6px 14px;font-size:12px;display:flex;gap:14px}
+.c-src{position:relative;display:block}.c-src img{display:block;width:100%;height:100%}
+.c-win{position:absolute;outline:3px solid #f04438;box-shadow:0 0 0 999px rgba(0,0,0,.55)}
+</style>
+<main class="board" id="board"></main>
+<script>
+if(location.hash==='#dark')document.documentElement.dataset.theme='dark';
+// ── stand-in captures: a 1440×900 desktop page and a 393×852 phone page ──
+const uri=s=>'data:image/svg+xml,'+encodeURIComponent(s);
+const bar=(x,y,w,h,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${f}"/>`;
+const pal=[['#fff','#1f2329','#dee0e3','#3370ff'],['#202023','#c9ced5','#424246','#5b8cff'],['#fff','#1f2329','#dee0e3','#1a7f37'],['#fff8ee','#1f2329','#ead9bf','#c2710c'],['#202023','#c9ced5','#424246','#4ac26b']];
+function wide(n,t){const[b,i,l,a]=pal[n%5];let s=`<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900"><rect width="1440" height="900" fill="${b}"/>${bar(0,0,260,900,l)}<text x="300" y="80" font-family="Arial" font-weight="700" font-size="44" fill="${i}">${t}</text>`;
+ for(let k=0;k<7;k++)s+=bar(28,90+k*52,170+(k*37)%50,18,i+'66');
+ for(let k=0;k<3;k++)s+=`<rect x="${300+k*370}" y="130" width="340" height="190" rx="14" fill="${k==0?a:l}"/>`;
+ for(let k=0;k<9;k++)s+=bar(300,360+k*56,700+(k*173)%380,20,i+(k%3?'55':'99'));
+ return{src:uri(s+'</svg>'),w:1440,h:900}}
+function tall(n,t){const[b,i,l,a]=pal[n%5];let s=`<svg xmlns="http://www.w3.org/2000/svg" width="393" height="852"><rect width="393" height="852" fill="${b}"/><text x="30" y="36" font-family="Arial" font-weight="700" font-size="16" fill="${i}">9:41</text><text x="20" y="96" font-family="Arial" font-weight="700" font-size="28" fill="${i}">${t}</text>`;
+ for(let k=0;k<9;k++)s+=`<rect x="16" y="${120+k*74}" width="361" height="62" rx="12" fill="${k==1?a:l}"/>`+bar(32,136+k*74,120+(k*61)%130,12,i+'aa')+bar(32,158+k*74,200+(k*43)%100,9,i+'55');
+ return{src:uri(s+`<rect x="130" y="838" width="134" height="5" rx="3" fill="${i}"/></svg>`),w:393,h:852}}
+const glyph=k=>({ok:'<svg class="s-glyph" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.5" fill="var(--ok)"/><path d="M4 7.2l2.1 2.1L10 5.2" stroke="#fff" stroke-width="1.6" fill="none"/></svg>',bad:'<svg class="s-glyph" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.5" fill="var(--bad)"/><path d="M4.7 4.7l4.6 4.6M9.3 4.7L4.7 9.3" stroke="#fff" stroke-width="1.6"/></svg>',warn:'<svg class="s-glyph" viewBox="0 0 14 14"><path d="M7 1l6 6-6 6-6-6z" fill="var(--warn)"/></svg>'})[k];
+const words=n=>n===1?'1 screenshot':n+' screenshots';
+const W=wide(0,'Settings'),W2=wide(1,'Settings'),W3=wide(2,'Projects'),W4=wide(3,'Review'),T=tall(0,'Sessions'),T2=tall(1,'Sessions'),T3=tall(2,'Landing'),T4=tall(3,'Policy');
+const short='The rows line up with the board in light and dark.';
+const long='The Save button is cut off at the right edge on a 393 pt wide screen. The board gives the footer 16 pt on both sides; the page draws 16 pt on the left and 0 on the right, so the last letters of the label fall under the edge. It happens in light and dark, and with the keyboard open. The other footers on this page keep their margins. Steps: open Settings, choose Notifications, turn on Quiet hours, and look at the bottom right corner.';
+const WAIT='wait',FAIL='fail';
+function pic(p,extra,alone){
+ if(p===WAIT)return`<div class="s-pic">${extra?'':'<div class="s-wait"><i class="s-spin"></i></div>'}${extra?`<div class="s-more">+${extra}</div>`:''}</div>`;
+ if(p===FAIL)return`<div class="s-pic"><div class="s-fail"><span>Couldn't load the picture.</span><b>Retry</b></div>${extra?`<div class="s-pill">+${extra}</div>`:''}</div>`;
+ return`<div class="s-pic${alone&&p.h>p.w?' whole':''}"><img src="${p.src}">${extra?`<div class="s-more">+${extra}</div>`:''}</div>`}
+function row({st='ok',name,pics,text,open}){const n=pics.length,shown=pics.slice(0,3);
+ const isLong=text&&text.length>130;
+ return`<div class="s-row${st==='bad'?' bad':''}"><div class="s-head">${glyph(st)}${name?`<span class="s-name">${name}</span><span class="s-count">${words(n)}</span>`:`<span class="s-name">${words(n)}</span>`}</div>
+ <div class="s-pics${n===1?' one':''}">${shown.map((p,i)=>pic(p,i===2&&n>3?n-3:0,n===1)).join('')}</div>
+ ${text?`<div class="s-text${isLong&&!open?' cut':''}">${text}</div>`:''}${isLong?`<div class="s-btn">${open?'Show less':'Show more'}</div>`:''}</div>`}
+const card=(c,w,rows,title)=>`<div class="s-card ${c} ${w}">${title?`<div class="s-title">${title}</div>`:''}${rows.map(row).join('')}</div>`;
+const fig=(cap,body)=>`<figure class="b-fig"><figcaption class="b-cap">${cap}</figcaption>${body}</figure>`;
+const cross='<svg viewBox="0 0 18 18"><path d="M4 4l10 10M14 4L4 14"/></svg>',left='<svg viewBox="0 0 18 18"><path d="M11 3L5 9l6 6"/></svg>',right='<svg viewBox="0 0 18 18"><path d="M7 3l6 6-6 6"/></svg>';
+const failed={st:'bad',name:'Settings page matches the board',pics:[T,T2,T4],text:long},passed={name:'Projects list, light and dark',pics:[W3,W2],text:short};
+const five={name:'Every state of the landing card',pics:[T3,T,T4,T2,T3],text:short};
+
+function phone(c,{p,pos,st,name,text,mode,note}){const H=c==='and'?892:852,Wd=c==='and'?412:393;const foot=mode==='open'?0:(text.length>60?172:128);
+ const room=H-172;let im=p===FAIL?'<div class="v-fail"><span>Couldn\'t load the picture.</span><b>Retry</b></div>':(()=>{const f=Math.min(Wd/p.w,room/p.h);const lg=p.h/p.w>H/Wd*1.3;return`<img src="${p.src}" width="${p.w*f}" height="${p.h*f}">`})();
+ return`<div class="v phone ${c}" data-theme-fixed><div class="v-stage" style="height:${room}px">${im}</div><div class="v-foot"><div class="v-pos">${pos}</div><div class="v-name">${glyph(st)}<span>${name}</span></div><div class="v-text ${mode==='open'?'open':'cut'}">${text}</div>${text.length>130?`<div class="v-btn">${mode==='open'?'Show less':'Show more'}</div>`:''}</div>${c==='ios'?'<i class="v-home"></i>':''}</div>`}
+function desk(kind,{p,pos,st,name,text,first,last,open}){const room=kind==='web'?452:412;const f=p===FAIL?0:Math.min(840/p.w,room/p.h);
+ const im=p===FAIL?'<div class="v-fail"><span>Couldn\'t load the picture.</span><b>Retry</b></div>':`<img src="${p.src}" width="${p.w*f}" height="${p.h*f}">`;
+ const cap=`<div class="v-cap"><div class="v-name">${glyph(st)}<span>${name}</span></div><div class="v-one"><span>${text}</span>${text.length>130?`<b>${open?'Show less':'Show more'}</b>`:''}</div></div>`;
+ return`<div class="v desk ${kind}"><div class="v-stage" style="top:${kind==='web'?12:8}px;height:${room}px">${im}</div>
+ <div class="v-round" style="top:16px;right:16px">${cross}</div><div class="v-round${first?' off':''}" style="top:221px;left:16px">${left}</div><div class="v-round${last?' off':''}" style="top:221px;right:16px">${right}</div>
+ ${open?`<div class="v-panel" style="${kind==='mac'?'bottom:124px;width:520px':''}">${text}</div>`:''}
+ ${kind==='web'?`<div class="v-dock"><div class="v-pos">${pos}</div>${cap}${p===FAIL?'':'<div class="v-tools"><span>flip</span><span>rotate</span><span>100%</span><span>−</span><span>+</span><span>1:1</span></div>'}</div>`
+ :`<div class="v-mac"><div class="v-macbox"><div class="v-pos">${pos}</div>${cap}</div>${p===FAIL?'':'<div class="v-zoom"><span>−</span><span>100%</span><span>+</span></div>'}</div>`}</div>`}
+
+function crop(p,w,h,label,contain){const s=Math.max(w/p.w,h/p.h),vw=w/s,vh=h/s,k=p.w>p.h?300/p.w:220/p.h;
+ const win=contain?{l:0,t:0,w:p.w,h:p.h}:{l:(p.w-vw)/2,t:0,w:vw,h:vh};
+ const say=contain?'whole picture':vw<p.w-1?`middle ${Math.round(vw/p.w*100)}% of the width, full height`:`full width, top ${Math.round(vh/p.h*100)}%`;
+ return fig(`<b>${label}</b><br>${w}×${h} · ${say}`,`<div style="display:flex;gap:14px;align-items:flex-start"><span class="c-src" style="width:${p.w*k}px;height:${p.h*k}px;overflow:hidden"><img src="${p.src}"><i class="c-win" style="left:${win.l*k}px;top:${win.t*k}px;width:${win.w*k}px;height:${win.h*k}px"></i></span><div class="web"><div class="s-pic${contain?' whole':''}" style="width:${w}px;height:${h}px"><img src="${p.src}"></div></div></div>`)}
+const table=(head,rows)=>`<table class="b-t"><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
+const states=(c,w)=>[
+ fig('<b>Failed first, then passed.</b> The long conclusion is collapsed to 2 lines.',card(c,w,[failed,passed],'Landing blocked')),
+ fig('<b>Expanded.</b> The full text, in place. Nothing scrolls inside the card.',card(c,w,[{...failed,open:true}])),
+ fig('<b>1, 2 and 3 screenshots.</b>',card(c,w,[{name:'Drive opens on a wide window',pics:[W],text:short},passed,{name:'Sessions list on a phone',pics:[T,T2,T3],text:short}])),
+ fig('<b>5 screenshots.</b> Three places; the third says +2.',card(c,w,[five])),
+ fig('<b>One tall capture.</b> Shown whole, centred on the muted fill.',card(c,w,[{name:'Policy sheet on a phone',pics:[T4],text:short}])),
+ fig('<b>Needs a decision.</b> Amber ◆ on a neutral box, after the failed checks.',card(c,w,[{st:'warn',name:'Wording is clear to a new member',pics:[T3,T4],text:short}])),
+ fig('<b>Loading.</b> The total and +2 are known at once. Same size as loaded.',card(c,w,[{...five,pics:[T3,WAIT,WAIT,WAIT,WAIT]}])),
+ fig('<b>One failed to load.</b> It keeps its place and still counts.',card(c,w,[{name:'Sessions list on a phone',pics:[T,FAIL,T3],text:short}])),
+ fig('<b>The third failed, with more behind it.</b> +2 moves to a pill so Retry stays readable.',card(c,w,[{...five,pics:[T3,T,FAIL,T2,T3]}])),
+].join('');
+
+document.getElementById('board').innerHTML=`
+<h1>Landing card screenshots: one row per check, one tap to the viewer</h1>
+<p class="b-p">For the web, Apple and Android tasks. Each check that attached screenshots gets one full-width row. A tap or click on a picture opens the full-screen viewer at that picture, and the viewer goes through every screenshot on the card. Pictures here are stand-ins; sizes are pt on Apple, dp on Android and CSS px on web.</p>
+<ul class="b-rules">
+<li><b>Order.</b> Failed checks, then checks that need a decision, then the rest. Inside each group, the plan's order. Inside a check, the order its files are listed, without repeats.</li>
+<li><b>Which checks.</b> The same ones as today: a check with no result line of its own draws no row.</li>
+<li><b>Total.</b> "3 screenshots" counts loaded, loading and failed pictures. A file that turns out not to be an image leaves the row, the total and the viewer. If none is left, the row goes.</li>
+<li><b>Up to 3 places,</b> equal widths, 6 apart. With more than 3, the third shows +N for the ones not shown, so 5 screenshots read +2. Tapping it opens the third picture.</li>
+<li><b>Height depends only on the number of places and the row's width,</b> never on the pictures, so nothing moves as they load. It can change only when a file turns out not to be an image.</li>
+<li><b>No stored file (404)</b> draws nothing, as today: a check may name a file that was never stored. Any other failure (offline, server error, undecodable image) shows the failed place with Retry.</li>
+<li><b>Conclusion.</b> The check's summary, or the existing fallback sentence. 2 lines, then Show more, which appears only when text is cut. Always secondary colour; the mark and the border carry the red.</li>
+<li><b>Not shown any more:</b> the stored file name and "Screenshot +N". An uploader's own label for a picture follows the check's name in the viewer: "Settings page · Dark".</li>
+<li><b>Separate controls.</b> Pressing a picture, Retry or Show more never opens the card's Details.</li>
+</ul>
+
+<h2>1 · The row on a phone</h2>
+<p class="b-p">Drawn with iPhone tokens in a 361 pt card. This layout applies wherever the row is <b>narrower than 480</b>, including the web's details panel.</p>
+<div class="b-flow">${states('ios','narrow')}</div>
+
+<h2>2 · The row on a desktop</h2>
+<p class="b-p">Drawn with web tokens in a 720 px card, the widest a conversation card gets. This layout applies where the row is <b>480 or wider</b>: web, Mac and iPad.</p>
+<div class="b-flow">${states('web','wide')}</div>
+
+<h2>3 · The same card on the other clients</h2>
+<div class="b-flow">${fig('<b>Android,</b> narrow',card('and','narrow',[failed,five]))}${fig('<b>Web on a phone,</b> narrow',card('web','narrow',[failed,five]))}${fig('<b>Mac and iPad,</b> wide (Mac type sizes)',card('mac','wide',[failed,five]))}</div>
+
+<h2>4 · How a cover is cropped</h2>
+<p class="b-p">Fill the place, keep the top edge, centre left to right. The title is usually at the top. <b>One exception:</b> a picture alone in its row and taller than wide is shown whole, because filling a full-width place would leave only its status bar. The red frame is what the cover shows.</p>
+<h3>Wide desktop capture, 1440×900</h3>
+<div class="b-flow">${crop(W,99,112,'Phone, one of three')}${crop(W,309,160,'Phone, alone')}${crop(W,217,148,'Desktop, one of three')}${crop(W,664,220,'Desktop, alone')}</div>
+<h3>Tall phone capture, 393×852</h3>
+<div class="b-flow">${crop(T,99,112,'Phone, one of three')}${crop(T,309,160,'Phone, alone',true)}${crop(T,217,148,'Desktop, one of three')}${crop(T,664,220,'Desktop, alone',true)}</div>
+
+<h2>5 · The viewer on iPhone and Android</h2>
+<p class="b-p">The example card has 5 pictures: 3 in the failed check, then 2 in the passed one. The viewer is black in both themes. Swipe to move, and it does not wrap: at the first and last picture the drag resists (0.35) and springs back, as today. Tap the picture or pull down to close. The caption is new and only the landing card passes one, so other screens keep the plain viewer.</p>
+<div class="b-flow">
+${fig('<b>iPhone · first picture.</b> Long text: 2 lines and Show more.',phone('ios',{p:T,pos:'1 / 5',st:'bad',name:failed.name,text:long}))}
+${fig('<b>iPhone · expanded.</b> The panel grows up over the picture.',phone('ios',{p:T2,pos:'2 / 5',st:'bad',name:failed.name,text:long,mode:'open'}))}
+${fig('<b>iPhone · last picture,</b> from the next check.',phone('ios',{p:W2,pos:'5 / 5',st:'ok',name:passed.name,text:short}))}
+${fig('<b>iPhone · failed to load.</b>',phone('ios',{p:FAIL,pos:'3 / 5',st:'bad',name:failed.name,text:long}))}
+${fig('<b>Android · first picture.</b>',phone('and',{p:T,pos:'1 / 5',st:'bad',name:failed.name,text:long}))}
+${fig('<b>Android · expanded.</b>',phone('and',{p:T2,pos:'2 / 5',st:'bad',name:failed.name,text:long,mode:'open'}))}
+${fig('<b>Android · last picture.</b>',phone('and',{p:W2,pos:'5 / 5',st:'ok',name:passed.name,text:short}))}
+${fig('<b>Android · failed to load.</b>',phone('and',{p:FAIL,pos:'3 / 5',st:'bad',name:failed.name,text:long}))}
+</div>
+<ul class="b-rules">
+<li><b>Room.</b> The picture is laid out above the collapsed caption, so nothing is covered at rest. A long picture still fills the width, opens at its top and scrolls until its end clears the caption.</li>
+<li><b>Expanded.</b> The text panel is at most 40% of the screen height and scrolls inside. The picture does not move. A swipe on the picture, or Show less, collapses it; every new picture starts collapsed.</li>
+<li><b>Touches on the caption</b> never close the viewer. Zooming in past 1× or pulling down fades the caption with the position.</li>
+<li><b>iPad</b> is the iPhone viewer; the caption's text is at most 640 pt wide, centred.</li>
+</ul>
+
+<h2>6 · The viewer on Mac and web</h2>
+<p class="b-p">← and → keys or the round buttons move; the one that cannot move is greyed and stays in place. Esc, the close button or a click on the dark area closes. On web this is the existing captioned viewer: the check's name is <code>caption</code> and the conclusion is <code>report</code>. On Mac the caption box replaces the small title pill for the landing card only.</p>
+<div class="b-flow">
+${fig('<b>Web · first picture.</b> One line of the conclusion, then Show more.',desk('web',{p:T,pos:'1 / 5',st:'bad',name:failed.name,text:long,first:1}))}
+${fig('<b>Web · expanded.</b> A panel over the picture, at most 40% of the height; it scrolls.',desk('web',{p:T2,pos:'2 / 5',st:'bad',name:failed.name,text:long,open:1}))}
+${fig('<b>Web · last picture.</b>',desk('web',{p:W2,pos:'5 / 5',st:'ok',name:passed.name,text:short,last:1}))}
+${fig('<b>Web · failed to load.</b> The picture tools leave the bar.',desk('web',{p:FAIL,pos:'3 / 5',st:'bad',name:failed.name,text:long}))}
+${fig('<b>Mac · first picture.</b>',desk('mac',{p:T,pos:'1 / 5',st:'bad',name:failed.name,text:long,first:1}))}
+${fig('<b>Mac · expanded.</b>',desk('mac',{p:T2,pos:'2 / 5',st:'bad',name:failed.name,text:long,open:1}))}
+${fig('<b>Mac · last picture.</b>',desk('mac',{p:W2,pos:'5 / 5',st:'ok',name:passed.name,text:short,last:1}))}
+${fig('<b>Mac · failed to load.</b>',desk('mac',{p:FAIL,pos:'3 / 5',st:'bad',name:failed.name,text:long}))}
+</div>
+
+<h2>7 · Sizes and tokens</h2>
+<h3>The row: the same on every client</h3>
+${table(['Part','Below 480 wide','480 and wider'],[
+['Rows','8 apart, full width of the card','the same'],
+['Row box','padding 10, corner 10, border 1, 8 between its parts','the same'],
+['Header','mark 14 (web 13), 6, name (1 line, cut at the end), 6, total (never cut)','the same'],
+['Places, 2 or more','height 112, 6 apart, equal widths (3 in a 309 row: 99 each)','height 148, 6 apart (3 in a 664 row: 217 each)'],
+['Place, 1','height 160, full width','height 220, full width'],
+['+N','black 50% over the picture, white 18 semibold, centred. On a failed place: pill at top right, inset 6, white 12 semibold','the same'],
+['Loading','the client\'s small spinner centred on the muted fill; no shimmer. Under +N, no spinner','the same'],
+['Failed place','"Couldn\'t load the picture." 11/14 secondary, 4, "Retry" 12/16 semibold accent. The whole place is the button','the same'],
+['Conclusion','2 lines; Show more under it, 4 below. Touch target 44 high on iPhone and iPad, 48 on Android, 24 on web and Mac','the same']])}
+<h3>The row: each client's tokens</h3>
+${table(['Part','Web','iPhone, iPad','Mac','Android'],[
+['Name','13/18, 600, <code>--text</code>','<code>orbitSubtext</code> semibold (15), <code>.primary</code>','<code>orbitSubtext</code> semibold (13), <code>.primary</code>','<code>labelMedium</code> (13/18) SemiBold, <code>onSurface</code>'],
+['Total, conclusion','12/18, 400, <code>--text-2</code>','<code>orbitLabel</code> (13), <code>.secondary</code>','<code>orbitLabel</code> (12), <code>.secondary</code>','<code>bodySmall</code> (13/18), <code>onSurfaceVariant</code>'],
+['Show more, Retry','12, 600, <code>--accent</code>','<code>orbitLabel</code> semibold, <code>.accentColor</code>','the same as iPhone','<code>bodySmall</code> SemiBold, <code>primary</code>'],
+['Failed-place text','11/14, <code>--text-2</code>','<code>orbitMeta</code>, <code>.secondary</code>','the same as iPhone','<code>labelSmall</code>, <code>onSurfaceVariant</code>'],
+['Row box','<code>--surface</code>, border <code>--border</code>','<code>.secondary</code> 4%, border 24%','the same as iPhone','<code>onSurfaceVariant</code> 4%, border 24%'],
+['Failed row box','<code>rgba(220,38,38,.03)</code>, border <code>.3</code> (today\'s <code>is-failed</code>)','<code>Color.red</code> 4%, border 24%','the same as iPhone','<code>error</code> 6%, border 28%'],
+['Status mark','<code>StepStatusGlyph</code> as in the check list: <code>#16a34a</code>, <code>#dc2626</code>, ◆ <code>#d97706</code>','the check list\'s own mark: <code>.green</code>, <code>.red</code>, <code>.orange</code>','the same as iPhone','the check list\'s own mark: <code>success</code>, <code>error</code>, <code>needsYou</code>'],
+['Picture','corner 6, <code>--surface-2</code> behind, 1 px <code>--border</code> inside the edge','corner 7, <code>.secondary</code> 8% behind, 1 pt <code>.secondary</code> 24% inside','the same as iPhone','corner 6, <code>surfaceVariant</code> behind, 1 dp <code>onSurfaceVariant</code> 24% inside'],
+['Pressed, focus','hover: border <code>--accent</code>; focus: <code>--orbit-focus-*</code>; <code>cursor: zoom-in</code>','<code>PlatformHaptics.tap()</code>, plain button','system focus ring','ripple clipped to the corner']])}
+<h3>The viewer</h3>
+${table(['Part','Web','iPhone, iPad','Mac','Android'],[
+['Built on','<code>ImagePreview</code> with <code>group</code>, <code>caption</code>, <code>report</code>','<code>ImagePagerView</code>','<code>MacImagePreviewSheet</code>','<code>ImageViewer</code>, opened directly; <code>LandingEvidencePreviewDialog</code> goes away'],
+['Position','existing pill in the bar, 12/18, "1 / 5"','existing pill (<code>.subheadline</code> semibold, white 92% on white 16%), first line of the caption','existing monospaced digits, <code>orbitLabel</code>, in the caption box','existing pill, 15 sp SemiBold, first line of the caption'],
+['Name','existing caption, 12.5/18, 600, white; mark 13 before it','<code>orbitSubtext</code> semibold, white, 1 line; mark before it','<code>orbitSubtext</code> semibold, white, 1 line','<code>bodyMedium</code> SemiBold, white, 1 line'],
+['Conclusion','1 line, then the existing panel: 13.5/20, max 640 × 40vh','<code>orbitLabel</code>, white 72%, 2 lines; expanded white 86%, max 40% of the height','<code>orbitLabel</code>, white 72%, 1 line; panel above the box, <code>orbitSubtext</code>, max 520 × 40% of the window','<code>bodySmall</code>, white 72%, 2 lines; expanded white 86%, max 40% of the height'],
+['Caption box','existing bar: <code>rgba(24,24,27,.84)</code>, corner 14','<code>rgba(24,24,27,.92)</code> to the bottom edge; padding 12 top, 16 sides, 30 bottom or the safe area if larger','the web bar\'s fill, white 12% border, corner 14, padding 8×14, width 520 (less 64 at each side in a small window), 8 above the zoom pill','the same as iPhone, with <code>navigationBarsPadding</code>'],
+['Mark colours','those in the check list\'s web cell above, in both themes','the dark theme\'s','the dark theme\'s','<code>OrbitTheme(darkTheme = true)</code>'],
+['Failed picture','the <code>stage</code> prop holds the sentence and a Retry button','<code>orbitProse</code> white 72%; Retry capsule, white 10%, border white 24%','the same as iPhone','<code>bodyMedium</code> white 72%; the same capsule']])}
+
+<h2>8 · Words and accessibility labels</h2>
+${table(['Where','English','Simplified Chinese','Key'],[
+['Total','3 screenshots','3 张截图','<code>projects.landingCardScreenshots</code>'],
+['Picture, row','Settings page matches the board: screenshot 2 of 3','Settings page matches the board：第 2 张截图，共 3 张','<code>projects.landingShotOf</code> <span class="b-new">new</span>'],
+['Picture, no check name','Image 2 of 3','第 2 张图片，共 3 张','<code>sessions.transcriptImageOf</code>'],
+['Position, viewer','Image 2 of 5 (drawn as 2 / 5)','第 2 张图片，共 5 张','<code>sessions.transcriptImageOf</code>'],
+['Loading place','the picture\'s label, with the value "loading image"; <code>aria-busy</code> on web','正在加载图片','<code>sessions.transcriptLoadingImage</code>'],
+['Failed place','Couldn\'t load the picture. · Retry','无法加载图片。 · 重试','<code>drive.viewerPictureFailed</code>, <code>common.retry</code>'],
+['Retry, label','Retry opening Settings page matches the board: screenshot 2 of 3','重试打开 Settings page matches the board：第 2 张截图，共 3 张','<code>sessions.transcriptRetryOpening</code>, name = the picture\'s label'],
+['Expand','Show more','展开','<code>projects.landingChangeShowMore</code>'],
+['Expand, label','Show more of the conclusion of Settings page matches the board','展开“Settings page matches the board”的结论','<code>projects.landingShotShowMoreOf</code> <span class="b-new">new</span>'],
+['Collapse','Show less','收起','<code>common.showLess</code>'],
+['Collapse, label','Show less of the conclusion of Settings page matches the board','收起“Settings page matches the board”的结论','<code>projects.landingShotShowLessOf</code> <span class="b-new">new</span>'],
+['Status mark','Passed, Failed','已通过、未通过','<code>projects.landingCardStepPassed</code>, <code>landingCardStepFailed</code>; a decision uses the check list\'s own word']])}
+<ul class="b-rules">
+<li><b>Roles.</b> A picture and Retry are buttons. Show more is a button that says whether it is expanded (<code>aria-expanded</code>; expanded or collapsed state on Apple and Android).</li>
+<li><b>Header</b> is read as one: "Failed, Settings page matches the board, 3 screenshots".</li>
+<li><b>The +N place</b> keeps the plain picture label, "screenshot 3 of 5"; "+2" is not read as well.</li>
+<li><b>Without a check name,</b> Show more and Show less use the visible words as their label.</li>
+</ul>
+
+<h2>9 · Cards that share the tile but may have no check name</h2>
+<div class="b-flow">
+${fig('<b>Landing-fix card, phone.</b> One row per check named in the turn, no conclusion. Files with no check come last.',card('ios','narrow',[{st:'bad',name:'Settings page matches the board',pics:[T,T2]},{st:'bad',pics:[T4],text:'Annotated failing element attached to fix turn'}],'Could not land on main'))}
+${fig('<b>Landed card, web.</b> A check that cannot be matched: the total takes the name\'s place.',card('web','wide',[{pics:[W3,W2],text:short}],'Landed into main'))}
+</div>
+${table(['Card','What it does'],[
+['Web <code>LandingFixCard</code>','Uses the same row, marked failed. Group by <code>stepName</code> instead of by caption text, in the order of the turn. No conclusion in the row: the card already prints each check\'s failure above it. In the viewer the name is "check · uploader\'s label" and the conclusion is that check\'s entry in <code>agentFailures</code>, or none. Skip files whose <code>mimeType</code> is not an image before loading.'],
+['Apple <code>LandingFixCardView</code>','The same grouping and viewer. <code>stepName</code> is optional here, and images attached to the turn may not be listed as evidence. Those share one last row with no name: failed mark, total in the name\'s place, and the existing sentence <code>projects.landingFixEvidenceAttached</code>.'],
+['Android <code>LandingFixCardView</code>','Draws its own full-width pictures (<code>LandingFixEvidenceStrip</code>). It moves to the shared row with the web\'s rules, so one card does not show two styles.'],
+['Web landed card','<code>evidencePictures</code> carries a summary and files but no check name. Take the name from the plan step that lists one of the files, else from the step with the same summary; else draw no name. Rows are passed. No server change.'],
+['Web <code>LatestLanding</code>','Not part of this change. It shares <code>useEvidenceImages</code>, so failed files must still be left out there: add the failed state without changing what that card receives.'],
+['Viewer with no name','The name line is left out; the position and conclusion move up. With neither, only the position shows, and a single picture shows no caption at all.']])}
+`;
+</script></html>

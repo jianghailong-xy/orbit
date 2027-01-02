@@ -81,7 +81,7 @@ struct WorkspaceMachinePicker: View {
             .accessibilityHint(l10n.t(OrbitL10n.Projects.machinePickerOpensChoices))
             .sheet(isPresented: $choosingMachine) {
                 WorkspaceRunOnSheet(console: console, workspace: workspace, agents: agents,
-                                    managed: app.managedRunner?.status) { id in
+                                    managed: app.managedRunner) { id in
                     choose(id)
                 }
             }
@@ -245,12 +245,12 @@ private struct MachinePillCopy {
 
     func detail(_ machine: WorkspaceMachine) -> String {
         let row = agents.runnerRow(machine.runnerId) ?? machine.runner
-        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status(for: machine.runnerId), l10n: l10n)?.label
             ?? (row.map(AgentListLogic.isOnline) == true ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
         let detail = WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence,
                                                               automatic: console.automaticMachine,
                                                               preview: console.machinePreview, full: full, l10n: l10n)
-        return [detail, row.flatMap { TeamMachines.listLine($0) }].compactMap { $0 }.joined(separator: " · ")
+        return [detail, row.flatMap { TeamMachines.listLine($0, l10n: l10n) }].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -262,7 +262,7 @@ private struct WorkspaceRunOnSheet: View {
     let console: ConsoleModel
     let workspace: Agent
     let agents: AgentsModel
-    let managed: ManagedRunnerStatus?
+    let managed: ManagedRunnerModel?
     let onPick: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l10n
@@ -415,13 +415,13 @@ private struct WorkspaceRunOnSheet: View {
 
     private func presence(_ machine: WorkspaceMachine) -> String {
         let row = runner(machine)
-        return ManagedRunnerLogic.row(runnerID: machine.runnerId, status: managed, l10n: l10n)?.label
+        return ManagedRunnerLogic.row(runnerID: machine.runnerId, status: managed?.status(for: machine.runnerId), l10n: l10n)?.label
             ?? (row.map(AgentListLogic.isOnline) == true ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
     }
 
     /// Offline by the heartbeat, and not the managed runner (whose own word stands in for its presence).
     private func offline(_ machine: WorkspaceMachine) -> Bool {
-        ManagedRunnerLogic.row(runnerID: machine.runnerId, status: managed) == nil
+        ManagedRunnerLogic.row(runnerID: machine.runnerId, status: managed?.status(for: machine.runnerId)) == nil
             && runner(machine).map(AgentListLogic.isOnline) != true
     }
 
@@ -429,7 +429,7 @@ private struct WorkspaceRunOnSheet: View {
         [WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence(machine),
                                                   automatic: console.automaticMachine,
                                                   preview: console.machinePreview, full: full, l10n: l10n),
-         runner(machine).flatMap { TeamMachines.listLine($0) }].compactMap { $0 }.joined(separator: " · ")
+         runner(machine).flatMap { TeamMachines.listLine($0, l10n: l10n) }].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func statusColor(_ machine: WorkspaceMachine) -> Color {

@@ -158,7 +158,8 @@ export interface ManagedRunnerProfile {
    * Supplied by the test owner; never derived from what the cluster reports or from session limits.
    */
   capacity: {
-    compute: {
+    /** Absent: no runner waits for compute in Orbit; the Kubernetes scheduler alone decides what fits on a node. */
+    compute?: {
       /** CPU requests, summed over every runner Pod admitted at once. */
       cpu: string;
       /** Memory requests, likewise. */
@@ -181,8 +182,8 @@ export interface ManagedRunnerProfile {
       /** Kept free of data volumes: snapshots, backups and recovery. */
       headroom: string;
     };
-    /** Managed users whose runner holds compute at once. */
-    maxActiveUsers: number;
+    /** Managed users whose runner holds compute at once. Absent: any number. */
+    maxActiveUsers?: number;
   };
   lifecycle: {
     /** Attempts in a row — failed tries on the way up, and restarts after an instance stopped — before the mapping is FAILED. */
@@ -580,21 +581,23 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
       webhookTokenSha256: text('admission.webhookTokenSha256', SHA256_HEX, 'must be the 64 lowercase hex digits of a SHA-256'),
     },
     capacity: {
-      compute: {
-        cpu: text('capacity.compute.cpu', QUANTITY, 'is not a quantity'),
-        memory: text('capacity.compute.memory', QUANTITY, 'is not a quantity'),
-        ephemeralStorage: text('capacity.compute.ephemeralStorage', QUANTITY, 'is not a quantity'),
-        pods: count('capacity.compute.pods', 1, 100_000),
-        attachments: count('capacity.compute.attachments', 1, 100_000),
-        ...(at('capacity.compute.kvmSlots') === undefined ? {} : { kvmSlots: count('capacity.compute.kvmSlots', 0, 100_000) }),
-      },
+      ...(at('capacity.compute') === undefined ? {} : {
+        compute: {
+          cpu: text('capacity.compute.cpu', QUANTITY, 'is not a quantity'),
+          memory: text('capacity.compute.memory', QUANTITY, 'is not a quantity'),
+          ephemeralStorage: text('capacity.compute.ephemeralStorage', QUANTITY, 'is not a quantity'),
+          pods: count('capacity.compute.pods', 1, 100_000),
+          attachments: count('capacity.compute.attachments', 1, 100_000),
+          ...(at('capacity.compute.kvmSlots') === undefined ? {} : { kvmSlots: count('capacity.compute.kvmSlots', 0, 100_000) }),
+        },
+      }),
       ...(at('capacity.storage') === undefined ? {} : {
         storage: {
           usable: text('capacity.storage.usable', QUANTITY, 'is not a quantity'),
           headroom: text('capacity.storage.headroom', QUANTITY, 'is not a quantity'),
         },
       }),
-      maxActiveUsers: count('capacity.maxActiveUsers', 1, 100_000),
+      ...(at('capacity.maxActiveUsers') === undefined ? {} : { maxActiveUsers: count('capacity.maxActiveUsers', 1, 100_000) }),
     },
     lifecycle: lifecycleOf(count, backoff),
   };
@@ -1179,9 +1182,11 @@ function dockerAmountProblems(profile: DockerRunnerProfile): string[] {
 function capacityProblems(profile: ManagedRunnerProfile): string[] {
   const problems: string[] = [];
   for (const [path, quantity] of [
-    ['capacity.compute.cpu', profile.capacity.compute.cpu],
-    ['capacity.compute.memory', profile.capacity.compute.memory],
-    ['capacity.compute.ephemeralStorage', profile.capacity.compute.ephemeralStorage],
+    ...(profile.capacity.compute ? [
+      ['capacity.compute.cpu', profile.capacity.compute.cpu],
+      ['capacity.compute.memory', profile.capacity.compute.memory],
+      ['capacity.compute.ephemeralStorage', profile.capacity.compute.ephemeralStorage],
+    ] as const : []),
     ...(profile.capacity.storage ? [
       ['capacity.storage.usable', profile.capacity.storage.usable],
       ['capacity.storage.headroom', profile.capacity.storage.headroom],

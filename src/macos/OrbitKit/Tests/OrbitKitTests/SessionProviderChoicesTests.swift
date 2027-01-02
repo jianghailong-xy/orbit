@@ -327,6 +327,19 @@ final class SessionProviderChoicesTests: XCTestCase {
         XCTAssertNil(noneCanRun?.accounts)
     }
 
+    func testSharedMachineSelectsTeamCredentialsEvenWhenItsEngineIsSignedOut() {
+        let report = [health("codex", installed: true, auth: "no"), health("claude", installed: false, auth: "no")]
+        var shared = sources(engines: report)
+        shared.teamShared = true
+        let codex = providers("codex", shared)
+        XCTAssertEqual(codex.map(\.kind), [.team])
+        XCTAssertNil(codex.first?.unavailable)
+        XCTAssertNil(codex.first?.accounts)
+        XCTAssertEqual(providers("claude", shared).first?.unavailable, "Not installed")
+        XCTAssertEqual(providers("opencode", shared).map(\.kind), [.team])
+        XCTAssertEqual(providers("pi", shared).map(\.kind), [.team])
+    }
+
     func testBlocksAKeyWhoseEnginesCLIIsNotInstalledAndKeepsItOnASignedOutOne() {
         let missing = providers("kimi", sources([moonshot], engines: [health("kimi", installed: false, auth: "unknown")]))
         XCTAssertEqual(missing.first { $0.slug == "moonshot" }?.unavailable, "Not installed")

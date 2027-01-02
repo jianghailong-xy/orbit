@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { t as zh } from './i18n/generated/zh-Hans.js';
-import { askerNotSignedInText, noLoginHereOf, noLoginHereText, routeReasonText, signInHoldText } from './noLoginHere';
+import { askerNotSignedInText, noLoginHereOf, noLoginHereText, noTeamKeyOf, noTeamKeyText, routeReasonText, signInHoldText } from './noLoginHere';
 
 describe('why a run waits for its person to sign in', () => {
   it.each([
@@ -15,6 +15,17 @@ describe('why a run waits for its person to sign in', () => {
 
   it('names nothing out of any other error', () => {
     for (const error of [null, undefined, '', 'Not signed in to Claude Code', noLoginHereText('', 'NOT_THEIRS')]) expect(noLoginHereOf(error)).toBeNull();
+  });
+
+  it('parses and localizes the Team Cloud Machine no-team-key wait sentence', () => {
+    const stored = noTeamKeyText('Acme', 'Codex');
+    expect(stored).toBe("Team Cloud Machine uses only the team's keys, and Acme has none for Codex.");
+    const parsed = noTeamKeyOf(stored);
+    expect(parsed).toEqual({ team: 'Acme', engine: 'Codex' });
+    expect(noTeamKeyText(parsed!.team, parsed!.engine, zh)).toBe('团队云端机器只使用团队密钥，Acme 还没有 Codex 的密钥。');
+    for (const error of [null, undefined, '', 'Not signed in to Codex', noTeamKeyText('', 'Codex'), noTeamKeyText('Acme', '')]) {
+      expect(noTeamKeyOf(error)).toBeNull();
+    }
   });
 
   it('says why the router left a provider out, whatever the machine is called', () => {

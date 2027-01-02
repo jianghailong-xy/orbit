@@ -157,6 +157,22 @@ final class ManagedRunnerAPIClientTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 2)
     }
 
+    func testTheTeamCloudMachineIsReadAndChangedByItsRunner() async throws {
+        let waking = try Self.body("waking: a message asked the sleeping runner")
+        ManagedRunnerURLProtocol.handler = { _ in (202, waking) }
+        let api = client()
+        _ = try await api.managedRunnerStatus(team: "R5")
+        _ = try await api.wakeManagedRunner(team: "R5")
+        _ = try await api.sleepManagedRunner(team: "R5", revision: 4)
+        _ = try await api.retryManagedRunner(revision: 4, team: "R5")
+        _ = try await api.updateManagedRunnerNow(interruptTurns: true, team: "R5")
+        XCTAssertEqual(ManagedRunnerURLProtocol.requests.map { "\($0.method) \($0.path)" },
+                       ["GET /api/runners/R5/managed", "POST /api/runners/R5/managed/wake", "POST /api/runners/R5/managed/sleep",
+                        "POST /api/runners/R5/managed/retry", "POST /api/runners/R5/managed/update-now"])
+        let sleep = try XCTUnwrap(JSONSerialization.jsonObject(with: ManagedRunnerURLProtocol.requests[2].body) as? [String: Any])
+        XCTAssertEqual(sleep["revision"] as? Int, 4)
+    }
+
     func testSetUpPostsTheEnsureWithItsKeyAlone() async throws {
         let preparing = try Self.body("preparing: requested")
         ManagedRunnerURLProtocol.handler = { request in

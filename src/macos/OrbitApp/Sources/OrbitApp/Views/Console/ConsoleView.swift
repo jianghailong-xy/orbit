@@ -507,6 +507,7 @@ struct ConsoleView: View {
                 AccountPausedCardView(console: console)
                     .padding(.bottom, .composerBandGap)
             }
+            TeamKeyHoldCardView(console: console)
             // The reader's messages nothing has read yet: the conversation's next lines, so the
             // band's first card, right under the conversation and above the parking strip
             // (docs/mocks/pending-tray-above-parking, decided 2026-10-28). Not folded while
@@ -1429,6 +1430,7 @@ struct TranscriptView: View {
     @Environment(\.openApprovalReview) private var openApprovalReview
     @Environment(\.transcriptChatCards) private var chatCards
     @Environment(\.openPromotionReview) private var openPromotionReview
+    @Environment(\.liveRowCues) private var liveRowCues
     let console: ConsoleModel
     /// The sticky "↑ Your question" header folds away while a phone's composer holds the keyboard,
     /// with the rest of the console's chrome (`ConsoleView.foldsChrome`).
@@ -1892,7 +1894,12 @@ struct TranscriptView: View {
         // `initial: true` so a console opened (or switched to) already at the bottom is capped
         // without waiting for a scroll that may never come.
         .onChange(of: atBottom, initial: true) { _, pinned in
-            console.setReadingHistory(!pinned)
+            if liveRowCues { console.setReadingHistory(!pinned) }
+        }
+        .onChange(of: liveRowCues) { _, showing in
+            guard showing else { return }
+            console.setReadingHistory(!atBottom)
+            recomputeStuck()
         }
         .onChange(of: reviewingCard, initial: true) {
             if reviewingCard {
@@ -2095,7 +2102,9 @@ struct TranscriptView: View {
                 let saysWaiting = !handingOver
                     && (here.map { $0.side != .here && ($0.side == .above || !atBottom || console.detached) } ?? false)
                 Group {
-                    if handingOver {
+                    if !liveRowCues {
+                        EmptyView()
+                    } else if handingOver {
                         handingOverCapsule
                             .frame(maxWidth: questionWidth)
                             .transition(reduceMotion ? .opacity : .push(from: .bottom))
@@ -2161,10 +2170,14 @@ struct TranscriptView: View {
         let effectiveTop = ruler.effectiveTopRowID(in: currentRows)
         #if os(iOS)
         // Where the reader is, for the console: the needs-you bar's direction word points at a card
-        // and has to say which way it is (`.above`, `.below`, or `.here` when on screen).
-        console.noteViewport(topRowID: effectiveTop,
-                             onScreenRowIDs: ruler.onScreenRowIDs,
-                             renderedRowIDs: currentRows.map(\.id))
+        // and has to say which way it is (`.above`, `.below`, or `.here` when on screen). A console
+        // covered under a pushed page on the phone's stack stays out of it so it cannot overwrite the
+        // page on screen.
+        if liveRowCues {
+            console.noteViewport(topRowID: effectiveTop,
+                                 onScreenRowIDs: ruler.onScreenRowIDs,
+                                 renderedRowIDs: currentRows.map(\.id))
+        }
         #endif
         let questions = ruler.questions(console, revision: rowsMemo.revision) {
             StickyQuestions(rows: currentRows, isQuestion: namesAQuestion)
@@ -2194,10 +2207,7 @@ struct TranscriptView: View {
 
     private var stuckBubble: UserBubble? {
         guard let id = stuckID else { return nil }
-        for item in console.state.items.reversed() {
-            if case .user(let b) = item, b.id == id { return b }
-        }
-        return nil
+        return console.userBubble(id: id)
     }
 
     /// The List's rows, assembled from ONE read of each source so the snapshot the List diffs is
@@ -2618,10 +2628,13 @@ struct TranscriptView: View {
         // (`StickySummary.isOrbits`), and a wake is no turn (`isAnchor`). A translated turn shows the
         // words the person wrote, not the English the agent got (Settings › Translation).
         let shown = SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: false)
-        // `CoastingButton` (not a plain `Button`) so the tap fires even while the List is still coasting.
-        return CoastingButton {
+        #if os(iOS)
+        let preview = StickySummary.capsuleText(shown)
+        // Equatable wrapper around `CoastingButton` so unrelated `TranscriptView` updates (streaming
+        // deltas, band folds, held-scroll ticks) skip rebuilding `CoastingButton` + `questionCapsule`
+        // whenever the stuck bubble id and its single-line preview have not changed.
+        return StickyQuestionCapsuleButton(bubbleID: bubble.id, preview: preview, action: {
             landing = nil   // the reader's own jump: a row held in place lets go
-            #if os(iOS)
             // The person moving the transcript themselves, said outright rather than inferred: this
             // client decides "a reader did that" from the platform's own drag reports, and an
             // animated jump to a row is not one — without this line the next publish would drag them
@@ -2631,13 +2644,18 @@ struct TranscriptView: View {
             // swallowed by the deceleration, then scroll to the question row on the next runloop.
             transcriptScroll.halt()
             DispatchQueue.main.async { holdScroll(to: bubble.id, anchor: .top) }
-            #else
-            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bubble.id, anchor: .top) }
-            #endif
-        } label: { _ in
-            #if os(iOS)
+        }) {
             questionCapsule(shown)
-            #else
+        }
+        .equatable()
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
+        .help(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
+        #else
+        // `CoastingButton` (not a plain `Button`) so the tap fires even while the List is still coasting.
+        return CoastingButton {
+            landing = nil   // the reader's own jump: a row held in place lets go
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bubble.id, anchor: .top) }
+        } label: { _ in
             HStack(spacing: 8) {
                 // Priority, not `fixedSize()`: the label is served first, so the line beside it is
                 // what gives way.
@@ -2656,10 +2674,10 @@ struct TranscriptView: View {
             // in an overlay has no stack axis and instead renders as a vertical line down the row's center.
             .overlay(alignment: .bottom) { VStack(spacing: 0) { Divider() } }
             .contentShape(Rectangle())
-            #endif
         }
         .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
         .help(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
+        #endif
     }
 
     #if os(iOS)
@@ -2731,11 +2749,12 @@ struct TranscriptView: View {
     }
 
     private func questionCapsule(_ text: String) -> some View {
-        HStack(spacing: 6) {
+        let preview = StickySummary.capsuleText(text)
+        return HStack(spacing: 6) {
             Text(StickySummary.arrow.trimmingCharacters(in: .whitespaces))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(1)
-            Text(text)
+            Text(preview)
                 .font(.orbitSubtext).foregroundStyle(.primary)
                 .lineLimit(1).truncationMode(.tail)
         }
@@ -2997,6 +3016,33 @@ private extension View {
         } else {
             frame(height: 32).background(Color(uiColor: .tertiarySystemFill), in: Capsule())
         }
+    }
+}
+
+/// Equatable wrapper around the iOS navigation-bar sticky question `CoastingButton` so SwiftUI's
+/// `AttributeGraph` skips re-evaluating `CoastingButton.body` and `questionCapsule` across streaming
+/// token publishes, scroll geometry ticks, and composer-band updates while `(bubbleID, preview)` is
+/// unchanged.
+private struct StickyQuestionCapsuleButton<Content: View>: View, Equatable {
+    let bubbleID: String
+    let preview: String
+    let action: () -> Void
+    let content: () -> Content
+
+    init(bubbleID: String, preview: String, action: @escaping () -> Void,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.bubbleID = bubbleID
+        self.preview = preview
+        self.action = action
+        self.content = content
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.bubbleID == rhs.bubbleID && lhs.preview == rhs.preview
+    }
+
+    var body: some View {
+        CoastingButton(action: action) { _ in content() }
     }
 }
 #endif
@@ -3959,7 +4005,7 @@ struct MacJumpUpPill: View {
         if let q = reading.question {
             HStack(spacing: 0) {
                 Button { jumpUp.toQuestion?(q.id) } label: {
-                    Text(q.text)
+                    Text(StickySummary.capsuleText(q.text))
                         .font(.orbitSubtext.weight(.medium)).foregroundStyle(.primary)
                         .lineLimit(1).truncationMode(.tail)
                         .padding(.leading, 14).padding(.trailing, 10)

@@ -149,7 +149,15 @@ export async function startApiserver(databaseUrl: string, jwtSecret: string, env
         assert.fail(`the apiserver exited ${child.exitCode} before answering:\n${log.slice(-6_000)}`);
       }
       const reply = await call(server, 'GET', '/api/auth/setup-status').catch(() => null);
-      if (reply?.status === 200) return server;
+      // The link's listener opens after the public one, and one that cannot open is only logged: when the public port is the
+      // one the spec chose for it, calls meant for it reach the public door. Started again, on another public port.
+      if (reply?.status === 200 && (!childEnv.RUNNER_LINK_INTERNAL_PORT || log.includes('runner link calls are '))) {
+        if (!log.includes('runner link calls are not served: listening on')) return server;
+        await server.stop();
+        if (attempt === maxAttempts) assert.fail(`the apiserver could not open its link listener:\n${log.slice(-6_000)}`);
+        portInUse = true;
+        break;
+      }
       if (Date.now() > deadline) assert.fail(`the apiserver did not answer within 150s:\n${log.slice(-6_000)}`);
       await sleep(250);
     }
