@@ -259,6 +259,63 @@ final class SandboxesModel {
         }
     }
 
+    // MARK: - Sandbox preview actions (`POST /previews/grant`, `/sandboxes/:id/expose`, `/unexpose`)
+
+    private(set) var busyPreviewID: String?
+
+    func grantPreviewURL(for preview: SandboxPreview) async throws -> URL {
+        guard let host = URL(string: preview.url)?.host, !host.isEmpty else {
+            throw APIError.invalidResponse
+        }
+        let reply = try await api.grantPreview(host: host)
+        guard let url = URL(string: reply.authorizationUrl) else {
+            throw APIError.invalidResponse
+        }
+        return url
+    }
+
+    func setPreviewVisibility(sandboxID: String, preview: SandboxPreview, visibility: String) async -> String? {
+        busyPreviewID = preview.id
+        defer { busyPreviewID = nil }
+        do {
+            _ = try await api.exposeSandbox(sandboxID, port: preview.port, visibility: visibility)
+            await loadActive()
+            return nil
+        } catch {
+            let reason = APIClient.failureReason(error)
+            await loadActive()
+            return reason
+        }
+    }
+
+    func retryPreview(sandboxID: String, preview: SandboxPreview) async -> String? {
+        busyPreviewID = preview.id
+        defer { busyPreviewID = nil }
+        do {
+            _ = try await api.exposeSandbox(sandboxID, port: preview.port)
+            await loadActive()
+            return nil
+        } catch {
+            let reason = APIClient.failureReason(error)
+            await loadActive()
+            return reason
+        }
+    }
+
+    func removePreview(sandboxID: String, preview: SandboxPreview) async -> String? {
+        busyPreviewID = preview.id
+        defer { busyPreviewID = nil }
+        do {
+            try await api.unexposeSandbox(sandboxID, port: preview.port)
+            await loadActive()
+            return nil
+        } catch {
+            let reason = APIClient.failureReason(error)
+            await loadActive()
+            return reason
+        }
+    }
+
     private static func dedupe(_ rows: [AccountSandbox]) -> [AccountSandbox] {
         var seen: Set<String> = []
         var out: [AccountSandbox] = []

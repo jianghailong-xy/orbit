@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 import OrbitKit
 
@@ -13,9 +14,11 @@ import OrbitKit
 struct SettingsMacSandboxesPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.l10n) private var l10n
+    @Environment(\.openURL) private var openURL
 
     @State private var now: Date
     @State private var askingTurnOff = false
+    @State private var askingTurnOffPreviews = false
     @State private var pendingStop: AccountSandbox?
     @State private var monthsBack = 0
     /// The type picked under Sandbox types; `kind` in `body` is it while the server can narrow to it.
@@ -23,6 +26,7 @@ struct SettingsMacSandboxesPage: View {
     @State private var historyOpen: Bool
     @State private var hoveredDay: Int?
     @State private var savingSwitch = false
+    @State private var savingPreviewsSwitch = false
 
     /// `asking` opens on Stop's question for that sandbox, `kind` on that type: only the shots pass them.
     init(initialHistoryOpen: Bool = false, initialNow: Date? = nil, asking: AccountSandbox? = nil, kind: SandboxOS? = nil) {
@@ -49,12 +53,16 @@ struct SettingsMacSandboxesPage: View {
         let current = months.first
         let running = activeRows.filter { AccountSandboxes.meteredStates.contains($0.state) }
         let cores = running.reduce(0.0) { $0 + Double($1.cpuMillis) / 1000.0 }
-        let queued = activeRows.filter { $0.state == "QUEUED" }.count
+        let held = activeRows.filter { $0.state == "QUEUED" && $0.hold != nil }.count
+        let queued = activeRows.filter { $0.state == "QUEUED" }.count - held
         let active = AccountSandboxes.activeRows(activeRows, currentMonth: current)
         let largest = active.map(\.coreHours).max() ?? 0
         let totalOf = Dictionary(uniqueKeysWithValues: (usage?.sandboxes ?? []).map { ($0.sandboxId, $0.coreHours) })
         let hasLoaded = store?.activeLoadState.hasLoaded == true
         let enabled = model.user?.preferences?.sandboxesOn ?? true
+        let previewsAvailable = model.user?.previewsAvailable == true
+        let previewsEnabled = model.user?.preferences?.previewsOn ?? true
+        let billingAvailable = model.user?.billingAvailable == true
         let counted = kind == nil ? hasLoaded : narrowed && store?.kindTotalCount != nil
         let stopping = AccountSandboxes.stoppedByTurningOff(allActive)
         let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
@@ -65,7 +73,11 @@ struct SettingsMacSandboxesPage: View {
 
         SettingsMacPageBody {
             VStack(alignment: .leading, spacing: 16) {
-                enableCard(enabled: enabled)
+                if billingAvailable {
+                    MacBillingNoticeView(billing: model.billing?.view, low: true)
+                }
+
+                enableCard(enabled: enabled, previewsAvailable: previewsAvailable, previewsEnabled: previewsEnabled)
 
                 if let store, !hasLoaded, store.activeLoadState.lastLoadFailed, let error = store.activeErrorText {
                     SettingsMacCard {
@@ -96,7 +108,7 @@ struct SettingsMacSandboxesPage: View {
                 }
 
                 heroCard(current: current, usage: kindUsage ?? usage, kind: kind,
-                         runningCount: running.count, cores: cores, queued: queued)
+                         runningCount: running.count, cores: cores, queued: queued, held: held)
             }
 
             SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sandboxesRunningAndPending)) {
@@ -109,6 +121,10 @@ struct SettingsMacSandboxesPage: View {
                         }
                     }
                 }
+            }
+
+            if previewsAvailable && (kind == nil || kind == .linux) {
+                activePreviewsSection(rows: activeRows, hasLoaded: hasLoaded)
             }
 
             SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sandboxesHistory)) {
@@ -158,6 +174,14 @@ struct SettingsMacSandboxesPage: View {
         } message: {
             Text(turnOffPrompt.description)
         }
+        .orbitConfirmation(l10n.t(OrbitL10n.Settings.sandboxesTurnOffPreviewsTitle), isPresented: $askingTurnOffPreviews) {
+            Button(l10n.t(OrbitL10n.Settings.sandboxesTurnOffConfirm), role: .destructive) {
+                Task { await setPreviewsEnabled(false) }
+            }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
+        } message: {
+            Text(l10n.t(OrbitL10n.Settings.sandboxesTurnOffPreviewsDesc))
+        }
         .orbitConfirmation({ _ in l10n.t(OrbitL10n.Settings.sandboxesStopTitle) },
                            isPresented: Binding(get: { pendingStop != nil }, set: { if !$0 { pendingStop = nil } }),
                            presenting: pendingStop) { row in
@@ -171,7 +195,8 @@ struct SettingsMacSandboxesPage: View {
         .task {
             await model.sandboxes?.loadActiveAndUsage()
             await ViewPoll.run(model, every: 30, inFlight: {
-                AccountSandboxes.hasTransitioning(model.sandboxes?.activeSandboxes ?? []) ? 3 : 30
+                let rows = model.sandboxes?.activeSandboxes ?? []
+                return (AccountSandboxes.hasTransitioning(rows) || AccountSandboxes.previewsNeedFastRefresh(rows)) ? 3 : 30
             }) {
                 now = Date()
                 await model.sandboxes?.loadActive()
@@ -182,15 +207,21 @@ struct SettingsMacSandboxesPage: View {
             await model.sandboxes?.narrow(to: kind, historyOpen: historyOpen)
         }
         .task {
+            if model.user?.billingAvailable == true {
+                await model.billing?.load()
+            }
             await ViewPoll.run(model, every: 60, inFlight: { 60 }) {
                 await model.sandboxes?.loadUsage()
+                if model.user?.billingAvailable == true {
+                    await model.billing?.load()
+                }
             }
         }
     }
 
     // MARK: - Enable switch card
 
-    private func enableCard(enabled: Bool) -> some View {
+    private func enableCard(enabled: Bool, previewsAvailable: Bool, previewsEnabled: Bool) -> some View {
         SettingsMacCard {
             VStack(alignment: .leading, spacing: 0) {
                 SettingsMacRow(title: l10n.t(OrbitL10n.Settings.sandboxesEnableTitle),
@@ -215,13 +246,39 @@ struct SettingsMacSandboxesPage: View {
                 }
             }
             .settingRow("sandboxesEnabled")
+
+            if previewsAvailable {
+                VStack(alignment: .leading, spacing: 0) {
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.sandboxesEnablePreviewsTitle),
+                                   description: l10n.t(OrbitL10n.Settings.previewsDescription),
+                                   first: false) {
+                        SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.sandboxesEnablePreviewsTitle), isOn: Binding(
+                            get: { previewsEnabled },
+                            set: { on in
+                                guard !savingPreviewsSwitch else { return }
+                                if on {
+                                    Task { await setPreviewsEnabled(true) }
+                                } else {
+                                    askingTurnOffPreviews = true
+                                }
+                            }
+                        ))
+                        .disabled(savingPreviewsSwitch)
+                    }
+                    if model.user?.changedBy?["previewsEnabled"] != nil {
+                        SettingChangedLineView(key: "previewsEnabled")
+                            .padding(.bottom, 10)
+                    }
+                }
+                .settingRow("previewsEnabled")
+            }
         }
     }
 
     // MARK: - Usage hero card & daily chart
 
     private func heroCard(current: SandboxMonthUsage?, usage: SandboxUsage?, kind: SandboxOS?,
-                          runningCount: Int, cores: Double, queued: Int) -> some View {
+                          runningCount: Int, cores: Double, queued: Int, held: Int) -> some View {
         let isCurrentMonth = monthsBack == 0
         let viewedMonth = current.map { AccountSandboxes.shiftMonth($0.month, by: -monthsBack) }
         let viewedData = viewedMonth.flatMap { month in usage?.months.first(where: { $0.month == month }) }
@@ -277,7 +334,7 @@ struct SettingsMacSandboxesPage: View {
                         if runningCount > 0 {
                             MacSandboxStateDot(kind: .live)
                         }
-                        Text(AccountSandboxes.runningNowLine(count: runningCount, cores: cores, queued: queued, l10n: l10n))
+                        Text(AccountSandboxes.runningNowLine(count: runningCount, cores: cores, queued: queued, held: held, l10n: l10n))
                             .font(.orbitSubtext)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                     }
@@ -374,7 +431,7 @@ struct SettingsMacSandboxesPage: View {
                         .lineLimit(1)
                         .frame(minWidth: 112, alignment: .trailing)
                     HStack {
-                        if live {
+                        if live && model.accounts.mayWork {
                             Button(l10n.t(OrbitL10n.Settings.sandboxesStop)) { pendingStop = row }
                                 .buttonStyle(MacWebButtonStyle(small: true))
                                 .disabled(busy)
@@ -651,6 +708,115 @@ struct SettingsMacSandboxesPage: View {
         Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
     }
 
+    // MARK: - Active previews (`ActivePreviewsSection` in web `SandboxesPage.tsx`)
+
+    private struct PreviewItem: Identifiable {
+        let row: AccountSandbox
+        let preview: SandboxPreview
+        var id: String { preview.id }
+    }
+
+    private func activePreviewsSection(rows: [AccountSandbox], hasLoaded: Bool) -> some View {
+        let items = rows.flatMap { row in
+            (row.previews ?? [])
+                .filter { $0.state != "REVOKED" }
+                .map { PreviewItem(row: row, preview: $0) }
+        }
+        let canManage = model.accounts.manages
+        let canWork = model.accounts.mayWork
+
+        return SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sandboxesActivePreviews)) {
+            SettingsMacCard {
+                if items.isEmpty {
+                    emptyRow(hasLoaded ? l10n.t(OrbitL10n.Settings.sandboxesEmptyPreviews) : l10n.t(OrbitL10n.Settings.sandboxesLoading))
+                } else {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        previewRow(item, first: index == 0, canManage: canManage, canWork: canWork)
+                    }
+                }
+            }
+        }
+    }
+
+    private func previewRow(_ item: PreviewItem, first: Bool, canManage: Bool, canWork: Bool) -> some View {
+        let row = item.row
+        let preview = item.preview
+        let isPublic = preview.visibility == "public" && preview.publicUntil != nil
+        let chip = isPublic
+            ? l10n.t(OrbitL10n.Settings.sandboxesPreviewPublicUntil, ["time": .text(AccountSandboxes.formatPublicUntil(preview.publicUntil!, l10n: l10n))])
+            : l10n.t(OrbitL10n.Settings.sandboxesPreviewOnlyYou)
+        let title = AccountSandboxes.purposeLine(row) ?? AccountSandboxes.machineLabel(row, l10n: l10n)
+        let canOpen = preview.state != "STOPPED" && preview.state != "FAILED"
+        let stateLabel = AccountSandboxes.previewStatusLine(sandbox: row, preview: preview, l10n: l10n)
+        let busy = model.sandboxes?.busyPreviewID == preview.id
+
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("\(title) · \(l10n.t(OrbitL10n.Settings.sandboxesPreviewPort, ["port": .number(preview.port)]))")
+                        .font(.orbitListTitle)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    Text(chip)
+                        .font(.orbitBadge.weight(.medium))
+                        .foregroundStyle(isPublic ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(isPublic ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.fillMuted,
+                                    in: Capsule())
+                }
+                Text("\(preview.url) · \(stateLabel)")
+                    .font(.orbitNote)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 6) {
+                Button(l10n.t(OrbitL10n.Settings.sandboxesPreviewOpen)) {
+                    Task { await openPreview(preview) }
+                }
+                .buttonStyle(MacWebButtonStyle(small: true))
+                .disabled(!canOpen || !canManage || busy)
+
+                Button(l10n.t(OrbitL10n.Settings.sandboxesPreviewCopyUrl)) {
+                    NSPasteboard.general.clearContents()
+                    if NSPasteboard.general.setString(preview.url, forType: .string) {
+                        model.showToast(l10n.t(OrbitL10n.Settings.sandboxesPreviewUrlCopied))
+                    } else {
+                        model.showToast(l10n.t(OrbitL10n.Settings.sandboxesPreviewCopyUrlFailed), tone: .error)
+                    }
+                }
+                .buttonStyle(MacWebButtonStyle(small: true))
+
+                Button(l10n.t(isPublic ? OrbitL10n.Settings.sandboxesPreviewMakePrivate : OrbitL10n.Settings.sandboxesPreviewMakePublic)) {
+                    Task { await togglePreviewVisibility(sandboxID: row.id, preview: preview, makePublic: !isPublic) }
+                }
+                .buttonStyle(MacWebButtonStyle(small: true))
+                .disabled(!canWork || busy)
+
+                if AccountSandboxes.previewShowsTryAgain(preview) {
+                    Button(l10n.t(OrbitL10n.Settings.sandboxesPreviewTryAgain)) {
+                        Task { await retryPreview(sandboxID: row.id, preview: preview) }
+                    }
+                    .buttonStyle(MacWebButtonStyle(small: true))
+                    .disabled(!canWork || busy)
+                }
+
+                Button(l10n.t(OrbitL10n.Settings.sandboxesPreviewRemove)) {
+                    Task { await removePreview(sandboxID: row.id, preview: preview) }
+                }
+                .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
+                .disabled(!canWork || busy)
+            }
+        }
+        .padding(.vertical, 12)
+        .opacity(busy ? 0.55 : 1)
+        .overlay(alignment: .top) {
+            if !first { subtleDivider }
+        }
+    }
+
     // MARK: - Actions
 
     private func setSandboxesEnabled(_ on: Bool) async {
@@ -659,6 +825,51 @@ struct SettingsMacSandboxesPage: View {
         await model.savePreferences(UpdatePreferencesRequest(sandboxesEnabled: on))
         await model.sandboxes?.loadActiveAndUsage()
         if historyOpen { await model.sandboxes?.loadHistoryFirstPage() }
+    }
+
+    private func setPreviewsEnabled(_ on: Bool) async {
+        savingPreviewsSwitch = true
+        defer { savingPreviewsSwitch = false }
+        await model.savePreferences(UpdatePreferencesRequest(previewsEnabled: on))
+        await model.sandboxes?.loadActiveAndUsage()
+        await model.sharedLinks?.load()
+    }
+
+    private func openPreview(_ preview: SandboxPreview) async {
+        guard let store = model.sandboxes else { return }
+        do {
+            let url = try await store.grantPreviewURL(for: preview)
+            openURL(url)
+        } catch {
+            model.showToast(APIClient.failureReason(error), tone: .error)
+        }
+    }
+
+    private func togglePreviewVisibility(sandboxID: String, preview: SandboxPreview, makePublic: Bool) async {
+        guard let store = model.sandboxes else { return }
+        if let err = await store.setPreviewVisibility(sandboxID: sandboxID, preview: preview, visibility: makePublic ? "public" : "owner") {
+            model.showToast(err, tone: .error)
+        } else {
+            model.showToast(l10n.t(makePublic ? OrbitL10n.Settings.sandboxesPreviewNowPublic : OrbitL10n.Settings.sandboxesPreviewNowPrivate))
+            await model.sharedLinks?.load()
+        }
+    }
+
+    private func retryPreview(sandboxID: String, preview: SandboxPreview) async {
+        guard let store = model.sandboxes else { return }
+        if let err = await store.retryPreview(sandboxID: sandboxID, preview: preview) {
+            model.showToast(err, tone: .error)
+        }
+    }
+
+    private func removePreview(sandboxID: String, preview: SandboxPreview) async {
+        guard let store = model.sandboxes else { return }
+        if let err = await store.removePreview(sandboxID: sandboxID, preview: preview) {
+            model.showToast(err, tone: .error)
+        } else {
+            model.showToast(l10n.t(OrbitL10n.Settings.sandboxesPreviewRemoved))
+            await model.sharedLinks?.load()
+        }
     }
 
     private func stop(_ row: AccountSandbox) async {
@@ -676,7 +887,7 @@ struct SettingsMacSandboxesPage: View {
 
 // MARK: - Supporting controls & chart
 
-private struct MacHeroMonthNavButton: View {
+struct MacHeroMonthNavButton: View {
     let systemImage: String
     let label: String
     let disabled: Bool
@@ -703,7 +914,7 @@ private struct MacHeroMonthNavButton: View {
     }
 }
 
-private struct MacSandboxStateDot: View {
+struct MacSandboxStateDot: View {
     let kind: AccountSandboxes.DotKind
 
     var body: some View {
@@ -727,7 +938,7 @@ private struct MacSandboxStateDot: View {
     }
 }
 
-private struct MacSandboxShareBar: View {
+struct MacSandboxShareBar: View {
     let fraction: Double
 
     var body: some View {
@@ -769,12 +980,13 @@ private struct MacSandboxDiskMeterTrack: View {
 /// Monthly core-hours by day (the device's time zone's) matching web's `DailyChart` (`SandboxUsageCharts.tsx`):
 /// 3 round gridlines, Y-axis ticks, column per day (today in lighter tint), busiest & today value labels,
 /// hover highlight + live detail readout, and weekly X-axis ticks + Today.
-private struct MacSandboxDailyChart: View {
+struct MacSandboxDailyChart: View {
     @Environment(\.l10n) private var l10n
     let month: String
     let days: [SandboxDayUsage]
     let today: Int?
     @Binding var hoveredDay: Int?
+    var unit: AccountSandboxes.ChartUnit = .sandbox
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -795,7 +1007,7 @@ private struct MacSandboxDailyChart: View {
                     .foregroundStyle(OrbitTokens.Palette.text2)
                 Spacer(minLength: 8)
                 if let picked = hoveredDay, today.map({ picked <= $0 }) ?? true {
-                    Text(AccountSandboxes.dayDetailLabel(month: month, day: picked, today: today, usage: byDay[picked], l10n: l10n))
+                    Text(AccountSandboxes.dayDetailLabel(month: month, day: picked, today: today, usage: byDay[picked], unit: unit, l10n: l10n))
                         .font(.orbitBadge)
                         .monospacedDigit()
                         .foregroundStyle(OrbitTokens.Palette.brand)
@@ -834,7 +1046,7 @@ private struct MacSandboxDailyChart: View {
                                 let isToday = today == day
                                 let isHovered = !isFuture && hoveredDay == day
                                 let showLabel = (day == busiestDay && value > 0) || (isToday && value > 0)
-                                let tip = isFuture ? "" : AccountSandboxes.dayDetailLabel(month: month, day: day, today: today, usage: usage, l10n: l10n)
+                                let tip = isFuture ? "" : AccountSandboxes.dayDetailLabel(month: month, day: day, today: today, usage: usage, unit: unit, l10n: l10n)
 
                                 GeometryReader { geo in
                                     let barHeight = value > 0 ? max(2, geo.size.height * min(1, value / top)) : 0

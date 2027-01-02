@@ -854,6 +854,12 @@ final class AppModel {
     func installSandboxesForTests(_ store: SandboxesModel) {
         sandboxes = store
     }
+    /// This account's plan, balance, core-hours and balance history: Settings → Billing, and Sandboxes' notice.
+    private(set) var billing: BillingModel?
+
+    func installBillingForTests(_ store: BillingModel) {
+        billing = store
+    }
     /// The account's own Feishu or Lark app: Settings → Feishu on the Mac.
     private(set) var feishu: FeishuModel?
 
@@ -984,6 +990,7 @@ final class AppModel {
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
+        billing = BillingModel(baseURL: url, tokenStore: tokenStore)
         feishu = FeishuModel(baseURL: url, tokenStore: tokenStore)
         sharedPools = SharedPoolsModel(baseURL: url, tokenStore: tokenStore)
         let managedRunnerModel = ManagedRunnerModel(baseURL: url, tokenStore: tokenStore)
