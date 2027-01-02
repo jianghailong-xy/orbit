@@ -1,7 +1,7 @@
 # Continue on another engine when a limit is reached
 
-Status: approved 2027-01-02 with every recommendation (D1 A, D2 A, D3 A). The server and the runner are built; the
-clients are not. Board: `docs/mocks/limit-engine-switch/`.
+Status: approved 2027-01-02 with every recommendation (D1 A, D2 A, D3 A). The server, the runner
+and the web are built; iOS, macOS and Android are not. Board: `docs/mocks/limit-engine-switch/`.
 
 ## Today
 
@@ -25,9 +25,11 @@ engine, the credential, the model and the native conversation under it are new.
 
 The card's button stays as it is. Its menu gets two groups:
 
-1. **Keeps the conversation**: today's choices.
-2. **Continues from Orbit's record**: models of the other engines that are installed and signed in on this runner and
-   allowed for this session. An account known to be out of quota is shown disabled, with its reset time.
+1. Today's choices, under the headings they have. They keep the conversation.
+2. **Continues from Orbit's record**: one row for each other engine that is installed and signed in on this runner, on
+   the credential a new session there would use, or another of its credentials when that one is spent. One with
+   nothing left is shown disabled, with its reset time. The session's detail says whether to offer the group
+   (`canSwitchEngine`).
 
 A choice in group 2 asks once, in a small panel:
 
@@ -39,7 +41,7 @@ A choice in group 2 asks once, in a small panel:
 
 If the permission mode or effort has no equal there, the panel names what it becomes. Continuing sends the message that
 failed again, or "Continue where you left off." when the turn had already done work. Auto-retry is disarmed in the same
-write. The conversation gets one line: "Continued on Claude Fable 5.2 · Gemini Carbon reached its limit".
+write. The conversation gets one line: "Continued on Claude Code (claude-fable-5-2). It ran on Antigravity CLI before."
 
 The exhausted model writes no handoff note, because it cannot answer. The record comes from Orbit's stored events.
 

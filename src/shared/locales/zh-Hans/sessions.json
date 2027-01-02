@@ -3286,5 +3286,16 @@
   "teamMachinePrivateTitle": "其他成员的智能体也使用这台机器",
   "teamMachinePrivateNotice": "只有你能在 Orbit 中看到此会话，但这台机器上其他成员的智能体可能会读取会话文件。",
   "noTeamKeyAdminHelp": "管理员可以添加密钥。",
-  "noTeamKeyFallback": "团队需要为此会话的引擎添加密钥，会话才能启动。"
+  "noTeamKeyFallback": "团队需要为此会话的引擎添加密钥，会话才能启动。",
+  "engineSwitchFromRecord": "根据 Orbit 的记录继续",
+  "engineSwitchLeft": "剩余 {percent}%",
+  "engineSwitchTitle": "用 {target} 继续？",
+  "engineSwitchRecord": "{engine} 会根据 Orbit 对此会话的记录开始新对话，较长的历史会被总结。",
+  "engineSwitchFiles": "文件、分支和未提交的更改保持不变。",
+  "engineSwitchSentTo": "此会话的历史将发送给 {vendor}。",
+  "engineSwitchMode": "权限模式将改为“{mode}”。",
+  "engineSwitchEffort": "推理强度将改为“{effort}”。",
+  "engineSwitchConfirm": "继续",
+  "engineSwitchLine": "已改用 {to} 继续，之前使用 {from}。",
+  "engineSwitchOn": "{engine}（{model}）"
 }
