@@ -10,6 +10,7 @@ type ExecResult struct {
 	Status          string
 	Result          string
 	Subtype         string
+	LocalCommand    string
 	ErrorMsg        string
 	ClaudeSessionID string
 	NumTurns        int
@@ -242,7 +243,7 @@ func isAPIError(s string) bool {
 // the control plane.
 func isResumeCarrierResult(r ExecResult, streamedText string, compacted bool) bool {
 	return r.Subtype == "success" && r.Status == stSucceeded &&
-		r.NumTurns == 0 && r.Result == "" && streamedText == "" && !compacted
+		r.NumTurns == 0 && r.Result == "" && r.LocalCommand == "" && streamedText == "" && !compacted
 }
 
 // connectionFailureMarkers mirrors CONNECTION_FAILURE_MARKERS in @orbit/shared: every marker of a
@@ -490,6 +491,7 @@ func resultFrom(msg map[string]interface{}, ctx context.Context) ExecResult {
 	}
 	r := ExecResult{Status: status, Subtype: subtype}
 	r.Result, _ = msg["result"].(string)
+	r.LocalCommand, _ = msg["local_command"].(string)
 	r.ClaudeSessionID, _ = msg["session_id"].(string)
 	r.NumTurns = toInt(msg["num_turns"])
 	r.DurationMs = toInt(msg["duration_ms"])

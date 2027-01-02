@@ -199,6 +199,8 @@ describe('the page an invitation opens', () => {
     methods = { password: true, google: false, googleSignup: false, emailSignup: true };
     await open('/team-invite#s3cret');
     expect(document.body.textContent).toContain('Create an account with your email on the sign-in page.');
+    await press('Create an account');
+    expect(document.querySelector('[data-page]')?.textContent).toBe('/login?mode=signup&next=%2Fteam-invite');
   });
 
   it('can be opened again when the server did not answer', async () => {

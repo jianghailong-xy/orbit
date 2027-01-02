@@ -724,11 +724,7 @@ struct ConsoleView: View {
                     .padding(.top, 4)
             }
         }
-        #if os(macOS)
-        // The web's side room: its composer card stands 21pt in from the conversation's edges, 5pt more than
-        // the band's 16 (449pt wide in a 1100pt window, not 458; parity run 48909308269, board row A34).
-        .padding(.horizontal, 5)
-        #endif
+        .sessionComposerSideRoom()
     }
 
     /// A press on the handoff's row: Skip the note, Cancel handover, or a failure's way out. The
@@ -3722,12 +3718,25 @@ struct TranscriptItemView: View {
             }
         case .notice(let id, let message, _, _):
             // A heads-up, not a failure — web's `.chat-notice`: the warning tone at label size,
-            // behind the triangle. An account switch the conversation has moved past is history,
-            // muted with the sign-in card it came with.
-            Label(l10n.storedLine(message), systemImage: "exclamationmark.triangle.fill")
-                .font(.orbitLabel)
-                .foregroundStyle(console?.settlement.settledNotices.contains(id) == true ? Color.secondary : Color.orange)
-                .textSelection(.enabled)
+            // behind the triangle. An account switch or incomplete-steps notice the conversation has
+            // moved past is history, muted; while unsettled, incomplete-steps offers Continue.
+            let settled = console?.settlement.settledNotices.contains(id) == true
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label(l10n.storedLine(message), systemImage: "exclamationmark.triangle.fill")
+                    .font(.orbitLabel)
+                    .foregroundStyle(settled ? Color.secondary : Color.orange)
+                    .textSelection(.enabled)
+                if !settled, message == TranscriptNotice.stepsIncomplete,
+                   let console, console.canContinueIncompleteSteps {
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptContinue)) {
+                        Task { await console.continueAfterFailure() }
+                    }
+                    .buttonStyle(RunnerCapsuleButtonStyle())
+                    .disabled(console.sending || console.retryInFlight)
+                    .help(l10n.t(OrbitL10n.Sessions.transcriptSendsMessage,
+                                 ["message": .text(AutoRetryLogic.continueMessage)]))
+                }
+            }
         case .diagnostic(let notice):
             DiagnosticNoticeRow(notice: notice, console: notice.isSandboxMissing ? console : nil,
                                 openSession: openSession)

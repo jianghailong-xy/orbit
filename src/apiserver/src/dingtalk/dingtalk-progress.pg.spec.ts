@@ -10,7 +10,8 @@
  *   (4) a turn that fails is answered as without a card, and its card says so;
  *   (5) a card DingTalk refuses, or never answers for, costs the reply nothing;
  *   (6) a group sees no card;
- *   (7) the card's calls take no more than half of what an app may call in a second, and wait for nothing.
+ *   (7) a turn that thinks first has its card from then on, and the words are drawn on that one;
+ *   (8) the card's calls take no more than half of what an app may call in a second, and wait for nothing.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-progress.pg.spec.ts
  */
@@ -161,7 +162,25 @@ test('DingTalk: a reply in the owner’s chat is shown while it is written, and 
     assert.equal(chat.cards().length, before);
   });
 
-  await t.test('(7) a call that can be left out takes no more than half of a second’s, and waits for none', async () => {
+  await t.test('(7) a turn that thinks first has its card from then on, and its words on the same one', async () => {
+    const id = (await dm(alice, '/new Think it over')).sessionId!;
+    const turnId = await chat.firstTurn(id);
+    await chat.claim(id, turnId, alice);
+    await chat.emit(id, turnId, [['thinking_delta', { text: 'A secret thought' }]], alice);
+    const [card] = await until('the card', async () => { const all = await cardsOf(alice, id); return all.length > 0 ? all : null; });
+    assert.match(drawn(card), /Thinking…/);
+    assert.doesNotMatch(drawn(card), /secret|"Markdown"/);
+    await db.dingTalkCallLimit.deleteMany({ where: { scope: alice.clientId } });
+    await chat.emit(id, turnId, [['text_delta', { text: REPLY }]], alice);
+    const words = await until('the words', () => chat.redrawn(card.outTrackId as string).find((u) => u.flowStatus === 'INPUTTING'));
+    assert.ok(drawn(words).includes(REPLY) && drawn(words).includes('Writing…'));
+    await chat.emit(id, turnId, [['assistant', { text: REPLY }], ['turn_end', { subtype: 'success', numTurns: 1 }]], alice);
+    assert.equal((await chat.complete(id, turnId, alice)).status, 200);
+    assert.deepEqual(await replies(id, 1), [REPLY]);
+    assert.equal((await cardsOf(alice, id)).length, 1);
+  });
+
+  await t.test('(8) a call that can be left out takes no more than half of a second’s, and waits for none', async () => {
     const limiter = new DingTalkLimiter(db as unknown as PrismaService);
     const app = `ding-spare-${randomUUID()}`;
     // A second that does not pass, so that a slow host counts as a fast one does.

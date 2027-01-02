@@ -25,7 +25,10 @@ import { SignInProvidersService } from './sign-in-providers.service';
 
 export const VERIFICATION_CODE_TTL_MS = 10 * 60_000;
 export const VERIFICATION_CODE_COOLDOWN_MS = 60_000;
+export const VERIFICATION_CODE_RETENTION_MS = 24 * 60 * 60_000;
 export const MAX_CODE_ATTEMPTS = 5;
+export const EMAIL_CODE_HOURLY_MAX = 5;
+export const EMAIL_CODE_DAILY_MAX = 15;
 
 export const EMAIL_CODE_SEND_ADDRESS_LIMIT = { max: 10, windowMs: 10 * 60_000 };
 export const EMAIL_CODE_VERIFY_ADDRESS_LIMIT = { max: 20, windowMs: 10 * 60_000 };
@@ -88,6 +91,24 @@ const emailSendFailed = () =>
     message: "Couldn't send the verification email right now — try again in a moment, or ask an administrator to check Admin → Email",
   });
 
+const codeCooldown = () =>
+  new HttpException(
+    {
+      code: 'CODE_COOLDOWN',
+      message: 'Please wait a minute before requesting another verification code',
+    },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
+
+const codeRateLimited = () =>
+  new HttpException(
+    {
+      code: 'CODE_RATE_LIMITED',
+      message: 'Too many verification codes requested for this email address — try again later',
+    },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
+
 interface MatchedUser {
   id: string;
   email: string;
@@ -107,6 +128,10 @@ export class EmailAuthService {
   private readonly sendCooldown = new SharedRateLimiter(
     { max: 1, windowMs: VERIFICATION_CODE_COOLDOWN_MS },
     'please wait a minute before requesting another code',
+  );
+  private readonly sendHourlyByEmail = new SharedRateLimiter(
+    { max: EMAIL_CODE_HOURLY_MAX, windowMs: 60 * 60_000 },
+    'too many verification codes requested for this email address, try again later',
   );
   private readonly verifyByAddress = new SharedRateLimiter(
     EMAIL_CODE_VERIFY_ADDRESS_LIMIT,
@@ -131,17 +156,17 @@ export class EmailAuthService {
     if (existing.length > 0) throw emailAlreadyExists();
 
     const cooldownKey = `SIGNUP:${emailLower}`;
-    this.takeCooldown(cooldownKey);
+    this.takeEmailSendBudget(cooldownKey);
 
     const channel = await readEmailChannel(this.prisma);
     if (!channel) {
-      this.sendCooldown.refund(cooldownKey);
+      this.refundEmailSendBudget(cooldownKey);
       throw signupDisabled();
     }
 
     await this.issueAndDeliver({
       purpose: 'SIGNUP',
-      email,
+      email: emailLower,
       emailLower,
       channel,
       cooldownKey,
@@ -190,7 +215,7 @@ export class EmailAuthService {
 
     this.sendByAddress.take(input.visitor);
     const cooldownKey = `PASSWORD_RESET:${emailLower}`;
-    this.takeCooldown(cooldownKey);
+    this.takeEmailSendBudget(cooldownKey);
 
     // Anti-enumeration: non-existent, ambiguous-case, disabled and closed accounts return { sent: true }
     // without sending mail or disclosing whether an account matched.
@@ -236,18 +261,23 @@ export class EmailAuthService {
     return this.auth.completeLogin(updated, input.host);
   }
 
-  private takeCooldown(key: string): void {
+  private takeEmailSendBudget(key: string): void {
     try {
       this.sendCooldown.take(key);
     } catch {
-      throw new HttpException(
-        {
-          code: 'CODE_COOLDOWN',
-          message: 'Please wait a minute before requesting another verification code',
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      throw codeCooldown();
     }
+    try {
+      this.sendHourlyByEmail.take(key);
+    } catch {
+      this.sendCooldown.refund(key);
+      throw codeRateLimited();
+    }
+  }
+
+  private refundEmailSendBudget(key: string): void {
+    this.sendCooldown.refund(key);
+    this.sendHourlyByEmail.refund(key);
   }
 
   private async issueAndDeliver(input: {
@@ -293,7 +323,7 @@ export class EmailAuthService {
 
     if (result.outcome !== 'SENT') {
       await this.discardCode(id);
-      this.sendCooldown.refund(input.cooldownKey);
+      this.refundEmailSendBudget(input.cooldownKey);
       this.log.error(`Resend failed to send ${input.purpose} verification email: ${result.error}`);
       throw emailSendFailed();
     }
@@ -304,25 +334,35 @@ export class EmailAuthService {
     emailLower: string,
     code: string,
   ): Promise<{ id: string; email: string }> {
-    const now = new Date();
-    const row = await this.prisma.emailVerificationCode.findFirst({
-      where: {
-        purpose,
-        emailLower,
-        consumedAt: null,
-        expiresAt: { gt: now },
-        attempts: { lt: MAX_CODE_ATTEMPTS },
-      },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, email: true, codeHash: true },
-    });
-    if (!row) throw invalidCode();
-
-    if (!hashesMatch(row.codeHash, codeHashOf(row.id, code))) {
-      await this.recordWrongAttempt(row.id, now);
+    const claimed = await this.claimCodeAttempt(purpose, emailLower, new Date());
+    if (!claimed || !hashesMatch(claimed.codeHash, codeHashOf(claimed.id, code))) {
       throw invalidCode();
     }
-    return { id: row.id, email: row.email };
+    return { id: claimed.id, email: claimed.email };
+  }
+
+  private async claimCodeAttempt(
+    purpose: VerificationEmailPurpose,
+    emailLower: string,
+    now: Date,
+  ): Promise<{ id: string; email: string; codeHash: string } | null> {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; email: string; codeHash: string }>>`
+      UPDATE "email_verification_code"
+      SET "attempts" = "attempts" + 1
+      WHERE "id" = (
+        SELECT "id"
+        FROM "email_verification_code"
+        WHERE "purpose" = ${purpose}
+          AND "email_lower" = ${emailLower}
+          AND "consumed_at" IS NULL
+          AND "expires_at" > ${now}
+          AND "attempts" < ${MAX_CODE_ATTEMPTS}
+        ORDER BY "created_at" DESC
+        LIMIT 1
+        FOR UPDATE
+      )
+      RETURNING "id", "email", "code_hash" AS "codeHash"`;
+    return rows[0] ?? null;
   }
 
   private usersByEmail(emailLower: string): Promise<MatchedUser[]> {
@@ -336,7 +376,9 @@ export class EmailAuthService {
   }
 
   private async sweep(): Promise<void> {
-    await this.prisma.emailVerificationCode.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    await this.prisma.emailVerificationCode.deleteMany({
+      where: { expiresAt: { lt: new Date(Date.now() - VERIFICATION_CODE_RETENTION_MS) } },
+    });
   }
 
   private async storeCode(input: {
@@ -351,6 +393,25 @@ export class EmailAuthService {
     await withTransactionRetry(
       this.prisma,
       async (tx) => {
+        const dayAgo = new Date(input.now.getTime() - VERIFICATION_CODE_RETENTION_MS);
+        const recent = await tx.emailVerificationCode.findMany({
+          where: {
+            purpose: input.purpose,
+            emailLower: input.emailLower,
+            createdAt: { gt: dayAgo },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true },
+        });
+        if (recent.length > 0 && input.now.getTime() - recent[0].createdAt.getTime() < VERIFICATION_CODE_COOLDOWN_MS) {
+          throw codeCooldown();
+        }
+        const hourAgoMs = input.now.getTime() - 60 * 60_000;
+        const inLastHour = recent.filter((r) => r.createdAt.getTime() > hourAgoMs).length;
+        if (inLastHour >= EMAIL_CODE_HOURLY_MAX || recent.length >= EMAIL_CODE_DAILY_MAX) {
+          throw codeRateLimited();
+        }
+
         await tx.emailVerificationCode.updateMany({
           where: { purpose: input.purpose, emailLower: input.emailLower, consumedAt: null },
           data: { consumedAt: input.now },
@@ -374,14 +435,6 @@ export class EmailAuthService {
     await this.prisma.emailVerificationCode.deleteMany({ where: { id } });
   }
 
-  private async recordWrongAttempt(id: string, now: Date): Promise<void> {
-    await this.prisma.$executeRaw`
-      UPDATE "email_verification_code"
-      SET "attempts" = "attempts" + 1,
-          "consumed_at" = CASE WHEN "attempts" + 1 >= ${MAX_CODE_ATTEMPTS} THEN ${now} ELSE "consumed_at" END
-      WHERE "id" = ${id}::uuid AND "consumed_at" IS NULL`;
-  }
-
   private async createAccount(input: {
     codeRowId: string;
     email: string;
@@ -399,7 +452,7 @@ export class EmailAuthService {
             id: input.codeRowId,
             consumedAt: null,
             expiresAt: { gt: now },
-            attempts: { lt: MAX_CODE_ATTEMPTS },
+            attempts: { lte: MAX_CODE_ATTEMPTS },
           },
           data: { consumedAt: now },
         });
@@ -409,14 +462,20 @@ export class EmailAuthService {
           SELECT "id" FROM "user" WHERE lower("email") = ${input.emailLower} LIMIT 1`;
         if (existing.length > 0) throw emailAlreadyExists();
 
-        const created = await tx.user.create({
-          data: {
-            email: input.email,
-            name: input.name,
-            passwordHash: input.passwordHash,
-            role: 'MEMBER',
-          },
-        });
+        let created: { id: string; email: string; name: string };
+        try {
+          created = await tx.user.create({
+            data: {
+              email: input.emailLower,
+              name: input.name,
+              passwordHash: input.passwordHash,
+              role: 'MEMBER',
+            },
+          });
+        } catch (err) {
+          if ((err as { code?: string })?.code === 'P2002') throw emailAlreadyExists();
+          throw err;
+        }
         await tx.activity.create({
           data: {
             actorId: created.id,
@@ -446,7 +505,7 @@ export class EmailAuthService {
             id: input.codeRowId,
             consumedAt: null,
             expiresAt: { gt: now },
-            attempts: { lt: MAX_CODE_ATTEMPTS },
+            attempts: { lte: MAX_CODE_ATTEMPTS },
           },
           data: { consumedAt: now },
         });

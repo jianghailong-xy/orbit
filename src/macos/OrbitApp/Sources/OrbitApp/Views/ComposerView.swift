@@ -131,9 +131,24 @@ extension CGFloat {
     static let composerBandFade: CGFloat = 20
     /// The band's foot: the room it keeps under its last member, the composer or its folded bar.
     static let composerBandFoot: CGFloat = 10
+    /// Extra horizontal inset added to `ComposerBand`'s 16pt gutter in the macOS conversation pane
+    /// (`ConsoleView` and `NewSessionView`) so both stand 21pt in from the panel's edges.
+    static let sessionComposerExtraSide: CGFloat = 5
 }
 
 extension View {
+    /// The web's side room in the conversation pane: its composer card stands 21pt in from the
+    /// conversation's edges, 5pt more than `ComposerBand`'s 16 (449pt wide in a 1100pt window, not
+    /// 458; parity run 48909308269, board row A34). Shared by `ConsoleView` and `NewSessionView` so
+    /// switching between an open session and a new-session draft never shifts the composer.
+    @ViewBuilder func sessionComposerSideRoom() -> some View {
+        #if os(macOS)
+        padding(.horizontal, .sessionComposerExtraSide)
+        #else
+        self
+        #endif
+    }
+
     /// The bottom edge of a scroll view that ends at the composer band (web: the conversation's
     /// `.workspace-sessions` mask). The band draws no rule, so a row cut off at the edge dissolves
     /// into it instead of being sliced through. The scroll view keeps `composerBandFade` of room

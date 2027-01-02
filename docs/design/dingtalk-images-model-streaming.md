@@ -119,8 +119,10 @@ organization with the switch on, and the default stays off until then.
 
 ### 4.1 What the owner sees
 
-With "Show replies as they are written" on, in the direct chat only: when the first words of a reply arrive, the bot posts a card with the
-session's title and the words so far, and redraws it while the agent writes. When the turn ends the card says "Finished. The reply is sent as
+With "Show replies as they are written" on, in the direct chat only: when the agent begins to think, the bot posts a card with the
+session's title and "Thinking…". When the first words of the reply arrive, or at once if it does not think first, the card shows the words so far, and
+is redrawn while the agent writes. What the agent thinks is never shown. (Until 2027-01-02 the card came with the first words: in a real test the model thought for two minutes with nothing in the chat, then wrote 5,283
+characters in a quarter of a second.) When the turn ends the card says "Finished. The reply is sent as
 a message.", and the reply arrives as it does today.
 
 So there are two items in the chat, the card and the message. Revision 1 turned the card into the reply. Both reviewers showed how that loses or
@@ -146,7 +148,7 @@ already turned down.
    before the first word, the watcher opens its stream again. In the first real test (2026-12-31) it did not, and one of two replies had no card.
 2. It adds up `text_delta` that name its turn. At an `assistant` event the text so far stays on the card until new words come. When the turn is
    started over, it begins again.
-3. At the first words it writes a `dingtalk_message` row with `posted_at` set, then creates the card, and puts the card's `carrierId` on the row. So quoting the
+3. At the first `thinking_delta`, `thinking` or words, whichever comes first, it writes a `dingtalk_message` row with `posted_at` set, then creates the card, and puts the card's `carrierId` on the row. So quoting the
    card continues the session, and rule 4 of Bot §5 counts the card even when no answer came. The row is deleted only when DingTalk proved that it
    made no card. It is never left without `posted_at`: a process that died then would keep the chat from having a current session.
 4. It redraws the card as §4.4 allows, one call at a time, so an older text can never overwrite a newer one, and moves `posted_at` along.
@@ -156,16 +158,16 @@ already turned down.
    above it. The closing call waits for its turn to call DingTalk, as a reply does.
    The line is the same for a stopped or failed turn, with "Any reply" for "The reply", since the watcher does not know which it was.
 
-**Limits.** At most 50 watchers per process. One that has seen no text of its turn for 10 minutes stops, so a message that waits longer
+**Limits.** At most 50 watchers per process. One that has seen no text or thinking of its turn for 10 minutes stops, so a message that waits longer
 behind another turn gets no card. One ends after an hour in any case. A card that is already out then closes with "Still working. The reply is sent as a message." Without a watcher there is simply no card.
 
 **When no card appears, although it is on.**
 
 - A runner on plain HTTPS sends partial text only to the apiserver it posts to (`publishBatch`). With several apiservers, the watcher may be on
   another one and sees nothing. Runners on the link reach every apiserver.
-- The process stopped between the message and the first words, for example at a deploy.
+- The process stopped between the message and the first thought or words, for example at a deploy.
 
-**A known blemish.** If the process stops while a card is out, the card keeps its last text and "Writing…" for good. The reply still comes.
+**A known blemish.** If the process stops while a card is out, the card keeps its last text and "Writing…", or "Thinking…", for good. The reply still comes.
 
 **Sub-agents.** The runner marks a sub-agent's `assistant` text with `parentToolUseId`, but not its `text_delta` (`claude.go`). Claude Code 2.1.358 sends
 none (one real run with a sub-agent, 2026-12-31), so the runner is unchanged. The watcher leaves out any that are marked.
@@ -175,7 +177,7 @@ none (one real run with a sub-agent, 2026-12-31), so the runner is unchanged. Th
 A standard organization has 10,000 calls a month for all its apps, and cards are not on the list of exempt calls. In S0 none had counted after 15
 hours, in one organization (F1, Bot §7.1). So:
 
-- Redraw after 1, 2, 4 and 8 seconds, then every 15 seconds, only when the text changed, and at most 20 times per reply. With the create, the
+- Redraw after 1, 2, 4 and 8 seconds, then every 15 seconds, only when the text changed (thinking alone redraws nothing), and at most 20 times per reply. With the create, the
   closing line and the reply itself that is at most 23 calls, or about 430 of the longest replies a month if every call counts.
 - A redraw that is refused, or that the limiter would make wait, is dropped and not retried: the next one carries all the text. The limiter gets a
   way to ask without waiting, which lets the card's calls through only while less than half of the app's and the deployment's calls of that second are used, so

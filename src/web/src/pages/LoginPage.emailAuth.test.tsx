@@ -152,8 +152,9 @@ describe('LoginPage email sign-up and forgot password', () => {
     expect(container.textContent).not.toContain('Apple');
   });
 
-  it('completes the two-step email sign-up flow with a 6-digit verification code and preserves next', async () => {
+  it('completes the two-step email sign-up flow (email first, then code + password) without asking for a name and preserves next', async () => {
     const sentTo = recordNavigation();
+    localStorage.setItem(REMEMBERED_EMAIL_KEY, 'previous@example.com');
     await open('/login?next=%2Fenroll%3Fcode%3DABC');
 
     const createLink = buttonByText('Create an account');
@@ -162,16 +163,14 @@ describe('LoginPage email sign-up and forgot password', () => {
     await settle();
 
     expect(container.querySelector('h1')?.textContent).toBe('Create your account');
-    type(container.querySelector<HTMLInputElement>('input[name="name"]')!, 'Ada Lovelace');
-    type(container.querySelector<HTMLInputElement>('input[name="email"]')!, 'ada@example.com');
-    type(container.querySelector<HTMLInputElement>('input[name="password"]')!, 'short');
+    expect(window.location.search).toContain('mode=signup');
+    // Sign-up never asks for a Name field and starts with a blank email rather than a prior sign-in's remembered address.
+    expect(container.querySelector('input[name="name"]')).toBeNull();
+    expect(container.querySelector('input[name="password"]')).toBeNull();
+    const emailInput = container.querySelector<HTMLInputElement>('input[name="email"]')!;
+    expect(emailInput.value).toBe('');
 
-    await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
-    await settle();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Password must be at least 6 characters');
-    expect(requests.filter((r) => r.url === '/api/auth/signup/send-code')).toHaveLength(0);
-
-    type(container.querySelector<HTMLInputElement>('input[name="password"]')!, 'ada-secret-123');
+    type(emailInput, 'ada@example.com');
     await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
     await settle();
 
@@ -179,12 +178,23 @@ describe('LoginPage email sign-up and forgot password', () => {
       email: 'ada@example.com',
     });
     expect(container.querySelector('h1')?.textContent).toBe('Check your email');
+    // Hidden read-only username input helps password managers pair the saved password with the verified email.
+    expect(container.querySelector<HTMLInputElement>('input[name="username"]')?.value).toBe('ada@example.com');
 
-    // Pasting spaces or non-digits normalizes to the 6 digits.
+    // Pasting spaces or non-digits normalizes to the 6 digits without truncation.
     const codeInput = container.querySelector<HTMLInputElement>('input[name="code"]')!;
+    expect(codeInput.hasAttribute('maxlength')).toBe(false);
     type(codeInput, ' 482 910 ');
     expect(codeInput.value).toBe('482910');
 
+    const passwordInput = container.querySelector<HTMLInputElement>('input[name="password"]')!;
+    type(passwordInput, 'short');
+    await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    await settle();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Password must be at least 6 characters');
+    expect(requests.filter((r) => r.url === '/api/auth/signup/verify')).toHaveLength(0);
+
+    type(passwordInput, 'ada-secret-123');
     await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
     await settle();
 
@@ -192,11 +202,45 @@ describe('LoginPage email sign-up and forgot password', () => {
       email: 'ada@example.com',
       code: '482910',
       password: 'ada-secret-123',
-      name: 'Ada Lovelace',
     });
     expect(localStorage.getItem('orbit_token')).toBe(SESSION.accessToken);
     expect(localStorage.getItem(REMEMBERED_EMAIL_KEY)).toBe('ada@example.com');
     expect(sentTo).toEqual(['/enroll?code=ABC']);
+  });
+
+  it('offers direct Sign in and Reset password actions on EMAIL_ALREADY_EXISTS and advances to verify on CODE_COOLDOWN', async () => {
+    signupSendCode = {
+      status: 409,
+      body: { code: 'EMAIL_ALREADY_EXISTS', message: 'An account with this email address already exists' },
+    };
+    await open('/login?mode=signup');
+    expect(container.querySelector('h1')?.textContent).toBe('Create your account');
+
+    type(container.querySelector<HTMLInputElement>('input[name="email"]')!, 'existing@example.com');
+    await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    await settle();
+
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('An account with this email address already exists.');
+    const resetLink = [...(alert?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Reset password');
+    expect(resetLink).toBeTruthy();
+    await act(async () => resetLink!.click());
+    await settle();
+
+    expect(container.querySelector('h1')?.textContent).toBe('Reset your password');
+    expect(window.location.search).not.toContain('mode=signup');
+    expect(container.querySelector<HTMLInputElement>('input[name="email"]')!.value).toBe('existing@example.com');
+
+    // If a code was just sent (<60s), CODE_COOLDOWN transitions straight to step 2 instead of trapping on step 1.
+    resetSendCode = {
+      status: 429,
+      body: { code: 'CODE_COOLDOWN', message: 'Please wait a minute' },
+    };
+    await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    await settle();
+
+    expect(container.querySelector('input[name="code"]')).toBeTruthy();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('A verification code was just sent.');
   });
 
   it('completes the two-step forgot-password flow and signs straight in', async () => {

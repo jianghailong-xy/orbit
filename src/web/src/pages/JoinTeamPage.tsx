@@ -11,7 +11,7 @@ import { roleAtLeast, type Account } from '../lib/accounts';
 import { useLocale } from '../lib/locale';
 import { meQuery } from '../lib/queries';
 import { WELCOME_PATH } from '../lib/teamSetup';
-import { authMethodsQuery, InviteCard, loginFor, signInAsAnother, signupLine, takeToken } from './inviteCard';
+import { authMethodsQuery, InviteCard, loginFor, signInAsAnother, signupFor, signupLine, takeToken } from './inviteCard';
 
 const TOKEN_KEY = 'orbit_team_join';
 const PATH = '/join';
@@ -142,6 +142,11 @@ export function JoinTeamPage() {
       ) : (
         <>
           <Button variant="primary" size="large" onClick={() => navigate(loginFor(PATH))}>{t('settings.teamAskSignIn')}</Button>
+          {methods?.emailSignup && (
+            <div className="invite-others">
+              <Button variant="text" size="small" onClick={() => navigate(signupFor(PATH))}>{t('auth.createAccountLink')}</Button>
+            </div>
+          )}
           {methods && <p className="invite-hint">{t(signupLine(methods))}</p>}
           <p className="invite-hint">{t('settings.teamAskOpenAgain')}</p>
         </>

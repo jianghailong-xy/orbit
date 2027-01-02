@@ -123,6 +123,8 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         let glyph = try slice(agents, from: "struct StatusGlyphView: View {", to: "struct SessionLiveIndicator: View {")
         XCTAssertTrue(glyph.contains("private let box: CGFloat = 16"), "macOS glyph box is 16pt like web")
         XCTAssertTrue(glyph.contains("SpinnerGlyph(color: color, size: box)"), "macOS session spinner fills its 16pt box like web's LoadingOutlined")
+        XCTAssertTrue(glyph.contains("VectorMark(pathData: WebSessionListIcon.messageOutlined)"),
+                      "macOS idle message glyph matches web's MessageOutlined")
         XCTAssertTrue(glyph.contains("OrbitTokens.Palette.text3"), "macOS idle glyph uses --text-3")
 
         let spinner = try slice(agents, from: "struct SpinnerGlyph: View {", to: "\n}\n")
@@ -196,6 +198,10 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         let folderPage = code(try appSource("Views/SessionFolderPage.swift"))
         let rowStruct = try slice(folderPage, from: "struct SessionFolderRowView: View {", to: "struct SessionFolderDeletion:")
         let macRow = try slice(rowStruct, from: "#if os(macOS)", to: "#else")
+        XCTAssertTrue(macRow.contains("VectorMark(pathData: WebSessionListIcon.folderOutlined)"),
+                      "macOS folder glyph matches web's FolderOutlined")
+        XCTAssertFalse(macRow.contains("Image(systemName: \"folder\")"),
+                       "macOS folder row draws web's FolderOutlined rather than SF folder")
         XCTAssertTrue(macRow.contains("OrbitTokens.Palette.folderIcon"),
                       "macOS folder glyph uses web's Move indigo instead of accent blue")
         XCTAssertTrue(macRow.contains(".frame(width: 16, height: 16)"),

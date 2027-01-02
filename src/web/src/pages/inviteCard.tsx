@@ -28,6 +28,9 @@ export function takeToken(key: string): string | null {
 /** Signing in, and back to `path` after it. */
 export const loginFor = (path: string) => `/login?next=${encodeURIComponent(path)}`;
 
+/** Opening a new account by email, and back to `path` after it. */
+export const signupFor = (path: string) => `/login?mode=signup&next=${encodeURIComponent(path)}`;
+
 export async function signInAsAnother(path: string): Promise<void> {
   await unregisterWebPushOnSignOut();
   await logoutSession();

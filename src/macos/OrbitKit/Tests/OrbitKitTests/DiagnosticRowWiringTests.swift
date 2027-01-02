@@ -49,6 +49,11 @@ final class DiagnosticRowWiringTests: XCTestCase {
         XCTAssertTrue(notice.contains(#"Label(l10n.storedLine(message), systemImage: "exclamationmark.triangle.fill")"#)
                       && notice.contains(": Color.orange)"),
                       "a notice keeps the warning tone on its whole line")
+        XCTAssertTrue(notice.contains("message == TranscriptNotice.stepsIncomplete")
+                      && notice.contains("console.canContinueIncompleteSteps")
+                      && notice.contains("Button(l10n.t(OrbitL10n.Sessions.transcriptContinue))")
+                      && notice.contains("await console.continueAfterFailure()"),
+                      "an unsettled incomplete-steps notice offers Continue through ConsoleModel")
         XCTAssertTrue(item.contains(#"case .diagnostic(let notice):"#)
                       && item.contains("DiagnosticNoticeRow(notice: notice, console: notice.isSandboxMissing ? console : nil,"),
                       "a diagnostic is drawn by its own row")
