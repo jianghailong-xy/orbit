@@ -14,6 +14,9 @@ import kotlinx.serialization.json.*
 
 enum class PushCheck { ACTIVE, STALE, MISSING, FORBIDDEN, UNKNOWN }
 
+/** One pending approval waiting on this member, as `GET /account/approvals` lists it. */
+data class WaitingApprovalRef(val id: String, val sessionId: String?, val pending: Boolean)
+
 /** Push supplies identities only. Every decision here is read with the current authenticated handle, in the account the push names
  * ([account]): a person hears of every account they are in, whichever one the app shows. */
 class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle, private val account: RequestAccount = RequestAccount.Acting) {
@@ -33,6 +36,19 @@ class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle
             if (open(row) && ((!row.present("cancelRequestedAt") && pending > 0 && row.text("waitingKind") != "START_REQUEST") ||
                 ownerItems.isNotEmpty())) id else null
         }.toSet()
+
+    /** The approvals waiting on this reader (`GET /account/approvals`), in [account], including those asked in
+     *  sessions hidden from them. An invalid row throws: a broken snapshot must never look like an empty set. */
+    suspend fun waitingApprovals(): List<WaitingApprovalRef> {
+        val rows = array(get(listOf("account", "approvals")))
+        return rows.map { row ->
+            val id = canonical(row.text("id"))
+            val status = row.text("status") ?: throw ProtocolException()
+            val sessionId = row.text("sessionId")?.let(::canonical)
+            val yours = row.obj("decider")?.bool("you") != false
+            WaitingApprovalRef(id = id, sessionId = sessionId, pending = status == "PENDING" && yours)
+        }
+    }
 
     suspend fun check(message: PushMessage): PushCheck = of(message.payload).read(message)
 
@@ -155,12 +171,37 @@ class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle
     }
 
     private suspend fun approval(payload: PushPayload): PushCheck {
-        val row = sessionRead(payload.sessionId!!)
+        val sessionId = payload.sessionId
+        if (sessionId == null) {
+            val approvalId = payload.approvalId ?: return PushCheck.UNKNOWN
+            val waiting = waitingApprovals()
+            return if (waiting.any { it.pending && ObjectId.same(it.id, approvalId) }) PushCheck.ACTIVE else PushCheck.STALE
+        }
+        val row = try {
+            sessionRead(sessionId)
+        } catch (error: ApiError) {
+            if (error.status != 403 && error.status != 404) throw error
+            return hiddenSessionApproval(sessionId, if (error.status == 403) PushCheck.FORBIDDEN else PushCheck.MISSING)
+        }
         if (!open(row) || row.present("cancelRequestedAt")) return PushCheck.STALE
         // This endpoint removes abandoned turn prompts and settled background-job prompts itself.
-        val pending = array(get(listOf("sessions", payload.sessionId, "approvals"), listOf("status" to "PENDING")))
+        val pending = array(get(listOf("sessions", sessionId, "approvals"), listOf("status" to "PENDING")))
         if (pending.any { it.text("status") == null }) throw ProtocolException()
-        return if (pending.any { it.text("status") == "PENDING" }) PushCheck.ACTIVE else PushCheck.STALE
+        return if (pending.any { it.text("status") == "PENDING" && it.obj("decider")?.bool("you") != false }) PushCheck.ACTIVE else PushCheck.STALE
+    }
+
+    /** A session read answered 403/404: in a team the session may have been hidden while an approval in it still waits
+     *  on this member. Confirm against `GET /account/approvals` before removing the alert; a matching 403/404 on that
+     *  endpoint keeps the original denial, and a transient failure stays [PushCheck.UNKNOWN] so offline never drops it. */
+    private suspend fun hiddenSessionApproval(sessionId: String, denied: PushCheck): PushCheck = try {
+        val waiting = waitingApprovals()
+        if (waiting.any { it.pending && ObjectId.same(it.sessionId, sessionId) }) PushCheck.ACTIVE else denied
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (error: ApiError) {
+        if (error.status == 403 || error.status == 404) denied else PushCheck.UNKNOWN
+    } catch (_: Exception) {
+        PushCheck.UNKNOWN
     }
 
     private suspend fun ownerItem(payload: PushPayload): PushCheck {
@@ -191,6 +232,7 @@ class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle
     private fun array(value: JsonElement?): List<JsonObject> = (value as? JsonArray ?: throw ProtocolException())
         .map { it as? JsonObject ?: throw ProtocolException() }
     private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+    private fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     private fun JsonObject.obj(key: String): JsonObject? = get(key) as? JsonObject
     private fun JsonObject.number(key: String): Int {
         val value = get(key) ?: throw ProtocolException()

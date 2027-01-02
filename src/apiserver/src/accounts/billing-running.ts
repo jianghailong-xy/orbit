@@ -17,7 +17,7 @@ import { noPlanReason, planEnded, planNotStarted } from './allowances';
 import { BILLED, type Billed, currentPeriod, type UsagePeriod, usagePeriod } from './billing';
 import { type AvailableBalance, availableBalance } from './billing-ledger';
 import { limitReason, limitRemedy } from './billing-limits';
-import { billingLimitsEnforced } from './billing-switch';
+import { billingEnabled, billingLimitsEnforced } from './billing-switch';
 import { type BilledUsage, billedUsage } from './billing-usage';
 
 /**
@@ -38,10 +38,20 @@ import { type BilledUsage, billedUsage } from './billing-usage';
 
 export const BILLING_WARN_30M_MS = 30 * 60_000;
 export const BILLING_WARN_3D_MS = 3 * 24 * 60 * 60_000;
+export const BILLING_EMAIL_EVERY_MS = 24 * 60 * 60_000;
+export const BILLING_EMAIL_MAX_WARN_STEPS = 3;
+/** Minimum rise in `included + extra` (5 core-minutes) that re-arms daily emails, absorbing micro-level integer rounding. */
+export const BILLING_EMAIL_REARM_EPSILON_MILLICORE_MS = 5n * 60_000n * 1000n;
 export const BILLING_RESTART_SERVICE_MS = 60 * 60_000;
 
 export type BillingStopReason = 'PLAN_LIMIT' | 'PLAN_NOT_STARTED';
 export type BillingDepletionReason = 'CORE_HOURS' | 'BALANCE_EMPTY' | 'SPEND_CAP' | 'PLAN_NOT_STARTED';
+
+export interface BillingEmailSnapshot {
+  serviceNames: string[];
+  linuxSandboxes: number;
+  ephemeralCounts: Partial<Record<'MACOS' | 'WINDOWS' | 'ANDROID', number>>;
+}
 
 export const LIMIT_STOPPED_SERVICE_REASONS: readonly BillingStopReason[] = ['PLAN_LIMIT', 'PLAN_NOT_STARTED'];
 
@@ -67,6 +77,11 @@ export interface AccountReading {
   hasPeriod: boolean;
   leftMillicoreMs: bigint;
   rateCpu: number;
+  serviceRateCpu: number;
+  sandboxUsageLast24h: bigint | null;
+  allowanceCeilingMillicoreMs: bigint;
+  /** Projected 72h demand: `serviceRateCpu * 72h + 3 * sandboxUsageLast24h`; null when `includeEmailForecast` was not asked. */
+  demand72hMillicoreMs: bigint | null;
   depletionReason: BillingDepletionReason;
   stopReason: BillingStopReason;
   kind: 'PERSONAL' | 'TEAM';
@@ -93,6 +108,13 @@ const EMPTY_STATE: Omit<BillingLimitState, 'accountId'> = {
   serviceRecordedWarned30mCpu: null,
   serviceRecordedStoppedAt: null,
   machineStoppedAt: null,
+  emailCycle: 0,
+  emailArmedAt: null,
+  emailArmedCeiling: null,
+  emailPeriodStartsAt: null,
+  emailWarnedAt: null,
+  emailWarnStep: null,
+  emailStoppedAt: null,
 };
 
 /** Prisma filter for a team that has no active or renewing paid period as of `at` (matching billing.ts#currentPeriod). */
@@ -138,7 +160,12 @@ function accountServicesOn(account: {
 }
 
 /** An account's plan, usage and balance as of `at`, with what is left of them. */
-export async function readAccountBilling(tx: Tx, accountId: string, at: Date): Promise<AccountReading> {
+export async function readAccountBilling(
+  tx: Tx,
+  accountId: string,
+  at: Date,
+  options?: { includeEmailForecast?: boolean },
+): Promise<AccountReading> {
   const account = await tx.account.findUniqueOrThrow({
     where: { id: accountId },
     select: {
@@ -156,11 +183,31 @@ export async function readAccountBilling(tx: Tx, accountId: string, at: Date): P
   const pro = currentPeriod(account.billing, at) !== null;
 
   const openRunWhere = { startedAt: { lte: at }, OR: [{ endedAt: null }, { endedAt: { gt: at } }] };
-  const [sandboxRuns, serviceRuns] = await Promise.all([
+  const since24h = new Date(at.getTime() - BILLING_EMAIL_EVERY_MS);
+  const [sandboxRuns, recentSandboxRuns, serviceRuns] = await Promise.all([
     tx.managedSandboxRun.findMany({ where: { sandbox: { accountId }, ...openRunWhere }, select: { cpu: true } }),
+    options?.includeEmailForecast
+      ? tx.managedSandboxRun.findMany({
+          where: { sandbox: { accountId }, startedAt: { lt: at }, OR: [{ endedAt: null }, { endedAt: { gt: since24h } }] },
+          select: { cpu: true, startedAt: true, endedAt: true },
+        })
+      : Promise.resolve([] as Array<{ cpu: number; startedAt: Date; endedAt: Date | null }>),
     tx.managedServiceRun.findMany({ where: { service: { accountId }, ...openRunWhere }, select: { cpu: true } }),
   ]);
-  const rateCpu = [...sandboxRuns, ...serviceRuns].reduce((sum, { cpu }) => sum + cpu, 0);
+  const serviceRateCpu = serviceRuns.reduce((sum, { cpu }) => sum + cpu, 0);
+  const rateCpu = sandboxRuns.reduce((sum, { cpu }) => sum + cpu, 0) + serviceRateCpu;
+  let sandboxUsageLast24h: bigint | null = null;
+  let demand72hMillicoreMs: bigint | null = null;
+  if (options?.includeEmailForecast) {
+    let sum24h = 0n;
+    for (const { cpu, startedAt, endedAt } of recentSandboxRuns) {
+      const from = Math.max(startedAt.getTime(), since24h.getTime());
+      const to = Math.min((endedAt ?? at).getTime(), at.getTime());
+      if (to > from) sum24h += BigInt(cpu) * BigInt(to - from);
+    }
+    sandboxUsageLast24h = sum24h;
+    demand72hMillicoreMs = BigInt(serviceRateCpu) * BigInt(BILLING_WARN_3D_MS) + 3n * sum24h;
+  }
 
   if (!period || unstarted) {
     return {
@@ -173,6 +220,10 @@ export async function readAccountBilling(tx: Tx, accountId: string, at: Date): P
       hasPeriod: false,
       leftMillicoreMs: 0n,
       rateCpu,
+      serviceRateCpu,
+      sandboxUsageLast24h,
+      allowanceCeilingMillicoreMs: 0n,
+      demand72hMillicoreMs,
       depletionReason: 'PLAN_NOT_STARTED',
       stopReason: 'PLAN_NOT_STARTED',
       kind: account.kind,
@@ -185,7 +236,8 @@ export async function readAccountBilling(tx: Tx, accountId: string, at: Date): P
   const balance = await availableBalance(tx, accountId, at);
   const { extraMillicoreMs, extraStopsAt } = balance;
   const usage = balance.usage ?? await billedUsage(tx, accountId, period, at);
-  const leftMillicoreMs = period.includedMillicoreMs + extraMillicoreMs - usage.total;
+  const allowanceCeilingMillicoreMs = period.includedMillicoreMs + extraMillicoreMs;
+  const leftMillicoreMs = allowanceCeilingMillicoreMs - usage.total;
   const depletionReason: BillingDepletionReason =
     extraStopsAt === null ? 'CORE_HOURS' : extraStopsAt === 'CAP' ? 'SPEND_CAP' : 'BALANCE_EMPTY';
 
@@ -199,6 +251,10 @@ export async function readAccountBilling(tx: Tx, accountId: string, at: Date): P
     hasPeriod: true,
     leftMillicoreMs,
     rateCpu,
+    serviceRateCpu,
+    sandboxUsageLast24h,
+    allowanceCeilingMillicoreMs,
+    demand72hMillicoreMs,
     depletionReason,
     stopReason: 'PLAN_LIMIT',
     kind: account.kind,
@@ -260,6 +316,26 @@ function resetCrossings(
     next.serviceRecordedWarned3dAt = null;
     next.serviceRecordedWarned3dCpu = null;
   }
+  if (next.emailArmedAt !== null) {
+    const newPeriod = reading.period !== null && (
+      next.emailPeriodStartsAt === null
+      || reading.period.startsAt.getTime() > next.emailPeriodStartsAt.getTime()
+    );
+    const recoveredFromStop = prev.emailStoppedAt !== null
+      && reading.leftMillicoreMs > BILLING_EMAIL_REARM_EPSILON_MILLICORE_MS;
+    const ceilingRose = reading.period !== null
+      && next.emailArmedCeiling !== null
+      && reading.allowanceCeilingMillicoreMs > next.emailArmedCeiling + BILLING_EMAIL_REARM_EPSILON_MILLICORE_MS;
+    if (newPeriod || recoveredFromStop || ceilingRose) {
+      const clearCooldown = newPeriod || prev.emailStoppedAt !== null;
+      next.emailArmedAt = null;
+      next.emailArmedCeiling = null;
+      next.emailPeriodStartsAt = null;
+      if (clearCooldown) next.emailWarnedAt = null;
+      next.emailWarnStep = null;
+      next.emailStoppedAt = null;
+    }
+  }
   return next;
 }
 
@@ -280,7 +356,14 @@ function statesEqual(a: Omit<BillingLimitState, 'accountId'>, b: Omit<BillingLim
     && a.serviceRecordedWarned30mAt?.getTime() === b.serviceRecordedWarned30mAt?.getTime()
     && a.serviceRecordedWarned30mCpu === b.serviceRecordedWarned30mCpu
     && a.serviceRecordedStoppedAt?.getTime() === b.serviceRecordedStoppedAt?.getTime()
-    && a.machineStoppedAt?.getTime() === b.machineStoppedAt?.getTime();
+    && a.machineStoppedAt?.getTime() === b.machineStoppedAt?.getTime()
+    && a.emailCycle === b.emailCycle
+    && a.emailArmedAt?.getTime() === b.emailArmedAt?.getTime()
+    && a.emailArmedCeiling === b.emailArmedCeiling
+    && a.emailPeriodStartsAt?.getTime() === b.emailPeriodStartsAt?.getTime()
+    && a.emailWarnedAt?.getTime() === b.emailWarnedAt?.getTime()
+    && a.emailWarnStep === b.emailWarnStep
+    && a.emailStoppedAt?.getTime() === b.emailStoppedAt?.getTime();
 }
 
 // ---- words: agent-safe (no currency amounts, §2) and explicit about ephemeral file loss -------------------------------
@@ -407,6 +490,143 @@ export function serviceBillingWarningNotice(
   };
 }
 
+async function readAccountBillingEmailSnapshotInTx(
+  tx: Tx,
+  accountId: string,
+  mode: 'WARN' | 'STOP',
+): Promise<{ snapshot: BillingEmailSnapshot; hasTargets: boolean }> {
+  const [sandboxRows, serviceRows] = await Promise.all([
+    tx.managedSandbox.findMany({
+      where: {
+        accountId,
+        OR: mode === 'STOP'
+          ? [
+              { state: { in: [...SANDBOX_STOPPABLE_STATES] } },
+              { kind: { in: ['ANDROID', 'WINDOWS', 'MACOS'] }, state: 'STOPPING', stopReason: null },
+            ]
+          : [
+              { state: { in: ['RUNNING', 'SEEDING'] } },
+              { kind: { in: ['ANDROID', 'WINDOWS', 'MACOS'] }, state: 'STOPPING', stopReason: null },
+            ],
+      },
+      include: {
+        routes: LIVE_ROUTE,
+        runsForSession: { select: SESSION_END_SELECT },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    }),
+    tx.managedService.findMany({
+      where: {
+        accountId,
+        deletedAt: null,
+        state: mode === 'STOP' ? { in: [...SERVICE_STOPPABLE_STATES] } : 'RUNNING',
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { name: true },
+    }),
+  ]);
+  const liveSandboxes = sandboxRows.filter((row) => !sessionStopsSandbox(row));
+  let linuxSandboxes = 0;
+  const ephemeralCounts: BillingEmailSnapshot['ephemeralCounts'] = {};
+  for (const row of liveSandboxes) {
+    if (row.kind === 'MACOS' || row.kind === 'WINDOWS' || row.kind === 'ANDROID') {
+      ephemeralCounts[row.kind] = (ephemeralCounts[row.kind] ?? 0) + 1;
+    } else {
+      linuxSandboxes += 1;
+    }
+  }
+  const serviceNames = serviceRows.map((s) => s.name);
+  return {
+    snapshot: { serviceNames, linuxSandboxes, ephemeralCounts },
+    hasTargets: liveSandboxes.length > 0 || serviceNames.length > 0,
+  };
+}
+
+/**
+ * Decides and records an account-level 3-day daily warning (`kind = 'WARN'`, up to 3 steps 24h apart) or depletion stop
+ * (`kind = 'STOP'`, step 0) row in `billing_notice` while enforced billing is on. Writes only `billing_notice` (FK to
+ * `account`, rank 12) so the sweep transaction never touches `user` (rank 10); per-owner `email_outbox` fan-out runs in a
+ * separate short transaction after commit.
+ */
+async function applyAccountBillingEmailInTx(
+  tx: Tx,
+  accountId: string,
+  reading: AccountReading,
+  next: Omit<BillingLimitState, 'accountId'>,
+  at: Date,
+): Promise<void> {
+  if (!billingEnabled() || !billingLimitsEnforced() || reading.disabled) return;
+
+  if (reading.unstarted || reading.leftMillicoreMs <= 0n) {
+    if (next.emailStoppedAt !== null) return;
+    const { snapshot, hasTargets } = await readAccountBillingEmailSnapshotInTx(tx, accountId, 'STOP');
+    if (!hasTargets) return;
+    let cycle = next.emailCycle;
+    let armedAt = next.emailArmedAt;
+    if (armedAt === null) {
+      cycle += 1;
+      armedAt = at;
+      next.emailCycle = cycle;
+      next.emailArmedAt = armedAt;
+      next.emailArmedCeiling = reading.allowanceCeilingMillicoreMs;
+      next.emailPeriodStartsAt = reading.period?.startsAt ?? null;
+    }
+    next.emailStoppedAt = at;
+    await tx.billingNotice.create({
+      data: {
+        accountId,
+        kind: 'STOP',
+        cycle,
+        armedAt,
+        step: 0,
+        depletionReason: reading.depletionReason,
+        planEnded: reading.planEnded,
+        forecastMs: null,
+        snapshot: snapshot as unknown as Prisma.InputJsonObject,
+        createdAt: at,
+      },
+    });
+    return;
+  }
+
+  const demand72h = reading.demand72hMillicoreMs;
+  if (demand72h === null || demand72h <= 0n || reading.leftMillicoreMs > demand72h) return;
+  if (next.emailStoppedAt !== null) return;
+  const step = (next.emailWarnStep ?? 0) + 1;
+  if (step > BILLING_EMAIL_MAX_WARN_STEPS) return;
+  if (next.emailWarnedAt !== null && at.getTime() - next.emailWarnedAt.getTime() < BILLING_EMAIL_EVERY_MS) return;
+
+  const { snapshot } = await readAccountBillingEmailSnapshotInTx(tx, accountId, 'WARN');
+  const rawForecastMs = (reading.leftMillicoreMs * BigInt(BILLING_WARN_3D_MS)) / demand72h;
+  const forecastMs = rawForecastMs > 0n ? rawForecastMs : 1n;
+  let cycle = next.emailCycle;
+  let armedAt = next.emailArmedAt;
+  if (armedAt === null) {
+    cycle += 1;
+    armedAt = at;
+    next.emailCycle = cycle;
+    next.emailArmedAt = armedAt;
+    next.emailArmedCeiling = reading.allowanceCeilingMillicoreMs;
+    next.emailPeriodStartsAt = reading.period?.startsAt ?? null;
+  }
+  next.emailWarnedAt = at;
+  next.emailWarnStep = step;
+  await tx.billingNotice.create({
+    data: {
+      accountId,
+      kind: 'WARN',
+      cycle,
+      armedAt,
+      step,
+      depletionReason: reading.depletionReason,
+      planEnded: false,
+      forecastMs,
+      snapshot: snapshot as unknown as Prisma.InputJsonObject,
+      createdAt: at,
+    },
+  });
+}
+
 // ---- sandbox sweep decision -------------------------------------------------------------------------------------------
 
 export type SandboxSweepTarget = Pick<
@@ -446,7 +666,7 @@ async function applySandboxBillingInTx(
   accountId: string,
   at: Date,
 ): Promise<SandboxBillingDecision> {
-  const reading = await readAccountBilling(tx, accountId, at);
+  const reading = await readAccountBilling(tx, accountId, at, { includeEmailForecast: true });
   if (reading.disabled) return { action: 'none' };
 
   const stored = await tx.billingLimitState.findUnique({ where: { accountId } });
@@ -551,6 +771,8 @@ async function applySandboxBillingInTx(
     }
   }
 
+  await applyAccountBillingEmailInTx(tx, accountId, reading, next, at);
+
   if (!statesEqual(before, next)) {
     await tx.billingLimitState.upsert({
       where: { accountId },
@@ -649,6 +871,7 @@ export async function clearServiceBillingMarksInTx(tx: Tx, accountId: string): P
       serviceWarned3dAt: null, serviceWarned3dCpu: null, serviceWarned30mAt: null, serviceWarned30mCpu: null, serviceStoppedAt: null,
       serviceRecordedWarned3dAt: null, serviceRecordedWarned3dCpu: null, serviceRecordedWarned30mAt: null, serviceRecordedWarned30mCpu: null,
       serviceRecordedStoppedAt: null,
+      emailArmedAt: null, emailArmedCeiling: null, emailPeriodStartsAt: null, emailWarnedAt: null, emailWarnStep: null, emailStoppedAt: null,
     },
   });
 }
@@ -660,7 +883,7 @@ async function applyServiceBillingInTx(
   servicesEnabledOnDeployment: boolean,
   at: Date,
 ): Promise<ServiceBillingDecision> {
-  const reading = await readAccountBilling(tx, accountId, at);
+  const reading = await readAccountBilling(tx, accountId, at, { includeEmailForecast: true });
   if (reading.disabled) return { action: 'none' };
 
   const stored = await tx.billingLimitState.findUnique({ where: { accountId } });
@@ -803,6 +1026,8 @@ async function applyServiceBillingInTx(
       decision = { action: 'restart', serviceIds: limitStopped.map((s) => s.id) };
     }
   }
+
+  await applyAccountBillingEmailInTx(tx, accountId, reading, next, at);
 
   if (!statesEqual(before, next)) {
     await tx.billingLimitState.upsert({

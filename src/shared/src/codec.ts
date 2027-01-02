@@ -621,6 +621,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // like `inviteId`, never a fence. No request or response carries either name today.
   'linkId',
   'joinRequestId',
+  // An account-level billing forecast or stop notice (`billing_notice`, migration 2550): a row address like `joinRequestId`,
+  // never a fence.
+  'billingNoticeId',
   // Who set a Cloud Runner's own size (`managed_runner.size_set_by`, migration 2282): an administrator today, a user like
   // `addedById` names one.
   'sizeSetBy',

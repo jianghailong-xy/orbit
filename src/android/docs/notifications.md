@@ -96,7 +96,14 @@ are not promised. Neither a badge nor a clear delta is final business state.
 
 Before displaying an actionable reminder, read the authenticated session/item.
 For native approvals, verify the session remains Open and non-ending, and that
-`GET sessions/:id/approvals?status=PENDING` still returns an answerable item.
+`GET sessions/:id/approvals?status=PENDING` still returns an answerable item
+for this reader (`decider.you != false`). In a team, an approval in a session
+hidden from this member carries `approvalID` and no `sessionID`, and a session
+that was visible when pushed can later become hidden while its approval still
+waits on this member (`GET sessions/:id` answers 404/403 and the session leaves
+the Open list). In both cases `GET /account/approvals` (in the alert's account)
+is the authenticated read that keeps the alert active while the member still has
+to answer and removes it once answered or no longer theirs.
 The fixed backend sends/counts approval pushes while RUNNING, but its pending
 approval endpoint also recognizes a live background-job reader on a parked
 conversation. Arrival-time authority therefore follows that endpoint instead of
@@ -166,7 +173,8 @@ reminder that was showing in it at the moment of the upgrade.
 
 | Payload | Existing product entry | Integration boundary |
 | --- | --- | --- |
-| `sessionID` for approval/settled/agent-message | `orbit-session:<id>` | Reader, current pending cards, and composer are inherited A06/A08/A07 work. |
+| `sessionID` for approval/settled/agent-message | `orbit-session:<id>` | Reader, current pending cards, and composer are inherited A06/A08/A07 work. If a team session became hidden while an approval in it still waits on this member, opening it hands off to the account sheet's Waiting on you view instead of an error page. |
+| `approvalID` (no `sessionID`) for hidden-session approval | `orbit://account/waiting` | Switches to `accountID` and opens the account sheet's Waiting on you view (`WaitingApprovalCard`), showing no title or content of the hidden session beyond what the server sent. |
 | `sessionID` and `recordID` for confirmation problems | `orbit-session:<id>?at=<recordID>` | Reader requests the server's record anchor; inaccessible/deleted records use its existing error state. |
 | `approve-merge-to-main` with `projectID` | `orbit://project/<id>`: the project's sessions page, as that project's root | A11h, after iOS 6b4bef713 (`Notifications.intent` → `openProjectSessions(_:inColumn: false)`): the merge card is answered there. The link names no workspace, so it waits as the pending route, through sign-in too, until the directory is read; it then lands over the workspace the drawer's project row would pick (`projectRoot`), or on the project's page when there is none. Push-only, like `orbit://wiki/`: not a manifest host. A merge alert naming no project would open its conversation, as on iOS. |
 | Other owner items with `sessionID` | Coordinator session | `openItemID` is not a transcript record ID; do not put it into `?at=`. Card state comes from the project snapshot. |

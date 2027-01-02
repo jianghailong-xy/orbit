@@ -13,9 +13,11 @@ import {
 } from '../accounts/billing-running';
 import { billingEnabled } from '../accounts/billing-switch';
 import { ACCOUNT_OFF } from '../auth/disabled-accounts';
+import { fanOutBillingNotices } from '../email/email-outbox';
 import { serviceKubeClientFromProfile } from './kube-http-client';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { RegistryImageResolver } from './sandbox-registry';
+import { BILLING_IDLE_EMAIL_SWEEP_EVERY_MS } from './sandbox-sweep';
 import type { SandboxRuntime } from './sandbox-worker';
 import { S3ServiceBackupBucket, type ServiceBackupConfig } from './service-backup-bucket';
 import { SERVICE_BACKUPS, ServiceBackups } from './service-backups';
@@ -89,6 +91,7 @@ export function createServiceBackups(lifecycle: ServiceLifecycle | null, config:
 /** No session, idle or TTL sweep. Each pass visits billing limits (once a minute on the host), live Pods, incomplete work, crash loops due a retry, stops not yet told, volumes to delete and disabled accounts. */
 export class ServiceSweep {
   private lastBillingAt?: number;
+  private lastIdleEmailSweepAt?: number;
 
   constructor(
     private readonly lifecycle: ServiceLifecycle,
@@ -111,6 +114,10 @@ export class ServiceSweep {
   async sweepBilling(): Promise<void> {
     if (!billingEnabled()) return this.restartAfterBilling();
     const { db, deploymentId } = this.lifecycle;
+    const now = this.lifecycle.now();
+    const checkIdleEmail = this.lastIdleEmailSweepAt === undefined
+      || Math.abs(now.getTime() - this.lastIdleEmailSweepAt) >= BILLING_IDLE_EMAIL_SWEEP_EVERY_MS;
+    if (checkIdleEmail) this.lastIdleEmailSweepAt = now.getTime();
     const [services, tracked] = await Promise.all([
       db.managedService.findMany({
         where: {
@@ -133,13 +140,13 @@ export class ServiceSweep {
             { serviceRecordedWarned3dAt: { not: null } },
             { serviceRecordedWarned30mAt: { not: null } },
             { serviceRecordedStoppedAt: { not: null } },
+            ...(checkIdleEmail ? [{ emailArmedAt: { not: null } }] : []),
           ],
         },
         select: { accountId: true },
       }),
     ]);
     const accountIds = [...new Set([...services, ...tracked].map((r) => r.accountId))];
-    const now = this.lifecycle.now();
     for (const accountId of accountIds) {
       try {
         const decision = await decideServiceBilling(db, deploymentId, accountId, this.lifecycle.enabled, now);
@@ -165,6 +172,9 @@ export class ServiceSweep {
         log.error(`Hosted service billing sweep failed for account ${accountId}. The next sweep will retry it.`);
       }
     }
+    await fanOutBillingNotices(db, now).catch(() =>
+      log.warn('Hosted service billing email fan-out failed. The next sweep will retry it.'),
+    );
   }
 
   async sweep(): Promise<void> {

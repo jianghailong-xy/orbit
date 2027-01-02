@@ -266,6 +266,77 @@ extension OrbitL10n {
         public static let emailSessionInviteCtaText = "server.emailSessionInviteCtaText"
         public static let emailSessionInviteOrOpen = "server.emailSessionInviteOrOpen"
         public static let emailSessionInviteSignIn = "server.emailSessionInviteSignIn"
+        public static let emailBillingWarnSubjectPersonal = "server.emailBillingWarnSubjectPersonal"
+        public static let emailBillingWarnSubjectTeam = "server.emailBillingWarnSubjectTeam"
+        public static let emailBillingStopSubjectPersonal = "server.emailBillingStopSubjectPersonal"
+        public static let emailBillingStopSubjectTeam = "server.emailBillingStopSubjectTeam"
+        public static let emailBillingSpanDays = "server.emailBillingSpanDays"
+        public static let emailBillingSpanHours = "server.emailBillingSpanHours"
+        public static let emailBillingWarnBadge = "server.emailBillingWarnBadge"
+        public static let emailBillingStopBadge = "server.emailBillingStopBadge"
+        public static let emailBillingWarnHeadingPersonal = "server.emailBillingWarnHeadingPersonal"
+        public static let emailBillingWarnHeadingTeam = "server.emailBillingWarnHeadingTeam"
+        public static let emailBillingStopHeadingPersonal = "server.emailBillingStopHeadingPersonal"
+        public static let emailBillingStopHeadingTeam = "server.emailBillingStopHeadingTeam"
+        public static let emailBillingWarnIntroPersonal = "server.emailBillingWarnIntroPersonal"
+        public static let emailBillingWarnIntroTeam = "server.emailBillingWarnIntroTeam"
+        public static let emailBillingStopIntroPersonal = "server.emailBillingStopIntroPersonal"
+        public static let emailBillingStopIntroTeam = "server.emailBillingStopIntroTeam"
+        public static let emailBillingWarnReasonCoreHours = "server.emailBillingWarnReasonCoreHours"
+        public static let emailBillingWarnReasonBalanceEmpty = "server.emailBillingWarnReasonBalanceEmpty"
+        public static let emailBillingWarnReasonSpendCap = "server.emailBillingWarnReasonSpendCap"
+        public static let emailBillingStopReasonCoreHours = "server.emailBillingStopReasonCoreHours"
+        public static let emailBillingStopReasonBalanceEmpty = "server.emailBillingStopReasonBalanceEmpty"
+        public static let emailBillingStopReasonSpendCap = "server.emailBillingStopReasonSpendCap"
+        public static let emailBillingStopReasonPlanNotStarted = "server.emailBillingStopReasonPlanNotStarted"
+        public static let emailBillingStopReasonPlanEnded = "server.emailBillingStopReasonPlanEnded"
+        public static let emailBillingCardPeriodTitle = "server.emailBillingCardPeriodTitle"
+        public static let emailBillingCardPeriodNoDatesTitle = "server.emailBillingCardPeriodNoDatesTitle"
+        public static let emailBillingPlanFree = "server.emailBillingPlanFree"
+        public static let emailBillingPlanPro = "server.emailBillingPlanPro"
+        public static let emailBillingPlanTeam = "server.emailBillingPlanTeam"
+        public static let emailBillingPlanNone = "server.emailBillingPlanNone"
+        public static let emailBillingLabelUsage = "server.emailBillingLabelUsage"
+        public static let emailBillingValueUsage = "server.emailBillingValueUsage"
+        public static let emailBillingLabelBalance = "server.emailBillingLabelBalance"
+        public static let emailBillingValueBalanceWithHours = "server.emailBillingValueBalanceWithHours"
+        public static let emailBillingLabelCap = "server.emailBillingLabelCap"
+        public static let emailBillingValueCapNone = "server.emailBillingValueCapNone"
+        public static let emailBillingValueCapAmount = "server.emailBillingValueCapAmount"
+        public static let emailBillingCardServicesWarnTitle = "server.emailBillingCardServicesWarnTitle"
+        public static let emailBillingCardServicesStopTitle = "server.emailBillingCardServicesStopTitle"
+        public static let emailBillingServicesLabel = "server.emailBillingServicesLabel"
+        public static let emailBillingServicesRunningCount = "server.emailBillingServicesRunningCount"
+        public static let emailBillingServicesKeptBadge = "server.emailBillingServicesKeptBadge"
+        public static let emailBillingServicesWarnDesc = "server.emailBillingServicesWarnDesc"
+        public static let emailBillingServicesStopDesc = "server.emailBillingServicesStopDesc"
+        public static let emailBillingLinuxLabel = "server.emailBillingLinuxLabel"
+        public static let emailBillingLinuxCountLabel = "server.emailBillingLinuxCountLabel"
+        public static let emailBillingLinuxRunningCount = "server.emailBillingLinuxRunningCount"
+        public static let emailBillingLinuxKeptBadge = "server.emailBillingLinuxKeptBadge"
+        public static let emailBillingLinuxWarnDesc = "server.emailBillingLinuxWarnDesc"
+        public static let emailBillingLinuxStopDesc = "server.emailBillingLinuxStopDesc"
+        public static let emailBillingNoActiveServicesDesc = "server.emailBillingNoActiveServicesDesc"
+        public static let emailBillingOsMacos = "server.emailBillingOsMacos"
+        public static let emailBillingOsWindows = "server.emailBillingOsWindows"
+        public static let emailBillingOsAndroid = "server.emailBillingOsAndroid"
+        public static let emailBillingEphemeralWarnHead = "server.emailBillingEphemeralWarnHead"
+        public static let emailBillingEphemeralWarnBody = "server.emailBillingEphemeralWarnBody"
+        public static let emailBillingEphemeralStopHead = "server.emailBillingEphemeralStopHead"
+        public static let emailBillingEphemeralStopBody = "server.emailBillingEphemeralStopBody"
+        public static let emailBillingCta = "server.emailBillingCta"
+        public static let emailBillingCtaText = "server.emailBillingCtaText"
+        public static let emailBillingRemedyBalance = "server.emailBillingRemedyBalance"
+        public static let emailBillingRemedyCoreHours = "server.emailBillingRemedyCoreHours"
+        public static let emailBillingRemedySpendCap = "server.emailBillingRemedySpendCap"
+        public static let emailBillingRemedyPlanNotStarted = "server.emailBillingRemedyPlanNotStarted"
+        public static let emailBillingRemedyPlanEnded = "server.emailBillingRemedyPlanEnded"
+        public static let emailBillingHoursBack = "server.emailBillingHoursBack"
+        public static let emailBillingOrOpen = "server.emailBillingOrOpen"
+        public static let emailBillingWarnFooterPersonal = "server.emailBillingWarnFooterPersonal"
+        public static let emailBillingWarnFooterTeam = "server.emailBillingWarnFooterTeam"
+        public static let emailBillingStopFooterPersonal = "server.emailBillingStopFooterPersonal"
+        public static let emailBillingStopFooterTeam = "server.emailBillingStopFooterTeam"
         public static let ownerRequestTitleSettingsChange = "server.ownerRequestTitleSettingsChange"
         public static let ownerRequestTitleBrowserSignIn = "server.ownerRequestTitleBrowserSignIn"
         public static let ownerRequestTitleWikiCreate = "server.ownerRequestTitleWikiCreate"
@@ -550,13 +621,14 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 546)
+        var m = [String: [Node]](minimumCapacity: 617)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
         fillServerEn3(&m)
         fillServerEn4(&m)
         fillServerEn5(&m)
+        fillServerEn6(&m)
         return m
     }()
 
@@ -832,6 +904,80 @@ extension OrbitL10n {
         m["server.emailSessionInviteCtaText"] = [.text("Open conversation: "), .arg("link")]
         m["server.emailSessionInviteOrOpen"] = [.text("Or open "), .tag(0, [.arg("displayLink")])]
         m["server.emailSessionInviteSignIn"] = [.text("Sign in as "), .arg("email"), .text(" to open it.")]
+        m["server.emailBillingWarnSubjectPersonal"] = [.text("Orbit: core-hours and balance run out in about "), .arg("span")]
+        m["server.emailBillingWarnSubjectTeam"] = [.text("Orbit · "), .arg("team"), .text(": core-hours and balance run out in about "), .arg("span")]
+        m["server.emailBillingStopSubjectPersonal"] = [.text("Orbit: sandboxes and hosted apps stopped")]
+        m["server.emailBillingStopSubjectTeam"] = [.text("Orbit · "), .arg("team"), .text(": sandboxes and hosted apps stopped")]
+        m["server.emailBillingSpanDays"] = [.plural("count", ["one": [.arg("count"), .text(" day")], "other": [.arg("count"), .text(" days")]])]
+        m["server.emailBillingSpanHours"] = [.plural("count", ["one": [.arg("count"), .text(" hour")], "other": [.arg("count"), .text(" hours")]])]
+        m["server.emailBillingWarnBadge"] = [.text("~"), .arg("span"), .text(" left")]
+        m["server.emailBillingStopBadge"] = [.text("Stopped · limit reached")]
+        m["server.emailBillingWarnHeadingPersonal"] = [.text("Core-hours and balance run out in about "), .arg("span")]
+        m["server.emailBillingWarnHeadingTeam"] = [.arg("team"), .text("’s core-hours and balance run out in about "), .arg("span")]
+        m["server.emailBillingStopHeadingPersonal"] = [.text("Your sandboxes and hosted apps stopped")]
+        m["server.emailBillingStopHeadingTeam"] = [.arg("team"), .text("’s sandboxes and hosted apps stopped")]
+        m["server.emailBillingWarnIntroPersonal"] = [.text("At your running apps’ rate and the last 24 hours of sandbox usage, your Orbit account will run out of compute in about "), .tag(0, [.arg("span")]), .text(". "), .arg("reasonLine")]
+        m["server.emailBillingWarnIntroTeam"] = [.text("At its running apps’ rate and the last 24 hours of sandbox usage, "), .tag(0, [.arg("team")]), .text(" will run out of compute in about "), .tag(1, [.arg("span")]), .text(". "), .arg("reasonLine")]
+        m["server.emailBillingStopIntroPersonal"] = [.arg("reasonLine"), .text(" Running billed services have stopped, and new sandboxes wait until more core-hours or balance are available.")]
+        m["server.emailBillingStopIntroTeam"] = [.text("For "), .tag(0, [.arg("team")]), .text(": "), .arg("reasonLine"), .text(" Running billed services have stopped, and new sandboxes wait until more core-hours or balance are available.")]
+        m["server.emailBillingWarnReasonCoreHours"] = [.text("Your plan’s included core-hours for this period are running low, and no extra-usage balance is available.")]
+        m["server.emailBillingWarnReasonBalanceEmpty"] = [.text("Your remaining included core-hours and available balance for this period are running low.")]
+        m["server.emailBillingWarnReasonSpendCap"] = [.text("Your remaining included core-hours and extra-usage spend cap for this period leave limited compute.")]
+        m["server.emailBillingStopReasonCoreHours"] = [.text("Nothing is left of the core-hours this period includes.")]
+        m["server.emailBillingStopReasonBalanceEmpty"] = [.text("Nothing is left of the core-hours this period includes, and the balance cannot pay for more.")]
+        m["server.emailBillingStopReasonSpendCap"] = [.text("Nothing is left of the core-hours this period includes, and extra usage has reached its spend cap.")]
+        m["server.emailBillingStopReasonPlanNotStarted"] = [.text("This team’s paid plan has not started.")]
+        m["server.emailBillingStopReasonPlanEnded"] = [.text("This team’s paid plan has ended.")]
+        m["server.emailBillingCardPeriodTitle"] = [.text("Plan & Balance ("), .arg("from"), .text(" – "), .arg("to"), .text(")")]
+        m["server.emailBillingCardPeriodNoDatesTitle"] = [.text("Plan & Balance")]
+        m["server.emailBillingPlanFree"] = [.text("Free")]
+        m["server.emailBillingPlanPro"] = [.text("Pro")]
+        m["server.emailBillingPlanTeam"] = [.text("Team ("), .plural("seats", ["one": [.arg("seats"), .text(" seat")], "other": [.arg("seats"), .text(" seats")]]), .text(")")]
+        m["server.emailBillingPlanNone"] = [.text("No active plan")]
+        m["server.emailBillingLabelUsage"] = [.text("Plan & usage")]
+        m["server.emailBillingValueUsage"] = [.arg("plan"), .text(" · "), .arg("used"), .text(" / "), .arg("included"), .text(" core-hours")]
+        m["server.emailBillingLabelBalance"] = [.text("Available balance")]
+        m["server.emailBillingValueBalanceWithHours"] = [.arg("amount"), .text(" (~"), .arg("hours"), .text(" core-hours)")]
+        m["server.emailBillingLabelCap"] = [.text("Extra-usage cap")]
+    }
+
+    private static func fillServerEn3(_ m: inout [String: [Node]]) {
+        m["server.emailBillingValueCapNone"] = [.text("None")]
+        m["server.emailBillingValueCapAmount"] = [.arg("used"), .text(" / "), .arg("cap")]
+        m["server.emailBillingCardServicesWarnTitle"] = [.text("Affected Billed Services")]
+        m["server.emailBillingCardServicesStopTitle"] = [.text("Stopped Billed Services")]
+        m["server.emailBillingServicesLabel"] = [.text("Hosted apps")]
+        m["server.emailBillingServicesRunningCount"] = [.plural("count", ["one": [.arg("count"), .text(" running")], "other": [.arg("count"), .text(" running")]])]
+        m["server.emailBillingServicesKeptBadge"] = [.text("Data kept")]
+        m["server.emailBillingServicesWarnDesc"] = [.arg("names"), .text(" — stops at zero with all files and data kept; restarts automatically once at least 1 hour is available.")]
+        m["server.emailBillingServicesStopDesc"] = [.arg("names"), .text(" — disk data is kept; restarts automatically once at least 1 hour is available for all limit-stopped apps.")]
+        m["server.emailBillingLinuxLabel"] = [.text("Linux sandboxes")]
+        m["server.emailBillingLinuxCountLabel"] = [.text("Linux sandboxes ("), .arg("count"), .text(")")]
+        m["server.emailBillingLinuxRunningCount"] = [.plural("count", ["one": [.arg("count"), .text(" running")], "other": [.arg("count"), .text(" running")]])]
+        m["server.emailBillingLinuxKeptBadge"] = [.text("Kept 30 days")]
+        m["server.emailBillingLinuxWarnDesc"] = [.text("Stops at zero with files kept for 30 days; wake with sandbox_wake once more hours are available.")]
+        m["server.emailBillingLinuxStopDesc"] = [.text("Files are kept for 30 days; once more hours or balance are available, agents can wake them with sandbox_wake.")]
+        m["server.emailBillingNoActiveServicesDesc"] = [.text("No sandboxes or hosted apps are running at this moment, but recent usage puts this account within 3 days of its limit. New runs will wait or stop once nothing is left.")]
+        m["server.emailBillingOsMacos"] = [.plural("count", ["one": [.arg("count"), .text(" macOS sandbox")], "other": [.arg("count"), .text(" macOS sandboxes")]])]
+        m["server.emailBillingOsWindows"] = [.plural("count", ["one": [.arg("count"), .text(" Windows sandbox")], "other": [.arg("count"), .text(" Windows sandboxes")]])]
+        m["server.emailBillingOsAndroid"] = [.plural("count", ["one": [.arg("count"), .text(" Android sandbox")], "other": [.arg("count"), .text(" Android sandboxes")]])]
+        m["server.emailBillingEphemeralWarnHead"] = [.text("Warning: "), .arg("kinds"), .text(" running (files lost at zero)")]
+        m["server.emailBillingEphemeralWarnBody"] = [.text("macOS, Windows and Android sandboxes are ephemeral: when compute runs out, they are discarded and uncommitted or unexported files are lost. Commit changes or save artifacts with file_upload first.")]
+        m["server.emailBillingEphemeralStopHead"] = [.arg("kinds"), .text(": stopped and discarded")]
+        m["server.emailBillingEphemeralStopBody"] = [.text("Ephemeral sandboxes were discarded on stop and local unexported files cannot be recovered. Create a fresh sandbox once more hours or balance are available.")]
+        m["server.emailBillingCta"] = [.text("Open Billing")]
+        m["server.emailBillingCtaText"] = [.text("Open Billing: "), .arg("link")]
+        m["server.emailBillingRemedyBalance"] = [.text("An administrator of this Orbit server can add to the balance.")]
+        m["server.emailBillingRemedyCoreHours"] = [.text("An administrator of this Orbit server can upgrade the plan or add to the balance.")]
+        m["server.emailBillingRemedySpendCap"] = [.text("An administrator of this Orbit server can raise the extra-usage spend cap.")]
+        m["server.emailBillingRemedyPlanNotStarted"] = [.text("An administrator of this Orbit server can start a plan for this team.")]
+        m["server.emailBillingRemedyPlanEnded"] = [.text("An administrator of this Orbit server can start a new plan for this team.")]
+        m["server.emailBillingHoursBack"] = [.text("Included core-hours come back on "), .arg("date"), .text(".")]
+        m["server.emailBillingOrOpen"] = [.text("Or open "), .tag(0, [.arg("displayLink")])]
+        m["server.emailBillingWarnFooterPersonal"] = [.text("Orbit sends at most one reminder email every 24 hours while 3 days or less remain (up to 3 in a row). Sent to "), .arg("email"), .text(" on "), .arg("host"), .text(".")]
+        m["server.emailBillingWarnFooterTeam"] = [.text("Orbit sends at most one reminder email every 24 hours while 3 days or less remain (up to 3 in a row). Sent to "), .arg("email"), .text(" as an owner of "), .arg("team"), .text(" on "), .arg("host"), .text(".")]
+        m["server.emailBillingStopFooterPersonal"] = [.text("This is the final email for this depletion; Orbit will not email again daily until more balance or core-hours are available. Sent to "), .arg("email"), .text(" on "), .arg("host"), .text(".")]
+        m["server.emailBillingStopFooterTeam"] = [.text("This is the final email for this depletion; Orbit will not email again daily until more balance, core-hours or a plan are available. Sent to "), .arg("email"), .text(" as an owner of "), .arg("team"), .text(" on "), .arg("host"), .text(".")]
         m["server.ownerRequestTitleSettingsChange"] = [.plural("count", ["one": [.text("Change "), .arg("count"), .text(" setting?")], "other": [.text("Change "), .arg("count"), .text(" settings?")]])]
         m["server.ownerRequestTitleBrowserSignIn"] = [.text("Sign in to "), .arg("site")]
         m["server.ownerRequestTitleWikiCreate"] = [.text("Create a wiki for "), .arg("repository"), .text("?")]
@@ -867,9 +1013,6 @@ extension OrbitL10n {
         m["server.errFeishuAppTaken"] = [.text("This Feishu app is already connected to another Orbit account.")]
         m["server.errFeishuNotAllowed"] = [.text("An administrator has turned off Feishu bots on this Orbit server.")]
         m["server.errFeishuNoApp"] = [.text("No Feishu app is connected to this account.")]
-    }
-
-    private static func fillServerEn3(_ m: inout [String: [Node]]) {
         m["server.errFeishuNoOwner"] = [.text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first.")]
         m["server.errFeishuAppOff"] = [.text("This Feishu app is switched off. Switch it on to send a test message.")]
         m["server.errFeishuSecretUnreadable"] = [.text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.")]
@@ -899,6 +1042,9 @@ extension OrbitL10n {
         m["server.feishuStartedBySomeone"] = [.text("a Feishu user")]
         m["server.feishuStartedBySomeGroup"] = [.text("a group")]
         m["server.feishuStartedByDirect"] = [.text("Started by "), .arg("who"), .text(" in a direct message")]
+    }
+
+    private static func fillServerEn4(_ m: inout [String: [Node]]) {
         m["server.feishuStartedByGroup"] = [.text("Started by "), .arg("who"), .text(" in "), .arg("group")]
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" approval needs your reply")], "other": [.arg("count"), .text(" approvals need your reply")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])]
@@ -970,9 +1116,6 @@ extension OrbitL10n {
         m["server.feishuOutcomeAnsweredInFeishu"] = [.text("Answered in Feishu · "), .arg("time")]
         m["server.feishuOutcomeAnsweredInOrbit"] = [.text("Answered in Orbit · "), .arg("time")]
         m["server.feishuOutcomeAnswered"] = [.text("Answered · "), .arg("time")]
-    }
-
-    private static func fillServerEn4(_ m: inout [String: [Node]]) {
         m["server.feishuOutcomeResolvedInOrbit"] = [.text("Resolved in Orbit · "), .arg("time")]
         m["server.feishuCoordinatorFallbackPrefix"] = [.text("Not reviewed by the coordinator · ")]
         m["server.feishuCardWorking"] = [.text("Working…")]
@@ -1002,6 +1145,9 @@ extension OrbitL10n {
         m["server.feishuOthersFailed"] = [.text("This run failed.")]
         m["server.feishuOthersRetrying"] = [.text("This run hit a problem. It will be tried again "), .arg("retrying"), .text(".")]
         m["server.failureRetryMinutes"] = [.text("in about "), .arg("minutes"), .text(" min")]
+    }
+
+    private static func fillServerEn5(_ m: inout [String: [Node]]) {
         m["server.failureRetryHours"] = [.text("in about "), .arg("hours"), .text(" hr")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit didn't start a session: "), .arg("reason"), .text(".")]
         m["server.feishuDirectNotSent"] = [.text("Orbit didn't send this to the session: "), .arg("reason"), .text(".")]
@@ -1073,9 +1219,6 @@ extension OrbitL10n {
         m["server.feishuEventLoopMissed"] = [.text("Wakeup loop missed")]
         m["server.feishuEventWakeupDropped"] = [.text("Scheduled wakeup dropped")]
         m["server.feishuEventWikiManual"] = [.text("Wiki switched to Manual")]
-    }
-
-    private static func fillServerEn5(_ m: inout [String: [Node]]) {
         m["server.feishuEventWikiTiered"] = [.text("Wiki extraction paused for cooldown")]
         m["server.feishuEventWikiMaintenance"] = [.text("Wiki maintenance needs attention")]
         m["server.feishuEventProjectOrphan"] = [.text("Nobody has this")]
@@ -1105,6 +1248,9 @@ extension OrbitL10n {
         m["server.feedbackDifficulty"] = [.text("What is difficult today")]
         m["server.feedbackWish"] = [.text("What I want")]
         m["server.feedbackNotGiven"] = [.text("Not given")]
+    }
+
+    private static func fillServerEn6(_ m: inout [String: [Node]]) {
         m["server.errFeedbackNotFound"] = [.text("no such feedback card")]
         m["server.errFeedbackBody"] = [.text("Feedback needs a kind, a title of at most "), .arg("title"), .text(" characters and a report of at most "), .arg("report"), .text(".")]
         m["server.errFeedbackNoAdmin"] = [.text("There is no admin on this Orbit to send it to.")]
@@ -1125,13 +1271,14 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 546)
+        var m = [String: [Node]](minimumCapacity: 617)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
         fillServerZhHans3(&m)
         fillServerZhHans4(&m)
         fillServerZhHans5(&m)
+        fillServerZhHans6(&m)
         return m
     }()
 
@@ -1407,6 +1554,80 @@ extension OrbitL10n {
         m["server.emailSessionInviteCtaText"] = [.text("打开对话："), .arg("link")]
         m["server.emailSessionInviteOrOpen"] = [.text("或者打开 "), .tag(0, [.arg("displayLink")])]
         m["server.emailSessionInviteSignIn"] = [.text("使用 "), .arg("email"), .text(" 登录即可打开。")]
+        m["server.emailBillingWarnSubjectPersonal"] = [.text("Orbit：云端核时与余额预计约 "), .arg("span"), .text("后用完")]
+        m["server.emailBillingWarnSubjectTeam"] = [.text("Orbit · "), .arg("team"), .text("：云端核时与余额预计约 "), .arg("span"), .text("后用完")]
+        m["server.emailBillingStopSubjectPersonal"] = [.text("Orbit：云端沙箱与托管应用已停止")]
+        m["server.emailBillingStopSubjectTeam"] = [.text("Orbit · "), .arg("team"), .text("：云端沙箱与托管应用已停止")]
+        m["server.emailBillingSpanDays"] = [.plural("count", ["one": [.arg("count"), .text(" 天")], "other": [.arg("count"), .text(" 天")]])]
+        m["server.emailBillingSpanHours"] = [.plural("count", ["one": [.arg("count"), .text(" 小时")], "other": [.arg("count"), .text(" 小时")]])]
+        m["server.emailBillingWarnBadge"] = [.text("预计约 "), .arg("span"), .text("后用完")]
+        m["server.emailBillingStopBadge"] = [.text("额度已用尽 · 服务已停止")]
+        m["server.emailBillingWarnHeadingPersonal"] = [.text("你的云端额度预计约 "), .arg("span"), .text("后用完")]
+        m["server.emailBillingWarnHeadingTeam"] = [.arg("team"), .text(" 的云端额度预计约 "), .arg("span"), .text("后用完")]
+        m["server.emailBillingStopHeadingPersonal"] = [.text("你的云端沙箱与托管应用已停止")]
+        m["server.emailBillingStopHeadingTeam"] = [.arg("team"), .text(" 的云端沙箱与托管应用已停止")]
+        m["server.emailBillingWarnIntroPersonal"] = [.text("按当前运行中的托管应用与过去 24 小时的沙箱使用速率推算，你的 Orbit 账号可用额度预计将在约 "), .tag(0, [.arg("span")]), .text(" 后耗尽。"), .arg("reasonLine")]
+        m["server.emailBillingWarnIntroTeam"] = [.text("按当前运行中的托管应用与过去 24 小时的沙箱使用速率推算，"), .tag(0, [.arg("team")]), .text(" 的可用额度预计将在约 "), .tag(1, [.arg("span")]), .text(" 后耗尽。"), .arg("reasonLine")]
+        m["server.emailBillingStopIntroPersonal"] = [.arg("reasonLine"), .text("运行中的云端收费服务现已停止，新启动的沙箱将进入排队等待。")]
+        m["server.emailBillingStopIntroTeam"] = [.tag(0, [.arg("team")]), .text("："), .arg("reasonLine"), .text("运行中的云端收费服务现已停止，新启动的沙箱将进入排队等待。")]
+        m["server.emailBillingWarnReasonCoreHours"] = [.text("套餐本周期包含的核时即将用完，且当前无可用额外用量余额。")]
+        m["server.emailBillingWarnReasonBalanceEmpty"] = [.text("本周期剩余的包含核时与可用余额已不多。")]
+        m["server.emailBillingWarnReasonSpendCap"] = [.text("本周期剩余的包含核时与额外用量支出上限所剩额度已不多。")]
+        m["server.emailBillingStopReasonCoreHours"] = [.text("本周期包含的核时已全部用完。")]
+        m["server.emailBillingStopReasonBalanceEmpty"] = [.text("本周期包含的核时已全部用完，且可用余额已不足以支付更多额外用量。")]
+        m["server.emailBillingStopReasonSpendCap"] = [.text("本周期包含的核时已全部用完，且额外用量已达到支出上限。")]
+        m["server.emailBillingStopReasonPlanNotStarted"] = [.text("此团队的付费套餐尚未启用。")]
+        m["server.emailBillingStopReasonPlanEnded"] = [.text("此团队的付费套餐已结束。")]
+        m["server.emailBillingCardPeriodTitle"] = [.text("当前计费周期与余额（"), .arg("from"), .text(" – "), .arg("to"), .text("）")]
+        m["server.emailBillingCardPeriodNoDatesTitle"] = [.text("套餐与账单状态")]
+        m["server.emailBillingPlanFree"] = [.text("免费版")]
+        m["server.emailBillingPlanPro"] = [.text("Pro")]
+        m["server.emailBillingPlanTeam"] = [.text("团队版（"), .plural("seats", ["one": [.arg("seats"), .text(" 席位")], "other": [.arg("seats"), .text(" 席位")]]), .text("）")]
+        m["server.emailBillingPlanNone"] = [.text("无生效套餐")]
+        m["server.emailBillingLabelUsage"] = [.text("套餐与周期核时")]
+        m["server.emailBillingValueUsage"] = [.arg("plan"), .text(" · 已用 "), .arg("used"), .text(" / "), .arg("included"), .text(" 包含核时")]
+        m["server.emailBillingLabelBalance"] = [.text("额外用量可用余额")]
+        m["server.emailBillingValueBalanceWithHours"] = [.arg("amount"), .text("（约合 "), .arg("hours"), .text(" 核时）")]
+        m["server.emailBillingLabelCap"] = [.text("额外用量支出上限")]
+    }
+
+    private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
+        m["server.emailBillingValueCapNone"] = [.text("未设上限")]
+        m["server.emailBillingValueCapAmount"] = [.text("已用 "), .arg("used"), .text(" / 上限 "), .arg("cap")]
+        m["server.emailBillingCardServicesWarnTitle"] = [.text("受影响的收费服务（额度归零时的处理方式）")]
+        m["server.emailBillingCardServicesStopTitle"] = [.text("本次已停止的服务与数据状态")]
+        m["server.emailBillingServicesLabel"] = [.text("托管应用")]
+        m["server.emailBillingServicesRunningCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个运行中")], "other": [.arg("count"), .text(" 个运行中")]])]
+        m["server.emailBillingServicesKeptBadge"] = [.text("数据已保留")]
+        m["server.emailBillingServicesWarnDesc"] = [.arg("names"), .text(" — 归零时自动停止并保留全部文件与数据；当可用额度恢复至至少 1 小时时自动重新启动。")]
+        m["server.emailBillingServicesStopDesc"] = [.arg("names"), .text(" — 磁盘数据完整保留；当账户可用额度恢复至至少可供所有停机应用运行 1 小时时，将自动重新启动。")]
+        m["server.emailBillingLinuxLabel"] = [.text("Linux 云端沙箱")]
+        m["server.emailBillingLinuxCountLabel"] = [.text("Linux 云端沙箱（"), .arg("count"), .text(" 个）")]
+        m["server.emailBillingLinuxRunningCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个运行中")], "other": [.arg("count"), .text(" 个运行中")]])]
+        m["server.emailBillingLinuxKeptBadge"] = [.text("保留 30 天")]
+        m["server.emailBillingLinuxWarnDesc"] = [.text("归零时自动停止，磁盘文件保留 30 天；额度恢复后可通过 sandbox_wake 唤醒继续使用。")]
+        m["server.emailBillingLinuxStopDesc"] = [.text("文件保留 30 天；补充额度或新周期恢复核时后，智能体可通过 sandbox_wake 唤醒。")]
+        m["server.emailBillingNoActiveServicesDesc"] = [.text("当前时刻无正在运行的沙箱或托管应用，但按近期消耗速率推算已不足 3 天；额度归零后运行中的服务将停止，新沙箱将排队等待。")]
+        m["server.emailBillingOsMacos"] = [.plural("count", ["one": [.arg("count"), .text(" 个 macOS 沙箱")], "other": [.arg("count"), .text(" 个 macOS 沙箱")]])]
+        m["server.emailBillingOsWindows"] = [.plural("count", ["one": [.arg("count"), .text(" 个 Windows 沙箱")], "other": [.arg("count"), .text(" 个 Windows 沙箱")]])]
+        m["server.emailBillingOsAndroid"] = [.plural("count", ["one": [.arg("count"), .text(" 个 Android 沙箱")], "other": [.arg("count"), .text(" 个 Android 沙箱")]])]
+        m["server.emailBillingEphemeralWarnHead"] = [.text("注意："), .arg("kinds"), .text("正在运行（归零时文件会丢失）")]
+        m["server.emailBillingEphemeralWarnBody"] = [.text("macOS、Windows 与 Android 沙箱属于临时环境，归零停机时实例将被直接销毁，未提交或未导出的文件会丢失。请在额度耗尽前提交代码或通过 file_upload 保存产物。")]
+        m["server.emailBillingEphemeralStopHead"] = [.arg("kinds"), .text("：已停止并清理临时环境")]
+        m["server.emailBillingEphemeralStopBody"] = [.text("临时沙箱在归零停机时已被销毁，本地未导出的文件无法恢复；额度恢复后可从干净镜像重新创建。")]
+        m["server.emailBillingCta"] = [.text("查看计费与用量")]
+        m["server.emailBillingCtaText"] = [.text("查看计费与用量："), .arg("link")]
+        m["server.emailBillingRemedyBalance"] = [.text("请联系此 Orbit 服务器的管理员增加账户余额。")]
+        m["server.emailBillingRemedyCoreHours"] = [.text("请联系此 Orbit 服务器的管理员升级套餐或增加账户余额。")]
+        m["server.emailBillingRemedySpendCap"] = [.text("请联系此 Orbit 服务器的管理员调高额外用量支出上限。")]
+        m["server.emailBillingRemedyPlanNotStarted"] = [.text("请联系此 Orbit 服务器的管理员为此团队启用套餐。")]
+        m["server.emailBillingRemedyPlanEnded"] = [.text("请联系此 Orbit 服务器的管理员为此团队启用新套餐。")]
+        m["server.emailBillingHoursBack"] = [.text("包含的核时将于 "), .arg("date"), .text(" 下一周期开始时恢复。")]
+        m["server.emailBillingOrOpen"] = [.text("或直接打开 "), .tag(0, [.arg("displayLink")])]
+        m["server.emailBillingWarnFooterPersonal"] = [.text("当预计剩余可用时间不足 3 天时，Orbit 每 24 小时最多发送一封提醒邮件（最多连续发送 3 封）。发送至 "), .arg("host"), .text(" 上的 "), .arg("email"), .text("。")]
+        m["server.emailBillingWarnFooterTeam"] = [.text("当预计剩余可用时间不足 3 天时，Orbit 每 24 小时最多向团队所有者发送一封提醒邮件（最多连续发送 3 封）。作为 "), .arg("host"), .text(" 上 "), .arg("team"), .text(" 的所有者发送至 "), .arg("email"), .text("。")]
+        m["server.emailBillingStopFooterPersonal"] = [.text("这是本次额度耗尽的最后一封通知邮件；在补充额度或新计费周期开始前，Orbit 不会再每日发送提醒。发送至 "), .arg("host"), .text(" 上的 "), .arg("email"), .text("。")]
+        m["server.emailBillingStopFooterTeam"] = [.text("这是本次额度耗尽的最后一封通知邮件；在补充额度、启用套餐或新计费周期开始前，Orbit 不会再每日发送提醒。作为 "), .arg("host"), .text(" 上 "), .arg("team"), .text(" 的所有者发送至 "), .arg("email"), .text("。")]
         m["server.ownerRequestTitleSettingsChange"] = [.plural("count", ["one": [.text("更改 "), .arg("count"), .text(" 项设置？")], "other": [.text("更改 "), .arg("count"), .text(" 项设置？")]])]
         m["server.ownerRequestTitleBrowserSignIn"] = [.text("登录 "), .arg("site")]
         m["server.ownerRequestTitleWikiCreate"] = [.text("要为 "), .arg("repository"), .text(" 创建 Wiki 吗？")]
@@ -1442,9 +1663,6 @@ extension OrbitL10n {
         m["server.errFeishuAppTaken"] = [.text("此飞书应用已连接到另一个 Orbit 账号。")]
         m["server.errFeishuNotAllowed"] = [.text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。")]
         m["server.errFeishuNoApp"] = [.text("此账号尚未连接飞书应用。")]
-    }
-
-    private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
         m["server.errFeishuNoOwner"] = [.text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。")]
         m["server.errFeishuAppOff"] = [.text("此飞书应用已关闭，请先开启后再发送测试消息。")]
         m["server.errFeishuSecretUnreadable"] = [.text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。")]
@@ -1474,6 +1692,9 @@ extension OrbitL10n {
         m["server.feishuStartedBySomeone"] = [.text("一位飞书用户")]
         m["server.feishuStartedBySomeGroup"] = [.text("某个群聊")]
         m["server.feishuStartedByDirect"] = [.text("由 "), .arg("who"), .text(" 在私聊中发起")]
+    }
+
+    private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
         m["server.feishuStartedByGroup"] = [.text("由 "), .arg("who"), .text(" 在群聊 "), .arg("group"), .text(" 中发起")]
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批等待你的回复")], "other": [.arg("count"), .text(" 项审批等待你的回复")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])]
@@ -1545,9 +1766,6 @@ extension OrbitL10n {
         m["server.feishuOutcomeAnsweredInFeishu"] = [.text("已在飞书中回复 · "), .arg("time")]
         m["server.feishuOutcomeAnsweredInOrbit"] = [.text("已在 Orbit 中回复 · "), .arg("time")]
         m["server.feishuOutcomeAnswered"] = [.text("已回复 · "), .arg("time")]
-    }
-
-    private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
         m["server.feishuOutcomeResolvedInOrbit"] = [.text("已在 Orbit 中解决 · "), .arg("time")]
         m["server.feishuCoordinatorFallbackPrefix"] = [.text("未经协调者审核 · ")]
         m["server.feishuCardWorking"] = [.text("处理中…")]
@@ -1577,6 +1795,9 @@ extension OrbitL10n {
         m["server.feishuOthersFailed"] = [.text("本次运行失败。")]
         m["server.feishuOthersRetrying"] = [.text("本次运行遇到问题，将于"), .arg("retrying"), .text("自动重试。")]
         m["server.failureRetryMinutes"] = [.text("约 "), .arg("minutes"), .text(" 分钟后")]
+    }
+
+    private static func fillServerZhHans5(_ m: inout [String: [Node]]) {
         m["server.failureRetryHours"] = [.text("约 "), .arg("hours"), .text(" 小时后")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit 未能启动会话："), .arg("reason"), .text("。")]
         m["server.feishuDirectNotSent"] = [.text("Orbit 未能将此消息发送到会话："), .arg("reason"), .text("。")]
@@ -1648,9 +1869,6 @@ extension OrbitL10n {
         m["server.feishuEventLoopMissed"] = [.text("定时唤醒已错过")]
         m["server.feishuEventWakeupDropped"] = [.text("计划唤醒已丢弃")]
         m["server.feishuEventWikiManual"] = [.text("Wiki 已切换为手动模式")]
-    }
-
-    private static func fillServerZhHans5(_ m: inout [String: [Node]]) {
         m["server.feishuEventWikiTiered"] = [.text("Wiki 提取已暂停冷却")]
         m["server.feishuEventWikiMaintenance"] = [.text("Wiki 维护需要关注")]
         m["server.feishuEventProjectOrphan"] = [.text("当前无人负责")]
@@ -1680,6 +1898,9 @@ extension OrbitL10n {
         m["server.feedbackDifficulty"] = [.text("目前的困难")]
         m["server.feedbackWish"] = [.text("我想要的")]
         m["server.feedbackNotGiven"] = [.text("未提供")]
+    }
+
+    private static func fillServerZhHans6(_ m: inout [String: [Node]]) {
         m["server.errFeedbackNotFound"] = [.text("没有这张反馈卡片")]
         m["server.errFeedbackBody"] = [.text("反馈需要类型、最多 "), .arg("title"), .text(" 个字符的标题，以及最多 "), .arg("report"), .text(" 个字符的报告。")]
         m["server.errFeedbackNoAdmin"] = [.text("此 Orbit 上没有可以接收反馈的管理员。")]

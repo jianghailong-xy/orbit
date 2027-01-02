@@ -10,6 +10,7 @@ extension AppModel {
     func open(_ page: TeamPage) {
         settingsPresented = false
         accounts.switching = false
+        accounts.showingWaiting = false
         teamPages.append(page)
     }
 
@@ -17,6 +18,7 @@ extension AppModel {
     func open(_ link: TeamLink) {
         settingsPresented = false
         accounts.switching = false
+        accounts.showingWaiting = false
         teamLinkSigningIn = false
         teamLink = link
     }
@@ -76,6 +78,7 @@ private struct TeamPagesCover: ViewModifier {
     let model: AppModel
 
     func body(content: Content) -> some View {
+        @Bindable var accounts = model.accounts
         content
             .accessibilityHidden(model.showsTeamPages)
             .overlay {
@@ -92,6 +95,17 @@ private struct TeamPagesCover: ViewModifier {
                 }
             }
             .animation(.snappy(duration: 0.2), value: model.showsTeamPages)
+            .sheet(isPresented: $accounts.showingWaiting) {
+                WaitingOnYouView()
+                    #if os(iOS)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(Color(uiColor: .systemBackground))
+                    #else
+                    .frame(width: 440)
+                    .frame(minHeight: 320, maxHeight: 560)
+                    #endif
+            }
     }
 }
 
