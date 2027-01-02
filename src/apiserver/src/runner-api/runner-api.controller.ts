@@ -11725,7 +11725,8 @@ export class RunnerApiController {
       return {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
-        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || modeRecorded,
+        restated, seqConflicts, door: link ? 'link' : 'https',
+        sessionUpdated: engineStarted || enginePhaseSince !== undefined || modeRecorded,
         lastBgJobEnded: session.runningBgJobs.length > 0 && jobs.length === 0,
       };
     };

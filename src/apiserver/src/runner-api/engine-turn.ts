@@ -16,6 +16,15 @@ const isRuntimeHandshake = (e: EventLike): boolean =>
   ['init', 'resumed'].includes(String((e.payload as { subtype?: unknown } | null)?.subtype ?? ''));
 
 /**
+ * Over the runner link, `text_delta` and `thinking_delta` travel only on the live stream, so a
+ * warm reused engine streaming a plain-text reply emits one durable `system` `{subtype:
+ * 'stream_start', provider}` event at the start of the stream (runner-go/stream_start.go).
+ */
+const isStreamStart = (e: EventLike): boolean =>
+  e.type === RunEventType.SYSTEM &&
+  (e.payload as { subtype?: unknown } | null)?.subtype === 'stream_start';
+
+/**
  * A Bash tool pair the runner emitted for a shell command it ran itself — a user `!cmd` or an
  * EXECUTABLE acceptance — which bypasses the engine entirely (runner-go shell.go,
  * executable_acceptance.go). It deliberately wears the engine's own Bash tool shape so the
@@ -54,7 +63,7 @@ export function engineTurnActiveAfter(events: EventLike[]): boolean | undefined 
   for (const e of events) {
     const active = isRunnerShellTool(e)
       ? undefined
-      : GENERATING.has(e.type)
+      : GENERATING.has(e.type) || isStreamStart(e)
         ? true
         : e.type === RunEventType.TURN_END || isRuntimeHandshake(e)
           ? false
@@ -103,7 +112,7 @@ const NAMED_PHASES: ReadonlySet<string> = new Set<string>(['compacting', 'waitin
  */
 const enginePhaseOf = (e: EventLike): string | null | undefined => {
   if (isRunnerShellTool(e)) return undefined;
-  if (GENERATING.has(e.type)) return null;
+  if (GENERATING.has(e.type) || isStreamStart(e)) return null;
   if (e.type !== RunEventType.SYSTEM) return undefined;
   const named = (e.payload as { enginePhase?: unknown } | null)?.enginePhase;
   if (typeof named !== 'string') return undefined;

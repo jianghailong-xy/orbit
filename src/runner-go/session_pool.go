@@ -2116,6 +2116,9 @@ func engineTurnSignal(eventType string, payload map[string]interface{}) (generat
 		return false, true
 	case evSystem:
 		subtype, _ := payload["subtype"].(string)
+		if subtype == evSubtypeStreamStart {
+			return true, false
+		}
 		return false, subtype == "init" || subtype == "resumed"
 	}
 	return false, false
