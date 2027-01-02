@@ -550,6 +550,12 @@ final class ConsoleModel {
         return f
     }()
 
+    /// Whether an unsettled `antigravity-steps-incomplete` notice can offer Continue right now
+    /// (web parity: `stepsIncompleteContinue` — idle, sendable/resumable, not a draft).
+    var canContinueIncompleteSteps: Bool {
+        !isDraft && !turnRunning && availability == .sendNow
+    }
+
     /// The card's Continue: the platform's own sentence in the reader's name, through the same send
     /// as anything typed (`AutoRetryLogic.continueMessage`).
     func continueAfterFailure() async {

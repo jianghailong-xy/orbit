@@ -546,8 +546,11 @@ public struct TranscriptReducer: Sendable, Codable {
                     }
                     legacyWithheld = (count, ev.turnId)
                 } else {
-                    state.items.append(.notice(id: nextID(), message: notice,
-                                               accountSwitch: str(ev, "noticeKind") == "pool-member-switched",
+                    let kind = str(ev, "noticeKind")
+                    let stepsIncomplete = kind == TranscriptNotice.stepsIncompleteKind
+                    state.items.append(.notice(id: nextID(),
+                                               message: stepsIncomplete ? TranscriptNotice.stepsIncomplete : notice,
+                                               accountSwitch: kind == "pool-member-switched" || stepsIncomplete,
                                                ts: ev.ts))
                 }
             } else if let diagnostic = recoverableDiagnostic(ev) {

@@ -184,8 +184,28 @@ async function settles(condition: () => boolean, what: string): Promise<void> {
   assert.ok(condition(), what);
 }
 
-const bucketOn = (server: net.Server) => new S3FileStore({
+const bucketOn = (server: net.Server, readTimeoutMs?: number) => new S3FileStore({
   endpoint: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`, bucket: 'b', accessKeyId: 'a', secretAccessKey: 's', region: 'us-east-1',
+}, undefined, readTimeoutMs);
+
+test('a GET whose body stalls after headers fails cleanly and frees its connection', async (t) => {
+  const stalling = http.createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Length': '1024' });
+    response.write('head-bytes');
+    // Never sends the rest of the 1024 bytes.
+  });
+  t.after(() => {
+    stalling.closeAllConnections();
+    stalling.close();
+  });
+  await once(stalling.listen(0, '127.0.0.1'), 'listening');
+  const stream = await bucketOn(stalling, 50).open('a'.repeat(64));
+  assert.ok(stream);
+  assert.equal(stream.readableFlowing, null, 'idle tracking does not put the body into flowing mode before a reader attaches');
+  await assert.rejects(async () => {
+    for await (const chunk of stream) void chunk;
+  }, /S3 GET files\/aa\/a{64} body read timed out/);
+  await settles(() => Object.keys(http.globalAgent.sockets).length === 0, 'the stalled connection is given up');
 });
 
 test('an upload the bucket refuses unread gives back its file and its connection', async (t) => {

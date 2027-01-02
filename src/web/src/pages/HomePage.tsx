@@ -1599,7 +1599,7 @@ function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: 
 
   return (
     <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
-      <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+      <Link className="home-pill home-pill--solid home-pill--lg" to="/login?mode=signup">
         {t('startOnTheWeb')}
       </Link>
       {isMac && (
@@ -1718,7 +1718,7 @@ function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<
 
   return (
     <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
-      <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+      <Link className="home-pill home-pill--solid home-pill--lg" to="/login?mode=signup">
         {t('startOnTheWeb')}
       </Link>
       {visitor === 'macos' ? (
@@ -2245,7 +2245,7 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
               <Link className="home-pill" to="/login">
                 {t('signIn')}
               </Link>
-              <Link className="home-pill home-pill--solid" to="/login">
+              <Link className="home-pill home-pill--solid" to="/login?mode=signup">
                 {t('getStarted')}
               </Link>
             </div>
@@ -3234,7 +3234,7 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 </div>
               </div>
               <div className="home-plan-foot">
-                <Link className="home-pill" to="/login">
+                <Link className="home-pill" to="/login?mode=signup">
                   {t('startForFree')}
                 </Link>
               </div>
@@ -3281,7 +3281,7 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 </div>
               </div>
               <div className="home-plan-foot">
-                <Link className="home-pill home-pill--solid" to="/login">
+                <Link className="home-pill home-pill--solid" to="/login?mode=signup">
                   {t('tryPro', price)}
                 </Link>
               </div>
@@ -3331,7 +3331,7 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 </div>
               </div>
               <div className="home-plan-foot">
-                <Link className="home-pill" to="/login">
+                <Link className="home-pill" to="/login?mode=signup">
                   {t('tryTeam', price)}
                 </Link>
               </div>

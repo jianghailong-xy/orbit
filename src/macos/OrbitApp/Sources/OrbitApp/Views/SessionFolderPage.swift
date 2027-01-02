@@ -53,8 +53,7 @@ struct SessionFolderRowView: View {
         // the triangle `orbitFolderRow` lays in the leading 28pt; an empty one has a 10pt chevron instead.
         HStack(spacing: 12) {
             ZStack {
-                Image(systemName: "folder")
-                    .font(.orbitGlyph)
+                VectorMark(pathData: WebSessionListIcon.folderOutlined)
                     .foregroundStyle(OrbitTokens.Palette.folderIcon)
                     .frame(width: 16, height: 16)
                 if isPinned {

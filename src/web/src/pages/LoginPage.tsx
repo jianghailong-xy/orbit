@@ -1,6 +1,6 @@
 import { EyeInvisibleOutlined, EyeOutlined } from '@ant-design/icons';
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { api, setSession } from '../api';
+import { api, ApiError, setSession } from '../api';
 import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitcher';
 import { Button } from '../components/ui/Button';
 import { OrbitMark } from '../components/OrbitMark';
@@ -68,21 +68,81 @@ const RESEND_COOLDOWN_SECONDS = 60;
 type AuthMode = 'signin' | 'signup' | 'reset';
 type VerifyStep = 'form' | 'verify';
 
+function initialRequestedMode(): AuthMode {
+  if (typeof window === 'undefined') return 'signin';
+  return new URLSearchParams(window.location.search).get('mode') === 'signup' ? 'signup' : 'signin';
+}
+
+function syncModeInUrl(nextMode: AuthMode): void {
+  const url = new URL(window.location.href);
+  if (nextMode === 'signup') url.searchParams.set('mode', 'signup');
+  else url.searchParams.delete('mode');
+  const nextPath = `${url.pathname}${url.search}${url.hash}`;
+  const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (currentPath !== nextPath) {
+    window.history.replaceState(window.history.state, '', nextPath);
+  }
+}
+
+function authApiErrorMessage(
+  err: unknown,
+  fallbackKey: 'auth.couldNotSignIn' | 'auth.couldNotSendCode' | 'auth.couldNotCreateAccount' | 'auth.couldNotResetPassword',
+  t: Translator['t'],
+): { message: string; code: string | null } {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'EMAIL_ALREADY_EXISTS':
+        return { message: t('auth.errorEmailAlreadyExists'), code: err.code };
+      case 'INVALID_VERIFICATION_CODE':
+        return { message: t('auth.errorInvalidVerificationCode'), code: err.code };
+      case 'CODE_COOLDOWN':
+        return { message: t('auth.errorCodeCooldown'), code: err.code };
+      case 'CODE_RATE_LIMITED':
+        return { message: t('auth.errorCodeRateLimited'), code: err.code };
+      case 'EMAIL_SEND_FAILED':
+        return { message: t('auth.errorEmailSendFailed'), code: err.code };
+      case 'EMAIL_SIGNUP_DISABLED':
+        return { message: t('auth.errorEmailSignupDisabled'), code: err.code };
+      case 'PASSWORD_RESET_DISABLED':
+        return { message: t('auth.errorPasswordResetDisabled'), code: err.code };
+      case 'ACCOUNT_DISABLED':
+        return { message: t('auth.errorAccountDisabled'), code: err.code };
+      case 'SETUP_REQUIRED':
+        return { message: t('auth.errorSetupRequiredWeb'), code: err.code };
+    }
+    if (err.status === 401 && fallbackKey === 'auth.couldNotSignIn') {
+      return { message: t('auth.errorInvalidCredentials'), code: null };
+    }
+    if (err.status === 429) {
+      return {
+        message: t(fallbackKey === 'auth.couldNotSignIn' ? 'auth.errorTooManyAttempts' : 'auth.errorTooManyCodeAttempts'),
+        code: err.code ?? null,
+      };
+    }
+    return { message: err.message || t(fallbackKey), code: err.code ?? null };
+  }
+  if (err instanceof Error && err.message) {
+    return { message: err.message, code: null };
+  }
+  return { message: t(fallbackKey), code: null };
+}
+
 export function LoginPage() {
   const { t } = useLocale();
   const passwordInputId = useId();
-  // Read once: with an email already there, the password is the only field left to type.
+  // Read once: with an email already there, the password is the only field left to type on Sign In.
   const [remembered] = useState(() => localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '');
-  const [mode, setMode] = useState<AuthMode>('signin');
+  const [mode, setMode] = useState<AuthMode>(() => initialRequestedMode());
   const [step, setStep] = useState<VerifyStep>('form');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState(remembered);
+  const [email, setEmail] = useState(() => (initialRequestedMode() === 'signup' ? '' : remembered));
+  const [emailTouched, setEmailTouched] = useState(false);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [showsPassword, setShowsPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   // Whether this server offers Apple / Google / Email sign-up / Password reset. Until it answers —
   // and from a server too old to have the route — the page offers the password alone, as it always has.
   const [methods, setMethods] = useState<SignInMethods | null>(null);
@@ -116,21 +176,29 @@ export function LoginPage() {
 
   useEffect(() => {
     let live = true;
+    const fallbackFromSignup = () => {
+      setMode((cur) => {
+        if (cur !== 'signup') return cur;
+        setStep('form');
+        syncModeInUrl('signin');
+        setEmail((prev) => prev || remembered);
+        return 'signin';
+      });
+    };
     api<SignInMethods>('/auth/methods')
       .then((answer) => {
         if (!live) return;
         setMethods(answer);
-        const requested = new URLSearchParams(window.location.search).get('mode');
-        if (requested === 'signup' && answer.emailSignup) {
-          setMode('signup');
-          setStep('form');
-        }
+        if (!answer.emailSignup) fallbackFromSignup();
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!live) return;
+        fallbackFromSignup();
+      });
     return () => {
       live = false;
     };
-  }, []);
+  }, [remembered]);
 
   // Back from Google (§4.2, §8.1): /login?google_ticket=T, or /login?google_error=CODE.
   useEffect(() => {
@@ -261,9 +329,16 @@ export function LoginPage() {
     setMode(nextMode);
     setStep('form');
     setError(null);
+    setErrorCode(null);
     setCode('');
+    setPassword('');
     setShowsPassword(false);
-    if (nextMode === 'reset' || mode === 'reset') setPassword('');
+    if (nextMode === 'signup' && !emailTouched) {
+      setEmail('');
+    } else if (nextMode === 'signin' && !emailTouched) {
+      setEmail(remembered);
+    }
+    syncModeInUrl(nextMode);
   };
 
   const finishAuth = (res: AuthResponse, rememberedEmail: string) => {
@@ -275,21 +350,26 @@ export function LoginPage() {
 
   const sendCode = async (target: 'signup' | 'reset') => {
     if (busy || googleBusy || appleBusy || !email.trim()) return;
-    if (target === 'signup' && [...password].length < 6) {
-      setError(t('auth.setupErrorPasswordShort'));
-      return;
-    }
     setBusy(true);
     setError(null);
+    setErrorCode(null);
     try {
       const endpoint = target === 'signup' ? '/auth/signup/send-code' : '/auth/password-reset/send-code';
       await api<{ sent: true }>(endpoint, { method: 'POST', body: { email: email.trim() } });
       setStep('verify');
       setCode('');
-      if (target === 'reset') setPassword('');
+      setPassword('');
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
-      setError((err as Error).message || t('auth.couldNotSendCode'));
+      const resolved = authApiErrorMessage(err, 'auth.couldNotSendCode', t);
+      if (resolved.code === 'CODE_COOLDOWN' && step === 'form') {
+        setStep('verify');
+        setCode('');
+        setPassword('');
+        setCooldown((prev) => (prev > 0 ? prev : RESEND_COOLDOWN_SECONDS));
+      }
+      setError(resolved.message);
+      setErrorCode(resolved.code);
     } finally {
       setBusy(false);
     }
@@ -303,11 +383,18 @@ export function LoginPage() {
       if (!email || !password) return;
       setBusy(true);
       setError(null);
+      setErrorCode(null);
       try {
-        const res = await api<AuthResponse>('/auth/login', { method: 'POST', body: { email, password } });
-        finishAuth(res, email);
+        const trimmedEmail = email.trim();
+        const res = await api<AuthResponse>('/auth/login', {
+          method: 'POST',
+          body: { email: trimmedEmail, password },
+        });
+        finishAuth(res, trimmedEmail);
       } catch (err) {
-        setError((err as Error).message || t('auth.couldNotSignIn'));
+        const resolved = authApiErrorMessage(err, 'auth.couldNotSignIn', t);
+        setError(resolved.message);
+        setErrorCode(resolved.code);
         setBusy(false);
       }
       return;
@@ -318,9 +405,15 @@ export function LoginPage() {
         await sendCode('signup');
         return;
       }
-      if (code.length !== 6) return;
+      if (code.length !== 6 || !password) return;
+      if ([...password].length < 6) {
+        setError(t('auth.setupErrorPasswordShort'));
+        setErrorCode(null);
+        return;
+      }
       setBusy(true);
       setError(null);
+      setErrorCode(null);
       try {
         const trimmedEmail = email.trim();
         const res = await api<AuthResponse>('/auth/signup/verify', {
@@ -329,12 +422,13 @@ export function LoginPage() {
             email: trimmedEmail,
             code,
             password,
-            ...(name.trim() ? { name: name.trim() } : {}),
           },
         });
         finishAuth(res, trimmedEmail);
       } catch (err) {
-        setError((err as Error).message || t('auth.couldNotCreateAccount'));
+        const resolved = authApiErrorMessage(err, 'auth.couldNotCreateAccount', t);
+        setError(resolved.message);
+        setErrorCode(resolved.code);
         setBusy(false);
       }
       return;
@@ -348,10 +442,12 @@ export function LoginPage() {
     if (code.length !== 6 || !password) return;
     if ([...password].length < 6) {
       setError(t('auth.setupErrorPasswordShort'));
+      setErrorCode(null);
       return;
     }
     setBusy(true);
     setError(null);
+    setErrorCode(null);
     try {
       const trimmedEmail = email.trim();
       const res = await api<AuthResponse>('/auth/password-reset/verify', {
@@ -360,7 +456,9 @@ export function LoginPage() {
       });
       finishAuth(res, trimmedEmail);
     } catch (err) {
-      setError((err as Error).message || t('auth.couldNotResetPassword'));
+      const resolved = authApiErrorMessage(err, 'auth.couldNotResetPassword', t);
+      setError(resolved.message);
+      setErrorCode(resolved.code);
       setBusy(false);
     }
   };
@@ -440,7 +538,10 @@ export function LoginPage() {
                       placeholder={t('auth.emailPlaceholder')}
                       autoFocus={!remembered}
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setEmailTouched(true);
+                      }}
                     />
                   </span>
                 </label>
@@ -484,31 +585,50 @@ export function LoginPage() {
             )}
 
             {mode === 'signup' && step === 'form' && (
+              <label className="login-field">
+                <span className="login-field-label">{t('auth.email')}</span>
+                <span className="login-field-box">
+                  <input
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    placeholder={t('auth.emailPlaceholder')}
+                    autoFocus
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailTouched(true);
+                    }}
+                  />
+                </span>
+              </label>
+            )}
+
+            {mode === 'signup' && step === 'verify' && (
               <>
+                <input
+                  type="email"
+                  name="username"
+                  autoComplete="username"
+                  value={email.trim()}
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="login-sr-only"
+                />
                 <label className="login-field">
-                  <span className="login-field-label">{t('auth.nameOptional')}</span>
+                  <span className="login-field-label">{t('auth.verificationCode')}</span>
                   <span className="login-field-box">
                     <input
                       type="text"
-                      name="name"
-                      autoComplete="name"
-                      placeholder={t('auth.setupNamePlaceholder')}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </span>
-                </label>
-                <label className="login-field">
-                  <span className="login-field-label">{t('auth.email')}</span>
-                  <span className="login-field-box">
-                    <input
-                      type="email"
-                      name="email"
-                      autoComplete="email"
-                      placeholder={t('auth.emailPlaceholder')}
-                      autoFocus={!email}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      name="code"
+                      className="login-code-input"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder={t('auth.verificationCodePlaceholder')}
+                      autoFocus
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     />
                   </span>
                 </label>
@@ -536,26 +656,6 @@ export function LoginPage() {
               </>
             )}
 
-            {mode === 'signup' && step === 'verify' && (
-              <label className="login-field">
-                <span className="login-field-label">{t('auth.verificationCode')}</span>
-                <span className="login-field-box">
-                  <input
-                    type="text"
-                    name="code"
-                    className="login-code-input"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    placeholder={t('auth.verificationCodePlaceholder')}
-                    autoFocus
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  />
-                </span>
-              </label>
-            )}
-
             {mode === 'reset' && step === 'form' && (
               <label className="login-field">
                 <span className="login-field-label">{t('auth.email')}</span>
@@ -567,7 +667,10 @@ export function LoginPage() {
                     placeholder={t('auth.emailPlaceholder')}
                     autoFocus
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailTouched(true);
+                    }}
                   />
                 </span>
               </label>
@@ -575,6 +678,16 @@ export function LoginPage() {
 
             {mode === 'reset' && step === 'verify' && (
               <>
+                <input
+                  type="email"
+                  name="username"
+                  autoComplete="username"
+                  value={email.trim()}
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="login-sr-only"
+                />
                 <label className="login-field">
                   <span className="login-field-label">{t('auth.verificationCode')}</span>
                   <span className="login-field-box">
@@ -584,7 +697,6 @@ export function LoginPage() {
                       className="login-code-input"
                       inputMode="numeric"
                       autoComplete="one-time-code"
-                      maxLength={6}
                       placeholder={t('auth.verificationCodePlaceholder')}
                       autoFocus
                       value={code}
@@ -618,7 +730,19 @@ export function LoginPage() {
 
             {error && (
               <div className="login-error" role="alert">
-                {error}
+                <div>{error}</div>
+                {errorCode === 'EMAIL_ALREADY_EXISTS' && (
+                  <div className="login-error-actions">
+                    <button type="button" className="login-inline-link" onClick={() => switchMode('signin')}>
+                      {t('auth.signIn')}
+                    </button>
+                    {passwordResetOffered && (
+                      <button type="button" className="login-inline-link" onClick={() => switchMode('reset')}>
+                        {t('auth.resetPasswordLink')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -636,7 +760,7 @@ export function LoginPage() {
               <button
                 type="submit"
                 className="login-submit"
-                disabled={busy || googleBusy || appleBusy || !email.trim() || !password}
+                disabled={busy || googleBusy || appleBusy || !email.trim()}
               >
                 {busy ? t('auth.sendingVerificationCode') : t('auth.sendVerificationCode')}
               </button>
@@ -647,7 +771,7 @@ export function LoginPage() {
                 <button
                   type="submit"
                   className="login-submit"
-                  disabled={busy || code.length !== 6}
+                  disabled={busy || code.length !== 6 || !password}
                 >
                   {busy ? t('auth.creatingAccount') : t('auth.createAccountButton')}
                 </button>
@@ -667,7 +791,9 @@ export function LoginPage() {
                     onClick={() => {
                       setStep('form');
                       setError(null);
+                      setErrorCode(null);
                       setCode('');
+                      setPassword('');
                     }}
                   >
                     {t('auth.changeEmail')}
