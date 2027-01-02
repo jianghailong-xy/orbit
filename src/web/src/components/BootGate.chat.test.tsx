@@ -8,6 +8,7 @@ import { BootGate, useReportChatOnScreen } from './BootGate';
 import * as apiModule from '../api';
 import { routeId } from '../lib/idCodec';
 import { writeOpenFolders } from '../lib/sessionFolderPreview';
+import { clearConversationFolderPage, rememberConversationFolderPage } from '../lib/workspaceListFolder';
 
 /**
  * A reload on /sessions/<id> used to lift the splash once the lists had loaded, before the chat had
@@ -134,6 +135,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  clearConversationFolderPage();
   vi.mocked(apiModule.getSessionEventPage).mockClear();
   try {
     if (root) {
@@ -205,6 +207,22 @@ describe('BootGate on a session reload', () => {
     await act(async () => h.release());
     await advance(10);
     expect(app()).not.toBeNull();
+  });
+
+  it('warms the folder page kept by this tab even when that folder is also open in place on the root list', async () => {
+    const folderId = '3570Fq1KjD23YPzNo1dbN';
+    h.folders = [{ id: folderId, workspaceId: h.workspaceId, name: 'Web' }];
+    h.filed = { folderId, runSource: 'MANUAL' };
+    writeOpenFolders(h.workspaceId, new Set([folderId]));
+    rememberConversationFolderPage(h.sessionId, h.workspaceId, folderId);
+    try {
+      await boot(`/sessions/${h.sessionId}`);
+      expect(h.listReads).toEqual([
+        `/sessions/listing?workspaceId=${h.workspaceId}&view=open&folderId=${folderId}&limit=40`,
+      ]);
+    } finally {
+      writeOpenFolders(h.workspaceId, new Set());
+    }
   });
 
   it('warms the workspace\'s own list for a scheduled run, without reading scheduled=1', async () => {

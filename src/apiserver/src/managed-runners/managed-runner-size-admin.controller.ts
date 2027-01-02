@@ -29,12 +29,15 @@ import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
 import {
   checkManagedRunnerSize,
+  effectiveDefaultSize,
   MANAGED_RUNNER_SIZE_MAX,
-  profileDefaultSize,
   pendingResize,
+  profileDefaultSize,
   profileMinimumSize,
   runnerVolumeBytes,
   sizedProfile,
+  withCloudMachineTier,
+  type CloudMachineTier,
   type ManagedRunnerSizeAmounts,
 } from './managed-runner-size';
 import { managedRunnerResizeHold } from './managed-runner-sleep';
@@ -66,11 +69,12 @@ export interface ManagedRunnerSizeAnswer {
 }
 
 const SIZE_SELECT = {
-  id: true, sizeCpuMillis: true, sizeMemoryMiB: true, sizeSetBy: true, sizeSetAt: true, managementState: true, lastError: true,
+  id: true, ownerId: true, teamShared: true, assignedToId: true, seat: true,
+  sizeCpuMillis: true, sizeMemoryMiB: true, sizeSetBy: true, sizeSetAt: true, managementState: true, lastError: true,
   // What says whether a resize waits, and what for.
   desiredState: true, imageRollTo: true, reservation: true, runnerId: true, generation: true, podUid: true,
 } as const;
-type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }>;
+type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }> & { planTier?: CloudMachineTier | null };
 
 /**
  * An administrator's setting of one account's Cloud Runner size (managed-runner-size.ts): read it with the profile's
@@ -107,7 +111,8 @@ export class ManagedRunnerSizeAdminController {
   async read(@Param('id', PublicIdPipe) userId: string): Promise<ManagedRunnerSizeAnswer> {
     const profile = this.profile();
     await this.account(userId);
-    const row = await this.prisma.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null }, select: SIZE_SELECT });
+    const found = await this.prisma.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null }, select: SIZE_SELECT });
+    const row = found ? await withCloudMachineTier(this.prisma, found) : null;
     return answer(userId, row, profile, await this.resize(row, profile));
   }
 
@@ -192,10 +197,11 @@ export class ManagedRunnerSizeAdminController {
       const data = size
         ? { sizeCpuMillis: size.cpuMillis, sizeMemoryMiB: size.memoryMiB, sizeSetBy: adminId, sizeSetAt: now }
         : { sizeCpuMillis: null, sizeMemoryMiB: null, sizeSetBy: null, sizeSetAt: null };
+      const targetRow = await withCloudMachineTier(tx, { ...before, ...data }, now);
       // Its data volume follows its cores: a larger one takes the extra storage from the pool here, or the size is refused.
       // One holding no storage yet has its volume made at its size when it is admitted.
       const held = readReservation(before.reservation);
-      const volume = held?.storage ? runnerVolumeBytes(profile, data) : 0;
+      const volume = held?.storage ? runnerVolumeBytes(profile, targetRow) : 0;
       const asked = held?.storage ? await growStorageShare(tx, held, volume, now) : null;
       if (asked && 'refused' in asked) {
         throw new ConflictException(
@@ -224,7 +230,7 @@ export class ManagedRunnerSizeAdminController {
           createdAt: now,
         },
       });
-      return { ...before, ...data, ...(growth ? { reservation: growth.grown as unknown as Prisma.JsonValue } : {}) };
+      return { ...targetRow, ...(growth ? { reservation: growth.grown as unknown as Prisma.JsonValue } : {}) };
     }, loggedRetry(this.log, 'managedRunners.size'));
     if (this.runtime?.available) this.runtime.worker.kick();
     return answer(userId, row, profile, await this.resize(row, profile));
@@ -266,7 +272,7 @@ function answer(userId: string, row: SizeRow | null, profile: AnyManagedRunnerPr
     size: amounts && row?.sizeSetBy && row.sizeSetAt ? { ...amounts, sizeSetBy: row.sizeSetBy, sizeSetAt: row.sizeSetAt } : null,
     waitingForCapacity: row ? managedRunnerRoomWait(row) : null,
     resize,
-    default: profileDefaultSize(profile),
+    default: effectiveDefaultSize(profile, row?.planTier),
     minimum: profileMinimumSize(profile),
     maximum: MANAGED_RUNNER_SIZE_MAX,
   };

@@ -28,6 +28,7 @@ import { heldBetaVersion } from './managed-runner-beta';
 import { compareRunnerReleaseVersions, isRunnerReleaseVersion } from '../runner-api/runner-release';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { planEndedFor } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
 import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { heldFilter } from '../common/session-release';
 import { turnStateFilter } from '../sessions/session-turn-state';
@@ -53,7 +54,7 @@ import { clampManagedConcurrency, managedConcurrencyCeiling } from './managed-ru
 import type { ManagedRunnerSignIn } from './managed-runner-sign-in';
 import { SIGNED_IN_PAGE, SIGNED_IN_PASS_SECONDS, SignedInPassTimer, signedInWithoutMapping } from './managed-runner-signed-in';
 import { managedRunnerWork, recordManagedDemand } from './managed-runner-work';
-import { pendingResize } from './managed-runner-size';
+import { cloudMachineTierOf, pendingResize, withCloudMachineTier, type CloudMachineTier } from './managed-runner-size';
 import { selectsVm } from './managed-runner-profile';
 import { freshInstanceReport, managedRunnerResizeHold, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { DEFAULT_HEARTBEAT_FRESH_MS, managedRunnerStatus, managedRunnerUnavailableReason, ownerUpdatePending } from './managed-runner-status';
@@ -152,12 +153,13 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
 
   /** The caller's own mapping (or the team's shared Team Cloud Machine when `runnerId` is given), with derived usability and allowed actions. Writes nothing. */
   async status(ownerId: string, actorId = ownerId, runnerId?: string): Promise<ManagedRunnerStatus> {
-    const mapping = runnerId
+    const found = runnerId
       ? await this.prisma.managedRunner.findFirst({ where: { ownerId, runnerId, teamShared: true } })
       : await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, actorId) });
-    if (runnerId && !mapping) {
+    if (runnerId && !found) {
       throw new NotFoundException({ code: MANAGED_RUNNER_NOT_FOUND, message: 'No Team Cloud Machine has this runner id.' });
     }
+    const mapping = found && this.gate.enabled ? await withCloudMachineTier(this.prisma, found) : found;
     const runner = mapping
       ? await this.prisma.runner.findUnique({
           where: { id: mapping.runnerId },
@@ -780,6 +782,11 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
         async (tx) => {
           const seat = ownerId === actorId ? null : await takeSeat(tx, ownerId, actorId);
           if (seat?.theirs) return seat.theirs;
+          const planTier: CloudMachineTier | null = seat
+            ? 'TEAM_SEAT'
+            : billingEnabled() && typeof tx.account?.findUnique === 'function'
+              ? cloudMachineTierOf(await tx.account.findUnique({ where: { id: ownerId }, select: { kind: true, ...BILLED } }), null)
+              : null;
           const runner = await tx.runner.create({
             data: {
               ownerId,
@@ -788,8 +795,11 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
               tokenHash: sha256(generateToken(32)),
               status: 'OFFLINE',
               // The profile's seed, at most what the runner's memory allows (managed-runner-concurrency.ts): a new
-              // mapping has no size of its own yet, so its memory is the profile's.
-              maxConcurrent: clampManagedConcurrency(profile.runner.maxConcurrent, managedConcurrencyCeiling(runtime, null)),
+              // mapping has no explicit override yet, so its memory is its plan/role tier's or the profile's.
+              maxConcurrent: clampManagedConcurrency(
+                profile.runner.maxConcurrent,
+                managedConcurrencyCeiling(runtime, { sizeCpuMillis: null, sizeMemoryMiB: null, planTier }),
+              ),
               // Not the column's 10 GB default: with no floor set, a managed runner keeps a share of its volume free
               // (managed-runner-storage.ts).
               minFreeDiskMb: null,
@@ -851,7 +861,10 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
               displayName: TEAM_CLOUD_MACHINE_NAME,
               tokenHash: sha256(generateToken(32)),
               status: 'OFFLINE',
-              maxConcurrent: clampManagedConcurrency(profile.runner.maxConcurrent, managedConcurrencyCeiling(runtime, null)),
+              maxConcurrent: clampManagedConcurrency(
+                profile.runner.maxConcurrent,
+                managedConcurrencyCeiling(runtime, { sizeCpuMillis: null, sizeMemoryMiB: null, teamShared: true, planTier: 'TEAM_SHARED' }),
+              ),
               minFreeDiskMb: null,
             },
           });

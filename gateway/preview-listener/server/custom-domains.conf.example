@@ -1,0 +1,9 @@
+# Listener for owners' custom domains, reached only by the Cloudflare tunnel's catch-all over the private tunnel
+# network (../README.md, "Custom domains"). Copy to custom-domains.conf beside this file once tunnel.compose.yml
+# and trusted-proxies/tunnel.conf.example are installed:
+#
+#   cp custom-domains.conf.example custom-domains.conf
+#
+# Bound to the gateway's fixed address on the tunnel network so no other container or published port reaches it.
+# default_server makes this preview server answer every Host on 10.251.7.2:8082, never Orbit's web client on port 80.
+listen 10.251.7.2:8082 default_server;

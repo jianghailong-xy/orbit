@@ -88,7 +88,10 @@ export function LoginPage() {
     };
   }, [t]);
 
+  const hideThirdPartySignIn = typeof location !== 'undefined' && location.hostname === 'orbitd.work';
+
   useEffect(() => {
+    if (hideThirdPartySignIn) return;
     let live = true;
     api<SignInMethods>('/auth/methods')
       .then((answer) => {
@@ -98,7 +101,7 @@ export function LoginPage() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [hideThirdPartySignIn]);
 
   // Back from Google (§4.2, §8.1): /login?google_ticket=T, or /login?google_error=CODE.
   useEffect(() => {
@@ -245,9 +248,9 @@ export function LoginPage() {
     }
   };
 
-  const appleOffered = Boolean(methods?.appleWeb);
-  const googleOffered = Boolean(methods?.google);
-  const signupLine = signupLineFor(methods, t);
+  const appleOffered = !hideThirdPartySignIn && Boolean(methods?.appleWeb);
+  const googleOffered = !hideThirdPartySignIn && Boolean(methods?.google);
+  const signupLine = hideThirdPartySignIn ? null : signupLineFor(methods, t);
   const showHostedLinks = servesPublicHome();
 
   return (

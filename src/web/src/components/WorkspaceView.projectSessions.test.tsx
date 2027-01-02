@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { conversationProjectPage, setConversationProjectPage } from '../lib/conversationProjectPage';
+import { clearConversationFolderPage } from '../lib/workspaceListFolder';
 import { MobileNavContext } from './AppShell';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -302,6 +303,7 @@ beforeEach(() => {
   placementCalls = [];
   address = '';
   setConversationProjectPage(null);
+  clearConversationFolderPage();
   mobile = false;
   taskRoom = false;
   projectReadError = false;

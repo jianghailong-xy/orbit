@@ -121,4 +121,39 @@ describe('a session.updated summary is adopted by the cached rows of its session
     expect(client.getQueryData(['sessions', 'closed'])).toEqual([{ ...ROW, error: 'runner offline' }]);
     expect(client.getQueryState(['sessions', 'closed'])).toMatchObject({ isInvalidated: true, dataUpdatedAt: 1 });
   });
+
+  it('adopts engineStartedAt, enginePhase and their clocks immediately so a streaming turn clears Starting without waiting on a list read', async () => {
+    const client = await mount();
+    const starting = {
+      ...ROW,
+      status: 'RUNNING',
+      runState: 'RUNNING',
+      queuedReason: null,
+      runClaimedAt: '2027-01-02T02:58:16.462Z',
+      engineStartedAt: null,
+      enginePhase: 'compacting',
+      enginePhaseSince: '2027-01-02T02:58:17.000Z',
+    };
+    client.setQueryData(['sessions', 'open'], [starting]);
+    client.setQueryData(['session', 'S1'], starting);
+
+    await publish('session.updated', {
+      id: 'S1',
+      status: 'RUNNING',
+      runState: 'RUNNING',
+      engineStartedAt: '2027-01-02T02:58:18.100Z',
+      enginePhase: null,
+      enginePhaseSince: null,
+      runClaimedAt: '2027-01-02T02:58:16.462Z',
+    });
+
+    const started = {
+      ...starting,
+      engineStartedAt: '2027-01-02T02:58:18.100Z',
+      enginePhase: null,
+      enginePhaseSince: null,
+    };
+    expect(client.getQueryData(['sessions', 'open'])).toEqual([started]);
+    expect(client.getQueryData(['session', 'S1'])).toEqual(started);
+  });
 });

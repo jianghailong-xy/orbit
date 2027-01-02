@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CheckOutlined, CloseOutlined, EditOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
-import { HELP_ASK_IMAGES, guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type GuideReplyCard, type HelpAskPage } from '@orbit/shared';
+import { HELP_ASK_IMAGES, guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type GuideReplyCard, type HelpAskGuideContext, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
 import { fetchOwnAttachmentObjectUrl, uploadOwnAttachment } from '../../api';
 import { AttachmentImage, AttachmentResolverContext } from '../Transcript';
@@ -109,6 +109,7 @@ export function NewAsk({
   article,
   setupQuestions,
   pageChip = true,
+  guide,
   draftText,
   onDraftTextChange,
   draftImages,
@@ -128,6 +129,8 @@ export function NewAsk({
   /** The composer's removable page tag; the first-run page's composer goes without it (board
    *  guide-in-ask/05), while the page still rides with the question. */
   pageChip?: boolean;
+  /** Present when embedded inside an onboarding page (/guide or /get-started). */
+  guide?: HelpAskGuideContext | null;
   /** Optional owner for drafts that must outlive this component's portal mount. */
   draftText?: string;
   onDraftTextChange?: Dispatch<SetStateAction<string>>;
@@ -213,7 +216,13 @@ export function NewAsk({
     setSending(true);
     try {
       const surface = handed ? 'article' : pathname === '/help' || pathname.startsWith('/help/') ? 'help-center' : 'drawer';
-      const made = await createHelpAsk({ content: words, page, surface, ...(fromComposer && staged.ids.length > 0 ? { attachmentIds: staged.ids } : {}) });
+      const made = await createHelpAsk({
+        content: words,
+        page,
+        ...(guide ? { guide } : {}),
+        surface,
+        ...(fromComposer && staged.ids.length > 0 ? { attachmentIds: staged.ids } : {}),
+      });
       if (fromComposer) {
         setText((current) => current === content ? '' : current);
         staged.clear();
@@ -298,6 +307,8 @@ function assistantChip(
  */
 export function AskConversation({
   askId,
+  guide,
+  embedded = false,
   draftText,
   onDraftTextChange,
   draftImages,
@@ -311,6 +322,10 @@ export function AskConversation({
   onOpenArticle,
 }: {
   askId: string;
+  /** Present when embedded inside an onboarding page (/guide or /get-started). */
+  guide?: HelpAskGuideContext | null;
+  /** True when rendered inline inside an onboarding thread: omits the duplicate question header. */
+  embedded?: boolean;
   /** Optional owner for drafts that must outlive this component's portal mount. */
   draftText?: string;
   onDraftTextChange?: Dispatch<SetStateAction<string>>;
@@ -371,7 +386,7 @@ export function AskConversation({
     if (!words || composerDisabled || sending || staged.uploading) return;
     setSending(true);
     try {
-      const next = await followUpHelpAsk(askId, words, staged.ids);
+      const next = await followUpHelpAsk(askId, words, staged.ids, guide);
       setText((current) => current === sentText ? '' : current);
       staged.clear();
       qc.setQueryData(helpAskQuery(askId).queryKey, next);
@@ -383,17 +398,24 @@ export function AskConversation({
     }
   };
   return (
-    <div className="help-ask-pane" data-help-pane="ask" data-help-ask-session={askId}>
-      <div className="help-ask-head">
-        <div className="help-ask-head-text">
-          <div className="help-ask-title">{data?.title ?? exchanges[0]?.question ?? t('common.helpDrawerTabAsk')}</div>
-          {data?.failure && (
-            <div data-help-failure-kind={data.failure.failureKind ?? 'unknown'}>
-              {data.failure.failureKind ? t('common.helpAskClassifiedCause', { cause: data.failure.failureKind.toLowerCase().replace(/[._-]/g, ' ') }) : t('common.helpAskUnclassifiedCause')}
-            </div>
-          )}
+    <div
+      className="help-ask-pane"
+      data-help-pane="ask"
+      data-help-ask-session={askId}
+      data-help-embedded={embedded ? '' : undefined}
+    >
+      {!embedded && (
+        <div className="help-ask-head">
+          <div className="help-ask-head-text">
+            <div className="help-ask-title">{data?.title ?? exchanges[0]?.question ?? t('common.helpDrawerTabAsk')}</div>
+            {data?.failure && (
+              <div data-help-failure-kind={data.failure.failureKind ?? 'unknown'}>
+                {data.failure.failureKind ? t('common.helpAskClassifiedCause', { cause: data.failure.failureKind.toLowerCase().replace(/[._-]/g, ' ') }) : t('common.helpAskUnclassifiedCause')}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <div
         className="help-ask-scroll help-ask-thread"
         onScroll={({ currentTarget: el }) => { atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}

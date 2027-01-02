@@ -298,6 +298,41 @@ test('a batch of streamed deltas alone shows the engine has started', () => {
   assert.equal(engineStreamedIn([{ seq: 6, type: RunEventType.THINKING_DELTA }]), true);
 });
 
+/**
+ * Over the runner link, streamed deltas stay on the live channel and never enter durable batches;
+ * the runner emits one durable `system` `{subtype: 'stream_start', provider}` boundary event at
+ * the start of the stream so durable ingest stamps `engineStartedAt`, marks the engine turn active,
+ * and clears any active compaction phase.
+ */
+test('a runner-link stream_start boundary marks the engine active and clears compaction', () => {
+  const streamStart = {
+    seq: 2,
+    type: RunEventType.SYSTEM,
+    payload: { subtype: 'stream_start', provider: 'antigravity' },
+  };
+  assert.equal(
+    engineTurnActiveAfter([
+      { seq: 1, type: RunEventType.USER, payload: { text: 'reply in Chinese' } },
+      streamStart,
+    ]),
+    true,
+  );
+  assert.equal(
+    engineTurnActiveAfter([
+      streamStart,
+      { seq: 3, type: RunEventType.TURN_END },
+    ]),
+    false,
+  );
+  assert.equal(
+    enginePhaseAfter([
+      { seq: 1, type: RunEventType.SYSTEM, payload: { subtype: 'status', enginePhase: 'compacting' } },
+      streamStart,
+    ]),
+    null,
+  );
+});
+
 /** The runner's own echo of the user turn and its live tool output are not the engine speaking. */
 test('runner-side events do not show the engine has started', () => {
   assert.equal(

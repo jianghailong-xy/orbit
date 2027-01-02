@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { PLAN_CORE_HOURS } from '@orbit/shared';
+import { PLAN_CORE_HOURS, PLAN_DRIVE_BYTES } from '@orbit/shared';
 import type { AccountKind, AccountPlan, AccountRole, Prisma, PrismaClient } from '@prisma/client';
 import { type Billed, coreHoursOf, currentPeriod, MILLICORE_MS_PER_CORE_HOUR } from './billing';
 import { billingEnabled } from './billing-switch';
@@ -178,11 +178,14 @@ export function computeAccountAllowances(input: {
       runningSandboxes: TEAM_RUNNING_SANDBOXES_PER_SEAT * seats,
     };
   }
+  const personalDefault = billingEnabled()
+    ? (currentPeriod(input.billing, new Date())?.plan === 'PRO' ? PLAN_DRIVE_BYTES.PRO : PLAN_DRIVE_BYTES.FREE)
+    : input.defaultPersonalDriveBytes;
   const driveBytes = input.driveQuotaUnlimited
     ? null
     : input.driveQuotaBytes !== null
       ? Number(input.driveQuotaBytes)
-      : input.defaultPersonalDriveBytes;
+      : personalDefault;
   return {
     sandboxCoreHours: null,
     maxSandboxCoreHours: null,

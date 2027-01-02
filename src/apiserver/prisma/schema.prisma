@@ -896,7 +896,7 @@ model BillingEntry {
 model BillingLimitRecord {
   id                String   @id @default(uuid(7)) @db.Uuid
   accountId         String   @map("account_id") @db.Uuid
-  // 'SANDBOX' | 'MORE_TIME' | 'SERVICE' | 'CLOUD_MACHINE'.
+  // 'SANDBOX' | 'MORE_TIME' | 'SERVICE' | 'CLOUD_MACHINE' | 'REGISTERED_RUNNER'.
   asked             String
   // The sandbox, hosted service or Cloud Machine runner (history, no foreign key).
   sandboxId         String?  @map("sandbox_id") @db.Uuid

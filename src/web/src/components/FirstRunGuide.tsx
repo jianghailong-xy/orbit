@@ -1,7 +1,7 @@
 import { MANAGED_RUNNER_COPY, type ManagedRunnerDisplayKind } from '@orbit/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { freeModelPolicyLine, freeModelTrialQuery, trialModelOf } from '../lib/freeModelTrial';
 import {
   MODEL_STEP_AFTER_SKIP,
@@ -58,9 +58,26 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
   const qc = useQueryClient();
   const [conversation, setConversation] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [highlightedStep, setHighlightedStep] = useState<'model' | 'workspace' | null>(null);
   // Kept in this browser only (§4.5): read once the account is known, never sent to the server.
   const [picked, setPicked] = useState<ModelStepChoice | null>(null);
+  const location = useLocation();
   const help = useHelpDrawer();
+
+  useEffect(() => {
+    const raw = location.hash.replace(/^#/, '');
+    if (raw !== 'model' && raw !== 'workspace') return;
+    setHighlightedStep(raw);
+    const selector = raw === 'model' ? '[data-step="model"], [data-step="model-done"]' : '[data-step="workspace"]';
+    const frame = requestAnimationFrame(() => {
+      document.querySelector(selector)?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    });
+    const timer = setTimeout(() => setHighlightedStep((prev) => (prev === raw ? null : prev)), 1500);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [location.hash, location.key]);
   const runnerId = managed.status.runnerId;
   const cloud = runners.find(r => r.id === runnerId);
   const kind = managed.display.kind;
@@ -128,7 +145,11 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
         </div>
         {stepTwo ? (
           <>
-            <div className="first-run-model" data-step="model-done">
+            <div
+              className="first-run-model"
+              data-step="model-done"
+              data-highlighted={highlightedStep === 'model' || undefined}
+            >
               <strong>{MODEL_STEP_TITLE}</strong>
               <span>{modelLine}{!done && runnerId && (
                 <> · <Button variant="link" size="small" onClick={() => setConnecting(true)}>{CONNECT_MODEL_TITLE}</Button></>
@@ -139,7 +160,12 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
               <p>{!done && `${choice === 'free' && freeModel ? modelStepAfterFree(freeModel.label) : MODEL_STEP_AFTER_SKIP} `}
                 Next, a workspace: the project the agent works in.</p>
             </div>
-            <section className="first-run-workspace" aria-label="Create workspace">
+            <section
+              className="first-run-workspace"
+              aria-label="Create workspace"
+              data-step="workspace"
+              data-highlighted={highlightedStep === 'workspace' || undefined}
+            >
               <h2>Create workspace <small>Step 2 of 2</small></h2>
               {!cloud || kind === 'failed' ? <ManagedRunnerNotice managed={managed} /> : (
                 <CreateWorkspaceCard runner={cloud} runners={runners} managed={managed} preferGithub />
@@ -151,7 +177,12 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
             )}
           </>
         ) : (
-          <section className="first-run-workspace" aria-label={MODEL_STEP_TITLE} data-step="model">
+          <section
+            className="first-run-workspace"
+            aria-label={MODEL_STEP_TITLE}
+            data-step="model"
+            data-highlighted={highlightedStep === 'model' || undefined}
+          >
             <h2>{MODEL_STEP_TITLE} <small>Step 1 of 2</small></h2>
             <p className="first-run-fine">{MODEL_STEP_INTRO}</p>
             {runnerId && signInEngines.length === 0 && <div className="fmc-group">{CONNECT_MODEL_SIGN_IN_GROUP}</div>}
@@ -176,9 +207,23 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
             ))}
           </section>
         )}
-        {conversation ? <AskConversation askId={conversation} onOpenArticle={slug => help.openHelp({ slug })} /> :
-          <NewAsk article={null} query={null} pageChip={false}
-            setupQuestions={[...(stepTwo ? SETUP_QUESTIONS_WORKSPACE : SETUP_QUESTIONS_MODEL)]} onAsked={setConversation} />}
+        {conversation ? (
+          <AskConversation
+            askId={conversation}
+            guide={{ flow: 'personal', step: stepTwo ? 'workspace' : 'model' }}
+            embedded
+            onOpenArticle={slug => help.openHelp({ slug })}
+          />
+        ) : (
+          <NewAsk
+            article={null}
+            query={null}
+            pageChip={false}
+            guide={{ flow: 'personal', step: stepTwo ? 'workspace' : 'model' }}
+            setupQuestions={[...(stepTwo ? SETUP_QUESTIONS_WORKSPACE : SETUP_QUESTIONS_MODEL)]}
+            onAsked={setConversation}
+          />
+        )}
       </div>
     </section>
   );

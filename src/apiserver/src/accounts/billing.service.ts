@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy, Optional } from '@nestjs/common';
 import { type AccountKind, type BillingCurrency, Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { DriveQuotaService } from '../drive/drive-quota.service';
+import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { wakeAllowanceHeldSandboxes } from '../managed-runners/managed-sandbox-capacity';
 import { PrismaService } from '../prisma/prisma.service';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
@@ -72,6 +73,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     @Optional() private readonly driveQuota?: DriveQuotaService,
     /** Which process renews and charges. `@Optional()` for a spec that calls `renewDue` and `chargeDue` itself. */
     @Optional() private readonly leader?: ControlPlaneLeader,
+    @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -311,6 +313,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     const { raised, view } = await withTransactionRetry(this.prisma, async (tx) => write(tx, await this.lock(tx, accountId)),
       { ...loggedRetry(this.log, 'billing.change'), transaction: CHARGE_TRANSACTION });
     this.driveQuota?.forget(accountId);
+    if (this.managedRuntime?.available) this.managedRuntime.worker.kick();
     if (raised) await wakeAllowanceHeldSandboxes(this.prisma, accountId);
     return view;
   }

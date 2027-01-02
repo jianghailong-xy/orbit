@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { draftText } from './help-ask-proposals';
+import { readHelpAskGuide } from './help-ask-marker';
 import { startDeepSeekStub } from '../test-support/deepseek-stub';
-import { askDeepSeek, HelpAskAnswerFailed, helpAskLibraryPrompt, helpAskRules } from './help-ask-answer';
+import { askDeepSeek, HelpAskAnswerFailed, helpAskContextPrompt, helpAskLibraryPrompt, helpAskRules } from './help-ask-answer';
 
 test('helpAskRules answers in the question / active language and localizes Sources header instead of forcing Plain English', () => {
   const en = helpAskRules('en');
@@ -112,4 +113,36 @@ test('a draft never shows a proposal line, whole or begun', () => {
   const answer = `Run this.\n\n${line}`;
   for (let end = 'Run this.'.length; end <= answer.length; end += 1) assert.equal(draftText(answer.slice(0, end)), 'Run this.');
   assert.equal(draftText('keep a < b'), 'keep a < b');
+});
+
+test('readHelpAskGuide validates closed onboarding step enums and helpAskContextPrompt renders active step context', () => {
+  assert.equal(readHelpAskGuide(undefined), null);
+  assert.equal(readHelpAskGuide(null), null);
+  assert.deepEqual(readHelpAskGuide({ flow: 'team', step: 'invite' }), { flow: 'team', step: 'invite' });
+  assert.deepEqual(readHelpAskGuide({ flow: 'personal', step: 'model' }), { flow: 'personal', step: 'model' });
+  assert.throws(() => readHelpAskGuide('invite'), /guide must be/);
+  assert.throws(() => readHelpAskGuide({ flow: 'other', step: 'model' }), /guide\.flow/);
+  assert.throws(() => readHelpAskGuide({ flow: 'team', step: 'inject free text' }), /guide\.step/);
+  assert.throws(() => readHelpAskGuide({ flow: 'personal', step: 'invite' }), /personal onboarding/);
+
+  const rules = helpAskRules('en');
+  assert.match(rules, /team setup progress/);
+  assert.match(rules, /workspaces \(id and name\)/);
+
+  const ctx = helpAskContextPrompt({
+    account: { account: { kind: 'TEAM', name: 'Orbitd', role: 'OWNER' }, modelConnected: false, workspaces: [{ id: 'w1', name: 'orbit' }] },
+    page: { route: '/get-started', label: '开始使用', errors: [] },
+    guide: { flow: 'team', step: 'invite' },
+    now: new Date('2027-01-02T00:00:00Z'),
+  });
+  assert.match(ctx, /<orbit_onboarding_step>/);
+  assert.match(ctx, /Team Get started open on Step 3 of 4: Invite people to the team \(orbit:\/get-started#invite\)/);
+
+  const withoutGuide = helpAskContextPrompt({
+    account: { account: { kind: 'PERSONAL' } },
+    page: null,
+    guide: null,
+    now: new Date('2027-01-02T00:00:00Z'),
+  });
+  assert.doesNotMatch(withoutGuide, /<orbit_onboarding_step>/);
 });

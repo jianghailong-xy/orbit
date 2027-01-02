@@ -2,11 +2,11 @@
 title: Connect a model
 summary: Sign in with your Claude or ChatGPT subscription, or use an API key.
 category: get-started
-routes: [/runners/:id/new, /settings/machines/:id, /settings/providers, /settings/providers/new]
+routes: [/guide, /get-started, /runners/:id/new, /settings/machines/:id, /settings/providers, /settings/providers/new]
 errors: [engine.signed-out]
 platforms: [web, macos, ios, android]
 common: false
-updated: 2026-11-14
+updated: 2027-01-02
 ---
 
 An agent needs a model to think with. There are two ways to give it one, and you can use both.
@@ -30,6 +30,10 @@ Pay per token, with no usage windows. A key is stored on your Orbit account, so 
 2. Pick the vendor, such as **Anthropic**, **OpenAI** or **DeepSeek**, paste the key, and press **Connect**.
 
 [Connect a provider](orbit:/settings/providers/new)
+
+## Skip for now or use a free model
+
+On Getting started ([step 1: Connect a model](orbit:/guide#model)), you do not need a subscription or key right away. Press **Use a free model for now** (where offered) or **Skip for now** to move straight to [step 2: Create workspace](orbit:/guide#workspace), then connect a model before sending your first session message.
 
 ## Choosing per session
 
