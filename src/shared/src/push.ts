@@ -62,6 +62,8 @@ export interface AndroidPushPayload {
   watchID?: string;
   generation?: number;
   wikiSpaceID?: string;
+  /** Somebody asks to join the team `accountID`: the request a tap opens in Waiting on you. */
+  joinRequestID?: string;
 }
 
 /** Browser Web Push contract (docs/web-push-design.md). The push message's data is JSON of WebPushMessage. */
