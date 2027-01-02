@@ -772,6 +772,7 @@ import {
   sessionWaitingOnOf,
   sessionEndedBanner,
   sessionFailedOffline,
+  isSessionWorking,
   sessionIsStarting,
   sessionLifecycleLabel,
   sessionLifecycleStateOf,
@@ -13597,7 +13598,7 @@ export function WorkspaceView({
     retryWordsAreTheReaders: retryIsTheReaders,
   };
   const stepsIncompleteContinue: StepsIncompleteContinueHandle | null =
-    !selectedTrashed && !selectedMissing && !live && resumable && !sameSessionSendBlocked
+    !selectedTrashed && !selectedMissing && !!selectedSession && (live || resumable) && !isSessionWorking(selectedSession) && !sameSessionSendBlocked
       ? {
           onContinue: () => {
             if (retryInFlight) return;
