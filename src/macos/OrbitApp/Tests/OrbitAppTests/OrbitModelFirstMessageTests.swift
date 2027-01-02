@@ -14,10 +14,11 @@ final class OrbitOfferServer: URLProtocol, @unchecked Sendable {
     private static var offer = ""
     private static var creditStatus = 201
     private static var providers = "[]"
+    private static var machine = runner
     private static var written: [(path: String, body: [String: Any])] = []
 
     static func set(eligible: Bool = true, accepted: Bool = false, off: Bool = false, creditStatus: Int = 201,
-                    providers: String = "[]", clear: Bool = false) {
+                    providers: String = "[]", machine: String = OrbitOfferServer.runner, clear: Bool = false) {
         lock.lock(); defer { lock.unlock() }
         let orbit = off ? "" : """
         ,"orbitModels":{"eligible":\(eligible),"reason":\(eligible ? "null" : "\"HAS_MODEL\""),"accepted":\(accepted),
@@ -27,6 +28,7 @@ final class OrbitOfferServer: URLProtocol, @unchecked Sendable {
         offer = "{\"eligible\":false,\"reason\":\"CLOUD_OFF\",\"consented\":false,\"models\":[],\"defaultModel\":\"x\"\(orbit)}"
         self.creditStatus = creditStatus
         self.providers = providers
+        self.machine = machine
         if clear { written = [] }
     }
     static var creates: [[String: Any]] {
@@ -43,6 +45,9 @@ final class OrbitOfferServer: URLProtocol, @unchecked Sendable {
       {"engine":"claude","installed":true,"auth":"no"},{"engine":"codex","installed":true,"auth":"no"},
       {"engine":"opencode","installed":true,"auth":"unknown"}]}
     """#
+    /// The same machine once Claude Code is signed in on it.
+    static let signedInRunner = runner.replacingOccurrences(
+        of: #""engine":"claude","installed":true,"auth":"no""#, with: #""engine":"claude","installed":true,"auth":"yes""#)
     private static let made = #"""
     {"id":"S9","title":"New","status":"PENDING","engine":"opencode","provider":"orbit-models","model":"deepseek-flash",
      "createdAt":"2026-12-30T10:00:00.000Z","updatedAt":"2026-12-30T10:00:00.000Z"}
@@ -62,7 +67,7 @@ final class OrbitOfferServer: URLProtocol, @unchecked Sendable {
             answer = (Self.creditStatus, Self.creditStatus == 201 ? #"{"currency":"USD"}"# : #"{"message":"Try again later"}"#)
         case (_, _) where path.hasSuffix("/free-model-trial"): answer = (200, Self.offer)
         case (_, _) where path.hasSuffix("/providers"): answer = (200, Self.providers)
-        case (_, _) where path.hasSuffix("/runners"): answer = (200, "[\(Self.runner)]")
+        case (_, _) where path.hasSuffix("/runners"): answer = (200, "[\(Self.machine)]")
         default: answer = (404, "{}")
         }
         Self.lock.unlock()
@@ -203,6 +208,72 @@ final class OrbitModelFirstMessageTests: XCTestCase {
         XCTAssertEqual(body["engine"] as? String, "claude")
         XCTAssertEqual(body["provider"] as? String, "mine")
         XCTAssertEqual(body["model"] as? String, "m1")
+    }
+
+    /// The machine's row read again by the app after a sign-in on another page (`adoptDraftRunner`).
+    private func signInElsewhere() throws -> Runner {
+        OrbitOfferServer.set(eligible: false, machine: OrbitOfferServer.signedInRunner)
+        return try JSONDecoder().decode(Runner.self, from: Data(OrbitOfferServer.signedInRunner.utf8))
+    }
+
+    /// What was sent, once, and that it was left to the workspace's own engine: nothing of Orbit's, nothing accepted.
+    private func assertSentOnceOnTheSignIn(_ console: ConsoleModel, line: UInt = #line) {
+        XCTAssertEqual(OrbitOfferServer.credits, 0, line: line)
+        XCTAssertEqual(OrbitOfferServer.creates.count, 1, line: line)
+        let body = OrbitOfferServer.creates.first ?? [:]
+        XCTAssertEqual(body["prompt"] as? String, "Fix the build", line: line)
+        XCTAssertNotEqual(body["engine"] as? String, "opencode", line: line)
+        XCTAssertNotEqual(body["provider"] as? String, "orbit-models", line: line)
+        XCTAssertNotEqual(body["model"] as? String, "deepseek-flash", line: line)
+        XCTAssertFalse(console.orbitHeld, line: line)
+        XCTAssertNil(console.draftPendingBubble, line: line)
+    }
+
+    func testASignInMadeElsewhereSendsTheHeldMessageThereOnce() async throws {
+        let console = try await held()
+
+        console.adoptDraftRunner(try signInElsewhere())
+        XCTAssertTrue(console.orbitHeld)
+        XCTAssertFalse(console.canSend, "the held message is the draft's only one")
+        XCTAssertEqual(OrbitOfferServer.creates.count, 0, "the row alone sends nothing")
+        // The page reads the offer again for the new engines, and again on the way back to the app.
+        async let engines: Void = console.refreshOrbitOffer()
+        async let active: Void = console.refreshOrbitOffer()
+        _ = await (engines, active)
+        await console.startOnOrbitModel()
+
+        assertSentOnceOnTheSignIn(console)
+    }
+
+    func testStartFreeAfterASignInElsewhereGoesOnThatSignIn() async throws {
+        let console = try await held()
+        _ = try signInElsewhere()
+
+        await console.startOnOrbitModel()
+
+        assertSentOnceOnTheSignIn(console)
+    }
+
+    func testAKeyAddedOnTheWebKeepsTheSendOpenOnceTheOfferIsGone() async throws {
+        OrbitOfferServer.set(clear: true)
+        let console = try OrbitOfferServer.draft()
+        await console.refreshOrbitOffer()
+        console.composerText = "Fix the build"
+        XCTAssertTrue(console.canSend)
+        OrbitOfferServer.set(eligible: false, providers: #"""
+        [{"slug":"mine","label":"Mine","runtime":"claude","engines":["claude"],
+          "models":[{"value":"m1","label":"M1"}],"defaultModel":"m1"}]
+        """#)
+
+        await console.refreshOrbitOffer()
+
+        XCTAssertNil(console.orbitOffer)
+        XCTAssertFalse(console.draftCantRun)
+        XCTAssertTrue(console.canSend)
+        await console.send()
+        XCTAssertFalse(console.orbitHeld)
+        XCTAssertEqual(OrbitOfferServer.creates.count, 1)
+        XCTAssertEqual(OrbitOfferServer.creates.first?["provider"] as? String, "mine")
     }
 
     func testSomeoneWithAModelIsNeverOfferedIt() async throws {

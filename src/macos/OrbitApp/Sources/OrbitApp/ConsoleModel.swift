@@ -1231,9 +1231,10 @@ final class ConsoleModel {
         guard isDraft, !isDriveDraft, let agent = draftAgent, let runnerID,
               let answer = try? await api.freeModelTrial(runnerID: runnerID, workspaceID: agent.id),
               isDraft, self.runnerID == runnerID, draftAgent?.id == agent.id else { return }
+        let offered = orbitStart != nil
         orbitModels = answer.orbitModels
-        // A model of the person's own was connected while the message waited: read it, so the draft can land on it.
-        if orbitHeld, orbitStart == nil {
+        // A model of the person's own was connected while the offer stood: read it, so the draft can land on it.
+        if orbitHeld || offered, orbitStart == nil {
             await refreshRunner()
             if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
         }
@@ -1248,6 +1249,9 @@ final class ConsoleModel {
         orbitStarting = true
         orbitStartError = nil
         defer { orbitStarting = false }
+        // A model of their own connected since the last read: the message goes on that, and nothing is accepted.
+        await refreshOrbitOffer()
+        guard orbitHeld else { return }
         do { try await api.acceptOrbitModelsCredit() } catch {
             orbitStartError = APIClient.failureReason(error)
             return
