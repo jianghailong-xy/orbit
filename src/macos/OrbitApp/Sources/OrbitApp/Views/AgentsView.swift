@@ -3210,6 +3210,7 @@ struct NewSessionView: View {
                     #endif
                 }
             }
+            .sessionComposerSideRoom()
         }
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
         // send — the project referenced and an instruction to take over — unless something is typed already.

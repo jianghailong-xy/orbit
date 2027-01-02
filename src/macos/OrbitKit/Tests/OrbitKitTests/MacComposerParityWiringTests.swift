@@ -113,4 +113,25 @@ final class MacComposerParityWiringTests: XCTestCase {
         XCTAssertTrue(pill.contains(".padding(.leading, -4)"),
                       "machine pill compensates for the toolbar's 8pt HStack spacing to match web's 4px gap")
     }
+
+    func testMacSessionAndNewSessionComposerBandsShareIdenticalSideRoom() throws {
+        let composer = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+
+        XCTAssertTrue(composer.contains("static let sessionComposerExtraSide: CGFloat = 5"),
+                      "conversation pane adds 5pt to ComposerBand's 16pt gutter on macOS (21pt total)")
+        let helper = try slice(composer, from: "func sessionComposerSideRoom()", to: "func fadesIntoComposerBand()")
+        XCTAssertTrue(helper.contains("padding(.horizontal, .sessionComposerExtraSide)"))
+
+        let consoleBand = try slice(console, from: "private func bandMembers(", to: "private func handoffPress(")
+        XCTAssertTrue(consoleBand.contains(".sessionComposerSideRoom()"),
+                      "live session composer band applies shared sessionComposerSideRoom")
+        XCTAssertFalse(consoleBand.contains(".padding(.horizontal, 5)"),
+                       "live session band must not hard-code unshared horizontal padding")
+
+        let draftView = try slice(agents, from: "struct NewSessionView: View {", to: ".task(id: app.coordinatorDraftIntent)")
+        XCTAssertTrue(draftView.contains(".sessionComposerSideRoom()"),
+                      "new-session composer band applies the same sessionComposerSideRoom so switching never drifts")
+    }
 }
