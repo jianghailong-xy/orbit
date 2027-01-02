@@ -482,7 +482,7 @@ type cliArgument struct {
 	flag        string // "--title"; "" for a positional
 	positional  string // "task-id" for "[task-id]"
 	placeholder string // "<text>"; "" for a flag that takes no value
-	boolean     bool   // the flag is a switch: "--json", "--start-now", "--codeless[=true|false]"
+	boolean     bool   // the flag is a switch: "--json", "--start-now", "--auto-run-when-ready[=true|false]"
 	list        bool   // the value is a comma list: "<id[,id...]>"
 }
 

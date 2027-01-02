@@ -261,7 +261,7 @@ func (s *ClaimedSession) insideRecordedWork() bool {
 func (s *ClaimedSession) appendSystemPrompt() string {
 	wt := s.WT
 	if wt == nil {
-		// A codeless run's detached checkout is left out the same way (codeless_checkout.go).
+		// A detached checkout is left out the same way (codeless_checkout.go, a landing candidate's).
 		wt = s.Detached
 	}
 	note := checkoutInstructions(wt)
