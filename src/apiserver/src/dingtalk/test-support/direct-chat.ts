@@ -55,7 +55,7 @@ export interface MessageOptions {
  * The owner's direct chat with their bot, for the pg specs of step S2: a real PostgreSQL (`scripts/run-pg-spec.sh`), the
  * production apiserver (`build/main.js`), and the fake DingTalk its connections reach. `scale` speeds up the module's clocks.
  */
-export async function directChat(t: TestContext, url: string, scale: number) {
+export async function directChat(t: TestContext, url: string, scale: number, options: { liveReplies?: boolean } = {}) {
   assertCoordinatorPgUrlIsIsolated(url);
   process.env.PROVIDER_SECRET_KEY = `dingtalk-chat-${randomUUID()}`;
   const run = randomUUID().slice(0, 8);
@@ -112,7 +112,12 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const clientId = `ding-${name}-${run}`;
     const clientSecret = `secret-${name}-${randomUUID()}`;
     fake.addApp(clientId, clientSecret);
-    const app = await db.dingTalkApp.create({ data: { ownerId, clientId, clientSecretEnc: encryptSecret(clientSecret), ownerStaffId: staff, ownerCorpId: staff && 'corp-1' } });
+    const app = await db.dingTalkApp.create({
+      data: {
+        ownerId, clientId, clientSecretEnc: encryptSecret(clientSecret), ownerStaffId: staff, ownerCorpId: staff && 'corp-1',
+        ...(options.liveReplies === undefined ? {} : { liveReplies: options.liveReplies }),
+      },
+    });
     return {
       appId: app.id, ownerId, clientId, clientSecret, workspaceId: workspace.id, runnerId: runner.id, runnerToken: token,
       staff: `staff-${name}`, chat: `chat-${name}-${run}`, bearer: await jwt.signAsync({ sub: ownerId, email }),

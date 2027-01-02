@@ -27,6 +27,8 @@ export const SEND_TO_USERS_PATH = '/v1.0/robot/oToMessages/batchSend';
 export const SEND_TO_GROUP_PATH = '/v1.0/robot/groupMessages/send';
 /** Trade a picture's `downloadCode` for a temporary link (`development/download-the-file-content-of-the-robot-receiving-message`). */
 export const DOWNLOAD_FILE_PATH = '/v1.0/robot/messageFiles/download';
+export const REPLY_EMOTION_PATH = '/v1.0/robot/emotion/reply';
+export const RECALL_EMOTION_PATH = '/v1.0/robot/emotion/recall';
 export const CREATE_CARD_PATH = '/v1.0/card/ai/instances/createAndDeliver';
 export const UPDATE_CARD_PATH = '/v1.0/card/ai/instances/update';
 /** Make a group from a template (`development/create-a-scene-group`), and without one: the old API's, which takes the token in the URL. */

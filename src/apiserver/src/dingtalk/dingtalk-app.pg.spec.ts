@@ -221,9 +221,9 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
     assert.equal(decryptSecret(kept.client_secret_enc), X_ROTATED);
 
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: false }), { enabled: false }, 'switched off');
-    assertApp(await ask('GET', ROUTE, a.bearer), { showOrbit: true, liveReplies: false }, 'Orbit is shown until it is switched off, and replies come whole until that is switched on');
-    const both = { alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: false, liveReplies: true };
-    assertApp(await ask('PATCH', ROUTE, a.bearer, both), both, 'alerts and approvals on, Orbit hidden');
+    assertApp(await ask('GET', ROUTE, a.bearer), { showOrbit: true, liveReplies: true }, 'Orbit and live status replies are on by default until switched off');
+    const both = { alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: false, liveReplies: false };
+    assertApp(await ask('PATCH', ROUTE, a.bearer, both), both, 'alerts and approvals on, Orbit and live replies off');
     // DingTalk's id can look like one of Orbit's, and is answered as it was given.
     const groupTemplateId = randomUUID();
     assertApp(await ask('PATCH', ROUTE, a.bearer, { groupTemplateId: ` ${groupTemplateId} ` }), { groupTemplateId, ...both }, 'a group template');

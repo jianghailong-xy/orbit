@@ -1,9 +1,10 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { uiTranslator } from '../common/ui-language';
 import { DingTalkLimiter } from './dingtalk-limiter';
 import {
-  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, DOWNLOAD_FILE_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
+  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, DOWNLOAD_FILE_PATH, OPEN_CONNECTION_PATH, RECALL_EMOTION_PATH, REPLY_EMOTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
   dingtalkApiOrigin, dingtalkOldApiOrigin, readAnswer, readCardDelivery, readNewGroup, undeliveredTo,
 } from './dingtalk-protocol';
 
@@ -187,31 +188,42 @@ export class DingTalkClient {
   }
 
   /**
-   * One JSON card to one person in their chat with the bot, whose clicks come back over the app's connection. A create
-   * sent again delivers a second card (§1, F10), so an `unknown` result must not be. `messages` are the A2UI messages that
-   * draw it; `summary` stands for it in the chat list and in the phone's banner. One that is `quiet` has no banner, and is a
-   * call that can be left out.
+   * One JSON card to one person in their chat with the bot, or to a group the bot is in, whose clicks come back over the
+   * app's connection. A create sent again delivers a second card (§1, F10), so an `unknown` result must not be. `messages`
+   * are the A2UI messages that draw it; `summary` stands for it in the chat list and in the phone's banner. One that is
+   * `quiet` has no banner, and is a call that can be left out.
    */
   async sendCard(
     app: DingTalkCredentials & { robotCode: string | null },
-    staffId: string,
+    target: string | { groupConversationId: string },
     card: { outTrackId: string; summary: string; messages: Record<string, unknown>[]; quiet?: boolean },
   ): Promise<DingTalkSendResult> {
+    const robotCode = app.robotCode ?? app.clientId;
+    const spaceModel = {
+      supportForward: false,
+      lastMessageI18n: { ZH_CN: card.summary, EN_US: card.summary },
+      notification: { alertContent: card.summary, notificationOff: card.quiet === true },
+    };
+    const destination = typeof target === 'string'
+      ? {
+        openSpaceId: `dtv1.card//im_robot.${target}`,
+        imRobotOpenSpaceModel: spaceModel,
+        imRobotOpenDeliverModel: { robotCode },
+      }
+      : {
+        openSpaceId: `dtv1.card//im_group.${target.groupConversationId}`,
+        imGroupOpenSpaceModel: spaceModel,
+        imGroupOpenDeliverModel: { robotCode },
+      };
     const answer = await this.withToken(app, CREATE_CARD_PATH, {
       outTrackId: card.outTrackId,
-      openSpaceId: `dtv1.card//im_robot.${staffId}`,
+      ...destination,
       protocolVersion: '1.0',
       flowStatus: 'PROCESSING',
       callbackType: 'STREAM',
       userIdType: 1,
       summary: card.summary,
       a2uiMessages: card.messages.map((message) => JSON.stringify(message)),
-      imRobotOpenSpaceModel: {
-        supportForward: false,
-        lastMessageI18n: { ZH_CN: card.summary, EN_US: card.summary },
-        notification: { alertContent: card.summary, notificationOff: card.quiet === true },
-      },
-      imRobotOpenDeliverModel: { robotCode: app.robotCode ?? app.clientId },
     }, 'POST', { spare: card.quiet });
     if (!answer.ok) return answer;
     await this.tookASend(app.clientId);
@@ -219,6 +231,48 @@ export class DingTalkClient {
     return delivery.ok
       ? { ok: true, messageKey: delivery.carrierId }
       : { ok: false, kind: 'undelivered', reason: 'CARD', message: delivery.reason };
+  }
+
+  /** Attach DingTalk's built-in thinking status badge (`2659900`) to an inbound message. Best-effort spare call. */
+  async replyEmotion(
+    app: DingTalkCredentials & { robotCode: string | null },
+    conversationId: string,
+    msgId: string,
+  ): Promise<{ ok: true } | DingTalkFailure> {
+    return this.emotion(app, REPLY_EMOTION_PATH, conversationId, msgId, { spare: true });
+  }
+
+  /** Remove the thinking status badge previously attached to an inbound message. */
+  async recallEmotion(
+    app: DingTalkCredentials & { robotCode: string | null },
+    conversationId: string,
+    msgId: string,
+  ): Promise<{ ok: true } | DingTalkFailure> {
+    return this.emotion(app, RECALL_EMOTION_PATH, conversationId, msgId);
+  }
+
+  private async emotion(
+    app: DingTalkCredentials & { robotCode: string | null },
+    path: string,
+    openConversationId: string,
+    openMsgId: string,
+    how?: CallOptions,
+  ): Promise<{ ok: true } | DingTalkFailure> {
+    const emotionName = uiTranslator('zh-Hans').t('server.dingtalkEmotionThinking');
+    const answer = await this.withToken(app, path, {
+      robotCode: app.robotCode ?? app.clientId,
+      openConversationId,
+      openMsgId,
+      emotionType: 2,
+      emotionName,
+      textEmotion: {
+        emotionId: '2659900',
+        emotionName,
+        text: emotionName,
+        backgroundId: 'im_bg_1',
+      },
+    }, 'POST', how);
+    return answer.ok ? { ok: true } : answer;
   }
 
   /** Draw a card that is in the chat for the last time. Safe to repeat: DingTalk applies one `outUpdateId` once (§1, F10). */
