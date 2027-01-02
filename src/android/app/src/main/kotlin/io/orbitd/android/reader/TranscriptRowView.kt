@@ -320,7 +320,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             else -> l10n.t(Sessions.displayInterrupted)
         }
         "error", "auth_error" -> l10n.t(Sessions.transcriptFindError)
-        "notice", "diagnostic", "auth_settled" -> l10n.t(Sessions.transcriptNotice)
+        "notice", "diagnostic", "auth_settled", EngineSwitch.ROW -> l10n.t(Sessions.transcriptNotice)
         "auto_retry" -> EngineErrors.autoRetryTitle(shown.fields.string("variant") == "quota", shown.body(), l10n)
         else -> event.type.replace('_', ' ').replaceFirstChar(Char::uppercase)
     }
@@ -499,7 +499,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             } else QuestionFoldedLines(questions, outcome, Modifier.clickable(onClickLabel = l10n.t(Sessions.transcriptShowOptions)) { questionOpen = true })
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (error) TextButton(onClick = { loadFull(reveal = false) }) { Text(l10n.t(Sessions.transcriptFullOutputFailed)) }
-        } else if (event.type in setOf("error", "notice", "diagnostic", "auto_retry", "auth_settled")) {
+        } else if (event.type in setOf("error", "notice", "diagnostic", "auto_retry", "auth_settled", EngineSwitch.ROW)) {
             EngineLine(shown)
             if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(l10n.t(if (error) Sessions.transcriptFullMessageFailed else Sessions.transcriptReadFullMessage)) }
         } else if (event.type == "thinking") {
@@ -646,6 +646,8 @@ private fun EngineLine(event: RunEvent) {
         // An account switch the conversation has moved past is history, muted with the sign-in failure it came with.
         "notice" -> GlyphLine("⚠", StoredWords.line(text, l10n), if (event.fields["settled"] == JsonPrimitive(true)) MaterialTheme.colorScheme.onSurfaceVariant
             else LocalOrbitColors.current.needsYou, MaterialTheme.typography.labelLarge)
+        EngineSwitch.ROW -> SelectionContainer { Text(EngineSwitch.line(event.fields, l10n).orEmpty(), Modifier.testTag("engine-switch-line"),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         "auth_settled" -> SettledAuthLine(text, event.fields["resolved"] == JsonPrimitive(true))
         "diagnostic" -> {
             val line: @Composable () -> Unit = {
