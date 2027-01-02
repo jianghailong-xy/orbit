@@ -180,19 +180,25 @@
   line-height: 1.4;
   color: var(--text-2);
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
   transition: color 0.15s;
+}
+
+.login-signup .login-inline-link {
+  color: var(--text-1);
 }
 
 .login-inline-link:hover:not(:disabled) {
   color: var(--text-1);
 }
 
+.login-signup .login-inline-link:hover:not(:disabled) {
+  opacity: 0.78;
+}
+
 .login-inline-link:disabled {
   opacity: 0.5;
   cursor: default;
-  text-decoration: none;
 }
 
 .login-code-input {
