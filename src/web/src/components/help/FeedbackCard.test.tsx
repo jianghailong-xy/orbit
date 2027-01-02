@@ -39,7 +39,12 @@ async function draw(role: string, node: React.ReactNode) {
   await act(async () => {
     root.render(<QueryClientProvider client={client}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>);
   });
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  // An administrator's card asks for the report, after asking which one it is where the message does not say.
+  if (role === 'ADMIN') {
+    await act(async () => { await vi.waitFor(() => expect(card()?.textContent).toContain('Nothing was pasted.')); });
+  } else {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  }
 }
 const said = (text: string) => <Transcript events={[{ seq: 1, type: 'user', payload: { text } } as RunEvent]} />;
 const card = () => container.querySelector('.feedback-start');
