@@ -53,6 +53,12 @@ beforeEach(() => {
         fromEnv: false,
       };
     }
+    if (path === '/admin/sign-in/email') {
+      return {
+        allowSignup: false,
+        emailChannelOn: false,
+      };
+    }
     if (path.startsWith('/help/index')) {
       return { categories: [], articles: [] };
     }
@@ -164,6 +170,7 @@ describe('Domain 4 surfaces in zh-Hans', () => {
   it('renders AdminSignInPage (/admin/*) in zh-Hans', async () => {
     await mountZh(<AdminSignInPage />, zh('admin.signInGoogleTitle'), '/admin/sign-in');
     expect(container.textContent).toContain(zh('admin.signInGoogleTitle'));
+    expect(container.textContent).toContain(zh('admin.signInEmailTitle'));
     expect(container.textContent).not.toContain(en('admin.signInGoogleTitle'));
   });
 
