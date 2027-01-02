@@ -138,7 +138,7 @@ test("a run off the project's codebase is given neither its line nor its deliver
       const detail = await call(server!, 'GET', `/api/sessions/${id}`, login);
       assert.equal(detail.status, 200, detail.text);
       assert.equal(detail.json.mergeTarget, each.target, `${each.name}: the detail`);
-      assert.equal(detail.json.projectIntegrationRef ?? null, each.told ? 'refs/heads/project/line' : null, `${each.name}: the detail's line`);
+      assert.equal(detail.json.projectIntegrationRef ?? null, each.told ? 'project/line' : null, `${each.name}: the detail's line`);
       const panel = await call(server!, 'GET', `/api/sessions/${id}/move-targets`, login);
       assert.equal(panel.status, 200, panel.text);
       assert.equal(panel.json.mergeTarget, each.target, `${each.name}: the Move panel`);
