@@ -1,0 +1,1298 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>钉钉机器人：处理中状态反馈与流式卡片设计方案</title>
+<style>
+:root {
+  --canvas: #e6e9ef;
+  --panel: #ffffff;
+  --panel-subtle: #f7f8fa;
+  --ink-1: #171a1f;
+  --ink-2: #575e6a;
+  --ink-3: #878f9c;
+  --line: #dcdfe6;
+  --line-soft: #ebeef3;
+  --dt-bg: #f2f3f6;
+  --dt-blue-bubble: #cce0ff;
+  --dt-blue-text: #111827;
+  --dt-link: #1d6fe9;
+  --dt-unread: #2f7cf6;
+  --dt-card: #ffffff;
+  --brand: #2f6bff;
+  --brand-soft: #e8effe;
+  --accent: #d97757;
+  --accent-soft: #fdf0eb;
+  --ok: #1b8a4b;
+  --ok-soft: #e7f6ed;
+  --warn: #b86208;
+  --warn-soft: #fff5e5;
+  --danger: #c0362c;
+  --danger-soft: #fdecea;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink-1);
+  font-family: "Inter", "Liberation Sans", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei", "Noto Color Emoji", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+code, .mono {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", "WenQuanYi Zen Hei Mono", monospace;
+}
+
+.board {
+  width: 1840px;
+  padding: 42px 52px 50px;
+  background: var(--canvas);
+  margin-bottom: 24px;
+}
+
+.board-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  margin-bottom: 26px;
+}
+
+.board-head h1 {
+  margin: 0 0 8px;
+  font-size: 29px;
+  line-height: 38px;
+  letter-spacing: -0.015em;
+}
+
+.board-head p {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 24px;
+  color: var(--ink-2);
+  max-width: 1260px;
+}
+
+.badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--brand-soft);
+  color: var(--brand);
+  white-space: nowrap;
+}
+
+.badge-pill.rec {
+  background: #e5f5ec;
+  color: #137a3f;
+}
+
+.cols-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.cols-3 {
+  display: grid;
+  grid-template-columns: 410px 410px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.col-cap {
+  min-height: 82px;
+  margin-bottom: 12px;
+}
+
+.col-cap .step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.tag {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  white-space: nowrap;
+  flex: none;
+}
+
+.tag.rec { background: var(--ok-soft); color: var(--ok); }
+.tag.now { background: var(--danger-soft); color: var(--danger); }
+.tag.alt { background: var(--warn-soft); color: var(--warn); }
+
+.col-cap b {
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink-1);
+}
+
+.col-cap span {
+  display: block;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+/* iPhone DingTalk Frame */
+.phone {
+  width: 100%;
+  height: 776px;
+  background: var(--dt-bg);
+  border-radius: 40px;
+  box-shadow: 0 0 0 6px #1f2329, 0 18px 38px rgba(17, 24, 39, 0.16);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.phone.compact {
+  height: 720px;
+}
+
+/* iOS Status bar */
+.ios-bar {
+  height: 38px;
+  padding: 10px 24px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #111827;
+  flex: none;
+}
+
+.ios-icons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.bat {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #9ca3af;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+/* DingTalk Header */
+.dt-nav {
+  height: 52px;
+  padding: 4px 12px 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.dt-back {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background: rgba(255,255,255,0.86);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  color: #1f2329;
+  flex: none;
+}
+
+.dt-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.dt-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #171a1f;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dt-sub {
+  font-size: 10.5px;
+  color: #878f9c;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dt-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(255,255,255,0.86);
+  padding: 5px 11px;
+  border-radius: 18px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  font-size: 13px;
+  color: #374151;
+}
+
+/* Chat Stream */
+.dt-chat {
+  flex: 1;
+  padding: 8px 12px 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dt-time {
+  text-align: center;
+  font-size: 11px;
+  color: #9ca3af;
+  margin: 2px 0;
+}
+
+/* User right-aligned message */
+.msg-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.msg-right-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+
+.avatar-user {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #334155, #0f172a);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.bubble-user {
+  max-width: 286px;
+  background: var(--dt-blue-bubble);
+  color: var(--dt-blue-text);
+  border-radius: 14px 4px 14px 14px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.bubble-user .at {
+  color: var(--dt-link);
+  font-weight: 500;
+}
+
+/* DingTalk Emotion Reaction Pill (exact match to Image 3) */
+.reaction-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.emotion-pill {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.56);
+  border-radius: 7px;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 20px;
+  border: 0.5px solid rgba(217, 155, 92, 0.35);
+}
+
+.emotion-pill .em-tag {
+  background: linear-gradient(90deg, #fae2c4, #f5d3ab);
+  color: #7c4310;
+  font-weight: 600;
+  padding: 1px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.emotion-pill .em-who {
+  color: #4b5563;
+  padding: 1px 7px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.react-plus {
+  width: 22px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.48);
+  color: #6b7280;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+}
+
+.unread-note {
+  font-size: 11px;
+  color: var(--dt-unread);
+  margin-right: 40px;
+}
+
+.unread-note.done {
+  color: #9ca3af;
+}
+
+/* Bot left-aligned message / AI Card */
+.msg-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.avatar-bot {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: linear-gradient(140deg, #243b6b, #141e33);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-shadow: 0 2px 5px rgba(20, 30, 51, 0.18);
+}
+
+.bot-col {
+  flex: 1;
+  min-width: 0;
+  max-width: 308px;
+}
+
+.bot-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  color: #6b7280;
+}
+
+.bot-badge {
+  font-size: 10px;
+  line-height: 15px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #e5e7eb;
+  color: #6b7280;
+}
+
+/* AI Card surface */
+.ai-card {
+  background: var(--dt-card);
+  border-radius: 4px 14px 14px 14px;
+  padding: 11px 13px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  border: 0.5px solid rgba(226, 232, 240, 0.9);
+  font-size: 13.5px;
+  line-height: 20px;
+  color: #1f2329;
+}
+
+.ai-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #111827;
+  margin-bottom: 7px;
+  padding-bottom: 7px;
+  border-bottom: 0.5px solid #eef0f4;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #245bdb;
+  flex: none;
+}
+
+.status-chip.warn {
+  background: #fff4e5;
+  color: #b86208;
+}
+
+.status-chip.ok {
+  background: #e8f6ec;
+  color: #1a7f37;
+}
+
+.dot-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: currentColor;
+}
+
+.step-box {
+  background: #f7f8fa;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 19px;
+  color: #374151;
+}
+
+.step-box .row-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.step-box .row-line + .row-line {
+  margin-top: 4px;
+}
+
+.step-muted {
+  font-size: 11.5px;
+  color: #878f9c;
+  margin-top: 7px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.md-body {
+  font-size: 13px;
+  line-height: 19.5px;
+  color: #1f2329;
+}
+
+.md-body p {
+  margin: 0 0 6px;
+}
+
+.md-body ul {
+  margin: 4px 0 6px;
+  padding-left: 17px;
+}
+
+.md-body li {
+  margin-bottom: 3px;
+}
+
+.md-code {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #f1f3f7;
+  font-size: 11.5px;
+  color: #243b6b;
+}
+
+.cursor {
+  display: inline-block;
+  width: 6px;
+  height: 14px;
+  background: #2f6bff;
+  vertical-align: -2px;
+  border-radius: 1px;
+  margin-left: 2px;
+}
+
+/* Inset mini callout inside chat canvas */
+.inset-callout {
+  margin-top: auto;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 17px;
+  color: #475569;
+}
+
+.inset-callout b {
+  color: #1e293b;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.silence-placeholder {
+  margin: 26px 8px;
+  padding: 18px 14px;
+  border-radius: 12px;
+  border: 1.5px dashed #ef9a9a;
+  background: rgba(254, 242, 242, 0.78);
+  text-align: center;
+  color: #991b1b;
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+/* DingTalk Bottom Composer */
+.dt-composer {
+  margin: 0 10px 12px;
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 9px 12px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  flex: none;
+}
+
+.dt-input-hint {
+  font-size: 13.5px;
+  color: #9ca3af;
+  margin-bottom: 8px;
+}
+
+.dt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #4b5563;
+  font-size: 15px;
+}
+
+.dt-toolbar-right {
+  display: flex;
+  gap: 12px;
+}
+
+/* Right side Settings & Architecture card on Board 3 */
+.right-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.spec-card {
+  background: var(--panel);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  padding: 20px 24px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+.spec-card h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.spec-card .sub {
+  font-size: 13px;
+  color: var(--ink-2);
+  margin: 0 0 14px;
+}
+
+/* Orbit Settings mock row */
+.orbit-settings-box {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.orbit-settings-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fafbfc;
+}
+
+.orbit-settings-head b {
+  font-size: 14.5px;
+}
+
+.ok-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.setting-row {
+  padding: 13px 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.setting-row:last-child {
+  border-bottom: none;
+}
+
+.setting-row.highlight {
+  background: #fffaf7;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.setting-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-1);
+  margin-bottom: 3px;
+}
+
+.setting-desc {
+  font-size: 12.5px;
+  line-height: 18.5px;
+  color: var(--ink-2);
+}
+
+.switch-ui {
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: #d1d5db;
+  position: relative;
+  flex: none;
+  margin-top: 2px;
+}
+
+.switch-ui::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+}
+
+.switch-ui.on {
+  background: #2f6bff;
+}
+
+.switch-ui.on::after {
+  left: 18px;
+}
+
+.decision-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.decision-item {
+  background: var(--panel-subtle);
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  padding: 10px 13px;
+  font-size: 13px;
+  line-height: 19.5px;
+}
+
+.decision-item b {
+  color: var(--ink-1);
+}
+
+.flow-strip {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.flow-node {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.flow-arrow {
+  color: #64748b;
+  font-weight: 700;
+}
+</style>
+</head>
+<body>
+
+<!-- ==================== BOARD 1: OPTION A LIFECYCLE ==================== -->
+<section class="board" id="b1">
+  <div class="board-head">
+    <div>
+      <h1>1 · 推荐方案（方案 A）：贴纸即时确认 + 单张 AI Card 原地演进为最终回复</h1>
+      <p>以视频 <code>6682.mov</code> 与图 1 的真实场景（<code>Reforge小队</code> 群内追问工作流权限，耗时 1 分 48 秒、运行 12 条命令）为例：从发出消息到拿到结果，全程零静默、零刷屏，最终群里只留 1 个机器人气泡。</p>
+    </div>
+    <span class="badge-pill rec">对齐图 3 交互 · 单气泡闭环</span>
+  </div>
+
+  <div class="cols-4">
+    <!-- Stage 1 -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag">阶段 ① · T + 0.3s</span><b>原消息贴「🤔思考中」</b></div>
+        <span>入站落定即调 <code>emotion/reply</code>。前 2.5 秒不急于建卡——若简单问题秒回，直接撤贴纸发答案，省配额且不闪屏。</span>
+      </div>
+      <div class="phone">
+        <div class="ios-bar"><span>11:26</span><div class="ios-icons"><span>5G</span><span class="bat">49</span></div></div>
+        <div class="dt-nav">
+          <div class="dt-back">‹</div>
+          <div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">北京海致科技集团...(内部群) | 8位成员</div></div>
+          <div class="dt-actions"><span>▣</span><span>☏</span><span>⋯</span></div>
+        </div>
+        <div class="dt-chat">
+          <div class="ai-card" style="opacity:0.72;font-size:12.5px">
+            所以：架构目标和技术选型是流批一体，但当前处于「批、流双路径可用、统一编排与原地切换未放开」的阶段。
+          </div>
+          <div class="dt-time">刚刚</div>
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user">
+                <span class="at">@陈波的助手</span> hdfs-test-deploy zadig工作流，tianyipeng 有这个工作流权限吗
+                <div class="reaction-bar">
+                  <span class="emotion-pill"><span class="em-tag">🤔思考中</span><span class="em-who">陈波的助手</span></span>
+                  <span class="react-plus">☺+</span>
+                </div>
+              </div>
+              <div class="avatar-user">陈</div>
+            </div>
+            <div class="unread-note">5人未读</div>
+          </div>
+
+          <div class="inset-callout">
+            <b>为什么先贴表情、延迟 2.5s 建卡？</b>
+            1. 群成员在 0.3 秒内就能确认“机器人已收到且在跑”；<br>
+            2. 快问快答（&lt;2.5s）无需建卡，避免无谓消耗组织每月 10,000 次 API 配额。
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+
+    <!-- Stage 2 -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag">阶段 ② · T + 3s → 1m 25s</span><b>脱敏阶段与工具计数卡片</b></div>
+        <span>图 1 同一时刻：静默投递 AI Card（<code>notificationOff: true</code>），按退避节奏更新思考时长与工具分类计数，不露原始命令。</span>
+      </div>
+      <div class="phone">
+        <div class="ios-bar"><span>11:27</span><div class="ios-icons"><span>5G</span><span class="bat">49</span></div></div>
+        <div class="dt-nav">
+          <div class="dt-back">‹</div>
+          <div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">北京海致科技集团...(内部群) | 8位成员</div></div>
+          <div class="dt-actions"><span>▣</span><span>☏</span><span>⋯</span></div>
+        </div>
+        <div class="dt-chat">
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user">
+                <span class="at">@陈波的助手</span> hdfs-test-deploy zadig工作流，tianyipeng 有这个工作流权限吗
+                <div class="reaction-bar">
+                  <span class="emotion-pill"><span class="em-tag">🤔思考中</span><span class="em-who">陈波的助手</span></span>
+                  <span class="react-plus">☺+</span>
+                </div>
+              </div>
+              <div class="avatar-user">陈</div>
+            </div>
+            <div class="unread-note">3人未读</div>
+          </div>
+
+          <div class="msg-left">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="bot-meta"><span>陈波的助手</span><span class="bot-badge">机器人</span></div>
+              <div class="ai-card">
+                <div class="ai-card-head">
+                  <span>Zadig 工作流权限排查</span>
+                  <span class="status-chip"><span class="dot-pulse"></span>处理中 · 1m 25s</span>
+                </div>
+                <div class="step-box">
+                  <div class="row-line"><span>🧠</span><span>已思考 30 秒</span></div>
+                  <div class="row-line"><span>🔧</span><span>读取了 4 个文件，运行了 12 条 shell 命令，搜索了 3 次</span></div>
+                </div>
+                <div class="step-muted"><span>正在检查权限配置…</span><span>静默更新</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="inset-callout" style="border-color:#f5d6a7;background:#fffcf5">
+            <b style="color:#9a4e04">若中途遇到权限审批（Approval）：</b>
+            卡片状态条自动切为 <span class="status-chip warn" style="padding:1px 6px">⏸ 等待主人确认权限</span>，群成员立知不是卡死，审批通过后恢复计时。
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+
+    <!-- Stage 3 -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag">阶段 ③ · T + 1m 40s</span><b>同一张卡切换为流式正文</b></div>
+        <span>收到 <code>TEXT_DELTA</code> 后，同一张 AI Card 实时展示已生成的 Markdown 段落，底部保留轻量工具统计角标。</span>
+      </div>
+      <div class="phone">
+        <div class="ios-bar"><span>11:28</span><div class="ios-icons"><span>5G</span><span class="bat">48</span></div></div>
+        <div class="dt-nav">
+          <div class="dt-back">‹</div>
+          <div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">北京海致科技集团...(内部群) | 8位成员</div></div>
+          <div class="dt-actions"><span>▣</span><span>☏</span><span>⋯</span></div>
+        </div>
+        <div class="dt-chat">
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user">
+                <span class="at">@陈波的助手</span> hdfs-test-deploy zadig工作流，tianyipeng 有这个工作流权限吗
+                <div class="reaction-bar">
+                  <span class="emotion-pill"><span class="em-tag">🤔思考中</span><span class="em-who">陈波的助手</span></span>
+                  <span class="react-plus">☺+</span>
+                </div>
+              </div>
+              <div class="avatar-user">陈</div>
+            </div>
+            <div class="unread-note">2人未读</div>
+          </div>
+
+          <div class="msg-left">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="bot-meta"><span>陈波的助手</span><span class="bot-badge">机器人</span></div>
+              <div class="ai-card">
+                <div class="ai-card-head">
+                  <span>Zadig 工作流权限排查</span>
+                  <span class="status-chip"><span class="dot-pulse"></span>生成回复中…</span>
+                </div>
+                <div class="md-body">
+                  <p>排查了 Zadig 权限策略接口，结论如下：</p>
+                  <p><b><code>tianyipeng</code> 目前没有 <code>hdfs-test-deploy</code> 工作流的执行权限。</b></p>
+                  <ul>
+                    <li>所属角色组：仅绑定了 <span class="md-code">qa-readonly</span>（查看构建日志）</li>
+                    <li>缺失策略：需要项目管理员授予 <span class="md-code">workflow:execute</span><span class="cursor"></span></li>
+                  </ul>
+                </div>
+                <div class="step-muted"><span>已读取 4 个文件 · 运行 12 条命令</span><span>撰写中…</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+
+    <!-- Stage 4 -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag rec">阶段 ④ · T + 1m 48s（完成）</span><b>撤回贴纸 + 卡片定格终稿</b></div>
+        <span>Outbox 调幂等的 <code>finishCard</code> 写入完整回复并执行 <code>emotion/recall</code>。引用该卡片（<code>carrierId</code>）可直接继续会话。</span>
+      </div>
+      <div class="phone">
+        <div class="ios-bar"><span>11:28</span><div class="ios-icons"><span>5G</span><span class="bat">48</span></div></div>
+        <div class="dt-nav">
+          <div class="dt-back">‹</div>
+          <div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">北京海致科技集团...(内部群) | 8位成员</div></div>
+          <div class="dt-actions"><span>▣</span><span>☏</span><span>⋯</span></div>
+        </div>
+        <div class="dt-chat">
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user">
+                <span class="at">@陈波的助手</span> hdfs-test-deploy zadig工作流，tianyipeng 有这个工作流权限吗
+              </div>
+              <div class="avatar-user">陈</div>
+            </div>
+            <div class="unread-note done">全部已读 · 「🤔思考中」已自动撤回</div>
+          </div>
+
+          <div class="msg-left">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="bot-meta"><span>陈波的助手</span><span class="bot-badge">机器人</span></div>
+              <div class="ai-card">
+                <div class="ai-card-head">
+                  <span>Zadig 工作流权限排查</span>
+                </div>
+                <div class="md-body">
+                  <p>排查了 Zadig 权限策略接口，结论如下：</p>
+                  <p><b><code>tianyipeng</code> 目前没有 <code>hdfs-test-deploy</code> 工作流的执行权限。</b></p>
+                  <ul>
+                    <li><b>当前角色</b>：仅绑定 <span class="md-code">qa-readonly</span>，可查看任务与日志，不可触发部署。</li>
+                    <li><b>开通方式</b>：在 Zadig 项目「权限管理」中将其加入 <span class="md-code">hdfs-test-deployer</span> 角色组即可。</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="inset-callout" style="border-color:#bfe3c8;background:#f2fbf5">
+            <b style="color:#146c38">终态干净无冗余</b>
+            • 只有 1 个机器人气泡，不刷屏；<br>
+            • 若回复超长（超出卡片上限）或中途未建卡，Outbox 自动回退发普通 Markdown 消息，绝不丢内容。
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== BOARD 2: COMPARE A vs B vs C ==================== -->
+<section class="board" id="b2">
+  <div class="board-head">
+    <div>
+      <h1>2 · 三种候选方案对比：完成后的群聊留存视觉（现状 vs 方案 A vs 方案 B vs 方案 C）</h1>
+      <p>三种方案在处理中都会先贴 <code>🤔思考中</code> 表情；核心区别在于<b>「是否发过程卡片」</b>以及<b>「完成后过程卡是原地变成回复（A），还是折叠成一行摘要再发独立消息（B）」</b>。</p>
+    </div>
+    <span class="badge-pill">待定决策 ①：选择 A / B / C</span>
+  </div>
+
+  <div class="cols-4">
+    <!-- Today -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag now">现状（视频 6682.mov）</span><b>处理期间完全静默</b></div>
+        <span>前 1 分 48 秒没有任何表情或气泡；群友无法判断机器人是正在查代码、等审批，还是已经掉线。</span>
+      </div>
+      <div class="phone compact">
+        <div class="ios-bar"><span>11:26</span><div class="ios-icons"><span>5G</span><span class="bat">49</span></div></div>
+        <div class="dt-nav"><div class="dt-back">‹</div><div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">内部群 | 8位成员</div></div><div class="dt-actions"><span>⋯</span></div></div>
+        <div class="dt-chat">
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user"><span class="at">@陈波的助手</span> hdfs-test-deploy zadig工作流，tianyipeng 有这个工作流权限吗</div>
+              <div class="avatar-user">陈</div>
+            </div>
+            <div class="unread-note">5人未读</div>
+          </div>
+          <div class="silence-placeholder">
+            <b>⏱ 00:00 → 01:48 完全空白</b><br>
+            无表情回应 · 无状态卡片<br>
+            （此时后台其实已运行了 12 条命令）
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+
+    <!-- Option A -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag rec">方案 A（推荐）</span><b>贴纸 + 单卡片原地成终稿</b></div>
+        <span>过程与结果合二为一，全程 <b>1 个气泡</b>；新会话也无需再额外发一条 <code>Started a new session...</code>。</span>
+      </div>
+      <div class="phone compact">
+        <div class="ios-bar"><span>11:28</span><div class="ios-icons"><span>5G</span><span class="bat">48</span></div></div>
+        <div class="dt-nav"><div class="dt-back">‹</div><div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">内部群 | 8位成员</div></div><div class="dt-actions"><span>⋯</span></div></div>
+        <div class="dt-chat">
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user"><span class="at">@陈波的助手</span> hdfs-test-deploy zadig工作流，tianyipeng 有这个工作流权限吗</div>
+              <div class="avatar-user">陈</div>
+            </div>
+            <div class="unread-note done">贴纸已撤回</div>
+          </div>
+          <div class="msg-left">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="bot-meta"><span>陈波的助手</span><span class="bot-badge">机器人</span></div>
+              <div class="ai-card">
+                <div class="ai-card-head"><span>Zadig 工作流权限排查</span></div>
+                <div class="md-body">
+                  <p><b><code>tianyipeng</code> 目前没有 <code>hdfs-test-deploy</code> 执行权限。</b></p>
+                  <ul>
+                    <li>当前仅绑定 <span class="md-code">qa-readonly</span> 角色；</li>
+                    <li>需加入 <span class="md-code">hdfs-test-deployer</span> 组。</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="inset-callout">
+            <b>优点：</b>最清爽，完全对齐图 3 体验。<br>
+            <b>代价：</b>需改造 Outbox 支持 <code>finishCard</code> 收尾 + 超长回退普通消息。
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+
+    <!-- Option B -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag alt">方案 B（稳健演进）</span><b>贴纸 + 折叠摘要卡 + 独立回复</b></div>
+        <span>完全不动现有 Outbox 消息投递：过程卡完成后清空草稿收起为一行耗时摘要，正式回复照旧独立发出（<b>2 个气泡</b>）。</span>
+      </div>
+      <div class="phone compact">
+        <div class="ios-bar"><span>11:28</span><div class="ios-icons"><span>5G</span><span class="bat">48</span></div></div>
+        <div class="dt-nav"><div class="dt-back">‹</div><div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">内部群 | 8位成员</div></div><div class="dt-actions"><span>⋯</span></div></div>
+        <div class="dt-chat">
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user"><span class="at">@陈波的助手</span> hdfs-test-deploy zadig工作流，tianyipeng 有这个工作流权限吗</div>
+              <div class="avatar-user">陈</div>
+            </div>
+          </div>
+          <div class="msg-left">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="bot-meta"><span>陈波的助手</span><span class="bot-badge">机器人</span></div>
+              <div class="ai-card" style="padding:8px 11px;background:#fafbfc">
+                <div style="font-size:12px;color:#646a73;display:flex;align-items:center;gap:6px">
+                  <span style="color:#1a7f37;font-weight:700">✓</span>
+                  <span>已完成 · 用时 1m 48s，运行了 12 条命令</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="msg-left">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="bot-meta"><span>陈波的助手</span><span class="bot-badge">机器人</span></div>
+              <div class="ai-card">
+                <div class="md-body">
+                  <p><b>Zadig 工作流权限排查</b></p>
+                  <p><b><code>tianyipeng</code> 目前没有 <code>hdfs-test-deploy</code> 执行权限。</b>需加入 <span class="md-code">hdfs-test-deployer</span> 组。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="inset-callout">
+            <b>优点：</b>改动最小，进度卡出任何异常都不影响正式回复。<br>
+            <b>缺点：</b>超过 3 秒的任务在群里会留下两段相邻气泡。
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+
+    <!-- Option C -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag">方案 C（极简轻量）</span><b>仅原消息「🤔思考中」贴纸</b></div>
+        <span>处理期间只在原消息挂贴纸、不发任何过程卡片；完成后撤贴纸并发出正式回复（每轮固定仅 2 次 API 调用）。</span>
+      </div>
+      <div class="phone compact">
+        <div class="ios-bar"><span>11:27</span><div class="ios-icons"><span>5G</span><span class="bat">49</span></div></div>
+        <div class="dt-nav"><div class="dt-back">‹</div><div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">内部群 | 8位成员</div></div><div class="dt-actions"><span>⋯</span></div></div>
+        <div class="dt-chat">
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user">
+                <span class="at">@陈波的助手</span> hdfs-test-deploy zadig工作流，tianyipeng 有这个工作流权限吗
+                <div class="reaction-bar">
+                  <span class="emotion-pill"><span class="em-tag">🤔思考中</span><span class="em-who">陈波的助手</span></span>
+                  <span class="react-plus">☺+</span>
+                </div>
+              </div>
+              <div class="avatar-user">陈</div>
+            </div>
+            <div class="unread-note">处理期间保持贴纸，无卡片气泡</div>
+          </div>
+          <div class="inset-callout">
+            <b>优点：</b>极致安静、几乎不耗组织 API 配额。<br>
+            <b>缺点：</b>跑 2~5 分钟的任务时，群友看不到工具计数，也不知道是否停在「等待主人审批」。
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== BOARD 3: PRIVACY BOUNDARY & SETTINGS ==================== -->
+<section class="board" id="b3">
+  <div class="board-head">
+    <div>
+      <h1>3 · 群聊 vs 主人私聊的信息边界、设置页开关与防僵尸态机制</h1>
+      <p>群聊对所有成员可见，严格只做<b>工具类别脱敏统计</b>；主人私聊可展示更细的当前步骤与 Orbit 跳转链接。贴纸与卡片均由持久化终态链路兜底清理。</p>
+    </div>
+    <span class="badge-pill">待定决策 ② 隐私粒度 · ③ 默认开关</span>
+  </div>
+
+  <div class="cols-3">
+    <!-- Group Privacy Card -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag">多人群聊</span><b>严格脱敏：只计类别，不露命令</b></div>
+        <span>不暴露文件路径、grep 正则、环境变量、思考原文，也不出现打不开的私密 Orbit 链接。</span>
+      </div>
+      <div class="phone compact" style="height:640px">
+        <div class="ios-bar"><span>11:27</span><div class="ios-icons"><span>5G</span><span class="bat">49</span></div></div>
+        <div class="dt-nav"><div class="dt-back">‹</div><div class="dt-title-wrap"><div class="dt-title">Reforge小队</div><div class="dt-sub">内部群 | 8位成员</div></div><div class="dt-actions"><span>⋯</span></div></div>
+        <div class="dt-chat">
+          <div class="msg-left" style="margin-top:8px">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="bot-meta"><span>陈波的助手</span><span class="bot-badge">机器人</span></div>
+              <div class="ai-card">
+                <div class="ai-card-head">
+                  <span>Zadig 工作流权限排查</span>
+                  <span class="status-chip"><span class="dot-pulse"></span>1m 25s</span>
+                </div>
+                <div class="step-box">
+                  <div class="row-line"><span>🧠</span><span>已思考 30 秒</span></div>
+                  <div class="row-line"><span>🔧</span><span>读取 4 个文件 · 运行 12 条命令 · 搜索 3 次</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="msg-left" style="margin-top:6px">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="bot-meta"><span>遇到工具审批时的群内提示：</span></div>
+              <div class="ai-card">
+                <div class="ai-card-head">
+                  <span>Zadig 工作流权限排查</span>
+                  <span class="status-chip warn">⏸ 等待权限确认</span>
+                </div>
+                <div class="step-box" style="background:#fffaf2;color:#7c4310">
+                  正在等待机器人的主人在私聊中确认一项操作权限，确认后将继续执行…
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+
+    <!-- Owner DM Card -->
+    <div>
+      <div class="col-cap">
+        <div class="step-row"><span class="tag">主人私聊</span><b>可附带当前动作与「在 Orbit 中打开」</b></div>
+        <span>仅主人本人可见：经过 <code>redactSecrets</code> 脱敏后，可额外显示当前工具名与会话直达链接。</span>
+      </div>
+      <div class="phone compact" style="height:640px">
+        <div class="ios-bar"><span>11:27</span><div class="ios-icons"><span>5G</span><span class="bat">49</span></div></div>
+        <div class="dt-nav"><div class="dt-back">‹</div><div class="dt-title-wrap"><div class="dt-title">陈波的助手</div><div class="dt-sub">机器人私聊</div></div><div class="dt-actions"><span>⋯</span></div></div>
+        <div class="dt-chat">
+          <div class="msg-right">
+            <div class="msg-right-row">
+              <div class="bubble-user">
+                帮我查下 tianyipeng 的 hdfs-test-deploy 权限
+                <div class="reaction-bar">
+                  <span class="emotion-pill"><span class="em-tag">🤔思考中</span><span class="em-who">陈波的助手</span></span>
+                </div>
+              </div>
+              <div class="avatar-user">陈</div>
+            </div>
+          </div>
+          <div class="msg-left">
+            <div class="avatar-bot">助</div>
+            <div class="bot-col">
+              <div class="ai-card">
+                <div class="ai-card-head">
+                  <span>Zadig 工作流权限排查</span>
+                  <span class="status-chip"><span class="dot-pulse"></span>处理中 · 1m 25s</span>
+                </div>
+                <div class="step-box">
+                  <div class="row-line"><span>🧠</span><span>已思考 30 秒</span></div>
+                  <div class="row-line"><span>🔧</span><span>读取 4 个文件 · 运行 12 条命令 · 搜索 3 次</span></div>
+                  <div class="row-line" style="color:#245bdb;font-size:12px"><span>▸</span><span>当前：执行 Shell 命令（权限接口检索）</span></div>
+                </div>
+                <div style="margin-top:8px;font-size:12.5px;color:#1d6fe9;font-weight:500">在 Orbit 中打开 ↗</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="dt-composer"><div class="dt-input-hint">请输入...</div><div class="dt-toolbar"><span>🔊 🎤</span><div class="dt-toolbar-right"><span>@</span><span>☺</span><span>⊕</span></div></div></div>
+      </div>
+    </div>
+
+    <!-- Right Column: Orbit Settings + Anti-zombie + Open Decisions -->
+    <div class="right-stack">
+      <div class="spec-card">
+        <h2>Settings → Integrations → DingTalk 开关演进</h2>
+        <p class="sub">复用现有 <code>live_replies</code> 字段并扩展至群聊与过程状态（文案走 <code>en / zh-Hans</code> i18n 目录）：</p>
+        <div class="orbit-settings-box">
+          <div class="orbit-settings-head"><b>你的应用（陈波的助手）</b><span class="ok-badge">已连接</span></div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">在钉钉中显示 Orbit（Show Orbit in DingTalk）</div>
+              <div class="setting-desc">默认开启。开启后，私聊消息和审批卡片会附带「在 Orbit 中打开」链接（群聊回复不附带私密链接）。</div>
+            </div>
+            <div class="switch-ui on"></div>
+          </div>
+          <div class="setting-row highlight">
+            <div>
+              <div class="setting-title">实时显示处理状态与生成中的回复（Show live status and replies）</div>
+              <div class="setting-desc">开启后，在私聊和群聊中收到消息会立即贴上「🤔思考中」状态，并在耗时任务期间通过卡片实时更新处理进度与回复内容。每条耗时回复约多用 5–20 次 API 调用（空闲配额优先，超限自动降级）。</div>
+            </div>
+            <div class="switch-ui on"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="spec-card">
+        <h2>防「永久思考中」僵尸态 &amp; 多副本架构</h2>
+        <p class="sub">不把撤回贴纸和卡片收尾押在单进程内存上：</p>
+        <div class="flow-strip">
+          <span class="flow-node">① 入站落库 msgId + 贴 🤔思考中</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">② Postgres NOTIFY 跨副本推 THINKING / TOOL_USE</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">③ Outbox / Failures / /off 持久化兜底撤贴纸 &amp; finishCard</span>
+        </div>
+      </div>
+
+      <div class="spec-card">
+        <h2>请你拍板的 3 个问题</h2>
+        <div class="decision-grid">
+          <div class="decision-item"><b>① 卡片形态：</b>选 <b>方案 A</b>（推荐：单卡片从进度原地变成最终回复）、<b>方案 B</b>（过程卡折叠成一行摘要 + 独立回复消息），还是 <b>方案 C</b>（仅贴纸）？</div>
+          <div class="decision-item"><b>② 私聊粒度：</b>群聊统一只展示「脱敏工具分类计数 + 耗时 + 等审批」；主人私聊是否按左图附带「当前工具动作 + 在 Orbit 中打开」，还是与群聊完全一致？</div>
+          <div class="decision-item"><b>③ 默认开关：</b>升级后的实时状态是否<b>默认开启</b>（或仅贴纸默认开、进度卡受开关控制）？</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>
