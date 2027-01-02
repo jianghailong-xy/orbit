@@ -174,6 +174,7 @@ export const NOT_UNDER_WORK: Readonly<Record<string, string>> = {
   main_checkout_request: "an update of a team workspace's main checkout; the session is who asked",
   managed_service: "a hosted service of the team's, which runs on without the session that asked for it",
   managed_service_release: "a release of a hosted service of the team's",
+  managed_service_domain: "a custom domain attached to a hosted service of the team's, which outlives the session that added it",
   // §7.3: Files, the wiki and task lists belong to the team and have no private part. The session is who wrote it.
   drive_entry: 'a file of the team',
   drive_move: 'a file of the team',

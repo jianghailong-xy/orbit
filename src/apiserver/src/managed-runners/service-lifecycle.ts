@@ -123,7 +123,8 @@ type Options = {
 export type ServiceNotice = {
   serviceId: string;
   kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED' | 'DISK_LOW' | 'USAGE_LOW' | 'USAGE_FORECAST'
-    | 'PUBLIC_REVOKED' | 'PUBLIC_ALLOWED' | 'BACKUPS_STOPPED' | 'BACKUPS_BACK' | 'DATABASE_LOG_STOPPED' | 'DATABASE_LOG_BACK' | 'RESTORED' | 'RESTORE_FAILED' | 'RESTORE_TEST_FAILED';
+    | 'PUBLIC_REVOKED' | 'PUBLIC_ALLOWED' | 'BACKUPS_STOPPED' | 'BACKUPS_BACK' | 'DATABASE_LOG_STOPPED' | 'DATABASE_LOG_BACK' | 'RESTORED' | 'RESTORE_FAILED' | 'RESTORE_TEST_FAILED'
+    | 'DOMAIN_LIVE' | 'DOMAIN_DNS_CHANGED' | 'DOMAIN_REMOVED_BY_ADMIN';
   title: string;
   message: string;
 };
@@ -359,6 +360,66 @@ export class ServiceLifecycle {
       refuseNameClash(plan.components.find((other) => other.name === component.name)!, plan.components, (await this.secretNames(row)).get(component.name) ?? []);
       await this.db.managedServiceRelease.update({ where: { id: release.id }, data: { components: componentsJson(plan.components) } });
       return row;
+    });
+  }
+
+  /**
+   * Updates one or more components' variables and restarts the app when requested (docs/app-domains-design.md §4.4).
+   * A stopped app is never started by an address-variable update unless `restartStopped` is true (e.g. reverting a
+   * variable change that caused a previously running app to fail).
+   */
+  async updateVariablesAndRestart(
+    caller: Caller,
+    id: string,
+    computeChanges: (
+      row: ManagedService,
+      components: ReturnType<typeof componentsOf>,
+    ) => Promise<{
+      updates: Array<{ component: string; name: string; value: string }>;
+      restart: boolean;
+      afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>;
+    }>,
+  ): Promise<ManagedService> {
+    return this.serial(id, async () => {
+      const row = await this.owned(caller, id);
+      this.refuseWhileRestoring(row);
+      const { release, components, folders } = await this.app(row);
+      if (row.currentReleaseId && row.currentReleaseId !== release.id) {
+        throw new ConflictException('A deploy is under way. Change the variables once it is done.');
+      }
+      const { updates, restart, afterWrite } = await computeChanges(row, components);
+      if (updates.length === 0) {
+        throw new BadRequestException('No environment variables need updating.');
+      }
+      const byComponent = new Map<string, Record<string, string>>();
+      for (const item of updates) {
+        const comp = componentNamed(components, item.component);
+        refusePreset(comp);
+        const env = byComponent.get(comp.name) ?? { ...comp.environment };
+        env[item.name] = item.value;
+        byComponent.set(comp.name, env);
+      }
+      const planChanges = [...byComponent.entries()].map(([name, environment]) => ({
+        name,
+        environment: parseEnvironment(environment),
+      }));
+      const plan = planDeploy({ components, folders }, planChanges, new Map(), false);
+      const secrets = await this.secretNames(row);
+      for (const [name] of byComponent) {
+        const updated = plan.components.find((other) => other.name === name)!;
+        refuseNameClash(updated, plan.components, secrets.get(name) ?? []);
+      }
+      if (restart) await this.requireEligible(this.db, caller.accountId);
+      await this.db.$transaction(async (tx) => {
+        await tx.managedServiceRelease.update({
+          where: { id: release.id },
+          data: { components: componentsJson(plan.components) },
+        });
+        if (afterWrite) await afterWrite(tx);
+      });
+      if (!restart) return this.db.managedService.findUniqueOrThrow({ where: { id: row.id } });
+      const fresh = await this.db.managedService.findUniqueOrThrow({ where: { id: row.id } });
+      return this.restartNow(fresh);
     });
   }
 

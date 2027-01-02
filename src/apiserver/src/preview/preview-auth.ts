@@ -211,3 +211,15 @@ export function previewReportHtml(host: string): string {
 export function previewReportReceivedHtml(): string {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow,noarchive"><title>Report received · Orbit</title></head><body><main><h1>Report received</h1><p>Thank you. Orbit administrators can review this report and revoke the preview.</p></main></body></html>';
 }
+
+/**
+ * Neutral unavailable page shown on an owner's custom domain when the app is stopped, failed, or private (§4.6).
+ * Contains no Orbit branding, no session link, and discloses nothing about whether a private app is running or stopped.
+ */
+export function neutralUnavailableHtml(): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive"><title>Site unavailable</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f5;color:#20211f;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:32rem;padding:3rem;text-align:center}h1{font-size:1.5rem;line-height:1.25}p{color:#62655f}</style>
+</head><body><main><h1>This site is not available right now.</h1><p>Please try again later.</p></main></body></html>`;
+}

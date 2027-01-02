@@ -21,6 +21,11 @@ import { BILLING_IDLE_EMAIL_SWEEP_EVERY_MS } from './sandbox-sweep';
 import type { SandboxRuntime } from './sandbox-worker';
 import { S3ServiceBackupBucket, type ServiceBackupConfig } from './service-backup-bucket';
 import { SERVICE_BACKUPS, ServiceBackups } from './service-backups';
+import { HttpCloudflareCustomHostnamesClient } from './service-domain-cloudflare';
+import type { ServiceDomainConfig } from './service-domain-config';
+import { AuthoritativeServiceDomainDnsResolver } from './service-domain-dns';
+import { HttpsServiceDomainProber } from './service-domain-probe';
+import { SERVICE_DOMAINS, ServiceDomains } from './service-domains';
 import { ServiceLifecycle, type ServiceNotice } from './service-lifecycle';
 
 export const SERVICE_LIFECYCLE = Symbol('SERVICE_LIFECYCLE');
@@ -86,6 +91,46 @@ export function createServiceLifecycle(
 /** Null while hosted services are off, or the bucket's settings are not there. */
 export function createServiceBackups(lifecycle: ServiceLifecycle | null, config: ServiceBackupConfig | null): ServiceBackups | null {
   return lifecycle && config ? new ServiceBackups(lifecycle, new S3ServiceBackupBucket(config)) : null;
+}
+
+/** Null while hosted services are off, or Cloudflare settings are not configured (§7). */
+export function createServiceDomains(
+  lifecycle: ServiceLifecycle | null,
+  config: ServiceDomainConfig | null,
+  moduleRef: Pick<ModuleRef, 'get'>,
+  publicOrigin?: string,
+): ServiceDomains | null {
+  if (!lifecycle?.enabled || !config) return null;
+  const reservedDomains: string[] = [];
+  if (publicOrigin) {
+    try {
+      reservedDomains.push(new URL(publicOrigin).hostname);
+    } catch {
+      // Ignore malformed PUBLIC_ORIGIN.
+    }
+  }
+  return new ServiceDomains(
+    lifecycle,
+    config,
+    new AuthoritativeServiceDomainDnsResolver(),
+    new HttpCloudflareCustomHostnamesClient(config.cloudflareZoneId, config.cloudflareApiToken),
+    new HttpsServiceDomainProber(),
+    {
+      reservedDomains,
+      notifyAdmins: async (title, message) => {
+        const { PushService } = await import('../push/push.service.js');
+        const push = moduleRef.get(PushService, { strict: false });
+        const admins = await lifecycle.db.user.findMany({
+          where: { role: 'ADMIN', disabledAt: null },
+          select: { id: true },
+        });
+        for (const admin of admins) {
+          await push.notifyOwner(admin.id, { title, message, priority: 'normal' }, admin.id)
+            .catch(() => undefined);
+        }
+      },
+    },
+  );
 }
 
 /** No session, idle or TTL sweep. Each pass visits billing limits (once a minute on the host), live Pods, incomplete work, crash loops due a retry, stops not yet told, volumes to delete and disabled accounts. */
@@ -221,6 +266,7 @@ export class ServiceSweepHost implements OnApplicationBootstrap, OnModuleDestroy
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly lifecycle: ServiceLifecycle | null,
     @Optional() private readonly adapterHost?: HttpAdapterHost,
     @Optional() @Inject(SERVICE_BACKUPS) private readonly backups: ServiceBackups | null = null,
+    @Optional() @Inject(SERVICE_DOMAINS) private readonly domains: ServiceDomains | null = null,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -241,6 +287,7 @@ export class ServiceSweepHost implements OnApplicationBootstrap, OnModuleDestroy
       loop('hosted services', () => sweep.sweep());
       // Its own loop, so that neither waits for the other.
       if (this.backups) loop('service backups', () => this.backups!.sweep());
+      if (this.domains) loop('service domains', () => this.domains!.sweep());
     };
     const server = this.adapterHost?.httpAdapter?.getHttpServer() as Server | undefined;
     if (!server || server.listening) run();

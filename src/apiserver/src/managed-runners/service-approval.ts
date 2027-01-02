@@ -13,6 +13,7 @@ import {
 } from './service-components';
 import { serviceDiskGiB } from './service-admin-setting';
 import { folderText, keptSentence } from './service-folders';
+import { parseServiceDomainHost } from './service-domain-host';
 import { type ServiceLifecycle, storedDiskUsage } from './service-lifecycle';
 
 /**
@@ -37,6 +38,8 @@ export const SERVICE_STOP_APPROVAL_TOOL_NAME = 'orbit_service_stop';
 export const SERVICE_START_APPROVAL_TOOL_NAME = 'orbit_service_start';
 export const SERVICE_DELETE_APPROVAL_TOOL_NAME = 'orbit_service_delete';
 export const SERVICE_GROW_DISK_APPROVAL_TOOL_NAME = 'orbit_service_grow_disk';
+export const SERVICE_DOMAIN_ADD_APPROVAL_TOOL_NAME = 'orbit_service_domain_add';
+export const SERVICE_DOMAIN_REMOVE_APPROVAL_TOOL_NAME = 'orbit_service_domain_remove';
 
 export const SERVICE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   SERVICE_CREATE_APPROVAL_TOOL_NAME,
@@ -47,6 +50,8 @@ export const SERVICE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   SERVICE_START_APPROVAL_TOOL_NAME,
   SERVICE_DELETE_APPROVAL_TOOL_NAME,
   SERVICE_GROW_DISK_APPROVAL_TOOL_NAME,
+  SERVICE_DOMAIN_ADD_APPROVAL_TOOL_NAME,
+  SERVICE_DOMAIN_REMOVE_APPROVAL_TOOL_NAME,
 ]);
 
 export const SERVICE_APPROVAL_REQUIRED = 'SERVICE_APPROVAL_REQUIRED';
@@ -149,6 +154,13 @@ export function canonicalServiceCreateTarget(raw: Record<string, unknown>): Cano
 /** What a person confirms when a disk grows. */
 export const canonicalServiceGrowDiskTarget = (serviceId: string, raw: Record<string, unknown>) =>
   ({ serviceId, diskGiB: parseDiskGiB(raw.diskGiB) });
+
+/** What a person confirms when adding a custom domain (§5). */
+export const canonicalServiceDomainAddTarget = (
+  serviceId: string,
+  raw: Record<string, unknown>,
+  reservedDomains: readonly string[] = [],
+) => ({ serviceId, host: parseServiceDomainHost(raw.host, reservedDomains).host });
 
 function parseDiskGiB(raw: unknown): number {
   const diskGiB = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
@@ -335,12 +347,36 @@ export async function serviceCardInput(
     };
   }
 
+  if (toolName === SERVICE_DOMAIN_ADD_APPROVAL_TOOL_NAME) {
+    const previewDomain = lifecycle.sandbox.preview?.domain;
+    const target = canonicalServiceDomainAddTarget(service.id, rawInput, previewDomain ? [previewDomain] : []);
+    return {
+      action: 'add domain',
+      ...base,
+      host: target.host,
+      notice: `Adds ${target.host} to ${service.name}. The domain opens the app only while the app is public.`,
+      writeSalt,
+      writeDigest: serviceWriteDigest(writeSalt, toolName, target),
+    };
+  }
+
+  if (toolName === SERVICE_DOMAIN_REMOVE_APPROVAL_TOOL_NAME) {
+    const target = { serviceId: service.id };
+    return {
+      action: 'remove domain',
+      ...base,
+      notice: 'Stops opening this app at its custom domain at once. Delete its DNS record too.',
+      writeSalt,
+      writeDigest: serviceWriteDigest(writeSalt, toolName, target),
+    };
+  }
+
   const target = { serviceId: service.id };
   return {
     action: actionLabel,
     ...base,
     ...(toolName === SERVICE_DELETE_APPROVAL_TOOL_NAME
-      ? { notice: 'Permanently deletes the hosted service, its storage volume with the data in every folder it keeps, its route, and all stored secrets.' }
+      ? { notice: 'Permanently deletes the hosted service, its storage volume with the data in every folder it keeps, its route, any custom domain, and all stored secrets.' }
       : {}),
     ...(toolName === SERVICE_ROLLBACK_APPROVAL_TOOL_NAME ? { notice: ROLLBACK_NOTICE } : {}),
     writeSalt,

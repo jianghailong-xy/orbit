@@ -26,6 +26,8 @@ import {
   publicPreviewsEnabled,
 } from '../managed-runners/sandbox-preview';
 import { accountServicesEnabled } from '../managed-runners/managed-runner-services-gate';
+import { computeDomainCheckProof } from '../managed-runners/service-domain-probe';
+import { domainViaToString } from '../managed-runners/service-domains';
 import { SERVICE_RETRY_AFTER_SECONDS, type ServiceLifecycle } from '../managed-runners/service-lifecycle';
 import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
 import { sessionStopsSandbox } from '../managed-runners/sandbox-session-end';
@@ -41,6 +43,7 @@ import {
   failedPreviewHtml,
   isPreviewHtmlNavigation,
   isPreviewWebSocket,
+  neutralUnavailableHtml,
   normalizePreviewHost,
   previewCookieMatches,
   previewCookieValues,
@@ -67,9 +70,18 @@ const ROUTE_INCLUDE = {
       ...PREVIEW_SANDBOX_RELATIONS,
     },
   },
-  service: { include: { account: { select: { preferences: true, closedAt: true, user: { select: { disabledAt: true, preferences: true } } } } } },
+  service: {
+    include: {
+      account: { select: { preferences: true, closedAt: true, user: { select: { disabledAt: true, preferences: true } } } },
+      domain: true,
+    },
+  },
 } satisfies Prisma.ManagedSandboxRouteInclude;
 type RouteRow = Prisma.ManagedSandboxRouteGetPayload<{ include: typeof ROUTE_INCLUDE }>;
+type DomainRow = NonNullable<NonNullable<RouteRow['service']>['domain']>;
+type ResolvedPreviewHost =
+  | { kind: 'ORBIT'; route: RouteRow }
+  | { kind: 'CUSTOM'; route: RouteRow; domain: DomainRow };
 
 export interface PreviewGrantInput {
   host: string;
@@ -79,7 +91,7 @@ export interface PreviewGrantInput {
   rt?: string;
 }
 
-export type PreviewInterstitialState = 'STOPPED' | 'STARTING' | 'FAILED';
+export type PreviewInterstitialState = 'STOPPED' | 'STARTING' | 'FAILED' | 'UNAVAILABLE';
 
 export type PreviewAuthorization =
   | { kind: 'RETRY'; retryAfter: number }
@@ -87,9 +99,9 @@ export type PreviewAuthorization =
    * `public` lets the gateway pass the app's caching headers on; without it no shared cache may keep an answer.
    * `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets.
    */
-  | { kind: 'ALLOW'; target: string; cookie: string; public: boolean; indexable: boolean; permanent: boolean }
+  | { kind: 'ALLOW'; target: string; routeId: string; cookie: string; public: boolean; indexable: boolean; permanent: boolean }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
-  | { kind: 'STOPPED'; state?: PreviewInterstitialState; html: string; sessionUrl: string; navigation: boolean };
+  | { kind: 'STOPPED'; state?: PreviewInterstitialState; html: string; sessionUrl: string; navigation: boolean; neutral?: boolean };
 
 export type PreviewRedemption =
   | { kind: 'BIND'; location: string; cookie: string }
@@ -165,16 +177,63 @@ export class PreviewService {
     origin?: unknown;
     rt?: unknown;
     ip?: unknown;
+    via?: unknown;
   }): Promise<PreviewAuthorization> {
     const { runtime, key } = this.environment();
     const host = normalizePreviewHost(input.host);
     if (!host) throw notFound();
-    const route = await this.route(host);
-    if (!route || route.revokedAt) throw notFound();
+    const resolved = await this.resolveHost(host);
+    if (!resolved) throw notFound();
+    const { route } = resolved;
+    if (route.revokedAt) throw notFound();
     const targetRow = route.sandbox ?? route.service;
     if (!targetRow || accountOff(targetRow.account)) throw notFound();
     const now = this.now();
     const navigation = isPreviewHtmlNavigation(input.method, input.accept);
+
+    // Enforce X-Orbit-Preview-Via (§6.5):
+    // - Custom domains MUST arrive via the path allowed by their row (or pendingVia during migration), and only when LIVE.
+    // - Orbit domains MUST NEVER arrive via the entry listener.
+    if (resolved.kind === 'CUSTOM') {
+      if (resolved.domain.state !== 'LIVE' || !this.viaMatches(resolved.domain, input.via)) throw notFound();
+      if (!this.serviceRouteEnabled(route)) throw notFound();
+      if (targetRow.state === 'DELETED' || route.service?.deletedAt) throw notFound();
+
+      // §6.3: Ask whether the app is public BEFORE whether it runs!
+      // A private app (running OR stopped) gives the exact same neutral page; never start a sign-in or accept an Orbit cookie.
+      const isPublic = publicPreviewActive(route, now) && await publicPreviewsEnabled(this.prisma);
+      if (!isPublic) {
+        return { kind: 'STOPPED', state: 'UNAVAILABLE', neutral: true, html: neutralUnavailableHtml(), sessionUrl: '', navigation };
+      }
+      if (['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING', 'AWAITING_SECRETS'].includes(targetRow.state)) {
+        return { kind: 'STOPPED', state: 'UNAVAILABLE', neutral: true, html: neutralUnavailableHtml(), sessionUrl: '', navigation };
+      }
+      if (targetRow.state !== 'RUNNING') return { kind: 'RETRY', retryAfter: SERVICE_RETRY_AFTER_SECONDS };
+
+      this.limits.take(route.host, typeof input.ip === 'string' ? input.ip : '', route.publicUntilTurnedOff, now.getTime());
+      if (isPreviewWebSocket(input.upgrade) && input.origin !== undefined && input.origin !== `https://${host}`) {
+        throw new UnauthorizedException({ code: 'PREVIEW_ORIGIN_REFUSED', message: 'This WebSocket origin cannot use preview credentials.' });
+      }
+      const kube = this.services!.kube;
+      const podIP = route.service!.podIp;
+      if (!podIP || !route.peerPublicKey || route.peerRunStartedAt?.getTime() !== route.service!.runStartedAt?.getTime()) {
+        return { kind: 'RETRY', retryAfter: SERVICE_RETRY_AFTER_SECONDS };
+      }
+      const targetSeconds = Math.floor(now.getTime() / 1000) + PREVIEW_TARGET_SECONDS;
+      const exp = !route.publicUntilTurnedOff
+        ? Math.min(targetSeconds, Math.floor(route.publicUntil!.getTime() / 1000))
+        : targetSeconds;
+      const target = signPreviewTarget(key, {
+        namespace: kube.namespace, podIP, port: route.port, peerPubKey: route.peerPublicKey,
+        routeId: route.id, exp, auth: 'public',
+      });
+      const permanent = route.publicUntilTurnedOff;
+      return { kind: 'ALLOW', target, routeId: route.id, cookie: sanitizedPreviewCookie(input.cookie), public: true, indexable: permanent, permanent };
+    }
+
+    // Orbit host (`*.orbitd.app` / `*.orbitd.cn`): never reachable via the entry listener (§6.5).
+    if (normalizeVia(input.via) === 'entry') throw notFound();
+
     if (route.sandbox) {
       const view = previewView(route, route.sandbox, now);
       if (view.state === 'REVOKED') throw notFound();
@@ -234,7 +293,9 @@ export class PreviewService {
       routeId: route.id, exp, auth: isPublic ? 'public' : 'owner',
     });
     const permanent = isPublic && route.publicUntilTurnedOff;
-    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), public: isPublic, indexable: permanent, permanent };
+    // §4.4: The Orbit address is noindex while a custom domain is Live, and never redirects.
+    const hasLiveDomain = Boolean(route.service?.domain?.verified && route.service.domain.state === 'LIVE');
+    return { kind: 'ALLOW', target, routeId: route.id, cookie: sanitizedPreviewCookie(input.cookie), public: isPublic, indexable: permanent && !hasLiveDomain, permanent };
   }
 
   /** Consume only once, after the browser proves the nonce bound into the code. */
@@ -276,21 +337,35 @@ export class PreviewService {
     return { kind: 'OPEN', location: state.rt, cookie: previewSessionCookie(cookie), clearNonce: previewNonceCookie(null) };
   }
 
-  async reportPage(hostInput: unknown): Promise<{ html: string }> {
+  async reportPage(hostInput: unknown, viaInput?: unknown): Promise<{ html: string }> {
     this.environment();
     const host = normalizePreviewHost(hostInput);
-    const route = host ? await this.route(host) : null;
-    if (!route || !(route.sandbox?.account ?? route.service?.account) || accountOff((route.sandbox?.account ?? route.service?.account)!)) throw notFound();
+    const resolved = host ? await this.resolveHost(host) : null;
+    if (!resolved) throw notFound();
+    if (resolved.kind === 'CUSTOM') {
+      if (resolved.domain.state !== 'LIVE' || !this.viaMatches(resolved.domain, viaInput)) throw notFound();
+    } else if (normalizeVia(viaInput) === 'entry') {
+      throw notFound();
+    }
+    const { route } = resolved;
+    if (!(route.sandbox?.account ?? route.service?.account) || accountOff((route.sandbox?.account ?? route.service?.account)!)) throw notFound();
     return { html: previewReportHtml(host!) };
   }
 
-  async report(hostInput: unknown, reasonInput: unknown, detailsInput: unknown, ip: string): Promise<{ accepted: true }> {
+  async report(hostInput: unknown, reasonInput: unknown, detailsInput: unknown, ip: string, viaInput?: unknown): Promise<{ accepted: true }> {
     this.environment();
     const host = normalizePreviewHost(hostInput);
-    const route = host ? await this.route(host) : null;
+    const resolved = host ? await this.resolveHost(host) : null;
+    if (!resolved) throw notFound();
+    if (resolved.kind === 'CUSTOM') {
+      if (resolved.domain.state !== 'LIVE' || !this.viaMatches(resolved.domain, viaInput)) throw notFound();
+    } else if (normalizeVia(viaInput) === 'entry') {
+      throw notFound();
+    }
+    const { route } = resolved;
     const reason = typeof reasonInput === 'string' ? reasonInput.trim() : '';
-    const account = route?.sandbox?.account ?? route?.service?.account ?? null;
-    if (!route || !account || accountOff(account)) throw notFound();
+    const account = route.sandbox?.account ?? route.service?.account ?? null;
+    if (!account || accountOff(account)) throw notFound();
     if (!reason || reason.length > 200) throw new BadRequestException('reason is required and may be at most 200 characters');
     const details = typeof detailsInput === 'string' ? detailsInput.trim() : '';
     if (details.length > 4_000) throw new BadRequestException('details may be at most 4000 characters');
@@ -299,7 +374,8 @@ export class PreviewService {
       data: {
         type: 'preview.abuse_report',
         payload: {
-          routeId: route.id, host: route.host, reason, ...(details ? { details } : {}), reporterIpHash: sha256(ip),
+          // §6.1: Keep the reported host (e.g. custom domain or orbitd.cn), alongside routeId.
+          routeId: route.id, host: host!, reason, ...(details ? { details } : {}), reporterIpHash: sha256(ip),
         } as Prisma.InputJsonValue,
       },
     });
@@ -310,14 +386,43 @@ export class PreviewService {
     return { html: previewReportReceivedHtml() };
   }
 
+  /** Proves that `https://<host>/.orbit/domain-check` reaches THIS app's route on an allowed path (§4.2). */
+  async domainCheck(hostInput: unknown, viaInput?: unknown): Promise<{ ok: true; proof: string; via: 'cloudflare' | 'entry' }> {
+    const { key } = this.environment();
+    const host = normalizePreviewHost(hostInput);
+    if (!host) throw notFound();
+    const resolved = await this.resolveHost(host);
+    if (!resolved || resolved.kind !== 'CUSTOM') throw notFound();
+    const { domain, route } = resolved;
+    if (!['PROVISIONING_CERT', 'LIVE', 'DNS_CHANGED'].includes(domain.state)) throw notFound();
+    if (route.revokedAt || !this.serviceRouteEnabled(route)) throw notFound();
+    const matchedVia = this.viaMatches(domain, viaInput);
+    if (!matchedVia) throw notFound();
+    return { ok: true, proof: computeDomainCheckProof(key, domain.serviceId, host), via: matchedVia };
+  }
+
   /** The gateway's stopped / starting / could-not-start page is resolved by Host, never by a caller-supplied session address. */
-  async stoppedPage(hostInput: unknown): Promise<{ state: PreviewInterstitialState; html: string; sessionUrl: string }> {
+  async stoppedPage(hostInput: unknown, viaInput?: unknown): Promise<{ state: PreviewInterstitialState; html: string; sessionUrl: string; neutral?: boolean }> {
     this.environment();
     const host = normalizePreviewHost(hostInput);
-    const route = host ? await this.route(host) : null;
-    if (!route || route.revokedAt) throw notFound();
+    const resolved = host ? await this.resolveHost(host) : null;
+    if (!resolved || resolved.route.revokedAt) throw notFound();
+    const { route } = resolved;
     const targetRow = route.sandbox ?? route.service;
     if (!targetRow || accountOff(targetRow.account)) throw notFound();
+
+    if (resolved.kind === 'CUSTOM') {
+      if (resolved.domain.state !== 'LIVE' || !this.viaMatches(resolved.domain, viaInput)) throw notFound();
+      if (!this.serviceRouteEnabled(route)) throw notFound();
+      // §6.3 & §4.6: Ask whether the app is public BEFORE whether it runs; return neutral page for private (running or stopped) or stopped/failed public.
+      const isPublic = publicPreviewActive(route, this.now()) && await publicPreviewsEnabled(this.prisma);
+      if (!isPublic || ['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING', 'AWAITING_SECRETS'].includes(route.service!.state)) {
+        return { state: 'UNAVAILABLE', neutral: true, html: neutralUnavailableHtml(), sessionUrl: '' };
+      }
+      throw notFound();
+    }
+
+    if (normalizeVia(viaInput) === 'entry') throw notFound();
     if (route.sandbox) {
       const view = previewView(route, route.sandbox, this.now());
       if (view.state !== 'STOPPED' && view.state !== 'STARTING' && view.state !== 'FAILED') throw notFound();
@@ -345,11 +450,28 @@ export class PreviewService {
     return this.gate.enabled && !!this.runtime?.lifecycle.previews.on;
   }
 
-  private async route(host: string): Promise<RouteRow | null> {
+  private async resolveHost(host: string): Promise<ResolvedPreviewHost | null> {
     const route = await this.prisma.managedSandboxRoute.findUnique({ where: { host: storedPreviewHost(host) }, include: ROUTE_INCLUDE });
-    if (route?.sandbox && !this.previewEnabled()) return null;
-    if (route?.service && !this.serviceRouteEnabled(route)) return null;
-    return route;
+    if (route) {
+      if (route.sandbox && !this.previewEnabled()) return null;
+      if (route.service && !this.serviceRouteEnabled(route)) return null;
+      return { kind: 'ORBIT', route };
+    }
+    // Resolve a custom domain beside storedPreviewHost (§6.4): never touch storedPreviewHost.
+    const domain = await this.prisma.managedServiceDomain.findFirst({
+      where: { host, verified: true },
+      include: { service: { include: { routes: { include: ROUTE_INCLUDE } } } },
+    });
+    const customRoute = domain?.service?.routes[0] ?? null;
+    if (!domain || !customRoute || customRoute.revokedAt || !this.serviceRouteEnabled(customRoute)) return null;
+    return { kind: 'CUSTOM', route: customRoute, domain };
+  }
+
+  private viaMatches(domain: DomainRow, rawVia: unknown): 'cloudflare' | 'entry' | null {
+    const via = normalizeVia(rawVia);
+    if (!via) return null;
+    const allowed = [domainViaToString(domain.via), domainViaToString(domain.pendingVia)];
+    return allowed.includes(via) ? via : null;
   }
 
   private interstitial(
@@ -372,6 +494,13 @@ export class PreviewService {
     if (storedPreviewHost(host) !== host) return 'https://orbitd.work';
     return (this.config.get<string>('PUBLIC_ORIGIN')?.trim() || 'http://localhost:2086').replace(/\/+$/, '');
   }
+}
+
+function normalizeVia(raw: unknown): 'cloudflare' | 'entry' | null {
+  if (typeof raw !== 'string') return null;
+  const v = raw.trim().toLowerCase();
+  if (v === 'cloudflare' || v === 'entry') return v;
+  return null;
 }
 
 function previewAuthUrl(host: string, code: string, state: string): string {

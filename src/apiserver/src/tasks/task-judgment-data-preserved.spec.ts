@@ -4417,6 +4417,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // the unique (id, owner_id) on help_ask_conversation that key references. No row is written, and no task, preserved
       // relation, trigger, function or DONE fence is named.
       '2543_share_link_help_ask',
+      // 2544 adds managed_service_domain and its two enums for custom domains on hosted apps. No task, preserved relation or DONE fence is named.
+      '2544_managed_service_domain',
       // 2545 adds a default-false flag to help_ask_feedback_update: the sender of a report wrote it. Catalog only: no row is
       // written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2545_feedback_replies',

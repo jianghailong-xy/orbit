@@ -104,6 +104,30 @@ export interface TransactionUnit {
  */
 export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
+    at: 'managed-runners/service-lifecycle.ts#updateVariablesAndRestart', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: updates the target managed_service_release's components JSON and records or clears managed_service_domain.previous_variables.",
+    identity: "The service's current/target release and its single managed_service_domain row.",
+    replay: "The updated variables and the undo snapshot commit together or not at all; restart happens after commit only when requested.",
+    effects: "No external calls inside the transaction; Pod removal and restart run after commit.",
+    answer: "Conflict when a deploy or restore is under way; 400 when no variables need updating.",
+  },
+  {
+    at: 'managed-runners/service-domains.ts#claimOrMoveVerifiedHost', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    locks: "Per-host transaction advisory lock pg_advisory_xact_lock(hashtext('service_domain:' || host)), then updates the previous verified holder (if any) before marking the claiming row verified.",
+    identity: "The unique verified slot enforced by managed_service_domain_host_verified_key.",
+    replay: "Atomically transfers verified ownership (and compatible cloudflare_id) from any prior holder to the claiming row; retried safely on transient serialization/deadlock errors.",
+    effects: "Notifications and Cloudflare API calls happen only after the transaction commits.",
+    answer: "Serialized cleanly per hostname; a concurrent claimer sees the new holder.",
+  },
+  {
+    at: 'managed-runners/service-domains.ts#expireVerifiedDomain', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    locks: "Per-host transaction advisory lock pg_advisory_xact_lock(hashtext('service_domain:' || host)), then updates the expired managed_service_domain row by id.",
+    identity: "The expired domain row after 7 days in DNS_CHANGED or PROVISIONING_CERT.",
+    replay: "Idempotently marks the row PAUSED and unverified before Cloudflare deletion runs outside the transaction.",
+    effects: "Cloudflare custom hostname deletion runs after commit; cloudflare_id is retained until deletion succeeds.",
+    answer: "The next sweep retries any pending Cloudflare deletion.",
+  },
+  {
     at: 'managed-runners/service-backups.ts#restore', shape: 'TX_BARE', isolation: '', attempts: 1,
     locks: "Under the outer service advisory lock: for a stopped service with billing on the sandbox account advisory lock and what accounts/billing-limits.ts#limitOf records; inserts the restore, then updates the service, fenced on its state and stop reason.",
     identity: "The one restore under way that restore_id names; a service that has one is refused before the unit.",
@@ -6595,6 +6619,19 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'managed-runners/service-secret-store.ts#putSecret', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Upsert one write-only hosted service secret by (service_id, component, name): reads existing id to bind AAD (id, serviceId, ownerId), then inserts or updates `value_enc` for that single row (managed_service and account FOR KEY SHARE via FKs). Concurrent inserts of the same name meet on `managed_service_secret_name_key` (P2002); caller retries safely." },
   { at: 'managed-runners/service-secret-store.ts#makeDatabasePassword', class: 'INSERT', statements: 1, note: "Under the service advisory lock, or before its service can be stepped, store the password Orbit makes for a Postgres component, where that component has none. One that is there is never replaced, so a replay keeps the password the data was made with." },
   { at: 'managed-runners/service-lifecycle.ts#setEnvironment', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, and only while no deploy is under way, store one component's environment variables in the release the service runs. A replay writes the same list." },
+  // Hosted service custom domains (migration 2544, docs/app-domains-design.md §6.4).
+  { at: 'managed-runners/service-domains.ts#add', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Upsert the single managed_service_domain row for service_id in WAITING_DNS state (unverified, no Cloudflare write yet). Replay on the same host is idempotent." },
+  { at: 'managed-runners/service-domains.ts#remove', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Mark the service's managed_service_domain row REMOVED (clearing host and verified, keeping previous_host and cloudflare_id until Cloudflare confirms deletion)." },
+  { at: 'managed-runners/service-domains.ts#retry', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Reset a non-removed managed_service_domain row's check schedule (and WAITING_DNS timer when unverified) by id before running an immediate check." },
+  { at: 'managed-runners/service-domains.ts#updateAddressVariables', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Inside ServiceLifecycle.updateVariablesAndRestart's transaction (scanned as AUTOCOMMIT because the callback sits in service-domains.ts): writes or clears previous_variables on managed_service_domain." },
+  { at: 'managed-runners/service-domains.ts#cleanupForServiceDeletion', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Marks a deleted service's managed_service_domain row REMOVED (host null, verified false) while keeping cloudflare_id until Cloudflare deletion succeeds." },
+  { at: 'managed-runners/service-domains.ts#cleanupCloudflareIds', class: 'ONE_ROW_CAS', statements: 1, note: "Fenced update clearing cloudflare_id / retiring_cloudflare_ids on managed_service_domain only after Cloudflare confirmed deletion; clears next_check_at on REMOVED/PAUSED once nothing remains." },
+  { at: 'managed-runners/service-domains.ts#deleteOrRetireOrphanCloudflareId', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Queues an orphaned Cloudflare custom hostname ID into retiring_cloudflare_ids when immediate deletion after a raced write fails." },
+  { at: 'managed-runners/service-domains.ts#checkDomain', class: 'ONE_ROW_CAS', statements: 2, note: "Fenced reconciliation of one managed_service_domain row by (id, host, state, verified) for deleted-service cleanup or transient NS errors." },
+  { at: 'managed-runners/service-domains.ts#handleDnsValid', class: 'ONE_ROW_CAS', statements: 7, note: "Fenced updates on one managed_service_domain row by (id, host, state, verified, via, pendingVia) for pending_via migration, DNS_CHANGED recovery, LIVE transition, no-answer outage retry, or confirmed WRONG_TARGET DNS_CHANGED." },
+  { at: 'managed-runners/service-domains.ts#handleDnsInvalid', class: 'ONE_ROW_CAS', statements: 6, note: "Fenced updates on one managed_service_domain row by (id, host, state, verified) with DNS findings, poll backoff, 1-minute mismatch confirmation, DNS_CHANGED, or 7-day PAUSED." },
+  { at: 'managed-runners/service-domains.ts#ensureCloudflareHostname', class: 'ONE_ROW_CAS', statements: 3, note: "Fenced update storing the Cloudflare custom hostname id on managed_service_domain only while (id, host, verified, cloudflareId) still matches; deletes or retires orphans otherwise." },
+  { at: 'managed-runners/service-domains.ts#maybeNotifyAdminsCapacity', class: 'INSERT', statements: 1, note: "Records a one-time service.domain_capacity_warning activity row when active verified custom domains reach 80." },
   { at: 'managed-runners/service-lifecycle.ts#growDisk', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock: record the larger disk, fenced on the service's state and stop reason, before the cluster is asked for it; and put the size back when the cluster refuses. A process that ends in between leaves a size that the next start asks for again." },
   { at: 'managed-runners/service-secret-store.ts#deleteSecret', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Delete one hosted service secret by (service_id, owner_id, component, name). Already absent matches nothing and returns `{ deleted: false }`." },
   // Android sandbox writes introduced with migration 2227.

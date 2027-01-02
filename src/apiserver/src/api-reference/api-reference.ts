@@ -26,7 +26,7 @@ import { PREVIEW_PREFIX_EXCLUSIONS } from '../preview/preview.controller';
 type Controller = new (...args: never[]) => unknown;
 
 /** Who a route admits, in the order the page lists them. */
-export const CALLERS = ['public', 'user', 'admin', 'runner', 'channel', 'link gateway'] as const;
+export const CALLERS = ['public', 'user', 'admin', 'runner', 'channel', 'link gateway', 'domain entry'] as const;
 export type Caller = (typeof CALLERS)[number];
 
 export const CALLER_LABELS: Record<Caller, string> = {
@@ -40,6 +40,7 @@ export const CALLER_LABELS: Record<Caller, string> = {
     'Runtime logins never leave the runner machine, so no route here carries a model-provider credential.',
   channel: 'A managed-runner channel’s admission credential.',
   'link gateway': 'The runner link gateway, presenting `RUNNER_LINK_GATEWAY_TOKEN`.',
+  'domain entry': 'Orbit’s bare-domain entry proxy, presenting `ORBIT_SERVICE_DOMAIN_ENTRY_SECRET`.',
 };
 
 /**
@@ -74,6 +75,8 @@ const GUARD_CALLERS: Record<string, Caller> = {
   ServicesAvailableGuard: 'public',
   // The billing switch admits nobody by itself (404 while off): AdminRoleGuard beside it says who.
   BillingEnabledGuard: 'public',
+  // Orbit's bare-domain entry proxy, presenting Authorization: Bearer <ORBIT_SERVICE_DOMAIN_ENTRY_SECRET>.
+  ServiceDomainEntryGuard: 'domain entry',
 };
 
 const REQUEST_METHODS: Record<number, string> = {
@@ -158,7 +161,7 @@ export function callerOf(guards: string[]): Caller {
   }
   // A route with no auth guard is public. Where a route carries more than one caller, the most
   // specific one is the one that decides: admin over user, a machine credential over a person's.
-  const order: Caller[] = ['link gateway', 'channel', 'runner', 'admin', 'user', 'public'];
+  const order: Caller[] = ['domain entry', 'link gateway', 'channel', 'runner', 'admin', 'user', 'public'];
   const caller = order.find((entry) => callers.has(entry)) ?? 'public';
   return caller;
 }
@@ -311,6 +314,30 @@ const PAGING_A_SESSION_LIST: readonly string[] = [
   '`limit` is 1 to 200 (40 when absent); a malformed `after` is refused `400`.',
 ];
 
+/**
+ * GET /api/app-domains/entry/allowed lists the custom domains allowed on Orbit's bare-domain entry proxy
+ * (docs/app-domains-design.md §6.5). Read by the entry's companion program every 10 seconds from PostgreSQL
+ * (never triggers a DNS lookup).
+ */
+const APP_DOMAIN_ENTRY_ALLOWED: readonly string[] = [
+  '## Listing allowed bare-domain entry hosts',
+  '',
+  '`GET /api/app-domains/entry/allowed` returns the sorted list of custom domains allowed to request and use TLS',
+  'certificates through Orbit’s bare-domain entry (`via = entry` or `pending_via = entry`, verified and in',
+  '`PROVISIONING_CERT` or `LIVE` state on an active, non-deleted app). It reads only PostgreSQL and never performs',
+  'a DNS lookup (docs/app-domains-design.md §6.5).',
+  '',
+  '```sh',
+  'curl -sS "$PUBLIC_ORIGIN/api/app-domains/entry/allowed" \\',
+  '  -H "Authorization: Bearer $ORBIT_SERVICE_DOMAIN_ENTRY_SECRET"',
+  '```',
+  '',
+  '- `200 OK` (`Cache-Control: no-store`): `{"hosts": ["example.com", "other.example.org"]}` — sorted lowercase ASCII',
+  '  hostnames.',
+  '- `401 Unauthorized` (`code: "ENTRY_SECRET_INVALID"`): missing or wrong bearer secret.',
+  '- `404 Not Found`: app domains or `ORBIT_SERVICE_DOMAIN_ENTRY_SECRET` are not configured on this server.',
+];
+
 export function renderApiReference(routes: ApiRoute[]): string {
   const lines: string[] = [];
   lines.push('# External HTTP API reference');
@@ -386,6 +413,7 @@ export function renderApiReference(routes: ApiRoute[]): string {
   lines.push('');
   lines.push(...SENDING_A_NOTIFICATION, '');
   lines.push(...PAGING_A_SESSION_LIST, '');
+  lines.push(...APP_DOMAIN_ENTRY_ALLOWED, '');
   const byCaller = new Map<Caller, ApiRoute[]>(CALLERS.map((caller) => [caller, []]));
   for (const route of routes) byCaller.get(route.caller)!.push(route);
   lines.push('## Summary');

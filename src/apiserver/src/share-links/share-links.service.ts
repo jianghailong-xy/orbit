@@ -416,7 +416,16 @@ export class ShareLinksService {
               service: { accountId: ownerId, deletedAt: null },
               ...publicRouteWhere(now),
             },
-            include: { service: { select: { account: { select: PREVIEW_ACCOUNT_SITE }, id: true, name: true } } },
+            include: {
+              service: {
+                select: {
+                  account: { select: PREVIEW_ACCOUNT_SITE },
+                  id: true,
+                  name: true,
+                  domain: { select: { host: true, verified: true, state: true } },
+                },
+              },
+            },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           })
         : Promise.resolve([]),
@@ -462,7 +471,9 @@ export class ShareLinksService {
           id: route.service!.id,
           title: route.service!.name,
           port: route.port,
-          url: `https://${accountPreviewHost(route.host, signupSite)}`,
+          url: route.service!.domain?.verified && route.service!.domain.state === 'LIVE' && route.service!.domain.host
+            ? `https://${route.service!.domain.host}`
+            : `https://${accountPreviewHost(route.host, signupSite)}`,
         },
       })),
     ];

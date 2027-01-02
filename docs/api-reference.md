@@ -17,6 +17,7 @@ controllers and their decorators, so it lists what the server mounts, not what a
 | `runner` | A runner’s own credential: its machine token, or an orchestration proof minted for one session and task. Runtime logins never leave the runner machine, so no route here carries a model-provider credential. |
 | `channel` | A managed-runner channel’s admission credential. |
 | `link gateway` | The runner link gateway, presenting `RUNNER_LINK_GATEWAY_TOKEN`. |
+| `domain entry` | Orbit’s bare-domain entry proxy, presenting `ORBIT_SERVICE_DOMAIN_ENTRY_SECRET`. |
 
 ## Conventions
 
@@ -82,17 +83,35 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 `limit` is 1 to 200 (40 when absent); a malformed `after` is refused `400`.
 
+## Listing allowed bare-domain entry hosts
+
+`GET /api/app-domains/entry/allowed` returns the sorted list of custom domains allowed to request and use TLS
+certificates through Orbit’s bare-domain entry (`via = entry` or `pending_via = entry`, verified and in
+`PROVISIONING_CERT` or `LIVE` state on an active, non-deleted app). It reads only PostgreSQL and never performs
+a DNS lookup (docs/app-domains-design.md §6.5).
+
+```sh
+curl -sS "$PUBLIC_ORIGIN/api/app-domains/entry/allowed" \
+  -H "Authorization: Bearer $ORBIT_SERVICE_DOMAIN_ENTRY_SECRET"
+```
+
+- `200 OK` (`Cache-Control: no-store`): `{"hosts": ["example.com", "other.example.org"]}` — sorted lowercase ASCII
+  hostnames.
+- `401 Unauthorized` (`code: "ENTRY_SECRET_INVALID"`): missing or wrong bearer secret.
+- `404 Not Found`: app domains or `ORBIT_SERVICE_DOMAIN_ENTRY_SECRET` are not configured on this server.
+
 ## Summary
 
 | Caller | Routes |
 | --- | --- |
 | `public` | 58 |
-| `user` | 754 |
-| `admin` | 81 |
-| `runner` | 316 |
+| `user` | 759 |
+| `admin` | 83 |
+| `runner` | 320 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1213** |
+| `domain entry` | 1 |
+| **Total** | **1225** |
 
 ## Public routes
 
@@ -659,6 +678,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/services/:id/components/:component/environment` | body `ServiceEnvironmentDto`; path `component`, `id` | `OwnerServiceController.setEnvironment` |
 | `POST` | `/api/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `OwnerServiceController.deploy` |
 | `POST` | `/api/services/:id/disk` | body `ServiceGrowDiskDto`; path `id` | `OwnerServiceController.growDisk` |
+| `DELETE` | `/api/services/:id/domain` | path `id` | `OwnerServiceController.removeDomain` |
+| `POST` | `/api/services/:id/domain` | body `ServiceDomainAddDto`; path `id` | `OwnerServiceController.addDomain` |
+| `POST` | `/api/services/:id/domain/check` | path `id` | `OwnerServiceController.checkDomain` |
+| `POST` | `/api/services/:id/domain/retry` | path `id` | `OwnerServiceController.retryDomain` |
+| `POST` | `/api/services/:id/domain/variables` | body `ServiceDomainVariablesDto`; path `id` | `OwnerServiceController.updateDomainVariables` |
 | `GET` | `/api/services/:id/logs` | path `id`; query `component`, `limit`, `offset`, `tail`, `tailBytes` | `OwnerServiceController.logs` |
 | `POST` | `/api/services/:id/restart` | path `id` | `OwnerServiceController.restart` |
 | `POST` | `/api/services/:id/restore` | body `ServiceRestoreDto`; path `id` | `OwnerServiceController.restore` |
@@ -964,6 +988,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
 | `GET` | `/api/admin/services` | — | `ServiceAdminController.settings` |
 | `PUT` | `/api/admin/services` | body `SetServiceAdminDto` | `ServiceAdminController.set` |
+| `DELETE` | `/api/admin/services/:id/domain` | path `id` | `ServiceAdminController.removeDomain` |
+| `GET` | `/api/admin/services/domains` | — | `ServiceAdminController.listDomains` |
 | `GET` | `/api/admin/services/routes` | — | `ServiceAdminController.publicRoutes` |
 | `POST` | `/api/admin/services/routes/:id/allow` | path `id` | `ServiceAdminController.allowRoute` |
 | `POST` | `/api/admin/services/routes/:id/revoke` | path `id` | `ServiceAdminController.revokeRoute` |
@@ -1180,6 +1206,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/services/:id` | path `id` | `RunnerServiceController.get` |
 | `POST` | `/api/runner/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `RunnerServiceController.deploy` |
 | `POST` | `/api/runner/services/:id/disk` | body `ServiceGrowDiskDto`; path `id` | `RunnerServiceController.growDisk` |
+| `DELETE` | `/api/runner/services/:id/domain` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.removeDomain` |
+| `POST` | `/api/runner/services/:id/domain` | body `ServiceDomainAddDto`; path `id` | `RunnerServiceController.addDomain` |
+| `POST` | `/api/runner/services/:id/domain/check` | path `id` | `RunnerServiceController.checkDomain` |
+| `POST` | `/api/runner/services/:id/domain/retry` | path `id` | `RunnerServiceController.retryDomain` |
 | `GET` | `/api/runner/services/:id/logs` | path `id`; query `component`, `limit`, `offset`, `tail`, `tailBytes` | `RunnerServiceController.logs` |
 | `POST` | `/api/runner/services/:id/restart` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.restart` |
 | `POST` | `/api/runner/services/:id/rollback` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.rollback` |
@@ -1336,3 +1366,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/link-token/revocations` | — | `RunnerLinkTokenController.revocations` |
 | `POST` | `/api/runner/link/events` | body `Object` | `RunnerLinkEventsController.events` |
 | `GET` | `/api/runner/link/mode` | — | `RunnerLinkModeController.mode` |
+
+## Domain entry routes
+
+| Method | Path | Request | Handler |
+| --- | --- | --- | --- |
+| `GET` | `/api/app-domains/entry/allowed` | — | `ServiceDomainEntryController.allowed` |

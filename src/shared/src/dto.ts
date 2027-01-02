@@ -6537,6 +6537,26 @@ export interface AdminPublicServiceRouteView {
   /** What visitors sent from the app's own report page: how many, and the five newest. */
   reportCount: number;
   latestReports: { at: string; reason: string; details: string | null }[];
+  /** Active custom domain attached to this app, if any (docs/app-domains-design.md §7). */
+  domain?: {
+    host: string;
+    state: string;
+    via: 'cloudflare' | 'entry' | null;
+  } | null;
+  userId: string;
+  ownerEmail: string;
+}
+
+/** One custom app domain as Admin → Apps lists it (`GET /admin/services/domains`). */
+export interface AdminServiceDomainView {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  host: string;
+  state: string;
+  via: 'cloudflare' | 'entry' | null;
+  liveAt: string | null;
+  createdAt: string;
   userId: string;
   ownerEmail: string;
 }

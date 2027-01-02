@@ -963,6 +963,14 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'DELETE /runner/services/:id':
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/domain':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-domains.ts:199); service-domains.pg.spec.ts sends another account's service",
+  'DELETE /runner/services/:id/domain':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-domains.ts:261); service-domains.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/domain/check':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is checked (managed-runners/service-domains.ts:328); service-domains.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/domain/retry':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-domains.ts:310); service-domains.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/secret-requests':
     "read by (id, the runner's owner, deploymentId) and nothing else, so another account's id answers 404 before filing any owner request (managed-runners/service-control.ts:388); service-control.pg.spec.ts sends another account's service",
   // Revision 42 (§12.7): a task's own work session reading its task's landing. The census's runner fixture has no
@@ -1954,6 +1962,18 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
   'POST /runner/services/:id/secret-requests header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/domain header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/domain body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'DELETE /runner/services/:id/domain header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'DELETE /runner/services/:id/domain body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/domain/check header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/domain/retry header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
   // ── the reclaim snapshot's pages ────────────────────────────────────────────────────────────────
   'GET /runner/sessions/reclaim query after':
     "a cursor, not an address: it only narrows a read already held to the calling runner's own open sessions (assignedRunnerId "
@@ -2647,6 +2667,12 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'GET /.orbit/stopped':
     'Host selects only the stopped, starting or failed route\'s interstitial page and Orbit session link (with no reason, name, path or command); '
     + 'no tenant response, auth cookie or signed target is returned — preview/preview.service.ts:300',
+  'GET /.orbit/domain-check':
+    'Host and X-Orbit-Preview-Via select only a verified custom app domain to return an opaque HMAC proof for liveness checking; '
+    + 'no account data, cookie, or tenant content is returned — preview/preview.service.ts:380',
+  'GET /app-domains/entry/allowed':
+    'Protected by ServiceDomainEntryGuard (constant-time bearer ORBIT_SERVICE_DOMAIN_ENTRY_SECRET, 404 when off, 401 when wrong); '
+    + 'returns only the sorted list of verified entry hostnames for TLS issuance, with no account data — managed-runners/service-domain-entry.controller.ts:53',
   'GET /.orbit/report':
     'Host selects a route only to render its abuse-report form; no account data or tenant content is returned '
     + '— preview/preview.service.ts:235',

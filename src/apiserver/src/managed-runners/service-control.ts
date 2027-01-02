@@ -8,7 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { ManagedSandboxRoute, ManagedService, ManagedServiceRelease } from '@prisma/client';
+import type { ManagedSandboxRoute, ManagedService, ManagedServiceDomain, ManagedServiceRelease } from '@prisma/client';
 import { toUuid } from '@orbit/shared';
 import {
   ArrayMaxSize,
@@ -44,12 +44,15 @@ import {
 import {
   canonicalServiceCreateTarget,
   canonicalServiceDeployTarget,
+  canonicalServiceDomainAddTarget,
   canonicalServiceGrowDiskTarget,
   claimServiceApproval,
   refuseServiceWriteInMode,
   SERVICE_CREATE_APPROVAL_TOOL_NAME,
   SERVICE_DELETE_APPROVAL_TOOL_NAME,
   SERVICE_DEPLOY_APPROVAL_TOOL_NAME,
+  SERVICE_DOMAIN_ADD_APPROVAL_TOOL_NAME,
+  SERVICE_DOMAIN_REMOVE_APPROVAL_TOOL_NAME,
   SERVICE_GROW_DISK_APPROVAL_TOOL_NAME,
   SERVICE_RESTART_APPROVAL_TOOL_NAME,
   SERVICE_ROLLBACK_APPROVAL_TOOL_NAME,
@@ -65,6 +68,7 @@ import {
   type ComponentInput, componentsOf, pendingChanges, primaryOf, type PendingChange, providedByOrbit, SERVICE_COMPONENTS_MAX,
 } from './service-components';
 import { type FolderNotKept, keptFolders, SERVICE_FOLDERS_MAX } from './service-folders';
+import { SERVICE_DOMAINS, SERVICE_DOMAINS_OFF, type ServiceDomains, type ServiceDomainView } from './service-domains';
 import { restoreEligible } from './service-restore-eligibility';
 import {
   type ServiceLifecycle,
@@ -166,6 +170,16 @@ export class ServiceVisibilityDto {
   @IsOptional() @IsBoolean() untilTurnedOff?: boolean;
 }
 
+export class ServiceDomainAddDto {
+  @IsString() @MaxLength(253) host!: string;
+  @IsOptional() @IsString() approvalId?: string;
+}
+
+export class ServiceDomainVariablesDto {
+  @IsOptional() @IsIn(['apply', 'revert']) action?: 'apply' | 'revert';
+  @IsOptional() @IsArray() @ArrayMaxSize(100) variables?: Array<{ component: string; name: string }>;
+}
+
 export const PUBLIC_ACCESS_BLOCKED = 'PUBLIC_ACCESS_BLOCKED';
 
 export interface ServiceCaller {
@@ -225,8 +239,12 @@ export interface ServiceView {
   components: ServiceComponentView[];
   /** Variables and secrets changed since the app started. They take effect at its next start: a restart, or a deploy. */
   pendingChanges: PendingChange[];
-  /** With the fields below it, those of the component that has it, or else of the first. */
+  /** With the fields below it, those of the component that has it, or else of the first. When a custom domain is Live, `url` is the domain. */
   url: string | null;
+  /** The app's Orbit address (never goes away even when a custom domain is Live, §2, §4.3). */
+  orbitUrl?: string | null;
+  /** Custom domain state, records, findings, and stale address variables. Omitted when app domains are off on this server (§7). */
+  domain?: ServiceDomainView | null;
   port: number;
   visibility: 'owner' | 'public';
   publicUntil: string | null;
@@ -313,6 +331,7 @@ export class ServiceControl {
     private readonly prisma: PrismaService,
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly lifecycle: ServiceLifecycle | null,
     @Optional() @Inject(SERVICE_BACKUPS) private readonly backups: ServiceBackups | null = null,
+    @Optional() @Inject(SERVICE_DOMAINS) private readonly domains: ServiceDomains | null = null,
   ) {}
 
   get available(): boolean {
@@ -415,12 +434,12 @@ export class ServiceControl {
     const session = caller.runnerId !== null ? await this.callingSession(caller) : null;
     const rows = await this.prisma.managedService.findMany({
       where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true, account: { select: PREVIEW_ACCOUNT_SITE } },
+      include: { routes: true, domain: true, account: { select: PREVIEW_ACCOUNT_SITE } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     if (rows.length === 0) return [];
     const signupSite = await previewSignupSite(this.prisma, rows[0].account, caller.actorId, session?.id);
-    return Promise.all(rows.map((row) => this.buildView(row, row.routes[0] ?? null, signupSite)));
+    return Promise.all(rows.map((row) => this.buildView(row, row.routes[0] ?? null, signupSite, row.domain)));
   }
 
   async usage(caller: ServiceCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
@@ -438,10 +457,10 @@ export class ServiceControl {
     const session = caller.runnerId !== null ? await this.callingSession(caller) : null;
     const row = await this.prisma.managedService.findFirst({
       where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true, account: { select: PREVIEW_ACCOUNT_SITE } },
+      include: { routes: true, domain: true, account: { select: PREVIEW_ACCOUNT_SITE } },
     });
     if (!row) throw new NotFoundException('Hosted service not found.');
-    return this.buildView(row, row.routes[0] ?? null, await previewSignupSite(this.prisma, row.account, caller.actorId, session?.id));
+    return this.buildView(row, row.routes[0] ?? null, await previewSignupSite(this.prisma, row.account, caller.actorId, session?.id), row.domain);
   }
 
   async logs(caller: ServiceCaller, id: string, query: ServiceLogsQuery): Promise<ServiceLogsResult> {
@@ -516,6 +535,94 @@ export class ServiceControl {
     return this.backups;
   }
 
+  private requireDomains(): ServiceDomains {
+    this.requireLifecycle();
+    if (!this.domains) {
+      throw new NotFoundException({ code: SERVICE_DOMAINS_OFF, message: 'Custom app domains are not enabled on this Orbit server.' });
+    }
+    return this.domains;
+  }
+
+  async addDomain(caller: ServiceCaller, id: string, dto: ServiceDomainAddDto): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    const domains = this.requireDomains();
+    let sessionId: string | undefined;
+    const previewDomain = lifecycle.sandbox.preview?.domain;
+    const canonical = canonicalServiceDomainAddTarget(id, { ...dto }, previewDomain ? [previewDomain] : []);
+
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'add a custom domain');
+      await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_DOMAIN_ADD_APPROVAL_TOOL_NAME, canonical);
+      sessionId = session.id;
+    }
+
+    await domains.add({ accountId: caller.accountId, sessionId }, id, canonical.host);
+    const row = await lifecycle.owned({ accountId: caller.accountId }, id);
+    return this.viewFor(row, caller.actorId, sessionId);
+  }
+
+  async removeDomain(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    const domains = this.requireDomains();
+    let sessionId: string | undefined;
+
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'remove a custom domain');
+      await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_DOMAIN_REMOVE_APPROVAL_TOOL_NAME, { serviceId: id });
+      sessionId = session.id;
+    }
+
+    await domains.remove(id, { accountId: caller.accountId });
+    const row = await lifecycle.owned({ accountId: caller.accountId }, id);
+    return this.viewFor(row, caller.actorId, sessionId);
+  }
+
+  async checkDomain(caller: ServiceCaller, id: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    const domains = this.requireDomains();
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      sessionId = session.id;
+    }
+    await domains.checkNow({ accountId: caller.accountId }, id);
+    const row = await lifecycle.owned({ accountId: caller.accountId }, id);
+    return this.viewFor(row, caller.actorId, sessionId);
+  }
+
+  async retryDomain(caller: ServiceCaller, id: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    const domains = this.requireDomains();
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      refuseServiceWriteInMode(session, preferencesHolderOf(session), 'retry a custom domain');
+      sessionId = session.id;
+    }
+    await domains.retry({ accountId: caller.accountId }, id);
+    const row = await lifecycle.owned({ accountId: caller.accountId }, id);
+    return this.viewFor(row, caller.actorId, sessionId);
+  }
+
+  /** Updates variables naming another address of the app and restarts (or puts the old values back, §4.4). */
+  async updateDomainVariables(caller: ServiceCaller, id: string, dto: ServiceDomainVariablesDto): Promise<ServiceView> {
+    const domains = this.requireDomains();
+    const existing = await this.prisma.managedService.findFirst({
+      where: { id, accountId: caller.accountId, deploymentId: this.requireLifecycle().deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+      select: { account: { select: PREVIEW_ACCOUNT_SITE } },
+    });
+    if (!existing) throw new NotFoundException('Hosted service not found.');
+    const signupSite = await previewSignupSite(this.prisma, existing.account, caller.actorId);
+    const row = await domains.updateAddressVariables(
+      { accountId: caller.accountId },
+      id,
+      { action: dto.action, variables: dto.variables, signupSite },
+    );
+    return this.viewFor(row, caller.actorId);
+  }
+
   async restart(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     let sessionId: string | undefined;
@@ -588,6 +695,7 @@ export class ServiceControl {
       sessionId = session.id;
     }
     const row = await lifecycle.delete({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER');
+    await this.domains?.cleanupForServiceDeletion(row.id).catch(() => undefined);
     return this.viewFor(row, caller.actorId, sessionId);
   }
 
@@ -651,7 +759,7 @@ export class ServiceControl {
     const lifecycle = this.requireLifecycle();
     const row = await this.prisma.managedService.findFirst({
       where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
-      include: { routes: true, account: { select: PREVIEW_ACCOUNT_SITE } },
+      include: { routes: true, domain: true, account: { select: PREVIEW_ACCOUNT_SITE } },
     });
     if (!row) throw new NotFoundException('Hosted service not found.');
     const route = row.routes[0];
@@ -660,7 +768,10 @@ export class ServiceControl {
       if (!(await publicPreviewsEnabled(this.prisma))) {
         throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews and services are off on this Orbit server.' });
       }
-      const forever = dto.untilTurnedOff === true;
+      const hasActiveDomain = Boolean(this.domains && row.domain && row.domain.state !== 'REMOVED' && row.domain.host);
+      // §4.5: On an app with a domain, the switch defaults to "Public until I turn it off".
+      const forever = dto.untilTurnedOff === true
+        || (dto.untilTurnedOff === undefined && dto.publicMinutes === undefined && hasActiveDomain);
       if (forever && dto.publicMinutes !== undefined) throw new BadRequestException('Give either publicMinutes or untilTurnedOff.');
       // An app nobody has to look at again must not be the only copy of its data (docs/cloud-services-design.md §9).
       if (forever) this.requireBackups();
@@ -682,18 +793,31 @@ export class ServiceControl {
       where: { id: route.id },
       data: NOT_PUBLIC,
     });
-    return this.buildView(row, updated, await previewSignupSite(this.prisma, row.account, caller.actorId));
+    return this.buildView(row, updated, await previewSignupSite(this.prisma, row.account, caller.actorId), row.domain);
   }
 
   private async viewFor(row: ManagedService, actorId?: string, sessionId?: string): Promise<ServiceView> {
-    const route = await this.prisma.managedSandboxRoute.findUnique({
-      where: { serviceId: row.id },
-      include: { service: { select: { account: { select: PREVIEW_ACCOUNT_SITE } } } },
-    });
-    return this.buildView(row, route, route ? await previewSignupSite(this.prisma, route.service?.account, actorId, sessionId) : null);
+    const [route, domain] = await Promise.all([
+      this.prisma.managedSandboxRoute.findUnique({
+        where: { serviceId: row.id },
+        include: { service: { select: { account: { select: PREVIEW_ACCOUNT_SITE } } } },
+      }),
+      this.domains ? this.prisma.managedServiceDomain.findUnique({ where: { serviceId: row.id } }) : Promise.resolve(null),
+    ]);
+    return this.buildView(
+      row,
+      route,
+      route ? await previewSignupSite(this.prisma, route.service?.account, actorId, sessionId) : null,
+      domain,
+    );
   }
 
-  private async buildView(row: ManagedService, route: ManagedSandboxRoute | null, signupSite: string | null): Promise<ServiceView> {
+  private async buildView(
+    row: ManagedService,
+    route: ManagedSandboxRoute | null,
+    signupSite: string | null,
+    domain: ManagedServiceDomain | null = null,
+  ): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     const stored = await lifecycle.secrets.listSecrets({ serviceId: row.id, ownerId: row.accountId });
     const releases = await this.prisma.managedServiceRelease.findMany({ where: { serviceId: row.id }, orderBy: { sequence: 'desc' } });
@@ -727,6 +851,13 @@ export class ServiceControl {
     const now = lifecycle.now();
     const isPublic = route ? publicPreviewActive(route, now) : false;
     const recovering = await lifecycle.recovering(row);
+    const orbitUrl = route ? `https://${accountPreviewHost(route.host, signupSite)}` : null;
+    const domainView = this.domains
+      ? this.domains.buildView(row, route, domain, components, isPublic, signupSite)
+      : undefined;
+    const liveDomainUrl = this.domains && domain?.verified && domain.state === 'LIVE' && domain.host
+      ? `https://${domain.host}`
+      : null;
     return {
       id: row.id,
       name: row.name,
@@ -745,7 +876,8 @@ export class ServiceControl {
         healthDetail: health[component.name]?.detail ?? (components.length === 1 && row.state === 'RUNNING' ? row.healthDetail : null),
       })),
       pendingChanges: pendingChanges(row, components, stored),
-      url: route ? `https://${accountPreviewHost(route.host, signupSite)}` : null,
+      url: liveDomainUrl ?? orbitUrl,
+      ...(this.domains ? { orbitUrl, domain: domainView ?? null } : {}),
       port: row.port,
       visibility: isPublic ? 'public' : 'owner',
       publicUntil: isPublic && route?.publicUntil ? route.publicUntil.toISOString() : null,
