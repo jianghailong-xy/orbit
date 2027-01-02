@@ -202,8 +202,8 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         let manager = code(try appSource("NotificationManager.swift"))
         let present = try slice(manager, from: "willPresent notification: UNNotification,",
                                 to: "\n    }")
-        XCTAssertTrue(present.contains("PublicID.storageKey(session) != focused.map(PublicID.storageKey)"),
-                      "iOS: the approval card skips the session on screen, whichever spelling the push used")
+        XCTAssertTrue(present.contains("Notifications.shouldSoundInForeground(delivered, focusedSessionID: focused)"),
+                      "iOS: the approval card delegates to OrbitKit's shouldSoundInForeground, which skips the focused session in either spelling")
         XCTAssertTrue(present.contains("PublicID.storageKey(session) == focused.map(PublicID.storageKey)"),
                       "macOS: the banner skips the session on screen, whichever spelling the push used")
         XCTAssertFalse(present.contains("session != focused") || present.contains("session == focused"),
@@ -278,9 +278,8 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         let app = code(try appSource("AppModel.swift"))
         let reconcile = try slice(app, from: "private func reconcileDeliveredApprovals(_ needsYou: Set<String>) {",
                                   to: "#endif")
-        XCTAssertTrue(reconcile.contains(
-            "&& !needsYou.contains(PublicID.toPublic(session))"),
-                      "a banner's UUID thread id is looked up in the list-spelled needs-you set")
+        XCTAssertTrue(reconcile.contains("Notifications.staleApprovalIdentifiers("),
+                      "reconcile delegates to OrbitKit's staleApprovalIdentifiers, which normalizes UUID and public-id spellings")
         XCTAssertFalse(reconcile.contains("!needsYou.contains(session)"),
                        "no thread id is looked up in its raw spelling")
     }

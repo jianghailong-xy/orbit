@@ -681,6 +681,10 @@ final class AppModel {
     /// iOS: the "needs you" id set the delivered-notification reconcile last ran for. nil until the
     /// first snapshot, so it always runs once; after that only a genuine change pays the round-trip.
     private var lastNeedsYou: Set<String>?
+    #if os(iOS)
+    /// In-flight `GET /account/approvals` check backing a team account's delivered-notification reconcile.
+    private var reconcileApprovalsTask: Task<Void, Never>?
+    #endif
     /// The always-on control-plane stream (GET /api/events) and whether it's currently live.
     /// While live it owns list *latency*: a status / approval event updates its row in place the
     /// moment it lands (see `apply`), and the events it can't apply that way trigger a coalesced
@@ -1597,6 +1601,10 @@ final class AppModel {
         lastBadge = nil
         didWriteBadge = false
         lastNeedsYou = nil
+        #if os(iOS)
+        reconcileApprovalsTask?.cancel()
+        reconcileApprovalsTask = nil
+        #endif
     }
 
     // MARK: accounts — the person's own and the teams they are in (docs/team-design.md, docs/mocks/team-accounts)
@@ -1780,6 +1788,18 @@ final class AppModel {
             }
         }
         notifications.onIntent = { [weak self] intent, account in self?.handle(intent, in: account) }
+        #if os(iOS)
+        accounts.onWaitingApprovalsUpdated = { [weak self] cards in
+            guard let self, self.accounts.actingID != nil else { return }
+            let needsYou = Set(self.needsYouSessions.map(\.id))
+            let here = self.accounts.actingID ?? self.accounts.current?.id ?? self.user?.id
+            NotificationManager.removeDeliveredApprovals { notes in
+                Notifications.staleApprovalIdentifiers(
+                    delivered: notes, needsYouSessionIDs: needsYou,
+                    waitingApprovals: cards, currentAccountID: here)
+            }
+        }
+        #endif
         #if os(macOS)
         // A Mac an older app enrolled runs a LaunchAgent that keeps its runner from updating
         // itself; rewrite it once, at launch.
@@ -2890,19 +2910,36 @@ final class AppModel {
     }
 
     #if os(iOS)
-    /// Foreground reconcile: drop delivered approval banners for sessions that no longer need
-    /// a reply (e.g. handled on web/macOS), so Notification Center matches the badge — and to
+    /// Foreground reconcile: drop delivered approval banners for sessions or approvals that no longer
+    /// need a reply (e.g. handled on web/macOS), so Notification Center matches the badge — and to
     /// cover the case a silent push couldn't (a force-quit app). See docs/cross-platform-badge-sync.md.
-    /// Gated on the id set actually changing: this is a cross-process round-trip, and most
-    /// snapshots (a turn ticking along) don't move it at all.
+    /// In a team account, read `GET /account/approvals` before removing anything so an alert whose
+    /// session became hidden (or was already hidden) stays while its approval still waits on this member.
     private func reconcileDeliveredApprovals(_ needsYou: Set<String>) {
-        if needsYou != lastNeedsYou {
+        guard needsYou != lastNeedsYou else { return }
+        let here = accounts.actingID ?? accounts.current?.id ?? user?.id
+        guard accounts.actingID != nil else {
             lastNeedsYou = needsYou
-            // A server banner's thread id is the session's stored UUID; `needsYou` is list-spelled. It is this
-            // account's list, so a banner of another account's is not its to take down.
-            let here = accounts.several ? accounts.current.map { PublicID.storageKey($0.id) } : nil
-            NotificationManager.removeDeliveredApprovals { session, account in
-                (here == nil || account == nil || account == here) && !needsYou.contains(PublicID.toPublic(session))
+            NotificationManager.removeDeliveredApprovals { notes in
+                Notifications.staleApprovalIdentifiers(
+                    delivered: notes, needsYouSessionIDs: needsYou, currentAccountID: here)
+            }
+            return
+        }
+        guard let api else { return }
+        let generation = apiGeneration
+        let account = accounts.actingID
+        reconcileApprovalsTask?.cancel()
+        reconcileApprovalsTask = Task { @MainActor [weak self, api] in
+            guard let waiting = try? await api.approvalsWaitingOnYou() else { return }
+            guard let self, !Task.isCancelled, self.apiGeneration == generation,
+                  self.api === api, self.accounts.actingID == account else { return }
+            self.lastNeedsYou = needsYou
+            self.accounts.adoptWaitingApprovals(waiting)
+            NotificationManager.removeDeliveredApprovals { notes in
+                Notifications.staleApprovalIdentifiers(
+                    delivered: notes, needsYouSessionIDs: needsYou,
+                    waitingApprovals: waiting, currentAccountID: here)
             }
         }
     }
@@ -6557,6 +6594,17 @@ final class AppModel {
                     self.nav.replaceConsoleWithGuest(id)
                     return
                 }
+                // In a team, the session may have become hidden while an approval in it still waits
+                // on this member: drop the unreadable console and open Waiting on you instead of an error page.
+                if self.accounts.actingID != nil,
+                   let waiting = try? await api.approvalsWaitingOnYou(),
+                   waiting.contains(where: { $0.sessionId.map(PublicID.storageKey) == PublicID.storageKey(id) }) {
+                    guard self.apiGeneration == generation, self.api === api else { return }
+                    self.discardMissingSession(id)
+                    self.accounts.adoptWaitingApprovals(waiting)
+                    self.accounts.openWaiting()
+                    return
+                }
                 guard self.apiGeneration == generation, self.api === api else { return }
                 self.discardMissingSession(id)
             } catch APIError.unauthorized {
@@ -6815,6 +6863,9 @@ final class AppModel {
             open(.waiting(joinRequest: id))
         case .openShare(let entryID):
             requestShareClaim(entryID: entryID)
+        case .openAccountWaiting:
+            settingsPresented = false
+            accounts.openWaiting()
         case let .openSchedule(scheduleID, sessionID):
             // A push names the schedule and the run's session by their stored UUIDs; the app spells them base62.
             if let sessionID {
@@ -6848,6 +6899,10 @@ final class AppModel {
     func invalidateOSBadge() {
         didWriteBadge = false
         lastNeedsYou = nil
+        #if os(iOS)
+        reconcileApprovalsTask?.cancel()
+        reconcileApprovalsTask = nil
+        #endif
     }
 
     /// Write the OS badge (dock tile / app icon) and reconcile iOS delivered approval banners when

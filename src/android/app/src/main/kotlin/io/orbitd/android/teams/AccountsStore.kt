@@ -151,6 +151,13 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
     val arrival = arriving.asStateFlow()
     /** The accounts' sheet is up. */
     var switching by mutableStateOf(false)
+    /** Whether the accounts' sheet opens directly on Waiting on you (e.g. from a hidden-session approval alert). */
+    var switchingWaiting by mutableStateOf(false)
+        private set
+
+    fun openSwitcher() { switchingWaiting = false; switching = true }
+    fun openWaiting() { switchingWaiting = true; switching = true }
+    fun closeSwitcher() { switching = false; switchingWaiting = false }
     /** The pages that make a team or welcome somebody to one, over the whole app (`TeamPages.kt`): the last is on screen. */
     var pages by mutableStateOf<List<TeamPage>>(emptyList())
         private set
@@ -196,7 +203,7 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
         mutable.value = AccountsState()
         arriving.value = null
         say = null
-        switching = false
+        closeSwitcher()
         pages = emptyList(); then = null
     }
 
@@ -359,7 +366,7 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
         if (state.value.handle !== handle || handle.account.accountId == null) return
         val team = named ?: state.value.team?.name
         val own = state.value.all.firstOrNull { !it.isTeam }
-        switching = false
+        closeSwitcher()
         say = { OrbitToasts.show(TeamAccounts.lost(team), subtitle = own?.let(TeamAccounts::switched), tone = ToastTone.INFO) }
         if (quietly { session.leaveAccount(handle) } == null) say = null
     }

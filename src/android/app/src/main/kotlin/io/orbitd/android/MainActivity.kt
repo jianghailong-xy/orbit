@@ -219,6 +219,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
     // A link of an account, a notification's or a team's page (`/a/<slug>/…`), waits for the sign-in too, then opens in that account.
     var accountLink by remember { mutableStateOf<IncomingLink?>(null) }
     fun receive(raw: String) {
+        if (raw == io.orbitd.android.push.PushPayload.ACCOUNT_WAITING_LINK) { app.accounts.openWaiting(); return }
         if (OrbitLinks.ownerRequest(raw) != null) { ownerRequestLink = raw; return }
         OrbitLinks.joinRequest(raw)?.let { app.accounts.openJoinRequest(it); return }
         if (OrbitLinks.isWebLink(raw)) { webLink = raw; return }

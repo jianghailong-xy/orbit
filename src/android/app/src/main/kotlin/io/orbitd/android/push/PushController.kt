@@ -8,6 +8,7 @@ import android.os.Bundle
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.RealtimeStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -200,13 +201,40 @@ class PushController(
         val authority = PushAuthority(session, handle)
         val needsYou = if (!readOpen) null else try { authority.needsYou(openRows(handle)) } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { null }
+        // Lazily read `GET /account/approvals` once per reconcile if an approval in the shown account is absent from Open:
+        // in a team its session may have become hidden while the approval still waits on this member.
+        var waitingRead = false
+        var waitingSessionIds: Set<String>? = null
+        suspend fun waitingInShownAccount(): Set<String>? {
+            if (!waitingRead) {
+                waitingRead = true
+                waitingSessionIds = try {
+                    authority.waitingApprovals().filter { it.pending }.mapNotNull { it.sessionId }.toSet()
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (error: ApiError) { if (error.status == 404) emptySet() else null }
+                catch (_: Exception) { null }
+            }
+            return waitingSessionIds
+        }
         var complete = true
         for (message in active) {
             if (!registration.accepts(binding.registrationKey)) return true
             if (message.registrationKey != binding.registrationKey) { remove(message); continue }
-            val noLongerNeeded = message.payload.isReminder && needsYou != null && authority.shows(message.payload) && message.payload.sessionId != null &&
-                message.payload.sessionId !in needsYou
-            val result = if (noLongerNeeded) PushCheck.STALE else authority.check(message)
+            val sessionId = message.payload.sessionId
+            val missingFromOpen = message.payload.isReminder && needsYou != null && authority.shows(message.payload) &&
+                sessionId != null && sessionId !in needsYou
+            val result = when {
+                !missingFromOpen -> authority.check(message)
+                message.payload.kind == "approval" -> {
+                    val waiting = waitingInShownAccount()
+                    when {
+                        waiting == null -> authority.check(message)
+                        sessionId in waiting -> PushCheck.ACTIVE
+                        else -> PushCheck.STALE
+                    }
+                }
+                else -> PushCheck.STALE
+            }
             if (!registration.accepts(binding.registrationKey)) return true
             if (result == PushCheck.UNKNOWN) complete = false
             if (result in setOf(PushCheck.STALE, PushCheck.MISSING, PushCheck.FORBIDDEN)) remove(message)

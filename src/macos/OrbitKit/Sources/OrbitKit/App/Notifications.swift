@@ -174,6 +174,9 @@ public enum AppIntent: Equatable, Sendable {
     /// The Share Extension's "N files ready … tap to finish": claim that inbox entry and stage its
     /// items in the session it names (docs/share-to-orbit-design.md §3.1).
     case openShare(entryID: String)
+    /// An approval in a team session hidden from this member (carries `approvalID`, no `sessionID`):
+    /// open the account's Waiting on you view so they can answer it without opening the hidden session.
+    case openAccountWaiting
 }
 
 public enum Notifications {
@@ -244,6 +247,9 @@ public enum Notifications {
     /// notifications below and the server's APNs payload, so the delivery layer can tell which
     /// session a push (from either source) belongs to.
     public static let keySession = "sessionID"
+    /// `userInfo` key naming the approval an alert is about when its team session is hidden from
+    /// this member (apiserver `PushService.notifyApprovalRequest`): carries `approvalID` and no `sessionID`.
+    public static let keyApproval = "approvalID"
     /// `userInfo` key naming the watch a match alert is about — the server's APNs payload
     /// (apiserver `PushService.notifyWatchMatched`) and the local alert below both set it.
     public static let keyWatch = "watchID"
@@ -365,6 +371,11 @@ public enum Notifications {
         }
         if let request = userInfo[keyJoinRequest] { return .openJoinRequest(requestID: PublicID.toPublic(request)) }
         guard let sid = userInfo[keySession] else {
+            // An approval in a team session hidden from this member carries `approvalID` and no `sessionID`:
+            // open the account's Waiting on you view where they can answer it, never an error page.
+            if userInfo[keyKind] == "approval", let aid = userInfo[keyApproval], !aid.isEmpty {
+                return .openAccountWaiting
+            }
             // The machine's alerts (updating, an engine signed out, Claude blocked in its region, an account needing action) open the runner.
             if let kind = userInfo[keyKind], runnerKinds.contains(kind), let runner = userInfo[keyRunner] {
                 return .open(.runner(PublicID.toPublic(runner)))
@@ -388,5 +399,106 @@ public enum Notifications {
             }
             return .open(.session(sid))   // default tap
         }
+    }
+
+    // MARK: Delivered approval matching and reconciliation
+
+    /// The fields of a delivered OS notification that decide whether it is an approval alert and
+    /// which session, approval, and account it names. Extracted from `UNNotificationContent` so the
+    /// removal rules for silent pushes (`clearSessions`) and foreground reconciliation are unit-tested
+    /// directly in OrbitKit.
+    public struct DeliveredNotification: Equatable, Sendable {
+        public let identifier: String
+        public let categoryIdentifier: String
+        public let threadIdentifier: String
+        public let userInfo: [String: String]
+
+        public init(identifier: String, categoryIdentifier: String = "", threadIdentifier: String = "",
+                    userInfo: [String: String] = [:]) {
+            self.identifier = identifier
+            self.categoryIdentifier = categoryIdentifier
+            self.threadIdentifier = threadIdentifier
+            self.userInfo = userInfo
+        }
+    }
+
+    /// Whether a delivered notification is an approval alert. Visible-session pushes and local Mac
+    /// alerts set `ORBIT_APPROVAL` as their category; hidden-session pushes omit the category and
+    /// `thread-id` and identify themselves via `kind == "approval"` + `approvalID`.
+    public static func isApprovalNotification(_ note: DeliveredNotification) -> Bool {
+        note.categoryIdentifier == approvalCategory || note.userInfo[keyKind] == "approval"
+    }
+
+    /// Canonical (`PublicID.storageKey`) target identifiers carried by an approval alert: its
+    /// `sessionID` (or `threadIdentifier`) for a visible session, and/or its `approvalID` for a
+    /// hidden session.
+    public static func approvalTargetIDs(_ note: DeliveredNotification) -> Set<String> {
+        var ids = Set<String>()
+        if let sid = note.userInfo[keySession], !sid.isEmpty { ids.insert(PublicID.storageKey(sid)) }
+        if let aid = note.userInfo[keyApproval], !aid.isEmpty { ids.insert(PublicID.storageKey(aid)) }
+        if !note.threadIdentifier.isEmpty { ids.insert(PublicID.storageKey(note.threadIdentifier)) }
+        return ids
+    }
+
+    /// Identifiers of delivered approval alerts that a silent badge-sync push's `clearSessions`
+    /// should remove. `clearSessions` may contain both session ids and (for hidden team sessions)
+    /// approval ids, in UUID or public-id spelling. Settled runs and messages are never touched.
+    public static func approvalIdentifiersToClear(
+        delivered: [DeliveredNotification],
+        clearIDs: [String]
+    ) -> [String] {
+        let cleared = Set(clearIDs.filter { !$0.isEmpty }.map(PublicID.storageKey))
+        guard !cleared.isEmpty else { return [] }
+        return delivered.compactMap { note in
+            guard isApprovalNotification(note) else { return nil }
+            let targets = approvalTargetIDs(note)
+            return targets.isDisjoint(with: cleared) ? nil : note.identifier
+        }
+    }
+
+    /// Identifiers of delivered approval alerts in `currentAccountID` that no longer wait on this
+    /// person. `needsYouSessionIDs` comes from the visible Open list; `waitingApprovals` comes from
+    /// `GET /account/approvals` so approvals in hidden team sessions (whether alerted by `sessionID`
+    /// before being hidden or by `approvalID` after) stay while they still wait on this member and
+    /// are removed once answered or no longer theirs.
+    public static func staleApprovalIdentifiers(
+        delivered: [DeliveredNotification],
+        needsYouSessionIDs: Set<String>,
+        waitingApprovals: [WaitingApproval] = [],
+        currentAccountID: String? = nil
+    ) -> [String] {
+        let here = currentAccountID.flatMap { $0.isEmpty ? nil : PublicID.storageKey($0) }
+        var keep = Set(needsYouSessionIDs.filter { !$0.isEmpty }.map(PublicID.storageKey))
+        for card in waitingApprovals {
+            if !card.id.isEmpty { keep.insert(PublicID.storageKey(card.id)) }
+            if let sid = card.sessionId, !sid.isEmpty { keep.insert(PublicID.storageKey(sid)) }
+        }
+        return delivered.compactMap { note in
+            guard isApprovalNotification(note) else { return nil }
+            let noteAccount = note.userInfo[keyAccount].flatMap { $0.isEmpty ? nil : PublicID.storageKey($0) }
+            // An alert naming an account belongs only to that account: never remove another account's
+            // alert, and never remove a named-account alert before we know which account is open.
+            if let noteAccount {
+                guard let here, noteAccount == here else { return nil }
+            }
+            let targets = approvalTargetIDs(note)
+            guard !targets.isEmpty else { return nil }
+            return targets.isDisjoint(with: keep) ? note.identifier : nil
+        }
+    }
+
+    /// Whether an alert arriving while the iOS app is in the foreground should play its alert sound
+    /// alongside staying in Notification Center (`.list`): any approval alert except one for the
+    /// session already filling the screen. A hidden session's approval carries only `approvalID`
+    /// (no `sessionID`) and can never be the focused console, so it sounds too.
+    public static func shouldSoundInForeground(
+        _ note: DeliveredNotification,
+        focusedSessionID: String?
+    ) -> Bool {
+        guard isApprovalNotification(note) else { return false }
+        if let session = note.userInfo[keySession], !session.isEmpty {
+            return PublicID.storageKey(session) != focusedSessionID.map(PublicID.storageKey)
+        }
+        return true
     }
 }

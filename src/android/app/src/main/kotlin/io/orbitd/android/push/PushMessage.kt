@@ -16,6 +16,8 @@ data class PushPayload(
     val badge: Int? = null,
     val clearSessions: Set<String> = emptySet(),
     val sessionId: String? = null,
+    /** An approval in a team session hidden from this member (no [sessionId], no title or content of the session). */
+    val approvalId: String? = null,
     val projectId: String? = null,
     val openItemId: String? = null,
     val taskId: String? = null,
@@ -76,6 +78,9 @@ data class PushPayload(
         // A merge into main waiting on the owner opens its project's sessions page, where its card is, as that project's root
         // (iOS 6b4bef713 `Notifications.intent`). Every other owner item opens the conversation, and so does a merge naming no project.
         kind == "approve-merge-to-main" && projectId != null -> "orbit://project/$projectId"
+        // An approval in a team session hidden from this member carries approvalID and no sessionID: open Waiting on you
+        // in that account, where its card can be answered without opening the hidden conversation.
+        kind == "approval" && sessionId == null && approvalId != null -> ACCOUNT_WAITING_LINK
         sessionId != null -> "orbit-session:$sessionId" +
             (if (kind == "confirmation-problems" && recordId != null) "?at=$recordId" else "")
         projectId != null -> "orbit-project:$projectId"
@@ -104,6 +109,8 @@ data class PushPayload(
         const val ACCOUNT_NEEDS_ACTION = "account-needs-action"
         /** Settings' Providers screen (keys and pools): where a key's or pool login's blocked row is. */
         const val PROVIDERS_LINK = "orbit://settings/providers"
+        /** The account sheet's Waiting on you view, where approvals in hidden team sessions are answered. */
+        const val ACCOUNT_WAITING_LINK = "orbit://account/waiting"
     }
 }
 
@@ -154,7 +161,7 @@ data class PushMessage(
                 }.toSet()
             }.orEmpty()
             val payload = PushPayload(string("title"), string("body"), string("category"), string("threadId"),
-                string("kind"), number("badge"), clear, id("sessionID"), id("projectID"), id("openItemID"),
+                string("kind"), number("badge"), clear, id("sessionID"), id("approvalID"), id("projectID"), id("openItemID"),
                 id("taskID"), id("recordID"), id("runnerID"), string("engine"), id("watchID"),
                 number("generation"), id("wikiSpaceID"), ownerRequestId = id("ownerRequestID"), ownerRequestKind = string("ownerRequestKind"),
                 handoffId = id("handoffID"), scheduleId = id("scheduleID"),
@@ -163,8 +170,10 @@ data class PushMessage(
             if (type == PushType.ALERT) {
                 require(!payload.title.isNullOrBlank() && payload.body != null && payload.kind in kinds)
                 when (payload.kind) {
+                    // An approval alert names its session when visible, or its approval id alone when the session is hidden.
+                    "approval" -> require(payload.sessionId != null || payload.approvalId != null)
                     // A wakeup loop that stopped running, and a wakeup dropped with its FAILED session, are about that session.
-                    "approval", "finished", "failed", "loop-missed", "wakeup-dropped" -> require(payload.sessionId != null)
+                    "finished", "failed", "loop-missed", "wakeup-dropped" -> require(payload.sessionId != null)
                     "project-done", "project-orphan" -> require(payload.projectId != null)
                     "agent-message" -> Unit // Headless orbit notify deliberately names no session.
                     // A session filed an owner request: about that session, and the request its actions open.
