@@ -49,6 +49,8 @@ export interface ManagedRunnerInstance {
   mappingId: string;
   generation: number;
   podUid: string;
+  /** True when this managed runner is a team's shared Team Cloud Machine (never offered a browser). */
+  teamShared?: boolean;
 }
 
 /** The fields of a mapping the decision reads. */
@@ -57,6 +59,7 @@ export interface ManagedRunnerInstanceRecord {
   generation: number;
   podUid: string | null;
   managementState: ManagedRunnerManagementState;
+  teamShared?: boolean;
 }
 
 export type ManagedRunnerInstanceVerdict =
@@ -128,7 +131,15 @@ export function managedRunnerInstanceVerdict(
   if (offer.podUid !== mapping.podUid.toLowerCase()) {
     return refused(403, MANAGED_RUNNER_INSTANCE_NOT_AUTHORIZED, `Pod ${offer.podUid} is not the instance authorized for generation ${generation}.`);
   }
-  return { authorized: true, instance: { mappingId: mapping.id, generation, podUid: mapping.podUid } };
+  return {
+    authorized: true,
+    instance: {
+      mappingId: mapping.id,
+      generation,
+      podUid: mapping.podUid,
+      ...(mapping.teamShared ? { teamShared: true } : {}),
+    },
+  };
 }
 
 /**
@@ -166,7 +177,7 @@ export async function authorizeManagedRunnerInstance(
 ): Promise<ManagedRunnerInstance | undefined> {
   const mapping = await prisma.managedRunner.findUnique({
     where: { runnerId },
-    select: { id: true, generation: true, podUid: true, managementState: true },
+    select: { id: true, generation: true, podUid: true, managementState: true, teamShared: true },
   });
   if (!mapping) return undefined;
   const verdict = managedRunnerInstanceVerdict(mapping, managedRunnerInstanceOffer(headers ?? {}));

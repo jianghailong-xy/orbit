@@ -24,6 +24,8 @@ public enum SessionWaitingOn: String, Codable, Sendable {
 public enum SessionHoldReason: String, Codable, Sendable {
     /// The account it runs on was paused by hand: switching accounts, or resuming that one, lets it start.
     case accountPaused = "ACCOUNT_PAUSED"
+    /// On the Team Cloud Machine, which uses only the team's keys, and the team has none for its engine yet.
+    case noTeamKey = "NO_TEAM_KEY"
 }
 
 /// The additive session fields can be missing or carry a value from a newer server.

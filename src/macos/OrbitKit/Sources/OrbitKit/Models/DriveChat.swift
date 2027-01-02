@@ -41,6 +41,9 @@ public struct DriveChatCloud: Codable, Equatable, Sendable {
     public let runnerId: String?
     public let reason: Reason?
     public let seed: Seed?
+    /// The chat would run on the Team Cloud Machine, and whether the reader can have one of their own.
+    public var teamShared: Bool? = nil
+    public var canEnsureOwnMachine: Bool? = nil
 }
 
 /// One Drive chat, as the list names it.

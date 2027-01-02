@@ -79,14 +79,18 @@ public enum RunnerPageFormat {
         isManaged(runner, managedRunnerID: managedRunnerID) && TeamMachines.isReaders(runner)
     }
 
-    /// Orbit Cloud leads the list: in a team, the reader's own. The other machines keep the order the server gave them.
+    /// The machines `managedFirst` keeps on top, which nobody drags.
+    public static func leads(_ runner: Runner, managedRunnerID: String? = ManagedRunnerIdentity.runnerID) -> Bool {
+        isOwnManaged(runner, managedRunnerID: managedRunnerID) || runner.teamShared == true
+    }
+
+    /// Orbit Cloud leads the list: in a team, the reader's own, then the Team Cloud Machine. The other machines keep the
+    /// order the server gave them.
     public static func managedFirst(_ runners: [Runner], managedRunnerID: String?) -> [Runner] {
-        guard let index = runners.firstIndex(where: { isOwnManaged($0, managedRunnerID: managedRunnerID) }),
-              index != runners.startIndex else { return runners }
-        var order = runners
-        let managed = order.remove(at: index)
-        order.insert(managed, at: 0)
-        return order
+        let own = runners.firstIndex { isOwnManaged($0, managedRunnerID: managedRunnerID) }
+        let shared = runners.firstIndex { $0.teamShared == true }
+        let leading = [own, shared].compactMap { $0 }
+        return leading.map { runners[$0] } + runners.indices.filter { !leading.contains($0) }.map { runners[$0] }
     }
 
     /// A list row's `4/12` and the bar beside it. The web card's rule: none for an offline machine,

@@ -2834,5 +2834,17 @@
   "teamGuideAskSeatsMachine": "Does each member get their own Cloud Machine?",
   "teamGuideAskOwnServer": "Can we connect our own server to the team?",
   "teamGuideAskRoles": "What's the difference between Member and Viewer?",
-  "teamGuideAskDefaultVisibility": "Can new work in the team be shared by default?"
+  "teamGuideAskDefaultVisibility": "Can new work in the team be shared by default?",
+  "sharedByTeam": "Shared by the team",
+  "teamMachineSharedBy": "Shared by",
+  "teamMachineStartsHere": "Members without a Cloud Machine of their own start here.",
+  "teamMachineEnginesNote": "This machine uses only the team's keys. Sign in with your own account on your own Cloud Machine.",
+  "teamMachineNoKey": "No team key yet",
+  "teamMachineAddKey": "Add a team key",
+  "teamMachineAddKeyDetail": "Sessions on this machine start once the team has a key.",
+  "teamMachineSetUp": "Set up my Cloud Machine",
+  "teamMachineSetUpDetail": "For private work and your own sign-ins. Uses your seat.",
+  "teamMachineWake": "Wake",
+  "teamMachineSleep": "Put to sleep",
+  "teamMachineKey": "Team key: {name}"
 }

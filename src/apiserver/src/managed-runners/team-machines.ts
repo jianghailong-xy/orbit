@@ -1,39 +1,115 @@
 import { ConflictException, ForbiddenException, type Logger, NotFoundException } from '@nestjs/common';
-import { MANAGED_RUNNER_NOT_ELIGIBLE, MANAGED_RUNNER_SEATS_TAKEN, type ManagedRunnerReason } from '@orbit/shared';
-import { type ManagedRunner, Prisma } from '@prisma/client';
+import {
+  MANAGED_RUNNER_NOT_ELIGIBLE,
+  MANAGED_RUNNER_SEATS_TAKEN,
+  TEAM_CLOUD_MACHINE_NOT_ASSIGNABLE,
+  type ManagedRunnerReason,
+} from '@orbit/shared';
+import { type AccountRole, type ManagedRunner, Prisma } from '@prisma/client';
 
 import { noPlanReason, planEnded, teamTerms } from '../accounts/allowances';
 import { BILLED } from '../accounts/billing';
 import { recordForTeam } from '../accounts/team-audit';
-import { roleCovers } from '../auth/team-role';
-import { assertAdmin } from '../auth/work-decisions';
+import { roleCovers, teamRoleRefusal } from '../auth/team-role';
+import { assertAdmin, roleIn } from '../auth/work-decisions';
 import { NOBODY } from '../auth/work-visibility';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
 
+export { TEAM_CLOUD_MACHINE_NOT_ASSIGNABLE };
+
 /**
- * A team's Cloud Machines (docs/team-design.md §6.1): one for each of its seats. Each is the team's and assigned to one
- * member, whose sessions start on it. A member asks for theirs, an admin may assign it to another, and once its member has
- * left it is nobody's until an admin assigns it. A person's own account has one machine, and it is theirs.
+ * A team's Cloud Machines (docs/team-design.md §6.1): one shared Team Cloud Machine (`teamShared = true`, `seat = 0`,
+ * never assigned, outside seat counting), plus one seat machine per seat (`teamShared = false`, `seat >= 1`, assigned
+ * to one member or to nobody once its member left). A person's own account has one machine, and it is theirs.
  *
- * A team's first is made without anybody asking, and is an owner's (`TeamFirstMachine`, `teamsWithoutMachine`).
+ * The Team Cloud Machine is made without anybody asking when the team is created, or by the periodic pass for teams
+ * that already existed (`TeamFirstMachine`, `teamsWithoutMachine`). Owners and members ask for their own seat machine
+ * through `POST /managed-runner/ensure`.
  *
- * So nothing looks for "the account's machine". It looks for one person's in that account (`theirMachine`).
+ * So `GET /managed-runner` still looks for one person's own machine in that account (`theirMachine`), never the Team
+ * Cloud Machine; per-runner controls under `/runners/:id/managed/*` operate a specific machine by runner id under
+ * `assertCanOperateMachine`.
  *
- * The browser on it keeps its member's sign-ins to web sites, and finishes their sign-ins to engines. So it is theirs
- * alone, an admin's no more than anybody's: it is offered to the sessions they asked for, they answer what an agent asks
- * about it, and it is cleared when the machine changes hands.
+ * The browser on a seat machine keeps its member's sign-ins to web sites, and finishes their sign-ins to engines. So it
+ * is theirs alone, an admin's no more than anybody's: it is offered to the sessions they asked for, they answer what an
+ * agent asks about it, and it is cleared when the machine changes hands.
  */
 
 type Tx = Prisma.TransactionClient;
 
-/** The Cloud Machine a person has in an account. In a team it is the one assigned to them, and nobody has none. */
+/** The canonical default name of a team's shared Team Cloud Machine. */
+export const TEAM_CLOUD_MACHINE_NAME = 'Team Cloud Machine';
+
+/** What an unassigned seat machine is called until somebody names it, or when its member leaves. */
+export const teamMachineName = (seat: number): string => `Cloud Machine ${seat}`;
+
+/** What a seat machine is called when nobody gave it a custom name: "<member>'s Cloud Machine", or "Cloud Machine N". */
+export function seatMachineName(seat: number, memberName: string | null | undefined): string {
+  const trimmed = memberName?.trim();
+  return trimmed ? `${trimmed}'s Cloud Machine` : teamMachineName(seat);
+}
+
+/** The Orbit-given default name of a team's Cloud Machine when nobody gave it a custom name (`customName === false`). */
+export function teamMachineDefaultName(machine: {
+  teamShared: boolean;
+  seat: number;
+  assignedTo?: { user?: { name?: string | null } | null } | null;
+}): string {
+  return machine.teamShared ? TEAM_CLOUD_MACHINE_NAME : seatMachineName(machine.seat, machine.assignedTo?.user?.name);
+}
+
+/** The Cloud Machine a person has in an account. In a team it is the seat machine assigned to them, never the Team Cloud Machine. */
 export function theirMachine(ownerId: string, personId: string | null | undefined): Prisma.ManagedRunnerWhereInput {
-  return { ownerId, OR: [{ owner: { kind: 'PERSONAL' } }, { assignedToId: personId ?? NOBODY }] };
+  return { ownerId, teamShared: false, OR: [{ owner: { kind: 'PERSONAL' } }, { assignedToId: personId ?? NOBODY }] };
+}
+
+/** Whether `personId` is the personal owner or a live non-viewer member of team `accountId` (viewers start nothing). */
+export async function isSeatedMember(
+  db: Pick<Tx, 'accountMember'>, accountId: string, personId: string | null | undefined,
+): Promise<boolean> {
+  if (!personId) return false;
+  if (accountId === personId) return true;
+  const member = await db.accountMember.findFirst({
+    where: { accountId, userId: personId, ...SEATED },
+    select: { userId: true },
+  });
+  return !!member;
+}
+
+/**
+ * The default Cloud Machine for a person's new work in `ownerId` (docs/team-design.md §6.1): their own seat/personal
+ * machine when they have one, else the team's live shared Team Cloud Machine when they are a member (never a viewer).
+ * Browser endpoints and `GET /managed-runner` still use `theirMachine` alone.
+ */
+export async function defaultCloudMachine(
+  db: Pick<Tx, 'managedRunner' | 'accountMember'>, ownerId: string, personId: string | null | undefined,
+): Promise<ManagedRunner | null> {
+  const own = await db.managedRunner.findFirst({ where: theirMachine(ownerId, personId) });
+  if (own) return own;
+  if (!personId || ownerId === personId) return null;
+  if (!(await isSeatedMember(db, ownerId, personId))) return null;
+  return db.managedRunner.findFirst({
+    where: { ownerId, teamShared: true, desiredState: { not: 'DELETED' }, managementState: { notIn: ['DELETING', 'DELETED'] } },
+  });
+}
+
+/**
+ * Whether `personId` can still set up a seat Cloud Machine of their own in team `ownerId` (docs/team-design.md §6.1,
+ * board 14 frame 75): true when managed runners are on, the account is a team, the member has no seat machine yet, and
+ * `noMachineReason` finds no bar (not a viewer, plan started, seat available).
+ */
+export async function canEnsureOwnCloudMachine(
+  db: Pick<Tx, 'managedRunner' | 'account'>, ownerId: string, personId: string | null | undefined, gateEnabled: boolean,
+): Promise<boolean> {
+  if (!gateEnabled || !personId || ownerId === personId) return false;
+  const own = await db.managedRunner.findFirst({ where: theirMachine(ownerId, personId), select: { id: true } });
+  if (own) return false;
+  return (await noMachineReason(db, ownerId, personId)) === null;
 }
 
 /** What a machine is read with to say whose it is. */
-export const WHOSE_MACHINE = { ownerId: true, assignedToId: true, owner: { select: { kind: true } } } as const satisfies Prisma.ManagedRunnerSelect;
+export const WHOSE_MACHINE = { ownerId: true, assignedToId: true, teamShared: true, owner: { select: { kind: true } } } as const satisfies Prisma.ManagedRunnerSelect;
 
 export type WhoseMachine = Prisma.ManagedRunnerGetPayload<{ select: typeof WHOSE_MACHINE }>;
 
@@ -59,7 +135,7 @@ export const signInsOf = (machine: WhoseMachine): Prisma.RunnerWhereInput =>
 /** The members who take a seat (§8.1). */
 const SEATED = { removedAt: null, role: { not: 'VIEWER' } } satisfies Prisma.AccountMemberWhereInput;
 
-/** Why a member of a team cannot have a machine made for them, or null when they can. Nothing is read in their own account. */
+/** Why a member of a team cannot have a seat machine made for them, or null when they can. The Team Cloud Machine takes no seat. */
 export async function noMachineReason(
   db: Pick<Tx, 'account'>, accountId: string, personId: string,
 ): Promise<ManagedRunnerReason | null> {
@@ -68,7 +144,7 @@ export async function noMachineReason(
     where: { id: accountId },
     select: {
       seats: true, ...BILLED, members: { where: { ...SEATED, userId: personId }, select: { userId: true } },
-      _count: { select: { members: { where: SEATED }, managedRunners: true } },
+      _count: { select: { members: { where: SEATED }, managedRunners: { where: { teamShared: false } } } },
     },
   });
   if (members.length === 0) {
@@ -88,10 +164,19 @@ export async function noMachineReason(
   };
 }
 
+/** Whether a team is open and its plan has started, so it may have its Team Cloud Machine made. */
+export async function teamPlanStarted(db: Pick<Tx, 'account'>, accountId: string): Promise<boolean> {
+  const team = await db.account.findFirst({
+    where: { id: accountId, kind: 'TEAM', closedAt: null },
+    select: { seats: true, ...BILLED, _count: { select: { members: { where: SEATED } } } },
+  });
+  return !!team && teamTerms(team, team._count.members).started;
+}
+
 /** What a team that was just made asks of managed runners. ManagedRunnerService provides it. */
 export interface TeamFirstMachine {
-  /** Records the team's first Cloud Machine, assigned to the owner who made the team, when the switch is on and the team
-   *  has a seat for it. Never throws and never waits for the machine to run. */
+  /** Records the team's shared Team Cloud Machine when the switch is on and the team's plan has started.
+   *  Never throws and never waits for the machine to run. */
   teamMade(accountId: string, ownerId: string): Promise<void>;
 }
 
@@ -99,15 +184,16 @@ export interface TeamFirstMachine {
 export const TEAM_FIRST_MACHINE = Symbol('TEAM_FIRST_MACHINE');
 
 /**
- * One page of the teams that never had a Cloud Machine, by id after `after`, each with the owner its first is for: the one
- * who has been in it longest. A machine that was deleted keeps its row, so its team is not given another.
+ * One page of the teams that never had a Team Cloud Machine (`teamShared = true`), by id after `after`, each with the
+ * owner longest in it (for the registration audit entry). Teams that already have seat machines are included; a Team
+ * Cloud Machine that was deleted keeps its row, so its team is not given another.
  */
 export async function teamsWithoutMachine(
   db: Pick<Tx, 'account'>, after: string | null, take: number,
 ): Promise<Array<{ accountId: string; ownerId: string }>> {
   const owner = { role: 'OWNER', removedAt: null, user: { disabledAt: null } } satisfies Prisma.AccountMemberWhereInput;
   const teams = await db.account.findMany({
-    where: { kind: 'TEAM', closedAt: null, managedRunners: { none: {} }, members: { some: owner }, ...(after ? { id: { gt: after } } : {}) },
+    where: { kind: 'TEAM', closedAt: null, managedRunners: { none: { teamShared: true } }, members: { some: owner }, ...(after ? { id: { gt: after } } : {}) },
     select: { id: true, members: { where: owner, orderBy: [{ addedAt: 'asc' }, { userId: 'asc' }], take: 1, select: { userId: true } } },
     orderBy: { id: 'asc' },
     take,
@@ -117,49 +203,96 @@ export async function teamsWithoutMachine(
 
 /** The people a write names (rank 10, common/lock-order.ts), then the team (12), whose members and machines change under it. */
 async function lockTeam(tx: Tx, accountId: string, people: string[]): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ANY(${people}::uuid[]) ORDER BY "id" FOR KEY SHARE`;
+  if (people.length > 0) {
+    await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ANY(${people}::uuid[]) ORDER BY "id" FOR KEY SHARE`;
+  }
   await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${accountId}::uuid FOR NO KEY UPDATE`;
 }
 
 /** The seat a new machine of a member takes, or the machine they have. Two who ask at once do not both get the last one. */
 export async function takeSeat(
   tx: Tx, accountId: string, personId: string,
-): Promise<{ theirs: ManagedRunner } | { theirs: null; seat: number; assignedToId: string }> {
+): Promise<{ theirs: ManagedRunner } | { theirs: null; seat: number; assignedToId: string; memberName: string | null }> {
   await lockTeam(tx, accountId, [personId]);
   const theirs = await tx.managedRunner.findFirst({ where: theirMachine(accountId, personId) });
   if (theirs) return { theirs };
   const reason = await noMachineReason(tx, accountId, personId);
   if (reason) throw reason.code === MANAGED_RUNNER_SEATS_TAKEN ? new ConflictException(reason) : new ForbiddenException(reason);
-  const made = await tx.managedRunner.findMany({ where: { ownerId: accountId }, select: { seat: true } });
+  const [made, person] = await Promise.all([
+    tx.managedRunner.findMany({ where: { ownerId: accountId, teamShared: false }, select: { seat: true } }),
+    tx.user.findUnique({ where: { id: personId }, select: { name: true } }),
+  ]);
   let seat = 1;
   while (made.some((machine) => machine.seat === seat)) seat += 1;
-  return { theirs: null, seat, assignedToId: personId };
+  return { theirs: null, seat, assignedToId: personId, memberName: person?.name ?? null };
 }
 
-/** What a team's machine is called until somebody names it: each has its number, so that its members can tell them apart. */
-export const teamMachineName = (seat: number): string => `Cloud Machine ${seat}`;
-
-/** Its next member finds nothing signed in to in its browser (managed-runners/browser-state.ts): only its member uses that. */
-async function clearBrowser(tx: Tx, runnerIds: string[]): Promise<string[]> {
-  if (runnerIds.length > 0) await tx.runner.updateMany({ where: { id: { in: runnerIds } }, data: { browserClearRequestedAt: new Date() } });
-  return runnerIds;
+/** Locks the team to claim its one Team Cloud Machine slot (`teamShared = true`, `seat = 0`). */
+export async function takeTeamMachine(
+  tx: Tx, accountId: string, actorId: string,
+): Promise<{ existing: ManagedRunner } | { existing: null; allowed: boolean }> {
+  await lockTeam(tx, accountId, [actorId]);
+  const existing = await tx.managedRunner.findFirst({ where: { ownerId: accountId, teamShared: true } });
+  if (existing) return { existing };
+  if (!(await teamPlanStarted(tx, accountId))) return { existing: null, allowed: false };
+  return { existing: null, allowed: true };
 }
 
 /**
- * Takes a person's machine of a team from them, of every team without `accountId`, once they left it or only view it. The
- * machine and its disk stay the team's. Called with the team locked. Answers the runners, to be woken for the clear.
+ * Takes a person's seat machine of a team from them, of every team without `accountId`, once they left it or only view
+ * it. The machine and its disk stay the team's, its browser is cleared, and unless somebody gave it a custom name its
+ * display name returns to "Cloud Machine N". Called with the team locked. Answers the runners, to be woken for the clear.
  */
 export async function giveBackMachine(tx: Tx, userId: string, accountId?: string): Promise<string[]> {
   const given = await tx.managedRunner.updateManyAndReturn({
-    where: { assignedToId: userId, ownerId: accountId }, data: { assignedToId: null }, select: { runnerId: true },
+    where: { assignedToId: userId, ownerId: accountId },
+    data: { assignedToId: null },
+    select: { runnerId: true, seat: true, customName: true },
   });
-  return clearBrowser(tx, given.map(({ runnerId }) => runnerId));
+  given.sort((a, b) => a.runnerId.localeCompare(b.runnerId));
+  const now = new Date();
+  for (const { runnerId, seat, customName } of given) {
+    await tx.runner.update({
+      where: { id: runnerId },
+      data: {
+        browserClearRequestedAt: now,
+        ...(!customName ? { displayName: teamMachineName(seat) } : {}),
+      },
+    });
+  }
+  return given.map(({ runnerId }) => runnerId);
+}
+
+/** Who may wake or manage (`sleep`/`retry`/`update-now`/`delete`) the Team Cloud Machine. */
+export async function assertCanOperateTeamMachine(
+  db: Pick<Tx, 'accountMember'>,
+  ownerId: string,
+  actorId: string,
+  action: 'wake' | 'manage',
+): Promise<void> {
+  if (ownerId === actorId) return;
+  if (action === 'manage') {
+    await assertAdmin(db, ownerId, actorId, 'Only an admin can manage the Team Cloud Machine');
+    return;
+  }
+  const role = (await roleIn(db, ownerId, actorId)) ?? 'VIEWER';
+  if (!roleCovers(role, 'MEMBER')) {
+    throw teamRoleRefusal(role, 'MEMBER', 'A viewer cannot wake the Team Cloud Machine');
+  }
+}
+
+/** Action flags a reader has on the Team Cloud Machine, for `GET /runners/:id/managed`. */
+export function teamMachineActionPermissions(
+  role: AccountRole | undefined,
+): { canWake: boolean; canManage: boolean } {
+  if (!role) return { canWake: false, canManage: false };
+  return { canWake: roleCovers(role, 'MEMBER'), canManage: roleCovers(role, 'ADMIN') };
 }
 
 /** 409: a member has one Cloud Machine in a team. */
 export const MEMBER_HAS_MACHINE = 'MEMBER_HAS_MACHINE';
 
-/** Whose a team's Cloud Machine is from here on: a member's who has none, or nobody's. */
+/** Whose a team's seat Cloud Machine is from here on: a member's who has none, or nobody's. Refuses 409 on the Team Cloud Machine. */
 export async function assignMachine(
   prisma: PrismaService, logger: Logger, accountId: string, actorId: string, runnerId: string, userId: string | null,
 ): Promise<{ assignedTo: { id: string; name: string } | null; wake: string[] }> {
@@ -168,9 +301,15 @@ export async function assignMachine(
     await assertAdmin(tx, accountId, actorId, "Only an admin can assign a team's Cloud Machine");
     const machine = await tx.managedRunner.findFirst({
       where: { runnerId, ownerId: accountId, owner: { kind: 'TEAM' } },
-      select: { id: true, assignedToId: true, runner: { select: { name: true, displayName: true } } },
+      select: { id: true, seat: true, teamShared: true, customName: true, assignedToId: true, runner: { select: { name: true, displayName: true } } },
     });
     if (!machine) throw new NotFoundException('This team has no Cloud Machine with this id');
+    if (machine.teamShared) {
+      throw new ConflictException({
+        code: TEAM_CLOUD_MACHINE_NOT_ASSIGNABLE,
+        message: 'The Team Cloud Machine is shared by the team and cannot be assigned to a member.',
+      });
+    }
     const member = userId === null ? null : await tx.accountMember.findFirst({
       where: { accountId, userId, removedAt: null },
       select: { role: true, user: { select: { id: true, name: true } }, cloudMachine: { select: { runner: { select: { name: true, displayName: true } } } } },
@@ -188,7 +327,18 @@ export async function assignMachine(
       });
     }
     await tx.managedRunner.update({ where: { id: machine.id }, data: { assignedToId: userId } });
-    const wake = machine.assignedToId ? await clearBrowser(tx, [runnerId]) : [];
+    const nextName = machine.customName ? undefined : seatMachineName(machine.seat, member?.user.name ?? null);
+    const clearedBrowser = machine.assignedToId !== null;
+    if (nextName !== undefined || clearedBrowser) {
+      await tx.runner.update({
+        where: { id: runnerId },
+        data: {
+          ...(nextName !== undefined ? { displayName: nextName } : {}),
+          ...(clearedBrowser ? { browserClearRequestedAt: new Date() } : {}),
+        },
+      });
+    }
+    const wake = clearedBrowser ? [runnerId] : [];
     await recordForTeam(tx, accountId, actorId, 'team.machine_assigned', {
       runnerId, name: machine.runner.displayName || machine.runner.name, userId, personId: machine.assignedToId,
     });

@@ -61,7 +61,7 @@ internal fun AssistantConversationView(store: AssistantStore, id: String, links:
     LaunchedEffect(exchanges.size, conversation?.checks?.size) { atEnd = true; toEnd() }
     // "No" adds Still stuck under the answer, and its admin line once that is read.
     val vote = exchanges.lastOrNull()?.let { store.votes[AssistantLogic.answerId(id, it.index)] }
-    LaunchedEffect(conversation?.status, conversation?.draft, scroll.viewportSize, vote, store.stuck[id]) { if (atEnd) toEnd() }
+    LaunchedEffect(conversation?.status, conversation?.draft, scroll.viewportSize, vote, store.stuck[id]) { if (atEnd && store.answering == null) toEnd() }
     Column(Modifier.fillMaxSize().dismissKeyboardOnTap(rememberDismissKeyboard()).verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 16.dp).testTag("assistant-thread"),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         conversation?.failure?.let { failure ->
@@ -106,6 +106,7 @@ private fun Exchange(store: AssistantStore, conversation: AssistantConversation,
         if (card is AssistantCard.CopyCommand) CommandCard(card)
         AssistantLogic.actionUnder(conversation, exchange)?.let { ActionCard(store, id, it, links) }
         AssistantLogic.feedbackUnder(conversation, exchange)?.let { FeedbackCard(store, id, it, conversation.feedback, conversation.page?.label?.ifBlank { null }, view) }
+        AssistantLogic.replyUnder(conversation, exchange)?.let { ReplyCard(store, id, it, conversation.replies) }
         if (last && !working) {
             val vote = store.votes[AssistantLogic.answerId(id, exchange.index)]
             val asks = AssistantLogic.asksVerdict(conversation, exchange)

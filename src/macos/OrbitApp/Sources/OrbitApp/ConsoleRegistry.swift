@@ -287,13 +287,13 @@ final class ConsoleRegistry {
                    accountDefaultEffort: accountDefaultEffort, folderID: folderID, onCreated: onCreated)
     }
 
-    func driveDraftModel(seed: DriveChatCloud.Seed, runnerID: String?, agents: AgentsModel?,
+    func driveDraftModel(seed: DriveChatCloud.Seed, runnerID: String?, teamShared: Bool? = nil, agents: AgentsModel?,
                          accountDefaultEffort: String?) -> ConsoleModel {
         let defaultModel = seed.model ?? agents?.effectiveDefaultModel(
             engine: "claude", provider: seed.provider, runnerId: runnerID)
             ?? AgentDefaults.defaultModel(engine: "claude", provider: seed.provider, catalog: nil, configured: [])
         let model = ConsoleModel(
-            draftFor: nil, defaultModel: defaultModel, driveSeed: seed, driveRunnerID: runnerID,
+            draftFor: nil, defaultModel: defaultModel, driveSeed: seed, driveRunnerID: runnerID, driveTeamShared: teamShared,
             configuredProviders: agents?.configuredProviders ?? [],
             configuredProvidersLoaded: agents?.configuredProvidersLoaded ?? false,
             providerPools: agents?.providerPools ?? [], sharedPools: agents?.sharedPools ?? [],

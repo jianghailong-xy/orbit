@@ -1050,11 +1050,11 @@ struct SectionSidebar: View {
 
     /// A workspace row's right-click menu (docs/mocks/workspace-row-menu).
     private func workspaceMenu(_ agent: Agent) -> some View {
-        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status(for: agent.runnerId)), id: \.self) { item in
             switch item {
             case .wakeMachine:
                 Button(l10n.t(OrbitL10n.Common.wakeMachine)) { Task { await model.managedRunner?.wake(for: agent) } }
-                    .disabled(model.managedRunner?.acting == true)
+                    .disabled(model.managedRunner?.model(for: agent.runnerId).acting == true)
             case .newSession:
                 Button(l10n.t(OrbitL10n.Common.newSession)) {
                     openWorkspace(agent.id)
@@ -1939,6 +1939,7 @@ struct AccountFooter: View {
                     runners: runners,
                     managedRunnerID: managedID,
                     managedStatus: model.managedRunner?.status,
+                    teamStatus: model.managedRunner?.team?.status,
                     localMac: localMacState,
                     now: now,
                     l10n: l10n

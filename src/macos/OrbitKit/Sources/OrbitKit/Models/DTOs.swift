@@ -418,6 +418,10 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// Whose a team's Cloud Machine is (docs/team-design.md §6.1). Absent, which is not the same as nobody's, on every other
     /// machine and in a personal account.
     public var assignedTo: RunnerAssignment? = nil
+    /// The Team Cloud Machine, which every member shares (docs/mocks/team-accounts, board 14). Absent on every other machine.
+    public var teamShared: Bool? = nil
+    /// On the Team Cloud Machine: whether the reader can have a Cloud Machine of their own set up.
+    public var canEnsureOwnMachine: Bool? = nil
     /// The members' sign-ins on a team's runner, for its owners and admins alone (§6.2).
     public var memberLogins: [RunnerMemberLogin]? = nil
     /// Number of queued session turns (including LANDING_VERIFIER and online queued subagent runs).

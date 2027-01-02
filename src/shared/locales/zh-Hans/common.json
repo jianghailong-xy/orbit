@@ -460,7 +460,6 @@
   "feedbackShowSent": "查看发送的内容",
   "feedbackHideSent": "收起发送的内容",
   "feedbackByAgent": "{name} 的智能体",
-  "feedbackMarked": "标记为{status}",
   "feedbackNew": "新消息",
   "feedbackUnreadStatus": "{status}：{title}",
   "feedbackUnreadUpdate": "有进展：{title}",

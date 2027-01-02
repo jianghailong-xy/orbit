@@ -93,14 +93,15 @@ export function GetStartedPage() {
   const runnerList = (runners.data ?? []) as TeamRunner[];
   const myManagedId =
     runnerList.find((r) => r.managed === true && isMyMachine(r))?.id ?? managed?.status.runnerId ?? null;
-  const orderedRunners = managedFirst(runnerList, myManagedId);
+  const sharedRunner = runnerList.find((r) => r.teamShared);
+  const orderedRunners = managedFirst(managedFirst(runnerList, sharedRunner?.id ?? null), myManagedId);
   const cloudRunner =
     (myManagedId ? runnerList.find((r) => routeId(r.id) === routeId(myManagedId)) : undefined) ??
-    runnerList.find((r) => r.managed === true);
+    sharedRunner ?? runnerList.find((r) => r.managed === true);
   const setupRunner =
     cloudRunner ?? orderedRunners.find((r) => r.online || managedSetupState(r.id, managed?.status) !== null);
-  const signInRunner = cloudRunner ?? setupRunner;
-  const probeRunnerId = signInRunner?.id ?? managed?.status.runnerId ?? null;
+  const signInRunner = !setupRunner?.teamShared ? setupRunner : undefined;
+  const probeRunnerId = setupRunner?.teamShared ? null : signInRunner?.id ?? managed?.status.runnerId ?? null;
 
   const trial = useQuery({
     ...freeModelTrialQuery(probeRunnerId ?? '', setup?.workspace?.id ?? null),
@@ -183,9 +184,11 @@ export function GetStartedPage() {
           : t('settings.teamGuideNeedsModel');
 
   const cloudSubtitle = cloudRunner
-    ? isMyMachine(cloudRunner)
-      ? t('settings.teamGuideCloudMine')
-      : t('settings.teamGuideCloudHolder', { holder: machineHolder(cloudRunner) ?? '' })
+    ? cloudRunner.teamShared
+      ? t('settings.sharedByTeam')
+      : isMyMachine(cloudRunner)
+        ? t('settings.teamGuideCloudMine')
+        : t('settings.teamGuideCloudHolder', { holder: machineHolder(cloudRunner, t) ?? '' })
     : t('settings.teamGuideCloudSub');
 
   const showMachineBar = !workspace || activeStep === 'model' || activeStep === 'workspace';

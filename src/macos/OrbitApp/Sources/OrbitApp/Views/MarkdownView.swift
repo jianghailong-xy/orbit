@@ -605,6 +605,7 @@ private struct MarkdownTableView: View {
     private let headerFill = OrbitTokens.Palette.fillMuted
     #endif
     private let cornerRadius: CGFloat = 6
+    @Environment(\.citations) private var citations
 
     var body: some View {
         // `.fixedSize(horizontal:)` sizes the grid to its content, so a table wider than the pane
@@ -646,6 +647,11 @@ private struct MarkdownTableView: View {
                 switch blocks[i] {
                 case .image(let source, let alt):
                     MarkdownImageView(source: source, alt: alt, cap: MarkdownImageView.cellCap)
+                case .paragraph(let text) where !citations.isEmpty && text.contains("](cite:"):
+                    // The header's weight comes from the Markdown here: a text view takes none from around it.
+                    SelectableText(segments: [ProseSegment(text: header && !text.contains("*") ? "**\(text)**" : text,
+                                                           role: .tableCell, markdown: true)],
+                                   ink: ink, fillWidth: false)
                 case .paragraph(let text) where !header && (tableCellLinksFile(text) || tableCellLinksReference(text)):
                     SelectableText(segments: [ProseSegment(text: text, role: .tableCell, markdown: true)],
                                    ink: ink, fillWidth: false)

@@ -76,6 +76,23 @@ public enum Welcome {
         openRows == 0 && completedRows == 0
     }
 
+    /// What a read the welcome depends on has said so far.
+    public enum Read: Equatable, Sendable { case unread, answered, failed }
+
+    /// What an iPhone shows an account with no machine (docs/mocks/iphone-welcome-redesign, board 03).
+    public enum PhoneStep: Equatable, Sendable { case checking, failed, connect, machines }
+
+    /// Connecting a computer is asked for only once both reads have said there is no other way: an Orbit Cloud machine
+    /// to use or set up, or an account that is not new, has the machine list instead.
+    public static func phoneStep(cloud: Read, cloudOffered: Bool, sessions: Read, isNew: Bool) -> PhoneStep {
+        if (sessions == .answered && !isNew) || (cloud == .answered && cloudOffered) { return .machines }
+        if cloud == .failed || sessions == .failed { return .failed }
+        return cloud == .answered && sessions == .answered ? .connect : .checking
+    }
+
+    /// The names tried, in order, for the folder a first task is made in: one already there is left alone.
+    public static let firstFolders = ["my-first-project"] + (2...5).map { "my-first-project-\($0)" }
+
     /// The example the composer holds, if it holds one untouched (the web marks it pressed).
     public static func picked(_ composerText: String, _ example: String) -> Bool {
         composerText.trimmingCharacters(in: .whitespacesAndNewlines) == example

@@ -290,6 +290,10 @@ export interface DriveChatCloud {
   reason?: { code: string; message: string };
   /** What a new chat starts on (the composer's defaults); null when the account has no Orbit Cloud runner. */
   seed: DriveChatSeed | null;
+  /** True when the chosen Orbit Cloud runner is the team's shared Team Cloud Machine. */
+  teamShared?: boolean;
+  /** Whether the member can still set up a Cloud Machine of their own in this team (a seat is left and they have none). */
+  canEnsureOwnMachine?: boolean;
 }
 
 /** One Drive chat, as the list names it. */

@@ -27,10 +27,10 @@ import { api, cleanUpWorkspaceRepo } from '../../api';
 import { encodeId, routeId } from '../../lib/idCodec';
 import { machineDraftPath, machineName } from '../../lib/machineSetup';
 import { formatResetTime } from '../../lib/providerPools';
-import { managedRowOf, useManagedRunner, useWakeForSignIn } from '../../lib/managedRunner';
+import { managedRowOf, useManagedRunner, useTeamManagedRunner, useWakeForSignIn } from '../../lib/managedRunner';
 import { RunnerBrowserSection } from './RunnerBrowserSection';
 import { RunnerTeamsSection } from './RunnerTeamsSection';
-import { MachineAssigneeSection, MemberLoginsSection } from './TeamMachineSections';
+import { MachineAssigneeSection, MemberLoginsSection, TeamMachineEngines, TeamMachinePower, TeamMachineSharedBy } from './TeamMachineSections';
 import { useTeam } from '../../lib/accounts';
 import { isMyMachine, TEAM_SIGN_INS_NOTE, useManagesMachines } from '../../lib/teamMachines';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
@@ -241,10 +241,12 @@ export function MachineSettingsPage() {
   const runner = (runners.data ?? []).find((r) => r.id === runnerId) ?? null;
   // When this machine is the account's managed runner: its state in the shared words, and its notice on top.
   const { managed: accountManaged } = useManagedRunner();
-  const managed =
-    accountManaged?.status.runnerId && routeId(accountManaged.status.runnerId) === runnerId ? accountManaged : null;
+  const teamShared = runner?.teamShared === true;
+  const sharedManaged = useTeamManagedRunner(teamShared ? runner?.id : undefined);
+  const ownedManaged = accountManaged?.status.runnerId && routeId(accountManaged.status.runnerId) === runnerId ? accountManaged : null;
+  const managed = teamShared ? sharedManaged : ownedManaged;
   // Asleep while it waits for a login: opening its page, where it is signed in, wakes it.
-  useWakeForSignIn(managed);
+  useWakeForSignIn(ownedManaged);
 
   const workspacesQ = useQuery({
     queryKey: ['workspaces'],
@@ -423,7 +425,8 @@ export function MachineSettingsPage() {
   // The managed runner's state is its shared label and notice: its heartbeat's "offline" card is not repeated.
   const managedRow = managedRowOf(managed, runnerId, t);
   const attention = runnerAttention({ runner, workspaces, nowMs, latestVersion, managed: isManaged, team: !!team }, t).filter(
-    (item) => !(managedRow && item.kind === 'offline'),
+    (item) => !(managedRow && item.kind === 'offline')
+      && !(teamShared && ['engineSignedOut', 'noCliSignedIn', 'quotaNearLimit'].includes(item.kind)),
   );
 
   // The tightest disk its workspaces sit on (Resources' Disk, for a runner that reads none itself), and the floor
@@ -567,7 +570,7 @@ export function MachineSettingsPage() {
   // The Update card's Update Now… (interrupting the turns in flight) replaces About's Update Runner Now,
   // which only asks for an earlier check, on a runner that takes it.
   const takesUpdateNow = runnerTakesUpdateNow(runner);
-  const canUpdateNow = runnerCanUpdateNow(runner, nowMs) && !takesUpdateNow;
+  const canUpdateNow = !teamShared && runnerCanUpdateNow(runner, nowMs) && !takesUpdateNow;
   // Where a release it is behind stands, from a runner that says (null for one that doesn't).
   const updateCard = runnerUpdateCard(runner.selfUpdate, nowMs, runner.updateTurns, t);
   // A self-managed runner held back from a newer beta by the account's Beta updates; Orbit Cloud's hold comes on its managed status.
@@ -821,6 +824,7 @@ export function MachineSettingsPage() {
             {pillText}
           </span>
           <div style={{ flex: 1 }} />
+          {teamShared && managed && <TeamMachinePower runnerId={runner.id} status={managed.status} />}
           {manages && <Menu
             align="end"
             items={kebab}
@@ -847,20 +851,25 @@ export function MachineSettingsPage() {
         )}
       </header>
 
-      {runner.assignedTo !== undefined && <MachineAssigneeSection runnerId={runner.id} machine={shownName} assignedTo={runner.assignedTo} />}
+      {teamShared ? <TeamMachineSharedBy /> : runner.assignedTo !== undefined && <MachineAssigneeSection runnerId={runner.id} machine={shownName} assignedTo={runner.assignedTo} />}
 
       {/* Other members' agents run on this machine too, and what that means for a private session. */}
       {runner.sharedNotice && <p className="machine-shared-notice">{runner.sharedNotice}</p>}
 
       {/* The managed runner's own state, Retry and the way to a model included; none while it is ready. */}
-      {managed && managed.display.kind !== 'available' && (
-        <ManagedRunnerNotice managed={managed} className="machine-managed-notice" />
+      {managed && managed.display.kind !== 'available' && !(teamShared && managed.display.kind === 'modelUnavailable') && (
+        <ManagedRunnerNotice
+          managed={teamShared && !manages ? { ...managed, display: { ...managed.display, retry: false } } : managed}
+          sharedRunnerId={teamShared ? runner.id : undefined}
+          className="machine-managed-notice"
+        />
       )}
 
       {/* Orbit Cloud's own Update card (docs/managed-runner-update-now-design.md): its image is behind. */}
-      {managed && (
+      {managed && (!teamShared || manages) && (
         <ManagedUpdateCard
           managed={managed}
+          teamShared={teamShared}
           machine={shownName}
           runnerId={runnerId ?? ""}
           idle={runner.hasActiveWork != null ? !runner.hasActiveWork : (runner.activeSessions ?? 0) === 0}
@@ -981,9 +990,11 @@ export function MachineSettingsPage() {
           <SettingsSection title={t('settings.runnerResources')} className="machine-section-resources">
             <p className="machine-managed-waiting" data-testid="managed-waiting-resources">{t('settings.managedRunnerNotReported')}</p>
           </SettingsSection>
-          <SettingsSection title={t('settings.runnerEngines')} className="machine-section-engines">
-            <p className="machine-managed-waiting" data-testid="managed-waiting-engines">{t('settings.managedRunnerNotReported')}</p>
-          </SettingsSection>
+          {teamShared ? <TeamMachineEngines runner={runner} /> : (
+            <SettingsSection title={t('settings.runnerEngines')} className="machine-section-engines">
+              <p className="machine-managed-waiting" data-testid="managed-waiting-engines">{t('settings.managedRunnerNotReported')}</p>
+            </SettingsSection>
+          )}
         </>
       ) : (
       <>
@@ -1000,7 +1011,7 @@ export function MachineSettingsPage() {
 
       {/* A row per engine, each with what can be done there now — Sign in, Sign out, Install, Update —
           and its accounts under it: the rows of this machine's card in Infrastructure. */}
-      <SettingsSection
+      {teamShared ? <TeamMachineEngines runner={runner} /> : <SettingsSection
         title={t('settings.runnerEngines')}
         className="machine-section-engines"
         action={<span className="machine-section-note">{team ? TEAM_SIGN_INS_NOTE : t('projects.machineEnginesNote')}</span>}
@@ -1064,11 +1075,11 @@ export function MachineSettingsPage() {
         {runner.engines && (
           <div className="rd-hint">{!runner.online ? t('settings.runnerEnginesOfflineFooter') : managed ? t('settings.runnerEnginesManagedFooter') : t('settings.runnerEnginesFooter')}</div>
         )}
-      </SettingsSection>
+      </SettingsSection>}
       </>
       )}
 
-      {runner.memberLogins && <MemberLoginsSection logins={runner.memberLogins} />}
+      {!teamShared && runner.memberLogins && <MemberLoginsSection logins={runner.memberLogins} />}
 
       {/* Orbit Cloud's browser: Open browser, saved logins, Clear saved logins. Nothing while the server has it off. */}
       {isManaged && isMyMachine(runner) && <RunnerBrowserSection runnerId={runner.id} />}

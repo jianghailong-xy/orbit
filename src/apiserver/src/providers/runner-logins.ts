@@ -7,8 +7,12 @@ import {
   isAccountEngine,
   isOpenCodeFreeModelId,
   NO_LOGIN_HERE_KEYS,
+  NO_TEAM_KEY,
+  NO_TEAM_KEY_KEY,
   noLoginHereOf,
   noLoginHereText,
+  noTeamKeyOf,
+  noTeamKeyText,
   type NoLoginWhy,
   openCodeKeyOf,
   type PlanUsageSnapshot,
@@ -35,7 +39,10 @@ import { DEFAULT_ACCOUNT, envOutranksLogin, type AccountRunner } from './account
 
 /** What a runner is read with for `loginsFor`, beside the columns of AccountRunner. */
 export const RUNNER_LOGINS = {
-  ownerId: true, logins: { select: { engine: true, slot: true, userId: true } },
+  ownerId: true,
+  owner: { select: { name: true } },
+  managedRunner: { select: { teamShared: true } },
+  logins: { select: { engine: true, slot: true, userId: true } },
 } as const satisfies Prisma.RunnerSelect;
 
 /** The work a runner is read for: the account it is of, and who asked for it. */
@@ -44,12 +51,18 @@ export interface LoginWork {
   requestedById: string | null;
 }
 
-type LoginRecords = Prisma.RunnerGetPayload<{ select: typeof RUNNER_LOGINS }>;
+type LoginRecords = {
+  ownerId: string;
+  owner?: { name?: string | null } | null;
+  managedRunner?: { teamShared?: boolean } | null;
+  logins: Array<{ engine: string; slot: string; userId: string | null }>;
+};
 type RunnerWithLogins = Pick<AccountRunner, 'engines' | 'defaultRemoved'> & { planUsage?: unknown; accountPauses?: unknown } & LoginRecords;
 type LoginView = Pick<AccountRunner, 'noLoginFor'>;
 
-/** Whether a login is this person's: any on a runner of their own, and on a team's the one they signed in. */
+/** Whether a login is this person's: never on the Team Cloud Machine, any on a runner of their own, and on a team's the one they signed in. */
 export function isTheirLogin(runner: LoginRecords, person: string | null, engine: string, slot: string): boolean {
+  if (runner.managedRunner?.teamShared) return false;
   return runner.ownerId === person
     || (person !== null && runner.logins.some((login) => login.userId === person && login.engine === engine && login.slot === slot));
 }
@@ -69,14 +82,17 @@ function theirUsage(snapshot: PlanUsageSnapshot, own: readonly RunnerEngineAccou
 /** The runner as this work may use it: with the logins of the one who asked for it, their quota and what they paused. */
 export function loginsFor<R extends RunnerWithLogins>(runner: R, work: LoginWork): R & LoginView {
   const person = work.requestedById;
-  if (runner.ownerId === person) return everyLogin(runner);
-  const theirs = (engine: string, slot: string) => isTheirLogin(runner, person, engine, slot);
+  const teamShared = runner.managedRunner?.teamShared === true;
+  if (!teamShared && runner.ownerId === person) return everyLogin(runner);
+  const theirs = (engine: string, slot: string) => !teamShared && isTheirLogin(runner, person, engine, slot);
   // Somebody else's own runner, open to the team: what is set up on that machine is that person's too.
-  const membersOwn = runner.ownerId !== work.ownerId;
+  // The Team Cloud Machine also uses only the team's keys, never any member login or machine-local setup.
+  const membersOwn = !teamShared && runner.ownerId !== work.ownerId;
+  const hideMachineSetup = membersOwn || teamShared;
   const signedIn = new Set<string>();
   const engines = sanitizeRunnerEngines(runner.engines)?.map((entry): RunnerEngineHealth => {
     const { engine } = entry;
-    if (!isLoginEngine(engine)) return membersOwn && SET_UP_ON_THE_MACHINE.includes(engine) ? { ...entry, auth: 'no' } : entry;
+    if (!isLoginEngine(engine)) return hideMachineSetup && SET_UP_ON_THE_MACHINE.includes(engine) ? { ...entry, auth: 'no' } : entry;
     const own = isAccountEngine(engine)
       ? entry.accounts?.filter(({ id }) => id !== DEFAULT_ACCOUNT && theirs(engine, id)) ?? []
       // Grok's CLI keeps the one login of the machine.
@@ -96,11 +112,14 @@ export function loginsFor<R extends RunnerWithLogins>(runner: R, work: LoginWork
   const pauses = Object.entries((runner.accountPauses ?? {}) as Record<string, Record<string, unknown>>)
     .map(([engine, slots]) => [engine, Object.fromEntries(Object.entries(slots).filter(([slot]) => theirs(engine, slot)))]);
   const why = membersOwn ? 'MEMBERS_OWN' : person === null ? 'NOBODY_ASKED' : 'NOT_THEIRS';
-  const without = [...LOGIN_ENGINES, ...(membersOwn ? SET_UP_ON_THE_MACHINE : [])].filter((engine) => !signedIn.has(engine));
+  const without = [...LOGIN_ENGINES, ...(hideMachineSetup ? SET_UP_ON_THE_MACHINE : [])].filter((engine) => !signedIn.has(engine));
+  const teamName = runner.owner?.name?.trim() || 'your team';
+  const messageFor = (engine: string) =>
+    teamShared ? noTeamKeyText(teamName, ENGINE_CLI_NAMES[engine as AgentProvider] ?? engine) : noLoginMessage(engine, why);
   return {
     ...runner, engines, defaultRemoved: [...ACCOUNT_ENGINES], ...(runner.planUsage ? { planUsage: Object.fromEntries(usage) } : {}),
     ...(runner.accountPauses ? { accountPauses: Object.fromEntries(pauses) } : {}),
-    noLoginFor: Object.fromEntries(without.map((engine) => [engine, noLoginMessage(engine, why)])),
+    noLoginFor: Object.fromEntries(without.map((engine) => [engine, messageFor(engine)])),
   };
 }
 
@@ -213,9 +232,14 @@ export function onLoginBesideOthers(
 }
 
 export const NO_LOGIN_HERE = 'NO_LOGIN_HERE';
+export { NO_TEAM_KEY };
 
 /** Dispatch's refusal, which puts a session back to wait (custom-provider.ts credentialHoldMessage). */
 export function noLoginRefusal(message: string): BadRequestException {
+  const teamKey = noTeamKeyOf(message);
+  if (teamKey) {
+    return new BadRequestException(withErrorKey({ code: NO_TEAM_KEY, message }, NO_TEAM_KEY_KEY, teamKey));
+  }
   const named = noLoginHereOf(message);
   const body = { code: NO_LOGIN_HERE, message };
   return new BadRequestException(named ? withErrorKey(body, NO_LOGIN_HERE_KEYS[named.why], { engine: named.engine }) : body);
@@ -227,6 +251,10 @@ export function noLoginRefusal(message: string): BadRequestException {
  */
 export const NO_LOGIN_HERE_ERROR_LIKE =
   'Not signed in to % on this runner. A session runs only on a login of the member who asked for it, %';
+
+/** The pattern every Team Cloud Machine no-team-key wait sentence matches (queue/hold-notice.ts, SQL LIKE). */
+export const NO_TEAM_KEY_ERROR_LIKE =
+  "Team Cloud Machine uses only the team's keys, and % has none for %.";
 
 const noLoginMessage = (engine: string, why: NoLoginWhy): string =>
   noLoginHereText(ENGINE_CLI_NAMES[engine as AgentProvider] ?? engine, why);

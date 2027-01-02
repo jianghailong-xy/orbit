@@ -54,6 +54,8 @@ object AssistantLogic {
     const val IMAGES = 4
     const val FEEDBACK_TITLE_CHARS = 120
     const val FEEDBACK_REPORT_CHARS = 4_000
+    /** The longest reply on a report. */
+    const val FEEDBACK_REPLY_CHARS = 1_000
     /** How often a conversation is read again while its answer is written, and while a machine collects checks for it. */
     const val DRAFT_POLL_MS = 300L
     const val POLL_MS = 1_000L
@@ -189,6 +191,10 @@ object AssistantLogic {
     fun feedbackUnder(conversation: AssistantConversation, exchange: AssistantExchange): AssistantFeedback? =
         (exchange.card as? AssistantCard.SendFeedback)?.let { card -> conversation.feedback.firstOrNull { it.id == card.feedbackId } }
 
+    /** The reply to a report an answer drafted, and where it stands. */
+    fun replyUnder(conversation: AssistantConversation, exchange: AssistantExchange): AssistantReply? =
+        (exchange.card as? AssistantCard.ReplyFeedback)?.let { card -> conversation.replies.firstOrNull { it.id == card.replyId } }
+
     /**
      * Whether a drafted report folds to one line: the conversation has a later card, so that one problem is not sent twice, and the
      * person has not [opened] this one again.
@@ -196,21 +202,29 @@ object AssistantLogic {
     fun foldsDraft(card: AssistantFeedback, cards: List<AssistantFeedback>, opened: Boolean): Boolean =
         card.state != "sent" && !opened && cards.lastOrNull()?.id != card.id
 
+    /** The same for a drafted reply, so that one thing is not said twice. */
+    fun foldsReply(card: AssistantReply, cards: List<AssistantReply>, opened: Boolean): Boolean =
+        card.state != "sent" && !opened && cards.lastOrNull()?.id != card.id
+
     /**
-     * A sent report's updates as its card shows them, newest first, and how many read ones it folds. [fresh] are those that were unread
-     * when the card was drawn: an unread one is never folded, as a card on screen counts as read.
+     * A sent report's discussion as its card shows it, oldest first, and how many earlier entries it folds: from the first unread one, or
+     * else the newest, with the other side's words just before it. [fresh] are those that were unread when the card was drawn: a card on
+     * screen counts as read. Web: `GuideFeedbackView`.
      */
     fun updates(card: AssistantFeedback, fresh: Collection<String>, all: Boolean): Pair<List<AssistantFeedbackUpdate>, Int> {
-        val shown = card.updates.asReversed().filterIndexed { i, update -> all || i == 0 || !update.read || update.id in fresh }
-        return shown to card.updates.size - shown.size
+        val updates = card.updates
+        val start = updates.indexOfFirst { it.unread || it.id in fresh }.takeIf { it >= 0 } ?: maxOf(0, updates.size - 1)
+        val answers = start > 0 && updates[start - 1].sender != updates[start].sender
+        val earlier = if (all) 0 else start - (if (answers) 1 else 0)
+        return updates.drop(earlier) to earlier
     }
 
-    /** The update that has to be on screen for the unread ones to count as read: the oldest of them, which stands lowest. */
-    fun updateToSee(card: AssistantFeedback): AssistantFeedbackUpdate? = card.updates.firstOrNull { !it.read }
+    /** The update that has to be on screen for the unread ones to count as read: the newest of them, which stands lowest. */
+    fun updateToSee(card: AssistantFeedback): AssistantFeedbackUpdate? = card.updates.lastOrNull { it.unread }
 
-    /** Whether an answer is asked about ("Did this answer it?", and Still stuck after a No). Under a sent report it would read as "is the bug fixed?". */
+    /** Whether an answer is asked about ("Did this answer it?", and Still stuck after a No). Under a sent report or reply it would read as "is the bug fixed?". */
     fun asksVerdict(conversation: AssistantConversation, exchange: AssistantExchange): Boolean =
-        exchange.answer.isNotEmpty() && feedbackUnder(conversation, exchange)?.state != "sent"
+        exchange.answer.isNotEmpty() && feedbackUnder(conversation, exchange)?.state != "sent" && replyUnder(conversation, exchange)?.state != "sent"
 
     /** The collections drawn under exchange [i]: those asked for after its question and before the next one. A discarded one is gone. */
     fun checksUnder(checks: List<AssistantCheck>, exchanges: List<AssistantExchange>, i: Int): List<AssistantCheck> {

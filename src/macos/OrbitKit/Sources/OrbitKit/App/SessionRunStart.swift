@@ -255,13 +255,16 @@ public enum SessionRunStart {
            error.contains(" on this runner. A session runs only on a login of the member who asked for it,") {
             return signInCard(error: error, requestedByReader: requestedByReader, l10n: l10n)
         }
+        // `TeamKeyHoldCardView`'s.
+        if status == .pending, NoTeamKey.of(error) != nil { return nil }
         if status != .pending && engineStartedAt != nil { return nil }
         if retryPending { return nil }
         if queuedReason == QueuedClone.cloning
             || queuedReason == QueuedDiskLow.reason
             || queuedReason == "runner_disk_busy"
             || queuedReason == QueuedMemoryLow.reason
-            || queuedReason == SessionHoldReason.accountPaused.rawValue {
+            || queuedReason == SessionHoldReason.accountPaused.rawValue
+            || queuedReason == SessionHoldReason.noTeamKey.rawValue {
             return nil
         }
         if queuedReason == QueuedClone.failed {

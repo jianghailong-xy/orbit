@@ -206,8 +206,9 @@ export class LandingVerifierService {
 
   /**
    * Prepare `BROWSER_VISUAL` login isolation (§6.4): if the person the verifier runs for has an Orbit
-   * Cloud browser runner in the account, clear its browser logins before launching the verifier so untrusted
-   * candidate dev servers cannot read host cookies. Otherwise instruct the verifier to use a sandbox browser.
+   * Cloud browser runner in the account (their own Cloud Machine — never the Team Cloud Machine, which offers no
+   * browser), clear its browser logins before launching the verifier so untrusted candidate dev servers cannot read
+   * host cookies. Otherwise instruct the verifier to use a sandbox browser.
    */
   async prepareBrowserVisualIsolation(ownerId: string, personId: string): Promise<BrowserVisualIsolationMode> {
     if (!this.browser) return 'SANDBOX_BROWSER';

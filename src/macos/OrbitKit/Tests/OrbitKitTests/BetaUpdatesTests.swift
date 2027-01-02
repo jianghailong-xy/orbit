@@ -152,10 +152,10 @@ final class BetaUpdatesTests: XCTestCase {
         let page = code(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SkillsRunnersView.swift"))
         let selfManaged = try slice(page, from: "ManagedRunnerUpdateSection(managedRunner: managedRunner, onNotice: show)",
                                     to: "updateSection(card)")
-        XCTAssertTrue(selfManaged.contains("} else if !managedWaiting, let latest = RunnerBetaHeld.held(runner.betaHeld) {\n"
+        XCTAssertTrue(selfManaged.contains("} else if !managedWaiting, (!teamShared || access.manages), let latest = RunnerBetaHeld.held(runner.betaHeld) {\n"
                                            + "                RunnerBetaHeldSection(latest: latest)\n"
                                            + "                    .disabled(!access.manages)\n"
-                                           + "            } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {"),
+                                           + "            } else if !managedWaiting, (!teamShared || access.manages), let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {"),
                       "a self-managed runner's hold is drawn before, and in place of, its Update card")
         XCTAssertTrue(page.contains("RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion), RunnerBetaHeld.held(runner.betaHeld) == nil,"),
                       "About offers no Update Runner Now for a held beta")

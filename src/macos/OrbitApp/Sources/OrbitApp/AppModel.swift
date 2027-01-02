@@ -1558,6 +1558,7 @@ final class AppModel {
         linkCards = nil
         managedRunner?.reset()
         newAccount = nil
+        newAccountRead = .unread
         github = nil
         githubLoadError = nil
         cloneLedger = CloneLedger()
@@ -1901,6 +1902,7 @@ final class AppModel {
         await ownerRequests?.refreshIfDue(live: controlPlaneLive)
         await refreshScheduledIfDue()
         await projects?.refreshIfDue(live: controlPlaneLive)
+        managedRunner?.followTeamMachine(in: agents?.runnerRows ?? [])
         await managedRunner?.refreshIfDue()
     }
 
@@ -2071,6 +2073,7 @@ final class AppModel {
     /// tick's own read waits a whole interval after them.
     private func adoptRunnerRows(_ rows: [Runner]) {
         agents?.adoptRunnerSnapshot(rows)
+        managedRunner?.followTeamMachine(in: rows)
         runnerSnapshotRefreshNotBefore = Date().addingTimeInterval(Self.runnerSnapshotRefreshInterval)
     }
 
@@ -3214,6 +3217,8 @@ final class AppModel {
     /// answered empty (board 03, rule 1; the web's `useNewAccount`). Nil until read, and false after a
     /// read that failed. Kept for this run of the app only: nothing is stored to remember it.
     private(set) var newAccount: Bool?
+    /// How that read went: `newAccount` is false after one that failed.
+    private(set) var newAccountRead = Welcome.Read.unread
 
     /// Read it again: the pages that can wear the welcome card ask as they appear, as the web's query
     /// does on mount, so the card goes once a first session exists anywhere.
@@ -3227,6 +3232,30 @@ final class AppModel {
         let answer = Welcome.isNewAccount(openRows: open, completedRows: completed)
         guard generation == apiGeneration, self.api === api else { return }
         newAccount = answer
+        newAccountRead = open == nil || (open == 0 && completed == nil) ? .failed : .answered
+    }
+
+    /// Both reads an iPhone's welcome waits for, asked again after one failed.
+    func readWelcomeAgain() async {
+        newAccountRead = .unread
+        async let cloud: Void? = managedRunner?.readAgain()
+        await readNewAccount()
+        _ = await cloud
+    }
+
+    /// Whether the account has a model of its own, or nil when the read failed.
+    func hasModel(runnerID: String) async -> Bool? {
+        try? await api?.freeModelTrial(runnerID: runnerID).hasModel
+    }
+
+    /// The workspace whose next draft sends the first task it was made for, by storage key.
+    @ObservationIgnored private var firstTaskWorkspace: String?
+
+    /// Whether this workspace's draft is to send what it was given. Asked once.
+    func takeFirstTask(workspaceID: String) -> Bool {
+        guard firstTaskWorkspace == PublicID.storageKey(workspaceID) else { return false }
+        firstTaskWorkspace = nil
+        return true
     }
 
     // MARK: GitHub (docs/github-workspace-design.md §5.2, §8)
@@ -3503,6 +3532,11 @@ final class AppModel {
         do {
             let made = try await api.createAgent(request)
             await agents?.load()
+            if let setup = machineSetups[PublicID.storageKey(runnerID)], !setup.firstTask.isEmpty {
+                let words = setup.firstTask
+                consoleRegistry?.pendingDraftStaging[made.id] = { $0.composerText = words }
+                firstTaskWorkspace = setup.sendsFirstTask ? PublicID.storageKey(made.id) : nil
+            }
             machineSetups[PublicID.storageKey(runnerID)] = nil
             newWorkspaceRunners.remove(PublicID.storageKey(runnerID))
             if machineDraftRunnerID == runnerID { show(.compose(agentID: made.id, folderID: nil), agent: made.id) }
@@ -6229,6 +6263,8 @@ final class AppModel {
     /// Machines & models section, and its engine's page over it, where signing in and installing live.
     func openRunnerEngine(_ runnerID: String, engine: String) {
         route(to: .runner(runnerID))
+        // Nobody signs in on the Team Cloud Machine: its own page says which team key runs each engine.
+        guard TeamMachines.shared(agents?.runnerRows ?? []).map({ PublicID.storageKey($0.id) }) != PublicID.storageKey(runnerID) else { return }
         push(.runnerEngine(runnerID: runnerID, engine: engine))
     }
 

@@ -154,6 +154,13 @@ final class ConsoleModel {
     private(set) var draftAgent: Agent?
     private(set) var draftMachineID: String?
     private(set) var machinePreview: WorkspaceMachinePreview?
+    private var runnerTeamShared: Bool?
+    private var driveTeamShared: Bool?
+
+    var teamSharedMachine: Bool {
+        if let explicitMachine { return explicitMachine.runner?.teamShared ?? runnerTeamShared ?? false }
+        return driveTeamShared ?? machinePreview?.teamShared ?? automaticMachine?.runner?.teamShared ?? runnerTeamShared ?? false
+    }
 
     var automaticMachine: WorkspaceMachine? {
         guard let preview = machinePreview else { return draftAgent?.recommendedMachine }
@@ -1462,7 +1469,7 @@ final class ConsoleModel {
     /// own sign-in on the runner — never a key or an account pool: accounts are the sign-in's alone.
     /// Nil for everything else.
     var accountEngine: String? {
-        currentPool == nil && provider == engine && RunnerPageFormat.keepsAccounts(provider) ? provider : nil
+        !teamSharedMachine && currentPool == nil && provider == engine && RunnerPageFormat.keepsAccounts(provider) ? provider : nil
     }
     /// The runner's accounts of `engine`, as its heartbeat reports them.
     func engineAccounts(_ engine: String) -> [RunnerEngineAccount] {
@@ -1984,7 +1991,7 @@ final class ConsoleModel {
     /// seeded from the account's remembered choice or the owning runner's Runtime heartbeat;
     /// permission and effort remain agent/account settings.
     init(draftFor agent: Agent?, defaultModel: String,
-         driveSeed: DriveChatCloud.Seed? = nil, driveRunnerID: String? = nil,
+         driveSeed: DriveChatCloud.Seed? = nil, driveRunnerID: String? = nil, driveTeamShared: Bool? = nil,
          configuredProviders: [ConfiguredProvider] = [],
          configuredProvidersLoaded: Bool = false,
          providerPools: [ProviderPool] = [],
@@ -1998,6 +2005,7 @@ final class ConsoleModel {
         self.agentID = agent?.id
         self.draftAgent = agent
         self.driveDraftSeed = driveSeed
+        self.driveTeamShared = driveTeamShared
         self.runnerID = agent?.recommendedRunnerID ?? driveRunnerID
         self.draftFolderID = folderID
         self.attachments = attachments
@@ -3446,6 +3454,7 @@ final class ConsoleModel {
 
     func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
+        runnerTeamShared = runner.teamShared
         runnerActiveSessions = runner.activeSessions
         runnerMaxConcurrent = runner.maxConcurrent
         runnerRegion = runner.region
@@ -3466,6 +3475,7 @@ final class ConsoleModel {
     }
 
     private func clearRunnerSnapshot() {
+        runnerTeamShared = nil
         runnerActiveSessions = nil
         runnerMaxConcurrent = nil
         runnerRegion = nil
@@ -3939,7 +3949,8 @@ final class ConsoleModel {
                       engines: runnerEngines, pools: allPools, planUsage: runnerPlanUsage,
                       antigravity: runnerAntigravity, antigravityKeyAvailable: antigravityKeyAvailable,
                       dshState: dshRunnerState, cursorState: cursorRunnerState,
-                      showsCursor: fleetKnowsCursor || engine == CursorRuntime.engine, region: runnerRegion)
+                      showsCursor: fleetKnowsCursor || engine == CursorRuntime.engine, region: runnerRegion,
+                      teamShared: teamSharedMachine)
     }
 
     /// The credentials this session's engine runs on here (`SessionProviderChoices.providers`): its own
@@ -5733,7 +5744,7 @@ final class ConsoleModel {
     }
 
     private func adoptPlacementRunner(_ runners: [Runner]) {
-        let id = explicitMachine?.runnerId ?? automaticMachine?.runnerId ?? draftAgent?.recommendedRunnerID
+        let id = explicitMachine?.runnerId ?? machinePreview?.runnerId ?? automaticMachine?.runnerId ?? draftAgent?.recommendedRunnerID
         guard runnerID != id else { return }
         runnerID = id
         // Accounts and commands belong to their runner. Keep the prompt, attachments and engine pick.
@@ -5742,7 +5753,7 @@ final class ConsoleModel {
         draftAntigravityAccount = nil
         draftKimiAccount = nil
         draftCursorAccount = nil
-        let row = runners.first { $0.id == id }
+        let row = id.flatMap { id in runners.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) } }
         if let row {
             adoptRunnerSnapshot(row)
         } else {

@@ -19,6 +19,15 @@ public struct AskLinkButton: Equatable, Sendable {
     public let href: String
 }
 
+/// A citation in an answer's text, as the app's Markdown view draws it.
+public struct AskCitation: Hashable, Sendable {
+    public let n: Int
+    /// What VoiceOver says for it.
+    public let label: String
+    /// The source's article, or nil while the answer is still being written: the list that names it comes last.
+    public let url: URL?
+}
+
 public struct ParsedAnswer: Equatable, Sendable {
     /// The answer's Markdown without its source list, `[n]` turned into `[n](cite:n)` and app links into words.
     public let body: String
@@ -66,6 +75,8 @@ public struct HelpLinkAccount: Equatable, Sendable {
 public enum HelpAskLogic {
     /// The longest question, in UTF-16 units as the server counts them.
     public static let questionLimit = 4_000
+    /// The longest reply on a report, counted the same way.
+    public static let replyLimit = 1_000
     /// The most images one question carries.
     public static let maxImages = 4
 
@@ -189,18 +200,24 @@ public enum HelpAskLogic {
         return n
     }
 
-    /// The body for the app's own Markdown view: each citation is a link to its article on `server`, and one whose
-    /// source is not known yet (the answer is still being written) stays a plain `[n]`.
-    /// The brackets are not escaped: `mendCjkMarkdown` would take a digit between two escapes for one it had held.
-    public static func markdown(_ answer: ParsedAnswer, server: URL?) -> String {
-        citationLink.replace(answer.body) { m in
-            let source = Int(m[1]).flatMap { n in answer.sources.first { $0.n == n } }
-            guard let url = source.flatMap({ webURL($0.path, server: server) }) else { return "[\(m[1])]" }
-            return "[[\(m[1])]](\(url.absoluteString))"
+    /// What each `cite:n` link in an answer's body stands for, by its number.
+    public static func citations(_ answer: ParsedAnswer, server: URL?, l10n: OrbitL10n) -> [Int: AskCitation] {
+        var out: [Int: AskCitation] = [:]
+        for n in citationLink.groups(answer.body).compactMap({ Int($0[1]) }) where out[n] == nil {
+            let source = answer.sources.first { $0.n == n }
+            let label = source.map { sourceLabel($0, l10n: l10n) }
+                ?? l10n.t(OrbitL10n.Common.helpAskSourceNumber, ["n": .text(String(n))])
+            out[n] = AskCitation(n: n, label: label, url: source.flatMap { webURL($0.path, server: server) })
         }
+        return out
     }
 
-    private static let citationLink = pattern(#"\[([0-9]{1,2})\]\(cite:[0-9]{1,2}\)"#)
+    /// "Source 1: Add a second machine": a citation and its row in the list say the same.
+    public static func sourceLabel(_ source: AskSource, l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Common.helpAskSourceTitled, ["n": .text(String(source.n)), "title": .text(source.title)])
+    }
+
+    private static let citationLink = pattern(#"\[[0-9]{1,2}\]\(cite:([0-9]{1,2})\)"#)
 
     /// A web path (`/help/<category>/<slug>`, or what `resolve` answers) on `server`.
     public static func webURL(_ path: String, server: URL?) -> URL? {
@@ -278,28 +295,49 @@ public enum HelpAskLogic {
         return cards.first { $0.id == id }
     }
 
+    /// The reply to a report an answer drafted, with where it stands.
+    public static func reply(under exchange: AskExchange, in cards: [GuideReplyCard]) -> GuideReplyCard? {
+        guard case .replyFeedback(let id)? = exchange.card else { return nil }
+        return cards.first { $0.id == id }
+    }
+
     /// Whether a drafted report folds to one line: the conversation has a later card, so that one problem is not sent
     /// twice, and the person has not `opened` this one again.
     public static func foldsDraft(_ card: GuideFeedbackCard, in cards: [GuideFeedbackCard], opened: Bool) -> Bool {
         card.state != .sent && !opened && cards.last?.id != card.id
     }
 
-    /// A sent report's updates as its card shows them, newest first, and how many read ones it folds. `fresh` are those
-    /// that were unread when the card was drawn: an unread one is never folded, as a card on screen counts as read.
-    public static func updates(of card: GuideFeedbackCard, fresh: Set<String>, all: Bool) -> (shown: [FeedbackUpdate], earlier: Int) {
-        let shown = card.updates.reversed().filter { update in
-            all || update.id == card.updates.last?.id || !update.read || fresh.contains(update.id)
-        }
-        return (shown, card.updates.count - shown.count)
+    /// The same for a drafted reply, so that one thing is not said twice.
+    public static func foldsDraft(_ card: GuideReplyCard, in cards: [GuideReplyCard], opened: Bool) -> Bool {
+        card.state != .sent && !opened && cards.last?.id != card.id
     }
 
-    /// The update that has to be on screen for the unread ones to count as read: the oldest of them, which stands lowest.
-    public static func updateToSee(on card: GuideFeedbackCard) -> FeedbackUpdate? { card.updates.first { !$0.read } }
+    /// A reply's words, cut to what the server takes.
+    public static func replyText(_ text: String) -> String {
+        var text = String(text.prefix(replyLimit))
+        while text.utf16.count > replyLimit { text.removeLast() }
+        return text
+    }
 
-    /// Whether an answer is asked about ("Did this answer it?", and Still stuck after a No). Under a sent report it would
-    /// read as "is the bug fixed?".
-    public static func asksVerdict(under exchange: AskExchange, in cards: [GuideFeedbackCard]) -> Bool {
-        !exchange.answer.isEmpty && feedback(under: exchange, in: cards)?.state != .sent
+    /// A sent report's discussion as its card shows it, oldest first, and how many earlier entries it folds: from the
+    /// first unread one, or else the newest, with the other side's words just before it. `fresh` are those that were
+    /// unread when the card was drawn: a card on screen counts as read. Web parity: `GuideFeedbackView`.
+    public static func updates(of card: GuideFeedbackCard, fresh: Set<String>, all: Bool) -> (shown: [FeedbackUpdate], earlier: Int) {
+        let updates = card.updates
+        let start = updates.firstIndex { $0.unread || fresh.contains($0.id) } ?? max(0, updates.count - 1)
+        let answers = start > 0 && updates[start - 1].sender != updates[start].sender
+        let earlier = all ? 0 : start - (answers ? 1 : 0)
+        return (Array(updates[earlier...]), earlier)
+    }
+
+    /// The update that has to be on screen for the unread ones to count as read: the newest of them, which stands lowest.
+    public static func updateToSee(on card: GuideFeedbackCard) -> FeedbackUpdate? { card.updates.last(where: \.unread) }
+
+    /// Whether an answer is asked about ("Did this answer it?", and Still stuck after a No). Under a sent report or reply
+    /// it would read as "is the bug fixed?".
+    public static func asksVerdict(under exchange: AskExchange, in conversation: HelpAskConversation) -> Bool {
+        !exchange.answer.isEmpty && feedback(under: exchange, in: conversation.feedback)?.state != .sent
+            && reply(under: exchange, in: conversation.replies)?.state != .sent
     }
 
     /// The collections drawn under exchange `i`: those asked for after its question and before the next one. A discarded

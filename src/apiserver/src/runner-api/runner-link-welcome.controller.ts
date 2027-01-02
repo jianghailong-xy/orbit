@@ -81,7 +81,7 @@ export class RunnerLinkWelcomeController {
       acceptBetaUpdates,
       runnerVersion: runner.version ?? null,
     });
-    const browser = this.browserGate.enabled && managedInstance !== undefined;
+    const browser = this.browserGate.enabled && managedInstance !== undefined && !managedInstance.teamShared;
     return { sessions, ...(release ? { release } : {}), browser };
   }
 }

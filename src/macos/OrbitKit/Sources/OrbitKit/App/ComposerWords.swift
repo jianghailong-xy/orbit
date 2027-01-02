@@ -164,7 +164,7 @@ public struct ComposerWords: Sendable {
         switch choice.kind {
         case .pool: return choice.label
         case .key: return choice.slug == "dsh" ? word(choice.label) : choice.label
-        case .login, .opencode, .pi: return word(choice.label)
+        case .login, .opencode, .pi, .team: return word(choice.label)
         }
     }
 
@@ -221,7 +221,7 @@ public struct ComposerWords: Sendable {
         let value = SessionProviderChoices.providerValue(row, provider: provider, automatic: automatic,
                                                          accountLabel: accountLabel)
         switch row?.kind {
-        case .login, .opencode, .pi: return word(value)
+        case .login, .opencode, .pi, .team: return word(value)
         case .key, .pool, nil: return value
         }
     }
