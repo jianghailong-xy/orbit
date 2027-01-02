@@ -494,6 +494,32 @@ links, so it now lists them from its own `markdown-it` rendering. `markdown-link
 Markdown files outside `docs/mocks/` and `docs/evidence/`, the new code finds every local link the old one did, and one
 more.
 
+## Bare-domain entry images and Go module (2027-01-02)
+
+Orbit's standalone bare-domain entry (`deploy/app-domains-entry/`, `docs/app-domains-design.md` §6.5) terminates public
+TLS for bare domains whose DNS is outside Cloudflare and polls Orbit's allowlist from a local helper. Its container
+images and Go module were reviewed before being added:
+
+| Artifact | Version / digest | Added to | Purpose | License |
+| --- | --- | --- | --- | --- |
+| `docker.io/library/caddy` | `v2.11.9-alpine` (`sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`) | `deploy/app-domains-entry/docker-compose.yml` | Public TLS termination, on-demand Let's Encrypt certificates, `strict_sni_host`, header stripping, and HTTPS reverse proxy to `apps-entry.orbitd.app`. Same pinned digest already used by `deploy/monitoring/k8s/kubelet-metrics.yaml`. | Apache-2.0 |
+| `docker.io/library/golang` | `1.27.3-alpine` (`sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18`) | `deploy/app-domains-entry/allowlist/Dockerfile` | Build stage only for the static `entry-allowlist` binary (`CGO_ENABLED=0`), matching `src/link-gateway/Dockerfile`'s Go 1.27.3 floor; runtime stage is `FROM scratch` with only the binary and system CA bundle. | BSD-3-Clause |
+| `orbit/app-domains-entry-allowlist` | Go 1.27.0, **zero external modules** | `deploy/app-domains-entry/allowlist/go.mod` | Polls `GET /api/app-domains/entry/allowed` every 10 seconds, persists the allowlist atomically on disk, answers Caddy `/ask` from memory, enforces per-IP rate limits (`/limit`), and exports certificate-expiry and sync metrics (`/metrics`). | MIT |
+| `ghcr.io/letsencrypt/pebble` | `v2.10.3` (`sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef`) | `scripts/runner-link/app-domains-entry-check.sh` | Test-only ACME server used in place of Let's Encrypt by the isolated rehearsal script; never deployed to production. | MPL-2.0 |
+
+- **Zero external Go modules.** `deploy/app-domains-entry/allowlist` imports only the Go standard library (`net/http`,
+  `crypto/x509`, `encoding/json`, `net/netip`, etc.), so it introduces no third-party Go module dependencies or
+  `go.sum` entries.
+- **Runtime hardening.** Both production containers (`caddy` and `allowlist`) run non-root (`65532:65532`), with
+  read-only root filesystems, `cap_drop: [ALL]`, `no-new-privileges:true`, and explicit CPU/memory limits. `caddy`
+  disables its admin endpoint (`admin off`), binds ports 80/443 via `net.ipv4.ip_unprivileged_port_start=80`, and
+  publishes its metrics listener (`:9102`) only on `${ENTRY_METRICS_BIND:-127.0.0.1}`. `allowlist` never publishes
+  `:8081` (`/ask`, `/limit`) on the host and publishes `:9103` (`/metrics`) only on `${ENTRY_METRICS_BIND:-127.0.0.1}`.
+- **Updates.** Update the Caddy and Go image digests together with `deploy/monitoring/k8s/kubelet-metrics.yaml` and
+  `src/link-gateway/Dockerfile` when new security releases arrive.
+
+Decision: accepted, with no override or audit exception.
+
 ## Verification
 
 Run from a clean checkout:
