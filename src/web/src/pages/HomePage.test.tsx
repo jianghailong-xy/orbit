@@ -76,7 +76,12 @@ describe('homepage language and pricing', () => {
       expect(pricing).toContain('自有账号 · 加价 ¥0');
       expect(pricing).toContain('¥1 试用 Pro');
       expect(pricing).toContain('每月 ¥99 自动续订');
-      expect(pricing).toContain('¥149/ 席位 / 月');
+      expect(pricing).toContain('首月 ¥1 / 席位');
+      expect(pricing).toContain('¥1首月 / 席位 · 之后 ¥149 / 席位 / 月');
+      expect(pricing).toContain('¥1 试用 Team');
+      expect(pricing).toContain('每个账号最多可试用 1 个 Team');
+      expect(pricing).not.toContain('即将推出');
+      expect(pricing).not.toContain('申请抢先体验');
       expect(pricing).toContain('每核时 ¥0.2');
       expect(pricing).toContain('每席位 4 核 · 8 GiB · 512 GiB 磁盘');
       expect(pricing).toContain('+ 团队共享 8 核 · 16 GiB · 1 TiB 磁盘');
@@ -124,7 +129,10 @@ describe('homepage language and pricing', () => {
     for (const text of [
       'Try Pro for $1',
       'first month · then $15 / mo',
-      '$20/ seat / month',
+      'First month $1 / seat',
+      '$1first month / seat · then $20 / seat / mo',
+      'Try Team for $1',
+      'Each account may trial at most one Team',
       '+$0.04/core-h',
       'new cloud runs wait for you and existing files stay readable',
       'billed per minute while running',
@@ -132,6 +140,8 @@ describe('homepage language and pricing', () => {
       '4 cores · 8 GiB · 512 GiB disk / seat',
       '+ 8 cores · 16 GiB · 1 TiB shared',
     ]) expect(pricing).toContain(text);
+    expect(pricing).not.toContain('Coming soon');
+    expect(pricing).not.toContain('Request early access');
     expect(pricing).not.toContain('Sandbox cap');
     expect(pricing).not.toContain('Up to 2 cores');
     expect(pricing).not.toContain('Up to 16 cores');
@@ -145,14 +155,20 @@ describe('homepage language and pricing', () => {
   ] as const)('takes the %s prices from the shared price list', (currency, url, symbol) => {
     const list = PRICE_LIST[currency] as Record<keyof (typeof PRICE_LIST)['USD'], bigint>;
     const before = { ...list };
-    Object.assign(list, { PRO_FIRST_MONTH: 3_000_000n, PRO: 17_000_000n, TEAM: 23_000_000n, CORE_HOUR: 70_000n });
+    Object.assign(list, {
+      PRO_FIRST_MONTH: 3_000_000n,
+      PRO: 17_000_000n,
+      TEAM_FIRST_MONTH: 4_000_000n,
+      TEAM: 23_000_000n,
+      CORE_HOUR: 70_000n,
+    });
     try {
       vi.stubGlobal('location', new URL(url));
       renderHome();
       const pricing = container.querySelector('#pricing')!;
       const amounts = [...pricing.querySelectorAll('.home-plan-price strong')].map((node) => node.textContent);
-      expect(amounts).toEqual([`${symbol}0`, `${symbol}3`, `${symbol}23`]);
-      for (const amount of ['17', '0.07']) expect(pricing.textContent).toContain(`${symbol}${amount}`);
+      expect(amounts).toEqual([`${symbol}0`, `${symbol}3`, `${symbol}4`]);
+      for (const amount of ['17', '23', '0.07']) expect(pricing.textContent).toContain(`${symbol}${amount}`);
     } finally {
       Object.assign(list, before);
     }
