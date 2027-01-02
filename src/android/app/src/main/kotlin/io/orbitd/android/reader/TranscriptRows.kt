@@ -345,6 +345,12 @@ internal class EngineReading(events: List<RunEvent>) {
                             }
                         }
                     }
+                    // The session went on from here on another engine: a plain line of its own.
+                    if (EngineSwitch.line(e.fields) != null) {
+                        rows[e.seq] = e.copy(type = EngineSwitch.ROW)
+                        lastRow = e
+                        return@forEach
+                    }
                     // A deliberate heads-up wins over stderr; legacy temporary secret notices fold into one row.
                     val notice = e.fields.string("notice")?.ifEmpty { null }
                     if (notice != null) {

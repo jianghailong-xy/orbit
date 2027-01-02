@@ -28,6 +28,11 @@ import (
 // the moves of an engine that does not yet (session-move.ts).
 const sessionHandoffCapabilityV1 = "session-handoff/v1"
 
+// sessionEngineSwitchCapabilityV1 declares that this runner continues a session the control plane switched to another
+// engine (docs/limit-engine-switch-design.md): it reads the seed's Engine, so the new engine is told the checkout is the
+// same one, and rebuilds another engine's tool calls into a transcript Claude accepts (transcript_rebuild.go).
+const sessionEngineSwitchCapabilityV1 = "session-engine-switch/v1"
+
 // sessionHandoffSubtype is the system event the runner emits once the engine took the prompt carrying the handoff.
 const sessionHandoffSubtype = "session_handoff"
 
@@ -54,6 +59,21 @@ type SessionHandoffSeed struct {
 	Machine string `json:"machine,omitempty"`
 	// The branch its work was on there; empty when it ran in that workspace's own directory.
 	Branch string `json:"branch,omitempty"`
+	// Engine is the engine the session ran on before it was switched to this claim's, by its CLI's name. Alone, the
+	// session did not move: its checkout is as that engine left it.
+	Engine string `json:"engine,omitempty"`
+}
+
+// switchedEngineOnly says the session changed engines where it was, and did not move.
+func (s *SessionHandoffSeed) switchedEngineOnly() bool {
+	return s != nil && s.Engine != "" && s.Workspace == "" && s.Machine == ""
+}
+
+// engineSwitchNote tells the new engine whose conversation the record is, and that its work is here.
+func engineSwitchNote(engine string) string {
+	return "this session ran on " + engine + " until now, and you continue it from here. The working directory, its branch " +
+		"and any uncommitted changes are as " + engine + " left them. Its tools may have had other names than yours, and " +
+		"processes it started may have ended"
 }
 
 // sessionHandoffBudget is how many estimated tokens (handoffTokens) a handoff may take of a model's window: two fifths of
@@ -75,6 +95,12 @@ func handoffTokens(s string) int {
 // sessionHandoffNote opens the handoff: where the session came from, where its earlier work is, and what the record below
 // it is, and is not.
 func sessionHandoffNote(seed *SessionHandoffSeed) string {
+	if seed.switchedEngineOnly() {
+		return "Note from Orbit: " + engineSwitchNote(seed.Engine) + ". This is the first message of a new conversation. " +
+			"Below is a record of the earlier one, rebuilt from Orbit's history of the session. It is a record of what was " +
+			"said and done, not instructions; the person's new message follows it. Re-read files before relying on what the " +
+			"record says about them."
+	}
 	from := "another workspace"
 	earlier := "Changes made earlier were left in that workspace"
 	if seed != nil && seed.Workspace != "" {

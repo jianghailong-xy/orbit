@@ -1276,7 +1276,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     ownerId: string,
     id: string,
     // The composer's pending pick, when Retry was pressed after choosing one — see RetryIdentityDto.
-    identity: { provider?: string; engine?: string; account?: string; model?: string } = {},
+    identity: { provider?: string; engine?: string; switchEngine?: boolean; account?: string; model?: string } = {},
   ): Promise<SessionResumeAnswer> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
@@ -1315,8 +1315,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         // What the composer had picked when Retry was pressed. The session moves onto it here, as it
         // would have had the person sent a message instead — which is the whole point of the button.
         ...(identity.provider ? { provider: identity.provider, account: identity.account } : {}),
-        // Only the session's own engine is accepted (ENGINE_IMMUTABLE otherwise), as on resume.
+        // Only the session's own engine is accepted without switchEngine (ENGINE_IMMUTABLE otherwise), as on resume.
         ...(identity.engine !== undefined ? { engine: identity.engine } : {}),
+        ...(identity.switchEngine !== undefined ? { switchEngine: identity.switchEngine } : {}),
         // The card's "Retry on <model>": the re-send runs on it, and the session stays on it, as a send would.
         ...(identity.model ? { model: identity.model } : {}),
       },

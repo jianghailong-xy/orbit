@@ -23,6 +23,7 @@ vi.mock('../api', async (importOriginal) => {
     getSessionRetryMessage: vi.fn(),
     getSessionMoveTargets: vi.fn(),
     listQueuedTurns: vi.fn(),
+    resendSessionRetryMessage: vi.fn(),
     resumeSession: vi.fn(),
   };
 });
@@ -31,8 +32,10 @@ vi.mock('../lib/transcriptStore', () => ({
   saveTranscript: async () => {},
 }));
 
-const { api, getSession, getSessionEventPage, getSessionMoveTargets, getSessionRetryMessage, listQueuedTurns, resumeSession } =
-  await import('../api');
+const {
+  api, getSession, getSessionEventPage, getSessionMoveTargets, getSessionRetryMessage, listQueuedTurns, resendSessionRetryMessage,
+  resumeSession,
+} = await import('../api');
 const apiMock = vi.mocked(api);
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId, routeId } = await import('../lib/idCodec');
@@ -109,7 +112,7 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
     return (copy.textContent ?? '').split(text).length - 1;
   };
 
-  const mount = async (shown: ReturnType<typeof failed>, history: ReturnType<typeof event>[]): Promise<void> => {
+  const mount = async (shown: ReturnType<typeof failed>, history: ReturnType<typeof event>[], runner: Runner = RUNNER): Promise<void> => {
     session = shown;
     events = history;
     vi.mocked(getSession).mockResolvedValue(shown as never);
@@ -125,7 +128,7 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
       nextRoot.render(
         <QueryClientProvider client={nextClient}>
           <MemoryRouter initialEntries={[`/sessions/${SESSION_PUBLIC}`]}>
-            <WorkspaceView runner={RUNNER} />
+            <WorkspaceView runner={runner} />
             <OpenTask />
             <At />
           </MemoryRouter>
@@ -147,6 +150,8 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
     vi.mocked(getSessionEventPage).mockReset();
     vi.mocked(resumeSession).mockReset();
     vi.mocked(resumeSession).mockResolvedValue({ turnId: 't-0002' } as never);
+    vi.mocked(resendSessionRetryMessage).mockReset();
+    vi.mocked(resendSessionRetryMessage).mockResolvedValue({ turnId: 't-0002' });
     vi.mocked(getSessionRetryMessage).mockReset();
     vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: MESSAGE });
     vi.mocked(getSessionMoveTargets).mockReset();
@@ -260,6 +265,89 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
     await waitFor(() => expect(cards()).toHaveLength(1));
     expect(cards()[0].textContent).toContain('5-hour limit reached');
     expect(page().querySelectorAll('.chat-quota')).toHaveLength(1);
+  });
+
+  describe('continuing on another engine (docs/limit-engine-switch-design.md)', () => {
+    const error = "You've hit your session limit · resets 6:20pm (Europe/Berlin)";
+    const withCodex = (used: number) => ({
+      ...RUNNER,
+      engines: [...RUNNER.engines, { engine: 'codex', installed: true, auth: 'yes' }],
+      planUsage: { codex: { provider: 'codex', primary: { utilization: used, resetsAt: new Date(Date.now() + 3_600_000).toISOString() } } },
+    }) as unknown as Runner;
+    const limited = (extra: Record<string, unknown> = {}) =>
+      failed(error, { ...reason('PROVIDER_LIMIT', 'USAGE_LIMIT'), canSwitchEngine: true, ...extra });
+    const codexRow = () =>
+      [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((row) => row.textContent?.startsWith('Codex ·')) ?? null;
+    const openMenu = async () => {
+      await waitFor(() => expect(button('Switch account or model')).not.toBeNull());
+      await act(async () => button('Switch account or model')!.click());
+      await waitFor(() => expect(document.body.textContent).toContain("Continues from Orbit's record"));
+    };
+    const dialogButton = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button')]
+        .find((b) => b.textContent === label)!;
+    const pickCodex = async () => {
+      await openMenu();
+      await act(async () => codexRow()!.click());
+      await waitFor(() => expect(document.body.textContent).toContain("This session's history will be sent to OpenAI."));
+    };
+
+    it('asks once, then sends the failed message again on the engine picked', async () => {
+      await mount(limited(), [asked, failedWith(error)], withCodex(29));
+      await openMenu();
+      expect(codexRow()!.textContent).toContain('71% left');
+      await pickCodex();
+      expect(vi.mocked(resendSessionRetryMessage)).not.toHaveBeenCalled();
+      await act(async () => dialogButton('Continue').click());
+      await waitFor(() => expect(vi.mocked(resendSessionRetryMessage)).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(resendSessionRetryMessage).mock.calls[0]).toEqual([
+        SESSION_PUBLIC, expect.objectContaining({ engine: 'codex', provider: 'codex', switchEngine: true }),
+      ]);
+      expect(vi.mocked(resumeSession)).not.toHaveBeenCalled();
+    });
+
+    it('sends the platform’s continue when the turn had already done work', async () => {
+      await mount(limited(), [asked, worked, failedWith(error)], withCodex(29));
+      await pickCodex();
+      await act(async () => dialogButton('Continue').click());
+      await waitFor(() => expect(vi.mocked(resumeSession)).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(resumeSession).mock.calls[0].slice(0, 3)).toEqual([
+        SESSION_PUBLIC, CONTINUE_MESSAGE, expect.objectContaining({ engine: 'codex', switchEngine: true }),
+      ]);
+    });
+
+    it('keeps the confirmation open with the server’s reason when the switch is refused', async () => {
+      vi.mocked(resendSessionRetryMessage).mockRejectedValue(new Error('Update studio-mac to continue this session on another engine.'));
+      await mount(limited(), [asked, failedWith(error)], withCodex(29));
+      await pickCodex();
+      await act(async () => dialogButton('Continue').click());
+      await waitFor(() => expect(document.querySelector('[role="alert"].orbit-confirm-error')?.textContent).toContain('Update studio-mac'));
+    });
+
+    it('lists a spent engine without letting it be picked', async () => {
+      await mount(limited(), [asked, failedWith(error)], withCodex(100));
+      await openMenu();
+      expect(codexRow()!.textContent).toContain('Resets');
+      expect(codexRow()!.getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it('offers nothing where the server does not', async () => {
+      await mount(limited({ canSwitchEngine: false }), [asked, failedWith(error)], withCodex(29));
+      await waitFor(() => expect(cards()).toHaveLength(1));
+      const press = button('Switch account or model');
+      if (press) await act(async () => press.click());
+      await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+      expect(document.body.textContent).not.toContain("Continues from Orbit's record");
+    });
+
+    it('draws the switch as a plain line in the conversation', async () => {
+      const line = event(3, 'system', {
+        noticeKind: 'engine-switched', notice: 'server words', fromEngine: 'claude', toEngine: 'codex', model: 'gpt-x',
+      });
+      await mount(limited(), [asked, line, failedWith(error)], withCodex(29));
+      await waitFor(() => expect(page().textContent).toContain('Continued on Codex (gpt-x). It ran on Claude Code before.'));
+      expect(page().querySelector('.chat-notice')).toBeNull();
+    });
   });
 
   it('draws OpenCode’s free usage limit as the limit card, not as This run failed', async () => {

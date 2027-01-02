@@ -3724,6 +3724,11 @@ struct TranscriptItemView: View {
         case .diagnostic(let notice):
             DiagnosticNoticeRow(notice: notice, console: notice.isSandboxMissing ? console : nil,
                                 openSession: openSession)
+        case .engineSwitch(let line):
+            Text(line.text(l10n))
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         case .mainCheckout(let item):
             // The main checkout's card (board 01) or one action's line (board 03). Without a console to
             // act through, the event's own sentence, as the notice it used to be.

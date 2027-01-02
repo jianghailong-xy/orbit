@@ -1095,6 +1095,8 @@ type NoticeNode = {
   childSessionId?: string;
   /** Antigravity ended the turn while `update_steps` still left steps `in_progress`. */
   stepsIncomplete?: boolean;
+  /** The session went on from here on another engine (docs/limit-engine-switch-design.md). */
+  engineSwitch?: { from: AgentProvider; to: AgentProvider; model: string | null };
 };
 // A failure that fixes itself, so the card carries a pending retry rather than a remedy: the
 // account's quota spent, or the provider briefly unable to answer. `stale` marks every such
@@ -2164,6 +2166,9 @@ function buildTranscript(
             ...(p.subtype === 'agy_hooks_trusted' ? { confirmed: true } : {}),
             ...(typeof p.childSessionId === 'string' ? { childSessionId: p.childSessionId } : {}),
             ...(p.noticeKind === ANTIGRAVITY_STEPS_INCOMPLETE_NOTICE_KIND ? { stepsIncomplete: true } : {}),
+            ...(p.noticeKind === 'engine-switched' && p.fromEngine in ENGINE_CLI_NAMES && p.toEngine in ENGINE_CLI_NAMES
+              ? { engineSwitch: { from: p.fromEngine, to: p.toEngine, model: p.model ?? null } }
+              : {}),
           };
           if (legacy) {
             notice.message = legacyWithheldMessage(1);
@@ -3521,6 +3526,18 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       }
       if (node.stepsIncomplete) {
         return <StepsIncompleteNoticeRow node={node} />;
+      }
+      if (node.engineSwitch) {
+        const { from, to, model } = node.engineSwitch;
+        const engine = ENGINE_CLI_NAMES[to];
+        return (
+          <div className="chat-note" data-seq={node.seq}>
+            {t('sessions.engineSwitchLine', {
+              to: model ? t('sessions.engineSwitchOn', { engine, model }) : engine,
+              from: ENGINE_CLI_NAMES[from],
+            })}
+          </div>
+        );
       }
       return (
         <div className={node.settled || node.confirmed ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>

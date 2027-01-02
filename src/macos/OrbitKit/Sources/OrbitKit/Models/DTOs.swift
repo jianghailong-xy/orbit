@@ -2010,10 +2010,16 @@ public struct RetryResendRequest: Codable, Sendable {
     /// The model the re-send runs on — the provider-error card's "Retry on <model>"; the session stays
     /// on it. Nil, the session's own.
     public let model: String?
-    public init(provider: String? = nil, account: String? = nil, model: String? = nil) {
+    /// With `switchEngine`, the other engine the session goes on with (docs/limit-engine-switch-design.md).
+    public let engine: String?
+    public let switchEngine: Bool?
+    public init(provider: String? = nil, account: String? = nil, model: String? = nil,
+                engine: String? = nil, switchEngine: Bool? = nil) {
         self.provider = provider
         self.account = account
         self.model = model
+        self.engine = engine
+        self.switchEngine = switchEngine
     }
 }
 
@@ -2796,6 +2802,8 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
     public let retryAt: String?
     /// Attempts already spent on the current outage — what separates "never armed" from "gave up".
     public let retryAttempts: Int?
+    /// Whether this session can go on with another engine now; absent from a server that can't.
+    public let canSwitchEngine: Bool?
     /// The routing decision this task run was planned with (docs/model-routing-design.md §7.5) —
     /// what marks the composer's model chip ✦. Nil on any other session.
     public let route: TaskRunRoute?
@@ -2883,6 +2891,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
         shareToken = try values.decodeIfPresent(String.self, forKey: .shareToken)
         retryAt = try values.decodeIfPresent(String.self, forKey: .retryAt)
         retryAttempts = try values.decodeIfPresent(Int.self, forKey: .retryAttempts)
+        canSwitchEngine = try values.decodeIfPresent(Bool.self, forKey: .canSwitchEngine)
         route = try values.decodeIfPresent(TaskRunRoute.self, forKey: .route)
         sessionKind = try? values.decodeIfPresent(String.self, forKey: .sessionKind)
         landing = try? values.decodeIfPresent(SessionLandingView.self, forKey: .landing)
@@ -2916,7 +2925,8 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
                 agent: SessionDetailAgent? = nil, shareToken: String? = nil,
                 retryAt: String? = nil, retryAttempts: Int? = nil, route: TaskRunRoute? = nil,
                 sessionKind: String? = nil, landing: SessionLandingView? = nil,
-                sourceLanding: SessionSourceLanding? = nil, agentTools: AgentToolsReport? = nil) {
+                sourceLanding: SessionSourceLanding? = nil, agentTools: AgentToolsReport? = nil,
+                canSwitchEngine: Bool? = nil) {
         self.id = id
         self.status = status
         self.runStatus = runStatus
@@ -2956,6 +2966,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
         self.shareToken = shareToken
         self.retryAt = retryAt
         self.retryAttempts = retryAttempts
+        self.canSwitchEngine = canSwitchEngine
         self.route = route
         self.sessionKind = sessionKind
         self.landing = landing
@@ -3010,13 +3021,20 @@ public struct ResumeRequest: Codable, Sendable {
     /// Prompt optimizer (D2): a revive whose words are the reading copy Use inserted; this is its
     /// agent-language prompt. Nil omits it.
     public let optimizedTranslation: String?
+    /// With `switchEngine`, the other engine the session goes on with (docs/limit-engine-switch-design.md):
+    /// the one revive that crosses engines, and only ever on the person's confirmation.
+    public let engine: String?
+    public let switchEngine: Bool?
     public init(clientTurnId: String, content: String, kind: String? = nil,
                 model: String? = nil, permissionMode: String? = nil, effort: String? = nil,
                 fastMode: Bool? = nil,
                 attachmentIds: [String]? = nil, provider: String? = nil, account: String? = nil,
                 stopSessionId: String? = nil, context: SchedulePageChatContext? = nil,
                 wikiContext: WikiChatContext? = nil, driveContext: DriveChatContext? = nil,
-                skipTranslation: Bool? = nil, optimizedTranslation: String? = nil) {
+                skipTranslation: Bool? = nil, optimizedTranslation: String? = nil,
+                engine: String? = nil, switchEngine: Bool? = nil) {
+        self.engine = engine
+        self.switchEngine = switchEngine
         self.driveContext = driveContext
         self.context = context
         self.skipTranslation = skipTranslation

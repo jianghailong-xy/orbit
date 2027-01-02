@@ -157,6 +157,7 @@ func init() {
 		kimiAccountMoveCapabilityV1,
 		sessionMoveCapabilityV1,
 		sessionHandoffCapabilityV1,
+		sessionEngineSwitchCapabilityV1,
 		sessionMachineMoveCapabilityV1,
 		wikiRepoOpCapabilityV1,
 		wikiRepoOpReadCapabilityV1,
