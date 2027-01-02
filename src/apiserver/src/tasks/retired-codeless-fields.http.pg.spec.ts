@@ -3,7 +3,8 @@
  *
  * An older MCP server, CLI or script still sends them. Over HTTP, at the owner's doors and at the runner's,
  * a create, a batch create and an update that carry them succeed, whatever they hold; nothing is stored and
- * nothing is answered about them, and the other fields of the same request are written.
+ * nothing is answered about them, and the other fields of the same request are written. A runner's create is
+ * covered by the card its owner answered, which holds the two fields as the runner asked with them.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/tasks/retired-codeless-fields.http.pg.spec.ts
  */
@@ -19,6 +20,7 @@ import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-te
 import { sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { TASK_BATCH_CARD_TOOL, TASK_CREATE_CARD_TOOL } from './verifier-write-authority';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -59,18 +61,28 @@ test('a task create or update that still sends the codeless fields is accepted, 
   const ignored = (title: string) => ({ title, codeless: false, codeless_reason: null });
 
   const doors = [
-    { who: 'the owner', tasks: '/api/tasks', batch: '/api/tasks/batch-create', bearer: login, headers: {} },
+    { who: 'the owner', tasks: '/api/tasks', batch: '/api/tasks/batch-create', bearer: login, headers: {}, card: false },
     {
       who: 'a runner', tasks: '/api/runner/tasks', batch: '/api/runner/tasks/batch-create', bearer: runnerToken,
       headers: { 'x-orbit-workspace-id': uuidToBase62(workspace.id), 'x-orbit-session-id': uuidToBase62(session.id) },
+      card: true,
     },
   ];
   // What an older caller sends, and what the old validation refused: neither is read.
   for (const retired of [{ codeless: true, codelessReason: 'it commits nothing' }, { codeless: 'yes', codelessReason: 7 }]) {
     for (const door of doors) {
       await t.test(`${door.who}, sending ${JSON.stringify(retired)}`, async () => {
-        const send = async (method: string, path: string, body: unknown) =>
-          accepted(await call(server!, method, path, door.bearer, body, door.headers as Record<string, string>));
+        const send = async (method: string, path: string, body: unknown) => {
+          if (door.card && method === 'POST') {
+            await db.approval.create({
+              data: {
+                sessionId: session.id, input: body as never, status: 'ALLOWED', decidedAt: new Date(), decidedById: ownerId,
+                toolName: path === door.batch ? TASK_BATCH_CARD_TOOL : TASK_CREATE_CARD_TOOL,
+              },
+            });
+          }
+          return accepted(await call(server!, method, path, door.bearer, body, door.headers as Record<string, string>));
+        };
         const standard = { completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0 };
 
         const made = await send('POST', door.tasks, { title: 'one', ...standard, ...retired });
