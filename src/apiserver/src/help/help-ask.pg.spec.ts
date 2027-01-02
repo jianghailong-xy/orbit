@@ -18,7 +18,9 @@
  *   5. /help → Your questions lists the Ask with the page it came from; another account sees none of it;
  *   6. another account: the Ask is not there to read or to follow up, and nothing is written or asked;
  *   7. a server with no DeepSeek key refuses a question HELP_ASK_NO_KEY, and writes nothing; its capabilities read
- *      says the guide is off (helpAsk.enabled false), where the keyed server's says on — the web shows no guide then.
+ *      says the guide is off (helpAsk.enabled false), where the keyed server's says on — the web shows no guide then;
+ *   8. from the setup guide, with Orbit's own models on: DeepSeek is told the step that is open and where the person
+ *      stands with Orbit's model, before Start free and after it. With them off it is told nothing of them.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -111,9 +113,9 @@ test('Ask: the server answers on its DeepSeek key, from the articles and the acc
   const asksOf = async (ownerId: string) =>
     Number((await sql.query(`SELECT count(*) AS n FROM "help_ask_conversation" WHERE "owner_id" = $1::uuid`, [ownerId])).rows[0].n);
   /** The Ask once it is not working, read as the drawer reads it. */
-  const settled = async (id: string, bearer = ownerToken) => {
+  const settled = async (id: string, bearer = ownerToken, on: Apiserver = server) => {
     for (let i = 0; i < 100; i++) {
-      const reply = await api('GET', `/api/help/ask/${uuidToBase62(id)}`, bearer);
+      const reply = await api('GET', `/api/help/ask/${uuidToBase62(id)}`, bearer, undefined, on);
       assert.equal(reply.status, 200, reply.text);
       if (reply.json.status !== 'working') return reply.json;
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -258,5 +260,35 @@ test('Ask: the server answers on its DeepSeek key, from the articles and the acc
     assert.deepEqual([offered.status, offered.json?.helpAsk], [200, { enabled: true }], offered.text);
     const notOffered = await api('GET', '/api/auth/capabilities', login.json.accessToken, undefined, keyless);
     assert.deepEqual([notOffered.status, notOffered.json?.helpAsk], [200, { enabled: false }], notOffered.text);
+  });
+
+  await t.test("8. from the setup guide: the open step, and where the person stands with Orbit's own model", async () => {
+    const off = deepSeek.calls.map((c) => c.body.messages![1].content).join('\n');
+    assert.match(off, /"modelConnected":false/u);
+    assert.doesNotMatch(off, /orbitModel/u, 'switched off, nothing is said of them');
+
+    const orbit = await startApiserver(url, `help-ask-orbit-${randomUUID()}`, {
+      DEEPSEEK_API_KEY: KEY, DEEPSEEK_BASE_URL: deepSeek.url, ORBIT_MODELS_ENABLED: 'true', ORBIT_MODELS_DEEPSEEK_API_KEY: 'test-orbit-models-key',
+    });
+    servers.push(orbit);
+    const newcomer = await account('newcomer');
+    const login = await api('POST', '/api/auth/login', undefined, { email: newcomer.email, password: newcomer.password }, orbit);
+    const bearer = login.json.accessToken as string;
+    const toldOn = async (step: 'model' | 'workspace') => {
+      const made = await api('POST', '/api/help/ask', bearer, { content: `Can I skip ${step}?`, guide: { flow: 'personal', step } }, orbit);
+      assert.equal(made.status, 201, made.text);
+      assert.equal((await settled(toUuid(made.json.id), bearer, orbit)).status, 'answered');
+      return deepSeek.calls.at(-1)!.body.messages![1].content;
+    };
+
+    const before = await toldOn('model');
+    assert.match(before, /Step 1 of 2: Connect a model/u);
+    assert.match(before, /"modelConnected":false,"orbitModel":"not accepted: [^"]*Start free/u);
+
+    const accepted = await api('POST', '/api/orbit-models/credit', bearer, {}, orbit);
+    assert.equal(accepted.status, 200, accepted.text);
+    const after = await toldOn('workspace');
+    assert.match(after, /Step 2 of 2: Create workspace/u);
+    assert.match(after, /"modelConnected":false,"orbitModel":"accepted: new sessions start on Orbit’s own model/u);
   });
 });

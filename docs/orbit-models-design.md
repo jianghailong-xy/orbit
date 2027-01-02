@@ -73,11 +73,13 @@ was on; Orbit models can still be named. A client shows this offer before OpenCo
 paying is built, those cards offer **Connect your own** only, and their words do not mention adding money. The model reads
 "Orbit · DeepSeek V4.1 Flash" once the credit is accepted; before that the composer shows the plain model name, as board 01
 draws it. Another provider picked for the new session wins over the offer: the message goes as it does without Orbit models.
-The first-run guide's model step makes the same offer.
+The first-run guide's model step makes the same offer. Ask, opened from that guide, is told the step that is open and, for
+someone with no model of their own, whether they accepted the credit (`orbitModel` in `help/help-ask-reads.ts`).
 
 **As built (Mac, iPhone, iPad).** `OrbitModelOfferCard` and `OrbitModelsStopCardView` say the same as the web's cards, for the
 same codes, and the label is the same. The apps show no price and no way to pay. A stop card opens the ways to connect a model
-inside itself, where the web opens a dialog; "Add an API key" opens the web page in the browser. These apps have no card for
+inside itself, where the web opens a dialog; "Add an API key" opens the web page in the browser. **Start free** reads the offer
+again before it accepts, so a message held while the person signed in elsewhere goes on that sign-in. These apps have no card for
 OpenCode's free models, and their first-run guide does not make the offer. In every app, Orbit's models are a group of their own in the
 provider menu, and a new session never falls back onto them unless the person accepted them.
 

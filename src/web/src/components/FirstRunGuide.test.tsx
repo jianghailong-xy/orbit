@@ -15,7 +15,15 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   api: vi.fn(),
 }));
-vi.mock('./help/HelpAsk', () => ({ AskConversation: () => null, NewAsk: () => null }));
+/** The step the guide's Ask is given with the next question. */
+let askStep: unknown;
+vi.mock('./help/HelpAsk', () => ({
+  AskConversation: () => null,
+  NewAsk: ({ guide }: { guide: unknown }) => {
+    askStep = guide;
+    return null;
+  },
+}));
 
 const { api } = await import('../api');
 const apiMock = vi.mocked(api);
@@ -112,7 +120,7 @@ describe("Orbit's model on step 1", () => {
   let orbit: Record<string, unknown>;
   let credits: number;
 
-  async function open(reason = 'MANAGED_RUNNER') {
+  async function open(reason = 'MANAGED_RUNNER', address = '/guide') {
     credits = 0;
     apiMock.mockImplementation(async (path) => {
       if (path === '/users/me') return { id: 'user-2', name: 'Ada' };
@@ -131,7 +139,7 @@ describe("Orbit's model on step 1", () => {
     await act(async () => {
       root.render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <MemoryRouter>
+          <MemoryRouter initialEntries={[address]}>
             <FirstRunGuide managed={{ status: available, display: managedRunnerDisplay(available)! }} runners={[]} />
           </MemoryRouter>
         </QueryClientProvider>,
@@ -153,6 +161,27 @@ describe("Orbit's model on step 1", () => {
     expect(credits).toBe(1);
     expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('2 · A workspace');
     expect(container.textContent).toContain('first message will start on Orbit’s model, DeepSeek V4.1 Flash.');
+  });
+
+  it('tells Ask the step that is open: the model before Start free, the workspace after it', async () => {
+    orbit = ORBIT;
+    await open();
+    expect(askStep).toEqual({ flow: 'personal', step: 'model' });
+    await act(async () => {
+      button('Start free')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(askStep).toEqual({ flow: 'personal', step: 'workspace' });
+  });
+
+  it('an address that names the model step finds the offer, and the finished step once accepted', async () => {
+    for (const [accepted, step] of [[false, 'model'], [true, 'model-done']] as const) {
+      orbit = { ...ORBIT, accepted };
+      await open('MANAGED_RUNNER', '/guide#model');
+      const lit = container.querySelector('[data-highlighted]')!;
+      expect(lit.getAttribute('data-step')).toBe(step);
+      expect(lit.textContent).toContain(accepted ? 'Orbit’s model' : 'Start free');
+    }
   });
 
   it('does not offer it to someone with a model', async () => {

@@ -16,6 +16,8 @@ import { roleCovers } from '../auth/team-role';
 import { usedRunnerEngines } from '../common/runner-engines';
 import { PrismaService } from '../prisma/prisma.service';
 import { usableProviderScope } from '../providers/custom-provider';
+import { orbitModelsEnabled } from '../providers/orbit-models';
+import { hasOrbitModelsCredit } from '../providers/orbit-models-credit';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import { loginsFor, type LoginWork, RUNNER_LOGINS } from '../providers/runner-logins';
 import { usablePoolScope } from '../providers/usable-pools';
@@ -268,9 +270,16 @@ export async function readAccountOverview(
   const modelConnected = sharedModelConnected || hasSignedInEngine;
   const workspaceRows = workspaces.map((w) => ({ id: uuidToBase62(w.id), name: w.name }));
   if (account?.kind !== 'TEAM') {
+    // Someone on Orbit's own model has none connected, and can send all the same (docs/orbit-models-design.md §3).
+    const orbitModel = orbitModelsEnabled() && !modelConnected
+      ? (await hasOrbitModelsCredit(prisma, ask.ownerId)
+          ? 'accepted: new sessions start on Orbit’s own model, on a free credit, until a model is connected'
+          : 'not accepted: where setup offers it, Start free starts on Orbit’s own model, on a free credit, with no model connected')
+      : null;
     return {
       account: { kind: 'PERSONAL' as const },
       modelConnected,
+      ...(orbitModel ? { orbitModel } : {}),
       workspaces: workspaceRows,
     };
   }
