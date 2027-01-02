@@ -137,24 +137,58 @@ test(
     assert.equal(methods.json.emailSignup, true);
     assert.equal(methods.json.passwordReset, true);
 
-    // 4. Self-service email sign-up end-to-end.
+    // 4. Self-service email sign-up end-to-end (with uppercase input normalized to lowercase).
     const signupEmail = `ada-${RUN}@email-auth.invalid`;
     const sendSignup = await call(server, 'POST', '/api/auth/signup/send-code', undefined, {
-      email: signupEmail,
+      email: `Ada-${RUN}@Email-Auth.Invalid`,
     });
     assert.equal(sendSignup.status, 201, sendSignup.text);
     assert.equal(received.length, 1);
     const signupCode = extractCode(received[0]);
 
     const verified = await call(server, 'POST', '/api/auth/signup/verify', undefined, {
-      email: signupEmail,
+      email: `Ada-${RUN}@Email-Auth.Invalid`,
       code: signupCode,
       password: 'ada-initial-password',
       name: 'Ada Lovelace',
     });
     assert.equal(verified.status, 201, verified.text);
+    assert.equal(verified.json.user.email, signupEmail);
     const adaUuid = toUuid(verified.json.user.id);
     const initialRefresh = verified.json.refreshToken as string;
+
+    // Both lowercase and uppercase login succeed against the newly registered account.
+    const mixedCaseLogin = await call(server, 'POST', '/api/auth/login', undefined, {
+      email: `ADA-${RUN}@email-auth.invalid`,
+      password: 'ada-initial-password',
+    });
+    assert.equal(mixedCaseLogin.status, 201, mixedCaseLogin.text);
+
+    // Concurrent wrong-code burst on PostgreSQL: 8 parallel wrong guesses serialize under FOR UPDATE and stop at 5.
+    const burstEmail = `burst-${RUN}@email-auth.invalid`;
+    const burstSend = await call(server, 'POST', '/api/auth/signup/send-code', undefined, { email: burstEmail });
+    assert.equal(burstSend.status, 201, burstSend.text);
+    const burstMail = received.find((m) => m.to.includes(burstEmail))!;
+    const burstCode = extractCode(burstMail);
+    const wrongBurstCode = burstCode === '000000' ? '111111' : '000000';
+    const burstResults = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        call(server!, 'POST', '/api/auth/signup/verify', undefined, {
+          email: burstEmail,
+          code: wrongBurstCode,
+          password: 'burst-password-123',
+        }),
+      ),
+    );
+    assert.ok(burstResults.every((r) => r.status === 400));
+    const attemptsInPg = await sql.query(`SELECT attempts FROM email_verification_code WHERE email_lower = $1`, [burstEmail]);
+    assert.equal(attemptsInPg.rows[0].attempts, 5);
+    const rightAfterBurst = await call(server, 'POST', '/api/auth/signup/verify', undefined, {
+      email: burstEmail,
+      code: burstCode,
+      password: 'burst-password-123',
+    });
+    assert.equal(rightAfterBurst.status, 400);
 
     // Trigger 2342 created Ada's PERSONAL account, and enqueueWelcome queued her WELCOME outbox row.
     const personal = await sql.query(`SELECT kind, name FROM account WHERE id = $1::uuid`, [adaUuid]);

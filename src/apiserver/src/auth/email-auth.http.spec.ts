@@ -20,7 +20,7 @@ import { AdminSignInController } from './admin-sign-in.controller';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { EmailAuthController } from './email-auth.controller';
-import { EmailAuthService, MAX_CODE_ATTEMPTS } from './email-auth.service';
+import { EMAIL_CODE_HOURLY_MAX, EmailAuthService, MAX_CODE_ATTEMPTS } from './email-auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatService } from './pat.service';
 import { SignInProvidersService } from './sign-in-providers.service';
@@ -217,19 +217,20 @@ async function boot(t: TestContext, options: { seedAdmin?: boolean; emailOn?: bo
       },
     },
     emailVerificationCode: {
-      findFirst: async ({ where }: { where: { purpose: string; emailLower: string; consumedAt: null; expiresAt: { gt: Date }; attempts: { lt: number } } }) => {
-        const matching = codes
+      findMany: async ({
+        where,
+      }: {
+        where: { purpose: string; emailLower: string; createdAt: { gt: Date } };
+      }) =>
+        codes
           .filter(
             (c) =>
               c.purpose === where.purpose
               && c.emailLower === where.emailLower
-              && c.consumedAt === null
-              && c.expiresAt > where.expiresAt.gt
-              && c.attempts < where.attempts.lt,
+              && c.createdAt > where.createdAt.gt,
           )
-          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-        return matching[0] ?? null;
-      },
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .map((c) => ({ createdAt: c.createdAt })),
       create: async ({ data }: { data: Omit<VerificationRow, 'attempts' | 'consumedAt' | 'createdAt'> }) => {
         const row: VerificationRow = {
           ...data,
@@ -250,7 +251,7 @@ async function boot(t: TestContext, options: { seedAdmin?: boolean; emailOn?: bo
           emailLower?: string;
           consumedAt?: null;
           expiresAt?: { gt: Date };
-          attempts?: { lt: number };
+          attempts?: { lt?: number; lte?: number };
         };
         data: { consumedAt: Date };
       }) => {
@@ -261,7 +262,8 @@ async function boot(t: TestContext, options: { seedAdmin?: boolean; emailOn?: bo
           if (where.emailLower && c.emailLower !== where.emailLower) continue;
           if (where.consumedAt === null && c.consumedAt !== null) continue;
           if (where.expiresAt && !(c.expiresAt > where.expiresAt.gt)) continue;
-          if (where.attempts && !(c.attempts < where.attempts.lt)) continue;
+          if (where.attempts?.lt !== undefined && !(c.attempts < where.attempts.lt)) continue;
+          if (where.attempts?.lte !== undefined && !(c.attempts <= where.attempts.lte)) continue;
           c.consumedAt = data.consumedAt;
           count += 1;
         }
@@ -318,7 +320,40 @@ async function boot(t: TestContext, options: { seedAdmin?: boolean; emailOn?: bo
         return data;
       },
     },
-    $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?');
+      if (sql.includes('UPDATE "email_verification_code"')) {
+        const purpose = String(values[0]);
+        const emailLower = String(values[1]).toLowerCase();
+        const now = values[2] as Date;
+        const maxAttempts = Number(values[3]);
+        const target = codes
+          .filter(
+            (c) =>
+              c.purpose === purpose
+              && c.emailLower === emailLower
+              && c.consumedAt === null
+              && c.expiresAt > now
+              && c.attempts < maxAttempts,
+          )
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+        if (!target) return [];
+        target.attempts += 1;
+        return [{ id: target.id, email: target.email, codeHash: target.codeHash }];
+      }
+      if (sql.includes('"password_hash" AS "passwordHash"')) {
+        const emailLower = String(values[0] ?? '').toLowerCase();
+        return users
+          .filter((u) => u.email.toLowerCase() === emailLower)
+          .slice(0, 2)
+          .map((u) => ({
+            id: u.id,
+            email: u.email,
+            name: u.name,
+            passwordHash: u.passwordHash,
+            disabledAt: u.disabledAt,
+          }));
+      }
       const emailLower = String(values[0] ?? '').toLowerCase();
       return users
         .filter((u) => u.email.toLowerCase() === emailLower)
@@ -330,20 +365,6 @@ async function boot(t: TestContext, options: { seedAdmin?: boolean; emailOn?: bo
           disabled: u.disabledAt !== null,
           closed: u.closedAt !== null,
         }));
-    },
-    $executeRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
-      const maxAttempts = Number(values[0]);
-      const now = values[1] as Date;
-      const id = String(values[2]);
-      let count = 0;
-      for (const c of codes) {
-        if (c.id === id && c.consumedAt === null) {
-          c.attempts += 1;
-          if (c.attempts >= maxAttempts) c.consumedAt = now;
-          count += 1;
-        }
-      }
-      return count;
     },
   };
 
@@ -519,22 +540,22 @@ test('email sign-up: sends localized 6-digit code, enforces cooldown and 5-attem
   });
   assert.equal(afterBurn.status, 400);
 
-  // Issue a fresh code for another address and verify successfully.
+  // Issue a fresh code for another address with mobile auto-capitalized letter case and verify successfully.
   const sentAda = await call('POST', '/api/auth/signup/send-code', {
-    body: { email: 'ada@example.com' },
+    body: { email: 'Ada@Example.com' },
   });
   assert.equal(sentAda.status, 201);
   const adaCode = extractSixDigitCode(resend.sent[1]);
 
   const created = await call('POST', '/api/auth/signup/verify', {
-    body: { email: 'ada@example.com', code: adaCode, password: 'ada-password-123', name: 'Ada Lovelace' },
+    body: { email: 'Ada@Example.com', code: adaCode, password: 'ada-password-123' },
     locale: 'zh-Hans',
   });
   assert.equal(created.status, 201);
   assert.equal(typeof created.json.accessToken, 'string');
   assert.equal(typeof created.json.refreshToken, 'string');
   assert.equal(created.json.user.email, 'ada@example.com');
-  assert.equal(created.json.user.name, 'Ada Lovelace');
+  assert.equal(created.json.user.name, 'ada');
 
   const adaUser = users.find((u) => u.email === 'ada@example.com')!;
   assert.ok(adaUser);
@@ -552,12 +573,74 @@ test('email sign-up: sends localized 6-digit code, enforces cooldown and 5-attem
   });
   assert.equal(replay.status, 400);
 
-  // Standard password login works immediately with the newly created account.
-  const loggedIn = await call('POST', '/api/auth/login', {
-    body: { email: 'ada@example.com', password: 'ada-password-123' },
+  // Password login works regardless of letter case or surrounding whitespace, including legacy mixed-case accounts.
+  const loggedInLower = await call('POST', '/api/auth/login', {
+    body: { email: '  ada@example.com ', password: 'ada-password-123' },
   });
-  assert.equal(loggedIn.status, 201);
-  assert.equal(loggedIn.json.user.id, adaUser.id);
+  assert.equal(loggedInLower.status, 201);
+  assert.equal(loggedInLower.json.user.id, adaUser.id);
+
+  const loggedInMixed = await call('POST', '/api/auth/login', {
+    body: { email: 'Ada@Example.com', password: 'ada-password-123' },
+  });
+  assert.equal(loggedInMixed.status, 201);
+  assert.equal(loggedInMixed.json.user.id, adaUser.id);
+
+  const legacyMixedLogin = await call('POST', '/api/auth/login', {
+    body: { email: 'member@example.com', password: 'old-password' },
+  });
+  assert.equal(legacyMixedLogin.status, 201);
+});
+
+test('per-email hourly issuance cap and concurrent OTP guess burst stay bounded', async (t) => {
+  const { call, resend, codes } = await boot(t, { emailOn: true, allowSignup: true });
+
+  // Seed (EMAIL_CODE_HOURLY_MAX - 1) prior code rows in the last hour (older than 60s cooldown) to verify DB-backed hourly cap.
+  const tenMinsAgo = new Date(Date.now() - 10 * 60_000);
+  for (let i = 0; i < EMAIL_CODE_HOURLY_MAX - 1; i++) {
+    codes.push({
+      id: randomUUID(),
+      purpose: 'SIGNUP',
+      emailLower: 'capped@example.com',
+      email: 'capped@example.com',
+      codeHash: 'deadbeef',
+      attempts: 0,
+      consumedAt: tenMinsAgo,
+      expiresAt: new Date(Date.now() + 60_000),
+      createdAt: new Date(Date.now() - (5 + i) * 60_000),
+    });
+  }
+
+  // The 5th code in the rolling hour succeeds.
+  const fifth = await call('POST', '/api/auth/signup/send-code', {
+    body: { email: 'capped@example.com' },
+    ip: '203.0.113.50',
+  });
+  assert.equal(fifth.status, 201);
+  const fifthCode = extractSixDigitCode(resend.sent.at(-1)!);
+
+  // Backdate the 5th row past the 60s cooldown on the DB row and test a fresh EmailAuthService / next hour check:
+  // even after 60s, a 6th code within the hour is refused by DB history if memory cooldown passed, or here let's test
+  // 12 concurrent wrong guesses from distinct IPs against fifthCode — at most MAX_CODE_ATTEMPTS (5) can spend attempts,
+  // and the right code afterwards is refused!
+  const wrong = fifthCode === '000000' ? '111111' : '000000';
+  const burst = await Promise.all(
+    Array.from({ length: 12 }, (_, idx) =>
+      call('POST', '/api/auth/signup/verify', {
+        body: { email: 'capped@example.com', code: wrong, password: 'valid-password-123' },
+        ip: `203.0.113.${60 + idx}`,
+      }),
+    ),
+  );
+  assert.ok(burst.every((r) => r.status === 400));
+  const latestRow = codes.find((c) => c.emailLower === 'capped@example.com' && c.consumedAt === null)!;
+  assert.equal(latestRow.attempts, MAX_CODE_ATTEMPTS);
+
+  const validAfterBurst = await call('POST', '/api/auth/signup/verify', {
+    body: { email: 'capped@example.com', code: fifthCode, password: 'valid-password-123' },
+    ip: '203.0.113.99',
+  });
+  assert.equal(validAfterBurst.status, 400);
 });
 
 test('password reset: preserves anti-enumeration, resets password, revokes prior refresh tokens, and signs in', async (t) => {

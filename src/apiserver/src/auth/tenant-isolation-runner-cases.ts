@@ -2693,18 +2693,18 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'POST /auth/signup/send-code':
     'self-service email sign-up code request: takes only an email address, refuses while email sign-up is off or an '
     + 'account already uses that address, and otherwise writes a hashed 6-digit code in email_verification_code and '
-    + 'sends it to that address; takes no id and reads no account object back — email-auth.service.ts:122',
+    + 'sends it to that address; takes no id and reads no account object back — email-auth.service.ts:147',
   'POST /auth/signup/verify':
     'redeems the 6-digit email verification code for that address to open a new MEMBER account and issue its login '
-    + 'session; takes no id and touches no existing account — email-auth.service.ts:154',
+    + 'session; takes no id and touches no existing account — email-auth.service.ts:178',
   'POST /auth/password-reset/send-code':
     'self-service password reset code request: takes only an email address, answers `{sent:true}` whether or not an '
     + 'account matches, and emails a hashed 6-digit code only to the matching enabled account\'s own address; takes '
-    + 'no id and reads nothing back — email-auth.service.ts:186',
+    + 'no id and reads nothing back — email-auth.service.ts:210',
   'POST /auth/password-reset/verify':
     'redeems the 6-digit reset code sent to the account\'s own email address (the one-time secret is the credential), '
     + 'sets that account\'s new password, revokes its prior refresh tokens, and issues a fresh login session; a wrong '
-    + 'or expired code answers 400 and changes nothing — email-auth.service.ts:214',
+    + 'or expired code answers 400 and changes nothing — email-auth.service.ts:238',
   'POST /auth/refresh':
     'the refresh token is the credential, found by its hash; it mints tokens only for the user it was issued to — '
     + 'auth.service.ts:125',
