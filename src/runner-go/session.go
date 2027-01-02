@@ -2514,6 +2514,9 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	// the note that says so yet (context_reset_note.go): from the start for a resume, and on each compaction.
 	var contextReset atomic.Bool
 	contextReset.Store(!firstSpawn)
+	// The runnable headless slash commands and skills this Claude process announces on `system`/`init`
+	// (claude_slash.go): distinguishes real commands/skills from prose starting with `/help`, `/login`, etc.
+	var sessionSlash claudeSessionSlashCommands
 	args := claudeCommandArgs(job, scratchDir, firstSpawn)
 	// This process's one chance to put an engine that settles below the Auto it is spawned with back in
 	// Auto, judged on its first init frame (claude_mode_correction.go).
@@ -2831,9 +2834,13 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				attRefs := attRes.AttRefs
 				// Prepend any buffered `!`-shell output as context - claude sees the
 				// command+output with this message (CLI `!` semantics), no turn spent on it.
-				// The CLI runs a slash command only when the text starts with it: nothing goes in front of one,
-				// and what would have (shell output, the reset note, a reply-file correction) waits for the next message.
-				slashCommand := isClaudeSlashCommand(resp.Content)
+				// The CLI runs a slash command only when the text starts with it: nothing goes in front of a
+				// runnable headless command/skill, and what would have (shell output, the reset note, a
+				// reply-file correction) waits for the next message. Prose that merely opens with `/name`
+				// (`/help got a reply…`, `/login page error`) is not a runnable command: it takes its notes as
+				// usual and gets one leading space when byte 0 would still be `/` so Claude's TUI command table
+				// hands it to the model instead of rejecting it as `unavailable_headless`.
+				slashCommand := sessionSlash.isRunnableCommand(resp.Content, execDir, scratchDir)
 				feedText := resp.Content
 				if len(pendingShellCtx) > 0 && !slashCommand {
 					feedText = strings.Join(pendingShellCtx, "\n") + "\n\n" + resp.Content
@@ -2856,6 +2863,9 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				if note := attachmentFailurePromptNote(attRes.Failed); note != "" {
 					feedText = prependPromptNote(note, feedText)
 					emitAttachmentFailureNotice(emit, attRes.Failed)
+				}
+				if !slashCommand && isClaudeSlashCommand(feedText) {
+					feedText = " " + feedText
 				}
 				// Keep the text block unless this is an inline-attachment-only turn with
 				// nothing to feed.
@@ -3408,6 +3418,7 @@ scanLoop:
 		if msg["type"] == "system" && msg["subtype"] == "init" {
 			version, _ := msg["claude_code_version"].(string)
 			rt.noteAnnouncedVersion(version)
+			sessionSlash.noteInit(msg)
 		}
 		// The init frame also names the MCP servers it started, the tools and skills it has and its mode: the
 		// session's Agent Tools report, in the engine's own words, restated with the mode each status frame

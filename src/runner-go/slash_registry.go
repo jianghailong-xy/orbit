@@ -131,6 +131,22 @@ func (r *slashRegistry) emptyFor(provider string) bool {
 	return len(commandSet) == 0 && len(skillSet) == 0
 }
 
+// hasFor reports whether name has been learned as a command or skill for provider.
+func (r *slashRegistry) hasFor(provider, name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	commandSet, skillSet := r.setsFor(provider)
+	return commandSet[name] || skillSet[name]
+}
+
+// hasSkillFor reports whether name has been learned specifically as a skill for provider.
+func (r *slashRegistry) hasSkillFor(provider, name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, skillSet := r.setsFor(provider)
+	return skillSet[name]
+}
+
 // extras reports the registered names the disk scan didn't produce — built-ins, plugin
 // skills, namespaced commands, and assets living in a worktree the scan doesn't cover.
 // They're host-level (no agentId): the CLI reports one flat list per session, with no way
