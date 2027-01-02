@@ -131,9 +131,11 @@ struct MachineDraftPage: View {
         PhoneWelcome.isPhone && app.newAccount != false && bare && !addsWorkspace && runner?.teamShared != true
     }
 
+    /// `.fixedSize()` because iOS 26 proposes a leading item far less than its width, which drew it as "Cr…".
     private var title: some View {
         Text(MachineSetupCopy.create(l10n))
             .font(.headline)
+            .fixedSize()
     }
     #endif
 
