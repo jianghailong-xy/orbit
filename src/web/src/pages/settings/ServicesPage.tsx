@@ -16,7 +16,6 @@ import { PERSONAL_SETTINGS as S } from './settingsIndex';
 import { DailyChart, ShareBar } from './SandboxUsageCharts';
 
 const QUERY_KEY = 'services';
-const ENABLE_TITLE = 'Enable hosted apps';
 const ACTIVE_POLL_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'STOPPING', 'QUEUED']);
 const RUNNING_STATES = new Set<ServiceState>(['RUNNING']);
 
@@ -27,7 +26,7 @@ const RUNNING_STATES = new Set<ServiceState>(['RUNNING']);
  * - the apps, each with its components, backup age and health, and a side panel for everything else (AppPanel.tsx)
  */
 export function ServicesSettingsPage({ initialSelectedId = null }: { initialSelectedId?: string | null }) {
-  const { t } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const { prefs, save } = usePreferences();
   const client = useQueryClient();
   const switchRef = useRef<HTMLDivElement>(null);
@@ -89,6 +88,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
   const largestShare = Math.max(0, ...rows.map((row) => shareOf.get(row.id) ?? 0));
 
   const backupsOff = rows.some((row) => row.backup.state === 'OFF');
+  const enableTitle = t('settings.servicesEnableTitle');
 
   const refresh = async () => {
     void client.invalidateQueries({ queryKey: ['share-links'] });
@@ -108,25 +108,24 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
   return (
     <div ref={attach} className="settings-page sandboxes-page services-page">
       <SettingsHeader
-        title="Apps"
-        description="Long-lived Orbit Cloud apps your agents deploy and manage, with stable HTTPS URLs, write-only secrets, and redacted logs."
+        title={t('settings.pageServices')}
+        description={t('settings.servicesPageDescription')}
       />
 
       <div className="service-beta-notice" role="note">
-        <strong>Beta:</strong> Apps restart by themselves
-        {rows.length === 0 ? '' : backupsOff ? ', and this server does not back up their data' : ' and their data is backed up'}, but they run
-        on one machine, so expect short outages. Up to 3 apps per account and 2 CPU cores per app, shared by its components.
+        <strong>{t('settings.servicesBetaLabel')}</strong>{' '}
+        {t(rows.length === 0 ? 'settings.servicesBetaNoApps' : backupsOff ? 'settings.servicesBetaBackupsOff' : 'settings.servicesBetaBackupsOn')}
       </div>
 
       <SettingsCard>
         <SettingsRow
           anchor={S.servicesEnabled.anchor}
-          title={ENABLE_TITLE}
-          description={S.servicesEnabled.description}
+          title={enableTitle}
+          description={t('settings.servicesDescription')}
           control={
             <div ref={switchRef}>
               <Switch
-                aria-label={ENABLE_TITLE}
+                aria-label={enableTitle}
                 checked={enabled}
                 onCheckedChange={(on) => (on ? save.mutate({ servicesEnabled: true }) : setAskingOff(true))}
                 loading={save.isPending}
@@ -140,9 +139,9 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
         anchor={switchRef}
         open={askingOff}
         onOpenChange={setAskingOff}
-        title="Turn off hosted apps?"
-        description="Agents can no longer deploy or manage hosted apps for this account, and app hosting tools are removed from their sessions."
-        confirmText="Turn off"
+        title={t('settings.servicesTurnOffTitle')}
+        description={t('settings.servicesTurnOffDesc')}
+        confirmText={t('settings.sandboxesTurnOffConfirm')}
         danger
         side="bottom"
         align="end"
@@ -158,14 +157,16 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
         >
           <div className="sandbox-hero-header">
             <div className="sandbox-hero-label">
-              {viewedMonth ? (isCurrentMonth ? `${monthLabel(viewedMonth)} so far` : monthLabel(viewedMonth)) : 'This month'}
+              {viewedMonth
+                ? (isCurrentMonth ? t('settings.sandboxesMonthSoFar', { month: monthLabel(viewedMonth, locale) }) : monthLabel(viewedMonth, locale))
+                : t('settings.sandboxesThisMonth')}
             </div>
             {viewedMonth && (
               <div className="sandbox-hero-nav">
                 <button
                   type="button"
                   className="sandbox-hero-nav-btn"
-                  aria-label="Previous month"
+                  aria-label={t('settings.sandboxesPrevMonth')}
                   onClick={() => setMonthsBack((n) => n + 1)}
                 >
                   <LeftOutlined />
@@ -173,7 +174,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
                 <button
                   type="button"
                   className="sandbox-hero-nav-btn"
-                  aria-label="Next month"
+                  aria-label={t('settings.sandboxesNextMonth')}
                   disabled={isCurrentMonth}
                   onClick={() => setMonthsBack((n) => Math.max(0, n - 1))}
                 >
@@ -183,14 +184,14 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
             )}
           </div>
           <div className="sandbox-hero-figure">
-            {viewedMonth ? coreHoursNumber(viewedData?.coreHours ?? 0) : '…'}
-            <span className="sandbox-hero-unit">core-hours</span>
+            {viewedMonth ? coreHoursNumber(viewedData?.coreHours ?? 0, locale) : '…'}
+            <span className="sandbox-hero-unit">{t('settings.sandboxesCoreHoursUnit')}</span>
           </div>
           {isCurrentMonth && (
             <div className="sandbox-hero-now">
               <span>
                 {running.length > 0 && <span className="sandbox-state-mark" data-state="RUNNING" aria-hidden />}
-                {serviceRunningNowLine(running.length, runningCores)}
+                {serviceRunningNowLine(running.length, runningCores, t, locale)}
               </span>
             </div>
           )}
@@ -203,12 +204,12 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
             />
           )}
           <div className="sandbox-hero-note">
-            A core-hour is one CPU core an app asked for, for one hour it ran. Stopped apps add nothing. Days and months in your time zone.
+            {t('settings.servicesHeroNote')}
           </div>
         </div>
       </SettingsCard>
 
-      <SettingsSection title="Your apps">
+      <SettingsSection title={t('settings.servicesSectionYourApps')}>
         <SettingsCard>
           {servicesQ.isPending ? (
             <div className="settings-row settings-empty">
@@ -216,25 +217,25 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
             </div>
           ) : servicesQ.isError ? (
             <div className="settings-row settings-empty">
-              Couldn’t load hosted apps: {servicesQ.error.message}
+              {t('settings.servicesCouldNotLoad', { reason: servicesQ.error.message })}
             </div>
           ) : rows.length === 0 ? (
             <div className="settings-row settings-empty">
-              No hosted apps yet. Ask an agent to deploy an app from a sandbox or container image.
+              {t('settings.servicesEmpty')}
             </div>
           ) : (
             rows.map((service) => {
               const share = shareOf.get(service.id) ?? 0;
-              const problem = appProblem(service, t);
-              const note = backupNote(service);
+              const problem = appProblem(service, t, locale);
+              const note = backupNote(service, t);
               const visLabel =
                 service.visibility === 'public'
-                  ? service.publicUntil ? publicLabel(service) : 'Public'
+                  ? service.publicUntil ? publicLabel(service, t, locale) : t('settings.servicesVisPublic')
                   : service.publicBlocked
-                    ? 'Public access revoked'
+                    ? t('settings.servicesVisPublicRevoked')
                     : service.pendingPublicApproval
-                      ? 'Pending public approval'
-                      : 'Only you';
+                      ? t('settings.servicesVisPendingApproval')
+                      : t('settings.servicesVisOnlyYou');
               return (
                 <button
                   key={service.id}
@@ -252,9 +253,9 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
                     </div>
                     <div className="settings-row-description">
                       {[
-                        service.url?.replace('https://', '') ?? 'No address',
+                        service.url?.replace('https://', '') ?? t('settings.servicesNoAddress'),
                         visLabel,
-                        `${coresText(service.cpuMillis)} · ${Math.round(service.memoryMiB / 1024)} GiB`,
+                        `${coresText(service.cpuMillis, t, locale)} · ${t('settings.servicesGiB', { gib: String(Math.round(service.memoryMiB / 1024)) })}`,
                       ].join(' · ')}
                     </div>
                     <div className="app-parts">
@@ -266,7 +267,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
                     {problem && <div className="app-row-problem" data-tone={problem.tone}>{problem.text}</div>}
                   </div>
                   <div className="service-row-usage">
-                    <span className="service-row-hours">{coreHoursLine(share)}</span>
+                    <span className="service-row-hours">{coreHoursLine(share, t, locale)}</span>
                     <ShareBar coreHours={share} largest={largestShare} />
                   </div>
                 </button>

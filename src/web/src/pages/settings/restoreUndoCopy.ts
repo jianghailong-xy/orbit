@@ -1,4 +1,5 @@
 import type { ServiceState, ServiceView } from '../../api';
+import { englishTranslator, type Translator } from '../../lib/locale';
 
 export type RestoreUndoOffer = 'offers' | 'withholds' | 'unknown';
 
@@ -14,17 +15,16 @@ export function restoreUndoOfferFromService(service: Pick<ServiceView, 'healthDe
   return 'unknown';
 }
 
-export function restoreUndoDescription(offer: RestoreUndoOffer, action: 'restore' | 'undo'): string {
-  const offline = action === 'restore' ? 'The app is offline while it restores.' : 'The app is offline while this runs.';
+export function restoreUndoDescription(
+  offer: RestoreUndoOffer,
+  action: 'restore' | 'undo',
+  t: Translator['t'] = englishTranslator.t,
+): string {
   if (offer === 'offers') {
-    return action === 'restore'
-      ? `${offline} Orbit saves the current data first, so you can undo this for 7 days.`
-      : `${offline} Orbit saves the current data first, so you can undo this too for 7 days.`;
+    return t(action === 'restore' ? 'settings.servicesRestoreUndoOffers' : 'settings.servicesUndoUndoOffers');
   }
   if (offer === 'withholds') {
-    return action === 'restore'
-      ? `${offline} There is no current data to save, so this restore cannot be undone.`
-      : `${offline} There is no current data to save, so this undo cannot be reversed.`;
+    return t(action === 'restore' ? 'settings.servicesRestoreUndoWithholds' : 'settings.servicesUndoUndoWithholds');
   }
-  return offline;
+  return t(action === 'restore' ? 'settings.servicesRestoreOffline' : 'settings.servicesUndoOffline');
 }

@@ -10,6 +10,7 @@ import { Segmented } from '../../components/ui/Segmented';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { formatBinarySize } from '../../lib/drive';
+import { renderSegments, useLocale } from '../../lib/locale';
 import { filePaths, Fact } from './appFacts';
 import { listText, when } from './appStatus';
 import { restoreUndoDescription } from './restoreUndoCopy';
@@ -25,12 +26,13 @@ function localMinute(at: Date): string {
 
 /** Brings the app's data back to a minute its database's log reaches, or to one of the copies. */
 export function RestoreDialog({ service, onClose, onDone }: { service: ServiceView; onClose: () => void; onDone: () => Promise<void> }) {
+  const { t } = useLocale();
   const backupsQ = useQuery({ queryKey: ['services', 'backups', service.id], queryFn: () => listServiceBackups(service.id) });
   return backupsQ.data
     ? <RestoreForm service={service} list={backupsQ.data} onClose={onClose} onDone={onDone} />
     : (
-      <Dialog open onClose={onClose} title={`Restore ${service.name}`} width={520} footer={<Button onClick={onClose}>Cancel</Button>}>
-        {backupsQ.isError ? <div className="app-form-error" role="alert">Couldn’t load the backups: {backupsQ.error.message}</div> : <Spinner />}
+      <Dialog open onClose={onClose} title={t('settings.servicesRestoreDialogTitle', { name: service.name })} width={520} footer={<Button onClick={onClose}>{t('common.cancel')}</Button>}>
+        {backupsQ.isError ? <div className="app-form-error" role="alert">{t('settings.servicesRestoreLoadError', { reason: backupsQ.error.message })}</div> : <Spinner />}
       </Dialog>
     );
 }
@@ -38,6 +40,7 @@ export function RestoreDialog({ service, onClose, onDone }: { service: ServiceVi
 function RestoreForm({ service, list, onClose, onDone }: {
   service: ServiceView; list: ServiceBackupList; onClose: () => void; onDone: () => Promise<void>;
 }) {
+  const { t, resolved: locale } = useLocale();
   const { moments, backups, restoreUndoOffer } = list;
   const [by, setBy] = useState<'minute' | 'copy'>(moments.length > 0 ? 'minute' : 'copy');
   const [minute, setMinute] = useState(() => (moments[0] ? localMinute(new Date(moments[0].to)) : ''));
@@ -50,6 +53,9 @@ function RestoreForm({ service, list, onClose, onDone }: {
   const to = by === 'copy' ? (copyId ? { backupId: copyId } : null) : reachable ? { at: at.toISOString() } : null;
   const files = filePaths(service);
   const version = service.currentRelease?.sequence;
+  const ranges = moments
+    .map(({ from, to: end }) => t('settings.servicesRestoreRange', { from: when(from, locale), to: when(end, locale) }))
+    .join(t('settings.servicesRestoreRangeJoin'));
   const submit = async () => {
     if (to && await restore.run(() => restoreService(service.id, to))) {
       onClose();
@@ -58,55 +64,58 @@ function RestoreForm({ service, list, onClose, onDone }: {
   };
 
   return (
-    <Dialog open onClose={onClose} busy={restore.busy} title={`Restore ${service.name}`} width={520}
+    <Dialog open onClose={onClose} busy={restore.busy} title={t('settings.servicesRestoreDialogTitle', { name: service.name })} width={520}
       footer={(
         <>
-          <Button onClick={onClose} disabled={restore.busy}>Cancel</Button>
-          <Button variant="primary" danger disabled={!to} loading={restore.busy} onClick={() => void submit()}>Restore data</Button>
+          <Button onClick={onClose} disabled={restore.busy}>{t('common.cancel')}</Button>
+          <Button variant="primary" danger disabled={!to} loading={restore.busy} onClick={() => void submit()}>{t('settings.servicesRestoreSubmit')}</Button>
         </>
       )}>
       <div className="app-dialog">
-        {backups.length === 0 ? <p>This app has no copy to restore from yet.</p> : (
+        {backups.length === 0 ? <p>{t('settings.servicesRestoreNoCopies')}</p> : (
           <>
             {moments.length > 0 && (
-              <Segmented aria-label="Restore from" value={by} onValueChange={setBy}
-                options={[{ value: 'minute', label: 'A minute you choose' }, { value: 'copy', label: 'One of the copies' }]} />
+              <Segmented aria-label={t('settings.servicesRestoreFromAria')} value={by} onValueChange={setBy}
+                options={[{ value: 'minute', label: t('settings.servicesRestoreByMinute') }, { value: 'copy', label: t('settings.servicesRestoreByCopy') }]} />
             )}
             {by === 'minute' ? (
               <>
                 <label className="app-field">
-                  <span>Go back to</span>
-                  <Input type="datetime-local" aria-label="Go back to" value={minute} invalid={!reachable} onChange={(e) => setMinute(e.target.value)}
+                  <span>{t('settings.servicesRestoreGoBackTo')}</span>
+                  <Input type="datetime-local" aria-label={t('settings.servicesRestoreGoBackTo')} value={minute} invalid={!reachable} onChange={(e) => setMinute(e.target.value)}
                     min={localMinute(new Date(moments[moments.length - 1].from))} max={localMinute(new Date(moments[0].to))} />
                 </label>
                 <p className={reachable ? 'app-panel-muted' : 'app-form-error'}>
-                  {reachable ? 'Any minute' : 'The database can be brought back to any minute'} from {moments.map(({ from, to: end }) => `${when(from)} to ${when(end)}`).join(', or from ')}.
+                  {t(reachable ? 'settings.servicesRestoreReachableHint' : 'settings.servicesRestoreUnreachableHint', { ranges })}
                 </p>
               </>
             ) : (
               <div className="app-field">
-                <span>Go back to</span>
-                <Select aria-label="Copy" value={copyId} onValueChange={setCopyId} options={backups.map((one) => ({
+                <span>{t('settings.servicesRestoreGoBackTo')}</span>
+                <Select aria-label={t('settings.servicesRestoreCopyAria')} value={copyId} onValueChange={setCopyId} options={backups.map((one) => ({
                   value: one.id,
-                  label: `${when(one.dataAt)} · ${formatBinarySize(one.folders.reduce((sum, { bytes }) => sum + bytes, 0))}${one.kind === 'BEFORE_RESTORE' ? ' · made before a restore' : ''}`,
+                  label: `${when(one.dataAt, locale)} · ${formatBinarySize(one.folders.reduce((sum, { bytes }) => sum + bytes, 0))}${one.kind === 'BEFORE_RESTORE' ? t('settings.servicesRestoreBeforeRestoreNote') : ''}`,
                 }))} />
               </div>
             )}
             {to && (
               <div className="app-facts">
                 {service.components.some(({ preset }) => preset) && (
-                  <Fact title="Database" detail={`Restored to ${when(by === 'minute' ? at!.toISOString() : copy!.dataAt)}`} />
+                  <Fact title={t('settings.servicesDatabaseTitle')} detail={t('settings.servicesRestoredToTime', { time: when(by === 'minute' ? at!.toISOString() : copy!.dataAt, locale) })} />
                 )}
                 {files.length > 0 && (
-                  <Fact title={`Files in ${listText(files)}`}
-                    detail={by === 'copy' ? `Restored to ${when(copy!.dataAt)}`
-                      : copy ? `Restored to ${when(copy.dataAt)}, the last copy before that` : 'Restored to the last copy before that'} />
+                  <Fact title={t('settings.servicesFilesInTitle', { paths: listText(files, t) })}
+                    detail={by === 'copy'
+                      ? t('settings.servicesRestoredToTime', { time: when(copy!.dataAt, locale) })
+                      : copy
+                        ? t('settings.servicesRestoredToLastCopyAt', { time: when(copy.dataAt, locale) })
+                        : t('settings.servicesRestoredToLastCopy')} />
                 )}
-                <Fact title="App version" detail={version ? `Stays on version ${version}` : 'Stays as it is'} />
+                <Fact title={t('settings.servicesAppVersionTitle')} detail={version ? t('settings.servicesAppVersionStaysVersion', { version: String(version) }) : t('settings.servicesAppVersionStays')} />
               </div>
             )}
-            <Alert type="warning" title="Changes made after this time are removed"
-              description={restoreUndoDescription(restoreUndoOffer, 'restore')} />
+            <Alert type="warning" title={t('settings.servicesRestoreWarningTitle')}
+              description={restoreUndoDescription(restoreUndoOffer, 'restore', t)} />
           </>
         )}
         {restore.error && <div className="app-form-error" role="alert">{restore.error}</div>}
@@ -116,36 +125,46 @@ function RestoreForm({ service, list, onClose, onDone }: {
 }
 
 export function DeleteDialog({ service, onClose, onDelete }: { service: ServiceView; onClose: () => void; onDelete: () => Promise<unknown> }) {
+  const { t, segments, resolved: locale } = useLocale();
   const [typed, setTyped] = useState('');
   const remove = useAppAction();
   const parts = service.components.length;
   const kept = service.backup.lastGoodAt !== null;
   return (
-    <Dialog open onClose={onClose} busy={remove.busy} title={`Delete ${service.name}?`} width={520}
+    <Dialog open onClose={onClose} busy={remove.busy} title={t('settings.servicesDeleteDialogTitle', { name: service.name })} width={520}
       footer={(
         <>
-          <Button onClick={onClose} disabled={remove.busy}>Cancel</Button>
-          <Button variant="primary" danger disabled={typed.trim() !== service.name} loading={remove.busy} onClick={() => void remove.run(onDelete)}>Delete app</Button>
+          <Button onClick={onClose} disabled={remove.busy}>{t('common.cancel')}</Button>
+          <Button variant="primary" danger disabled={typed.trim() !== service.name} loading={remove.busy} onClick={() => void remove.run(onDelete)}>{t('settings.servicesDeleteSubmit')}</Button>
         </>
       )}>
       <div className="app-dialog">
-        <p>This takes the app offline and deletes {parts === 1 ? 'it' : parts === 2 ? 'both components' : `all ${parts} components`}, {parts === 1 ? 'its' : 'their'} disk and {parts === 1 ? 'its' : 'their'} secrets.</p>
+        <p>
+          {parts === 1
+            ? t('settings.servicesDeleteBodyOne')
+            : parts === 2
+              ? t('settings.servicesDeleteBodyTwo')
+              : t('settings.servicesDeleteBodyMany', { count: String(parts) })}
+        </p>
         {/* There is no way back from a copy once the app is gone (the API restores an app that exists), so this does not offer one. */}
         {kept ? (
-          <Alert type="info" title={`Backups are kept until ${when(new Date(Date.now() + 30 * DAY).toISOString())}`}
-            description="This page cannot restore an app once it is deleted. To be able to bring the app back yourself, stop it instead." />
-        ) : <Alert type="warning" title="There is no backup of this app" description="Its data cannot be recovered after this." />}
+          <Alert type="info" title={t('settings.servicesDeleteBackupsKeptTitle', { date: when(new Date(Date.now() + 30 * DAY).toISOString(), locale) })}
+            description={t('settings.servicesDeleteBackupsKeptDesc')} />
+        ) : <Alert type="warning" title={t('settings.servicesDeleteNoBackupTitle')} description={t('settings.servicesDeleteNoBackupDesc')} />}
         <label className="app-field">
-          <span>Type <b>{service.name}</b> to confirm</span>
-          <Input aria-label="App name" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <span>{renderSegments(segments('settings.servicesDeleteTypeConfirm', { name: service.name }), { 0: (children) => <b>{children}</b> })}</span>
+          <Input aria-label={t('settings.servicesDeleteAppNameAria')} autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
         </label>
-        {remove.error && <div className="app-form-error" role="alert">{remove.error}</div>}
+        {remove.error && <div className="app-form-error" role="alert">{restoreOrRemoveError(remove.error)}</div>}
       </div>
     </Dialog>
   );
 }
 
+const restoreOrRemoveError = (err: string) => err;
+
 export function GrowDiskDialog({ service, onClose, onDone }: { service: ServiceView; onClose: () => void; onDone: () => Promise<void> }) {
+  const { t } = useLocale();
   const [size, setSize] = useState<number | null>(service.diskGiB * 2);
   const grow = useAppAction();
   const minimum = service.diskGiB + 1;
@@ -157,26 +176,24 @@ export function GrowDiskDialog({ service, onClose, onDone }: { service: ServiceV
     }
   };
   return (
-    <Dialog open onClose={onClose} busy={grow.busy} title={`Grow the disk of ${service.name}`} width={520}
+    <Dialog open onClose={onClose} busy={grow.busy} title={t('settings.servicesGrowDialogTitle', { name: service.name })} width={520}
       footer={(
         <>
-          <Button onClick={onClose} disabled={grow.busy}>Cancel</Button>
+          <Button onClick={onClose} disabled={grow.busy}>{t('common.cancel')}</Button>
           <Button variant="primary" danger disabled={!accepted} loading={grow.busy} onClick={() => void submit()}>
-            {service.state === 'STOPPED' ? 'Grow disk' : 'Grow disk and restart'}
+            {t(service.state === 'STOPPED' ? 'settings.servicesGrowSubmitStopped' : 'settings.servicesGrowSubmitRunning')}
           </Button>
         </>
       )}>
       <div className="app-dialog">
         <label className="app-field">
-          <span>New size in GiB, now {service.diskGiB}</span>
+          <span>{t('settings.servicesGrowFieldLabel', { current: String(service.diskGiB) })}</span>
           {/* No `min`: the field would hold back a smaller number, or raise it to the minimum, and a size nobody chose would be sent. */}
-          <NumberInput aria-label="New size in GiB" step={1} precision={0} value={size} onValueChange={setSize} />
+          <NumberInput aria-label={t('settings.servicesGrowFieldAria')} step={1} precision={0} value={size} onValueChange={setSize} />
         </label>
-        {size !== null && !accepted && <div className="app-form-error" role="alert">A disk can only grow, so enter at least {minimum} GiB.</div>}
-        <Alert type="warning" title="A disk cannot be made smaller again"
-          description={service.state === 'STOPPED'
-            ? 'The app is stopped and stays stopped. Its data stays.'
-            : 'The app restarts to get the new size and is offline while it does. Its data stays.'} />
+        {size !== null && !accepted && <div className="app-form-error" role="alert">{t('settings.servicesGrowMinError', { min: String(minimum) })}</div>}
+        <Alert type="warning" title={t('settings.servicesGrowWarningTitle')}
+          description={t(service.state === 'STOPPED' ? 'settings.servicesGrowWarningStopped' : 'settings.servicesGrowWarningRunning')} />
         {grow.error && <div className="app-form-error" role="alert">{grow.error}</div>}
       </div>
     </Dialog>

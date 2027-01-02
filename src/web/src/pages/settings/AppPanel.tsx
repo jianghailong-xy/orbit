@@ -16,7 +16,7 @@ import { NARROW_SETTINGS_QUERY } from '../../components/settings/SettingsLayout'
 import { roleAtLeast, useMayWork, useTeam } from '../../lib/accounts';
 import { copyText } from '../../lib/clipboard';
 import { formatBinarySize } from '../../lib/drive';
-import { useLocale } from '../../lib/locale';
+import { useLocale, type Translator } from '../../lib/locale';
 import { PANEL_BREAKPOINT, useSideFit } from '../../lib/panelLayout';
 import { useRightSlot, useSlotOccupant } from '../../lib/rightSlot';
 import { savedSidebarWidth } from '../../lib/sidebarWidth';
@@ -56,6 +56,7 @@ interface Props {
 
 /** One app's details, in the window's one right-hand panel: beside the list where it fits, else over it. */
 export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDeleted }: Props) {
+  const { t, resolved: locale } = useLocale();
   const toast = useToast();
   const [dialog, setDialog] = useState<'restore' | 'undo' | 'delete' | 'grow' | 'return' | null>(null);
   const close = () => setDialog(null);
@@ -63,14 +64,13 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
     mutationFn: (kind: 'start' | 'stop' | 'restart') =>
       (kind === 'start' ? startService : kind === 'stop' ? stopService : restartService)(service.id),
     onSuccess: (_res, kind) => {
-      toast.success(kind === 'start' ? 'App starting' : kind === 'stop' ? 'App stopping' : 'App restarting');
+      toast.success(t(kind === 'start' ? 'settings.servicesToastStarting' : kind === 'stop' ? 'settings.servicesToastStopping' : 'settings.servicesToastRestarting'));
       void onChanged();
     },
-    onError: (e: Error) => toast.error('Action failed', e.message),
+    onError: (e: Error) => toast.error(t('settings.servicesToastActionFailed'), e.message),
   });
 
-  const { t } = useLocale();
-  const problem = appProblem(service, t);
+  const problem = appProblem(service, t, locale);
   const team = useTeam();
   const canManage = !team || roleAtLeast(team.role, 'ADMIN');
   const canWork = useMayWork();
@@ -124,7 +124,7 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
       tabIndex={-1}
       mode={mode}
       width={mode === 'docked' ? width : mode === 'over' ? PANEL_WIDTH.initial : undefined}
-      resize={{ handleProps: { ...handleProps, 'aria-label': 'Resize app details', className: `help-panel-resizer${resizing ? ' resizing' : ''}` } }}
+      resize={{ handleProps: { ...handleProps, 'aria-label': t('settings.servicesResizePanelAria'), className: `help-panel-resizer${resizing ? ' resizing' : ''}` } }}
       className={`app-panel${hosting ? ' is-task-host' : ''}`}
       label={hosting ? undefined : service.name}
     >
@@ -135,7 +135,7 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
             <span className="app-panel-title"><span className="session-folder-title">{service.name}</span><AppStateBadge service={service} /></span>
             {service.purpose && <span className="session-folder-workspace">{service.purpose}</span>}
           </span>
-          <button type="button" className="session-folder-back session-project-page-close" aria-label="Close" onClick={onClose}><CloseOutlined /></button>
+          <button type="button" className="session-folder-back session-project-page-close" aria-label={t('common.close')} onClick={onClose}><CloseOutlined /></button>
         </header>
         <div className="session-col-list autohide-scrollbar">
           <div className="app-panel-body" data-service-id={service.id}>
@@ -143,7 +143,13 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
             {problem && <Alert type={problem.tone === 'danger' ? 'error' : 'warning'} title={problem.text} />}
             <DeployFailure service={service} />
             {restore?.state === 'FAILED' && restore.endedAt && Date.now() - Date.parse(restore.endedAt) < WEEK && (
-              <Alert type="warning" title="The last restore failed" description={`${restore.failure ?? ''} The app’s data was not changed.`.trim()} />
+              <Alert
+                type="warning"
+                title={t('settings.servicesLastRestoreFailedTitle')}
+                description={restore.failure?.trim()
+                  ? t('settings.servicesLastRestoreFailedDesc', { failure: restore.failure.trim() })
+                  : t('settings.servicesLastRestoreFailedDescNoReason')}
+              />
             )}
 
             <Address service={service} canManage={canManage} onChanged={onChanged} />
@@ -155,12 +161,12 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
             <AppConfiguration service={service} canManage={canManage} canWork={canWork} onChanged={onChanged} onRestart={() => action.mutate('restart')} restarting={action.isPending} />
 
             <section className="app-panel-section" data-section="controls">
-              <div className="app-panel-heading">Controls</div>
+              <div className="app-panel-heading">{t('settings.servicesSectionControls')}</div>
               <div className="app-panel-actions">
-                {button('start', 'Start app', ['STOPPED', 'FAILED', 'CRASH_LOOP', 'AWAITING_SECRETS'])}
-                {button('stop', 'Stop app', ['RUNNING', 'DEPLOYING', 'PROVISIONING', 'QUEUED', 'CRASH_LOOP'])}
-                {button('restart', 'Restart app', ['RUNNING', 'DEPLOYING', 'CRASH_LOOP'])}
-                <Button size="small" danger disabled={busy || !canWork} onClick={() => setDialog('delete')}>Delete…</Button>
+                {button('start', t('settings.servicesStartApp'), ['STOPPED', 'FAILED', 'CRASH_LOOP', 'AWAITING_SECRETS'])}
+                {button('stop', t('settings.servicesStopApp'), ['RUNNING', 'DEPLOYING', 'PROVISIONING', 'QUEUED', 'CRASH_LOOP'])}
+                {button('restart', t('settings.servicesRestartApp'), ['RUNNING', 'DEPLOYING', 'CRASH_LOOP'])}
+                <Button size="small" danger disabled={busy || !canWork} onClick={() => setDialog('delete')}>{t('settings.servicesDeleteEllipsis')}</Button>
               </div>
             </section>
           </div>
@@ -172,25 +178,25 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
       {dialog === 'delete' && (
         <DeleteDialog service={service} onClose={close} onDelete={async () => {
           await deleteService(service.id);
-          toast.success('App deleted');
+          toast.success(t('settings.servicesToastDeleted'));
           onDeleted();
         }} />
       )}
       <ConfirmDialog
         open={dialog === 'undo'}
         onClose={close}
-        title="Undo the last restore?"
-        description={`The app’s data goes back to how it was just before the restore, and changes made since then are removed. ${restoreUndoDescription(restoreUndoOfferFromService(service), 'undo')}`}
-        confirmText="Undo restore"
+        title={t('settings.servicesUndoRestoreTitle')}
+        description={t('settings.servicesUndoRestoreDesc', { undo: restoreUndoDescription(restoreUndoOfferFromService(service), 'undo', t) })}
+        confirmText={t('settings.servicesUndoRestoreConfirm')}
         danger
         onConfirm={async () => { await restoreService(service.id, { backupId: restore!.undoBackupId! }); await onChanged(); }}
       />
       <ConfirmDialog
         open={dialog === 'return'}
         onClose={close}
-        title={`Go back to version ${service.previousRelease?.sequence}?`}
-        description="This changes the code and its environment variables. The app’s data and secrets stay as they are now. The app is offline while the version starts, usually for about a minute."
-        confirmText="Go back"
+        title={t('settings.servicesRollbackTitle', { version: String(service.previousRelease?.sequence ?? '') })}
+        description={t('settings.servicesRollbackDesc')}
+        confirmText={t('settings.servicesRollbackConfirm')}
         onConfirm={async () => { await rollbackService(service.id); await onChanged(); }}
       />
     </SidePanel>,
@@ -200,82 +206,107 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
 
 /** What Orbit is doing with the app now, and how long that takes. */
 function Progress({ service }: { service: ServiceView }) {
+  const { t, resolved: locale } = useLocale();
   const { state, nextRelease, currentRelease, backup } = service;
   if (state === 'AWAITING_SECRETS') {
     const missing = service.components.flatMap(({ name, secrets }) => secrets.filter(({ required, set }) => required && !set).map((secret) => `${secret.name} (${name})`));
-    return <Alert type="warning" title="Waiting for secrets" description={`The app starts once it has ${missing.length ? listText(missing) : 'its secrets'}. Set them under Configuration.`} />;
+    return (
+      <Alert
+        type="warning"
+        title={t('settings.servicesProgressWaitingSecretsTitle')}
+        description={missing.length
+          ? t('settings.servicesProgressWaitingSecretsNamed', { secrets: listText(missing, t) })
+          : t('settings.servicesProgressWaitingSecretsGeneric')}
+      />
+    );
   }
-  if (state === 'QUEUED') return <Alert type="info" title="Waiting for room to start" description="The app starts by itself once the cluster has room for it." />;
+  if (state === 'QUEUED') return <Alert type="info" title={t('settings.servicesProgressQueuedTitle')} description={t('settings.servicesProgressQueuedDesc')} />;
   if (isRestoring(service)) {
-    return <Alert type="info" title={`Restoring the data${backup.restore?.targetAt ? ` of ${when(backup.restore.targetAt)}` : ' from a copy'}`}
-      description="The app is offline while it restores. If the restore fails, the data stays as it was." />;
+    return (
+      <Alert
+        type="info"
+        title={backup.restore?.targetAt
+          ? t('settings.servicesProgressRestoringAtTitle', { time: when(backup.restore.targetAt, locale) })
+          : t('settings.servicesProgressRestoringCopyTitle')}
+        description={t('settings.servicesProgressRestoringDesc')}
+      />
+    );
   }
   if (!['PROVISIONING', 'DEPLOYING'].includes(state) || service.health === 'UNHEALTHY') return null;
-  if (!nextRelease) return <Alert type="info" title="Starting" description="The app is offline until it passes its health check." />;
+  if (!nextRelease) return <Alert type="info" title={t('settings.servicesStateStarting')} description={t('settings.servicesProgressStartingDesc')} />;
   return currentRelease ? (
-    <Alert type="info" title={`Deploying version ${nextRelease.sequence}`}
-      description={`The app is offline while its data is copied and the new version starts, usually for about a minute. If version ${nextRelease.sequence} does not become healthy, Orbit goes back to version ${currentRelease.sequence}. That can take more than 6 minutes.`} />
-  ) : <Alert type="info" title="Starting for the first time" description="This usually takes a few minutes." />;
+    <Alert
+      type="info"
+      title={t('settings.servicesProgressDeployingTitle', { version: String(nextRelease.sequence) })}
+      description={t('settings.servicesProgressDeployingDesc', { next: String(nextRelease.sequence), current: String(currentRelease.sequence) })}
+    />
+  ) : <Alert type="info" title={t('settings.servicesProgressFirstStartTitle')} description={t('settings.servicesProgressFirstStartDesc')} />;
 }
 
 function DeployFailure({ service }: { service: ServiceView }) {
+  const { t } = useLocale();
   const failed = service.lastDeployFailure;
   // A newer deploy is under way: this one is history.
   if (!failed || service.nextRelease) return null;
   return (
-    <Alert type="warning"
-      title={`Version ${failed.sequence} did not start, so Orbit went back to ${service.currentRelease ? `version ${service.currentRelease.sequence}` : 'the version before it'}`}
-      description={`${failed.failure ?? ''} The app and its data are as they were before the deploy.`.trim()} />
+    <Alert
+      type="warning"
+      title={service.currentRelease
+        ? t('settings.servicesDeployFailedToVersionTitle', { failed: String(failed.sequence), current: String(service.currentRelease.sequence) })
+        : t('settings.servicesDeployFailedToPrevTitle', { failed: String(failed.sequence) })}
+      description={failed.failure?.trim()
+        ? t('settings.servicesDeployFailedDesc', { failure: failed.failure.trim() })
+        : t('settings.servicesDeployFailedDescNoReason')}
+    />
   );
 }
 
 function Address({ service, canManage = true, onChanged }: Pick<Props, 'service' | 'onChanged'> & { canManage?: boolean }) {
+  const { t, resolved: locale } = useLocale();
   const toast = useToast();
   const visibility = useMutation({
     mutationFn: ({ next, untilTurnedOff }: { next: 'owner' | 'public'; untilTurnedOff?: boolean }) => setServiceVisibility(service.id, next, untilTurnedOff),
     onSuccess: (updated) => {
-      toast.success(updated.visibility === 'public' ? 'App is now public' : 'Only you can open the app now');
+      toast.success(t(updated.visibility === 'public' ? 'settings.servicesToastNowPublic' : 'settings.servicesToastNowPrivate'));
       void onChanged();
     },
-    onError: (e: Error) => toast.error("Couldn't change who can open the app", e.message),
+    onError: (e: Error) => toast.error(t('settings.servicesToastVisibilityFailed'), e.message),
   });
   const { url } = service;
   const isPublic = service.visibility === 'public';
   const noBackups = service.backup.state === 'OFF';
   return (
     <section className="app-panel-section" data-section="address">
-      <div className="app-panel-heading">Address & access</div>
-      {!url ? <p className="app-panel-muted">This app has no address. Only its own components can reach it.</p> : (
+      <div className="app-panel-heading">{t('settings.servicesSectionAddress')}</div>
+      {!url ? <p className="app-panel-muted">{t('settings.servicesNoAddressNote')}</p> : (
         <>
           <div className="app-panel-url-row">
             <a className="app-panel-url" href={url} target="_blank" rel="noreferrer">{url} <ExportOutlined /></a>
             <Button size="small" icon={<CopyOutlined />}
-              onClick={() => void copyText(url).then((ok) => (ok ? toast.success('Address copied') : toast.error("Couldn't copy the address")))}>
-              Copy
+              onClick={() => void copyText(url).then((ok) => (ok ? toast.success(t('settings.servicesAddressCopied')) : toast.error(t('settings.servicesAddressCopyFailed'))))}>
+              {t('settings.servicesCopy')}
             </Button>
           </div>
           <div className="app-panel-vis-row">
-            <span>{isPublic ? publicLabel(service) : 'Only you, signed in to Orbit'}</span>
-            <Switch aria-label="Public" checked={isPublic} loading={visibility.isPending} disabled={!canManage || service.publicBlocked}
+            <span>{isPublic ? publicLabel(service, t, locale) : t('settings.servicesOnlyYouSignedIn')}</span>
+            <Switch aria-label={t('settings.servicesVisPublic')} checked={isPublic} loading={visibility.isPending} disabled={!canManage || service.publicBlocked}
               onCheckedChange={(on) => visibility.mutate({ next: on ? 'public' : 'owner' })} />
           </div>
           {service.publicBlocked ? (
             <p className="app-panel-muted" role="status">
-              An administrator revoked this app’s public access. You can make it public again once an administrator allows it.
+              {t('settings.servicesPublicRevokedNote')}
             </p>
           ) : !service.publicUntilTurnedOff && (
             <div className="app-panel-vis-row">
               <span className="app-panel-muted">
-                {noBackups
-                  ? 'An app can stay public with no end only on a server that makes backups. This one makes none.'
-                  : 'The switch makes the app public for 24 hours.'}
+                {t(noBackups ? 'settings.servicesPublicNeedsBackupsNote' : 'settings.servicesPublic24hNote')}
               </span>
               <Popconfirm
-                title="Keep this app public until you turn it off?"
-                description="Anyone with the URL can open it, with no end date, and search engines may list it. You can turn it off here at any time."
-                confirmText="Make public"
+                title={t('settings.servicesPublicUntilOffConfirmTitle')}
+                description={t('settings.servicesPublicUntilOffConfirmDesc')}
+                confirmText={t('settings.servicesMakePublic')}
                 onConfirm={() => visibility.mutate({ next: 'public', untilTurnedOff: true })}
-                trigger={<Button size="small" disabled={!canManage || noBackups || visibility.isPending}>Public until I turn it off</Button>}
+                trigger={<Button size="small" disabled={!canManage || noBackups || visibility.isPending}>{t('settings.servicesPublicUntilITurnItOff')}</Button>}
               />
             </div>
           )}
@@ -286,31 +317,35 @@ function Address({ service, canManage = true, onChanged }: Pick<Props, 'service'
 }
 
 function Components({ service }: { service: ServiceView }) {
+  const { t, resolved: locale } = useLocale();
   const parts = [...service.components].sort((a, b) => Number(b.hasUrl) - Number(a.hasUrl) || Number(Boolean(a.preset)) - Number(Boolean(b.preset)));
   const usesDatabase = parts.some(({ setByOrbit }) => setByOrbit.includes('DATABASE_URL'));
+  const cores = coresText(service.cpuMillis, t, locale);
+  const memory = String(Math.round(service.memoryMiB / 1024));
+  const disk = String(service.diskGiB);
   return (
     <section className="app-panel-section" data-section="components">
-      <div className="app-panel-heading">Components</div>
+      <div className="app-panel-heading">{t('settings.servicesSectionComponents')}</div>
       <div className="app-cards">
         {parts.map((part, i) => {
           const sizes = service.folders.filter(({ mounted, component, usedBytes }) => mounted && component === part.name && usedBytes !== null);
           const facts = [
-            part.hasUrl ? (service.visibility === 'public' ? 'Public address' : 'Address only you can open') : 'Private',
-            `Port ${part.port}`,
-            sizes.length > 0 && `${formatBinarySize(sizes.reduce((sum, { usedBytes }) => sum + usedBytes!, 0))} of data`,
+            part.hasUrl ? t(service.visibility === 'public' ? 'settings.servicesCompPublicAddress' : 'settings.servicesCompOwnerAddress') : t('settings.servicesCompPrivate'),
+            t('settings.servicesCompPort', { port: String(part.port) }),
+            sizes.length > 0 && t('settings.servicesCompDataSize', { size: formatBinarySize(sizes.reduce((sum, { usedBytes }) => sum + usedBytes!, 0)) }),
           ].filter(Boolean).join(' · ');
           return (
             <div key={part.name} data-component-card={part.name}>
               {i > 0 && (part.preset && usesDatabase
-                ? <div className="app-link"><LockOutlined /> Private connection. Orbit manages the password.</div>
+                ? <div className="app-link"><LockOutlined /> {t('settings.servicesCompPrivateLink')}</div>
                 : <div className="app-link" />)}
               <div className="app-card">
                 <span className="app-card-icon"><PartIcon component={part} /></span>
                 <div className="app-card-main">
                   <div className="app-card-title">
-                    <b>{part.name}</b><span>{partKind(part)}</span>
-                    {part.health ? <Badge tone={part.health === 'HEALTHY' ? 'healthy' : 'warning'}>{part.health === 'HEALTHY' ? 'Healthy' : 'Unhealthy'}</Badge>
-                      : service.state === 'RUNNING' && <Badge tone="deploying">Starting</Badge>}
+                    <b>{part.name}</b><span>{partKind(part, t)}</span>
+                    {part.health ? <Badge tone={part.health === 'HEALTHY' ? 'healthy' : 'warning'}>{t(part.health === 'HEALTHY' ? 'settings.servicesStateHealthy' : 'settings.servicesStateUnhealthy')}</Badge>
+                      : service.state === 'RUNNING' && <Badge tone="deploying">{t('settings.servicesStateStarting')}</Badge>}
                   </div>
                   <div className="app-panel-muted">{facts}</div>
                   {part.health === 'UNHEALTHY' && part.healthDetail && <div className="app-row-problem" data-tone="warning">{part.healthDetail}</div>}
@@ -321,52 +356,53 @@ function Components({ service }: { service: ServiceView }) {
         })}
       </div>
       <p className="app-panel-muted">
-        {parts.length > 1 ? 'They share' : 'It has'} {coresText(service.cpuMillis)}, {Math.round(service.memoryMiB / 1024)} GiB of memory and a disk of {service.diskGiB} GiB.
+        {t(parts.length > 1 ? 'settings.servicesCompShareResources' : 'settings.servicesCompOwnResources', { cores, memory, disk })}
       </p>
     </section>
   );
 }
 
-const Age = ({ at, late }: { at: string | null; late: boolean }) => (
-  <span className="app-value-end" data-tone={!at || late ? 'warning' : 'ok'}>{at ? since(at) : 'Not yet'}</span>
+const Age = ({ at, late, t }: { at: string | null; late: boolean; t: Translator['t'] }) => (
+  <span className="app-value-end" data-tone={!at || late ? 'warning' : 'ok'}>{at ? since(at, t) : t('settings.servicesNotYet')}</span>
 );
 
 function Backups({ service, canRestore, onRestore, onUndo }: { service: ServiceView; canRestore: boolean; onRestore: () => void; onUndo: () => void }) {
+  const { t, resolved: locale } = useLocale();
   const { backup } = service;
   const { database, restore, restoreTest } = backup;
   const files = filePaths(service);
   const on = backup.state !== 'OFF' && backup.state !== 'NOTHING_TO_BACK_UP';
   const undoUntil = restore?.state === 'DONE' && restore.undoBackupId && restore.endedAt ? Date.parse(restore.endedAt) + WEEK : 0;
-  const failure = (last: { reason: string } | null | undefined) => last && <span className="app-row-problem" data-tone="warning">The last try failed: {last.reason}</span>;
+  const failure = (last: { reason: string } | null | undefined) => last && <span className="app-row-problem" data-tone="warning">{t('settings.servicesLastTryFailed', { reason: last.reason })}</span>;
   return (
     <section className="app-panel-section" data-section="backups">
       <div className="app-panel-heading-row">
-        <span className="app-panel-heading">Data & backups</span>
-        {on && <Button size="small" disabled={!canRestore || !backup.lastGoodAt} onClick={onRestore}>Restore…</Button>}
+        <span className="app-panel-heading">{t('settings.servicesSectionBackups')}</span>
+        {on && <Button size="small" disabled={!canRestore || !backup.lastGoodAt} onClick={onRestore}>{t('settings.servicesRestoreEllipsis')}</Button>}
       </div>
       <div className="app-facts">
-        {backup.state === 'OFF' && <Fact title="No backups" detail="This Orbit server makes no backups. The app’s data is on its own disk and nowhere else." />}
-        {backup.state === 'NOTHING_TO_BACK_UP' && <Fact title="No saved data" detail="The app keeps no folder, so there is nothing to back up." />}
+        {backup.state === 'OFF' && <Fact title={t('settings.servicesNoBackupsTitle')} detail={t('settings.servicesNoBackupsDetail')} />}
+        {backup.state === 'NOTHING_TO_BACK_UP' && <Fact title={t('settings.servicesBackupNothing')} detail={t('settings.servicesNoSavedDataDetail')} />}
         {on && (
           <>
             {database && (
-              <Fact title="Database" detail={<>Every few minutes · restore to any minute in the last 7 days {failure(database.lastFailure)}</>}>
-                <Age at={database.completeUntil} late={database.state === 'LATE'} />
+              <Fact title={t('settings.servicesDatabaseTitle')} detail={<>{t('settings.servicesDatabaseBackupDetail')} {failure(database.lastFailure)}</>}>
+                <Age at={database.completeUntil} late={database.state === 'LATE'} t={t} />
               </Fact>
             )}
-            <Fact title={files.length > 0 ? `Files in ${listText(files)}` : 'Full copy'}
-              detail={<>{service.state === 'STOPPED' ? 'Once a day while the app is stopped' : 'Every hour'} · kept for 7 days {failure(backup.lastFailure)}</>}>
-              <Age at={backup.lastGoodAt} late={backup.state === 'LATE'} />
+            <Fact title={files.length > 0 ? t('settings.servicesFilesInTitle', { paths: listText(files, t) }) : t('settings.servicesFullCopyTitle')}
+              detail={<>{t(service.state === 'STOPPED' ? 'settings.servicesFilesStoppedDetail' : 'settings.servicesFilesRunningDetail')} {failure(backup.lastFailure)}</>}>
+              <Age at={backup.lastGoodAt} late={backup.state === 'LATE'} t={t} />
             </Fact>
-            <Fact title="Restore test" detail={restoreTest?.state === 'FAILED' && restoreTest.failure ? restoreTest.failure : 'Orbit restores a copy every week to prove it works'}>
+            <Fact title={t('settings.servicesRestoreTestTitle')} detail={restoreTest?.state === 'FAILED' && restoreTest.failure ? restoreTest.failure : t('settings.servicesRestoreTestDetail')}>
               <span className="app-value-end" data-tone={restoreTest?.state === 'DONE' ? 'ok' : restoreTest?.state === 'FAILED' ? 'warning' : undefined}>
-                {!restoreTest ? 'Not yet' : restoreTest.state === 'RUNNING' ? 'Running'
-                  : `${restoreTest.state === 'DONE' ? 'Passed' : 'Failed'} ${when(restoreTest.endedAt ?? restoreTest.startedAt)}`}
+                {!restoreTest ? t('settings.servicesNotYet') : restoreTest.state === 'RUNNING' ? t('settings.servicesRestoreTestRunning')
+                  : t(restoreTest.state === 'DONE' ? 'settings.servicesRestoreTestPassed' : 'settings.servicesRestoreTestFailed', { time: when(restoreTest.endedAt ?? restoreTest.startedAt, locale) })}
               </span>
             </Fact>
             {undoUntil > Date.now() && (
-              <Fact title={`Restored ${when(restore!.endedAt!)}`} detail={`You can undo this until ${when(new Date(undoUntil).toISOString())}`}>
-                <Button size="small" disabled={!canRestore} onClick={onUndo}>Undo…</Button>
+              <Fact title={t('settings.servicesRestoredAtTitle', { time: when(restore!.endedAt!, locale) })} detail={t('settings.servicesRestoredUndoUntil', { time: when(new Date(undoUntil).toISOString(), locale) })}>
+                <Button size="small" disabled={!canRestore} onClick={onUndo}>{t('settings.servicesUndoEllipsis')}</Button>
               </Fact>
             )}
           </>
@@ -377,68 +413,78 @@ function Backups({ service, canRestore, onRestore, onUndo }: { service: ServiceV
 }
 
 function Disk({ service, canGrow, onGrow }: { service: ServiceView; canGrow: boolean; onGrow: () => void }) {
+  const { t } = useLocale();
   const { disk, folders } = service;
   const notKept = service.components.flatMap((component) => component.notKept.map((one) => ({ ...one, component: component.name })));
   const used = disk ? Math.round((disk.usedBytes / disk.totalBytes) * 100) : 0;
   return (
     <section className="app-panel-section" data-section="disk">
       <div className="app-panel-heading-row">
-        <span className="app-panel-heading">Disk</span>
-        <Button size="small" disabled={!canGrow} onClick={onGrow}>Grow…</Button>
+        <span className="app-panel-heading">{t('settings.servicesSectionDisk')}</span>
+        <Button size="small" disabled={!canGrow} onClick={onGrow}>{t('settings.servicesGrowEllipsis')}</Button>
       </div>
       <div className="app-facts">
-        <Fact title={`${service.diskGiB} GiB`} detail={disk
+        <Fact title={t('settings.servicesGiB', { gib: String(service.diskGiB) })} detail={disk
           ? (
             <>
-              {formatBinarySize(disk.usedBytes)} used · {formatBinarySize(disk.freeBytes)} free · read {since(disk.measuredAt)}
-              <span className="app-disk-bar" data-low={disk.low || undefined} role="img" aria-label={`${used}% used`}><span style={{ width: `${used}%` }} /></span>
-              {disk.low && <span className="app-row-problem" data-tone="warning">Nearly full.{disk.largestFolder && ` ${disk.largestFolder} uses the most.`}</span>}
+              {t('settings.servicesDiskUsageLine', { used: formatBinarySize(disk.usedBytes), free: formatBinarySize(disk.freeBytes), ago: since(disk.measuredAt, t) })}
+              <span className="app-disk-bar" data-low={disk.low || undefined} role="img" aria-label={t('settings.servicesDiskPercentUsed', { percent: String(used) })}><span style={{ width: `${used}%` }} /></span>
+              {disk.low && (
+                <span className="app-row-problem" data-tone="warning">
+                  {disk.largestFolder
+                    ? t('settings.servicesDiskNearlyFullLargest', { folder: disk.largestFolder })
+                    : t('settings.servicesDiskNearlyFull')}
+                </span>
+              )}
             </>
-          ) : 'The space used is read while the app runs.'} />
+          ) : t('settings.servicesDiskReadWhileRunning')} />
         {folders.map((folder) => (
           <Fact key={folder.name} data-folder={folder.name}
-            title={<><code className="service-secret-name">{folder.path}</code>{!folder.mounted && <Badge tone="stopped">Not mounted</Badge>}</>}
+            title={<><code className="service-secret-name">{folder.path}</code>{!folder.mounted && <Badge tone="stopped">{t('settings.servicesFolderNotMounted')}</Badge>}</>}
             detail={[
-              folder.component, folder.name, folder.fromImage && 'declared by the image',
-              !folder.mounted && 'the app no longer sees it, and its data is still on the disk',
+              folder.component, folder.name, folder.fromImage && t('settings.servicesFolderDeclaredByImage'),
+              !folder.mounted && t('settings.servicesFolderUnmountedNote'),
             ].filter(Boolean).join(' · ')}>
             {folder.usedBytes !== null && <span className="app-value-end">{formatBinarySize(folder.usedBytes)}</span>}
           </Fact>
         ))}
         {notKept.map(({ component, path, reason }) => (
-          <Fact key={`${component}:${path}`} title={<><code className="service-secret-name">{path}</code><Badge tone="warning">Not kept</Badge></>}
-            detail={`${component} · the image declares it, but ${reason}`} />
+          <Fact key={`${component}:${path}`} title={<><code className="service-secret-name">{path}</code><Badge tone="warning">{t('settings.servicesFolderNotKept')}</Badge></>}
+            detail={t('settings.servicesFolderNotKeptDetail', { component, reason })} />
         ))}
       </div>
       <p className="app-panel-muted">
-        {folders.some(({ mounted }) => mounted)
-          ? 'A deploy keeps these folders and replaces everything else in the app.'
-          : 'Nothing is kept after a deploy. Ask an agent to list the folders the app keeps its data in.'}
+        {t(folders.some(({ mounted }) => mounted) ? 'settings.servicesDiskKeptNote' : 'settings.servicesDiskNothingKeptNote')}
       </p>
     </section>
   );
 }
 
 function Versions({ service, canReturn, onReturn }: { service: ServiceView; canReturn: boolean; onReturn: () => void }) {
+  const { t, resolved: locale } = useLocale();
   const { nextRelease, lastDeployFailure: failed, currentRelease: current, previousRelease: previous } = service;
   const about = (at: string | null, changed: string[]) => [
-    at && when(at),
-    service.components.length > 1 && changed.length > 0 && `${listText(changed)}${changed.length === 1 ? ' only' : ''}`,
+    at && when(at, locale),
+    service.components.length > 1 && changed.length > 0 && (
+      changed.length === 1
+        ? t('settings.servicesVersionOnlyComponent', { component: changed[0] })
+        : listText(changed, t)
+    ),
   ].filter(Boolean).join(' · ') || undefined;
   if (!nextRelease && !failed && !current && !previous) return null;
   return (
     <section className="app-panel-section" data-section="versions">
-      <div className="app-panel-heading">Versions</div>
+      <div className="app-panel-heading">{t('settings.servicesSectionVersions')}</div>
       <div className="app-facts">
-        {nextRelease && <Fact title={<>Version {nextRelease.sequence} <Badge tone="deploying">Deploying</Badge></>} />}
-        {failed && <Fact title={<>Version {failed.sequence} <Badge tone="danger">Failed</Badge></>} detail={about(failed.at, failed.changed)} />}
+        {nextRelease && <Fact title={<>{t('settings.servicesVersionTitle', { version: String(nextRelease.sequence) })} <Badge tone="deploying">{t('settings.servicesStateDeploying')}</Badge></>} />}
+        {failed && <Fact title={<>{t('settings.servicesVersionTitle', { version: String(failed.sequence) })} <Badge tone="danger">{t('settings.servicesStateFailed')}</Badge></>} detail={about(failed.at, failed.changed)} />}
         {current && (
-          <Fact title={<>Version {current.sequence} {service.state === 'RUNNING' ? <Badge tone="healthy">Live</Badge> : <Badge tone="stopped">Current</Badge>}</>}
+          <Fact title={<>{t('settings.servicesVersionTitle', { version: String(current.sequence) })} {service.state === 'RUNNING' ? <Badge tone="healthy">{t('settings.servicesVersionLive')}</Badge> : <Badge tone="stopped">{t('settings.servicesVersionCurrent')}</Badge>}</>}
             detail={about(current.liveAt, current.changed)} />
         )}
         {previous && (
-          <Fact title={`Version ${previous.sequence}`} detail={about(previous.liveAt, previous.changed)}>
-            <Button size="small" disabled={!canReturn} onClick={onReturn}>Go back to this</Button>
+          <Fact title={t('settings.servicesVersionTitle', { version: String(previous.sequence) })} detail={about(previous.liveAt, previous.changed)}>
+            <Button size="small" disabled={!canReturn} onClick={onReturn}>{t('settings.servicesGoBackToThis')}</Button>
           </Fact>
         )}
       </div>
@@ -447,6 +493,7 @@ function Versions({ service, canReturn, onReturn }: { service: ServiceView; canR
 }
 
 function Logs({ service }: { service: ServiceView }) {
+  const { t } = useLocale();
   const names = service.components.map(({ name }) => name);
   const [chosen, setChosen] = useState('all');
   const one = names.length === 1 || names.includes(chosen);
@@ -463,22 +510,22 @@ function Logs({ service }: { service: ServiceView }) {
     },
     refetchInterval: live ? 3_000 : false,
   });
-  let shown: ReactNode = logsQ.data || (live ? 'No log output yet.' : 'The log is shown while the app runs.');
-  if (logsQ.isPending) shown = 'Loading logs…';
-  if (logsQ.isError) shown = `Couldn’t load logs: ${logsQ.error.message}`;
+  let shown: ReactNode = logsQ.data || t(live ? 'settings.servicesLogsEmptyLive' : 'settings.servicesLogsEmptyStopped');
+  if (logsQ.isPending) shown = t('settings.servicesLogsLoading');
+  if (logsQ.isError) shown = t('settings.servicesLogsError', { reason: logsQ.error.message });
   return (
     <section className="app-panel-section" data-section="logs">
       <div className="app-panel-heading-row">
-        <span className="app-panel-heading">Live logs (redacted)</span>
+        <span className="app-panel-heading">{t('settings.servicesSectionLogs')}</span>
         {names.length > 1 && (
-          <span className="app-tabs" role="group" aria-label="Component">
+          <span className="app-tabs" role="group" aria-label={t('settings.servicesLogsComponentAria')}>
             {['all', ...names].map((name) => (
-              <button key={name} type="button" aria-pressed={(one ? chosen : 'all') === name} onClick={() => setChosen(name)}>{name === 'all' ? 'All' : name}</button>
+              <button key={name} type="button" aria-pressed={(one ? chosen : 'all') === name} onClick={() => setChosen(name)}>{name === 'all' ? t('settings.servicesLogsAll') : name}</button>
             ))}
           </span>
         )}
       </div>
-      <pre className="service-log-tail" aria-label="Redacted app log tail">{shown}</pre>
+      <pre className="service-log-tail" aria-label={t('settings.servicesLogsTailAria')}>{shown}</pre>
     </section>
   );
 }
