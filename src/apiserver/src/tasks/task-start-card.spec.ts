@@ -43,7 +43,7 @@ type TaskRow = {
     id: string;
     title: string;
     instructions?: string | null;
-    codebases?: Array<{
+    codebases: Array<{
       deliveryMode: string;
       integrationStartedAt: Date | null;
       integrationRef: string;
@@ -67,7 +67,7 @@ function taskRow(overrides: Partial<TaskRow> = {}): TaskRow {
     assigneeId: null,
     pinnedRevision: null,
     list: null,
-    project: { id: PROJECT, title: 'Codex 多账户：一台机器上登录多个 Codex' },
+    project: { id: PROJECT, title: 'Codex 多账户：一台机器上登录多个 Codex', codebases: [] },
     ...overrides,
   };
 }
@@ -278,7 +278,7 @@ test('the list\'s instructions ride the card when the brief carried them, and no
 });
 
 test('the project\'s instructions ride the card when the brief carried them, and not for a foreman', async () => {
-  const project = { id: PROJECT, title: 'Codex 多账户：一台机器上登录多个 Codex', instructions: '  不得删除数据。 ' };
+  const project = { id: PROJECT, title: 'Codex 多账户：一台机器上登录多个 Codex', instructions: '  不得删除数据。 ', codebases: [] };
   for (const [row, carried] of [[taskRow({ project }), '不得删除数据。'], [taskRow({ isForeman: true, project }), null]] as const) {
     const brief = buildTaskExecutionPrompt(row);
     const { stored } = await ingest({ clientTurnId: OPENING, content: brief, payload: { text: brief }, task: row });

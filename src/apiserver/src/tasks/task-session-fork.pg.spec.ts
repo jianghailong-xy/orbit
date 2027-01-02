@@ -348,7 +348,7 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     const branchless = async (title: string) => {
       const run = await startRun(w, (await createForked(w, { title, fork: undefined }) as { id: string }).id);
       assert.match((await sessionRow(run.id)).branch ?? '', /^orbit\//, 'every new run is created with its branch');
-      await admin.query('UPDATE "session" SET "branch" = NULL WHERE "id" = $1', [run.id]);
+      await admin.query('UPDATE "session" SET "branch" = NULL, "starts_task_work" = true WHERE "id" = $1', [run.id]);
       return run;
     };
     const run = await branchless('Write the notes');
