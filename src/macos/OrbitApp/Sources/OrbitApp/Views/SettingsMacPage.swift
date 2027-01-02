@@ -7,6 +7,8 @@ import OrbitKit
 /// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
 enum SettingsMacPage: String, CaseIterable, Identifiable {
     case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, feishu, github, machines, thisMac
+    // Resources (web `RESOURCE_PAGES` in settingsIndex.ts): Storage, Sandboxes, Apps, and Billing.
+    case services, billing
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
     // The team on screen (docs/mocks/team-accounts ㉒ ㉕ ㉘).
@@ -15,9 +17,11 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
 
     /// The Resources pages this server has: Settings' nav and the account menu list the same ones.
     @MainActor static func resources(_ model: AppModel) -> [SettingsMacPage] {
-        [.storage, .sandboxes].filter {
+        [.storage, .sandboxes, .services, .billing].filter {
             ($0 != .storage || model.drive?.shown == true)
                 && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
+                && ($0 != .services || model.user?.servicesAvailable == true)
+                && ($0 != .billing || model.user?.billingAvailable == true)
         }
     }
 
@@ -28,6 +32,8 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .appearance: return l10n.t(OrbitL10n.Settings.appearance)
         case .storage: return SettingsHome.title(.storage, l10n: l10n)
         case .sandboxes: return SettingsHome.title(.sandboxes, l10n: l10n)
+        case .services: return l10n.t(OrbitL10n.Settings.pageServices)
+        case .billing: return l10n.t(OrbitL10n.Settings.pageBilling)
         case .sharedLinks: return l10n.t(OrbitL10n.Settings.pageSharedLinks)
         case .secrets: return l10n.t(OrbitL10n.Settings.pageSecrets)
         case .apiKeys: return l10n.t(OrbitL10n.Settings.pageApiKeys)
@@ -54,6 +60,8 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .appearance: return "sun.max"
         case .storage: return SettingsHome.systemImage(.storage)
         case .sandboxes: return SettingsHome.systemImage(.sandboxes)
+        case .services: return "square.grid.2x2"
+        case .billing: return "creditcard"
         case .sharedLinks: return "link"
         case .secrets: return "lock"
         case .apiKeys: return "cloud"
@@ -80,6 +88,8 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         // Their first block says whose they are.
         case .teamMembers, .teamVisibility, .teamPushing: return ""
         case .sandboxes: return AccountSandboxes.pageDescription
+        case .services: return l10n.t(OrbitL10n.Settings.servicesPageDescription)
+        case .billing: return l10n.t(OrbitL10n.Settings.billingDescription)
         case .sharedLinks: return SharedLinksList.subtitle
         case .secrets: return l10n.t(OrbitL10n.Settings.subtitleSecrets)
         case .apiKeys: return l10n.t(OrbitL10n.Settings.subtitleApiKeys)

@@ -282,6 +282,7 @@ struct MainView: View {
                 guard let page else { return }
                 settingsNav.page = page
                 settingsNav.workspaceID = nil
+                settingsNav.selectedServiceID = nil
                 model.settingsPageAsked = nil
             }
             .onReceive(NotificationCenter.default.publisher(for: .orbitToggleMacSidebar)) { _ in
@@ -2238,6 +2239,8 @@ struct MacPagePanel: View {
     @AppStorage("orbit.driveChatWidth") private var driveChatWidth: Double = DriveChatLogic.panelWidth
     /// Dragged width of the Orbit Assistant (`320...half the page`, 380 at first).
     @AppStorage("orbit.assistantWidth") private var assistantWidth: Double = MacRightSidebarLayout.assistantWidth
+    /// Dragged width of Settings → Apps' right-hand detail panel (web `orbit.appPanelWidth`: 480, 360...800).
+    @AppStorage("orbit.appPanelWidth") private var appPanelWidth: Double = 480
     /// Width of the right-hand file preview panel, persisted across launches (web `orbit.htmlColWidth`).
     @AppStorage(FilePreviewLogic.columnWidthKey) private var filePreviewColWidth: Double = FilePreviewLogic.columnDefaultWidth
     /// Scheduled's right-hand column as the reader dragged it (web `orbit.scheduleInspectorWidth`: 400, 320 to 1400,
@@ -2541,6 +2544,22 @@ struct MacPagePanel: View {
                 pageWidth: panelWidth > 0 ? Double(panelWidth - (detail && !pageOnly ? width : 0)) : 0,
                 width: Double(assistantWidthBinding.wrappedValue))
         }
+        let openAppService: HostedService? = {
+            guard assistant == nil,
+                  let nav = settingsNav,
+                  section == .settings,
+                  nav.workspaceID == nil,
+                  nav.page == .services,
+                  let id = nav.selectedServiceID else { return nil }
+            return model.services?.service(id: id)
+        }()
+        let appPanelDocked = openAppService != nil && (panelWidth <= 0 || panelWidth >= 860)
+        let appPanelOverlay = openAppService != nil && !appPanelDocked
+        let appPanelMaxWidth = max(360, min(800, panelWidth > 0 ? panelWidth - 360 : 800))
+        let appPanelWidthBinding = Binding<CGFloat>(
+            get: { min(max(CGFloat(appPanelWidth), 360), appPanelMaxWidth) },
+            set: { appPanelWidth = Double(min(max($0, 360), 800)) }
+        )
         let hasRightSidebarOverlay = assistantPlacement == .overlay
             || overlayFilePreview
             || overlayTask
@@ -2549,6 +2568,7 @@ struct MacPagePanel: View {
             || wikiChatPlacement == .overlay
             || scheduledChatPlacement == .overlay
             || driveChatPlacement == .overlay
+            || appPanelOverlay
         let panelInset: CGFloat = OrbitTokens.Space.panelGap
         let leadingInset: CGFloat = sidebarVisible ? 0 : OrbitTokens.Space.panelGap
         let panelRadius: CGFloat = OrbitTokens.Radius.panel
@@ -2688,6 +2708,11 @@ struct MacPagePanel: View {
                     WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
                         .accessibilityIdentifier("drive-chat-panel")
                 }
+            } else if appPanelDocked, let appService = openAppService {
+                MacRightSidebarDocked(sizing: .resizable(width: appPanelWidthBinding, range: 360...appPanelMaxWidth),
+                                      radius: panelRadius) {
+                    MacAppPanel(service: appService, onClose: { settingsNav?.selectedServiceID = nil })
+                }
             }
         }
         // Keep the panel container bound to the window's proposed width so `onGeometryChange` always
@@ -2773,6 +2798,15 @@ struct MacPagePanel: View {
                                        onDismiss: { chat.closeByOwner() }) {
                     WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
                         .accessibilityIdentifier("drive-chat-panel")
+                }
+            } else if appPanelOverlay, let appService = openAppService {
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: 480,
+                    minWidth: 320,
+                    availableWidth: Double(overlayContainerWidth ?? panelWidth)))
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { settingsNav?.selectedServiceID = nil }) {
+                    MacAppPanel(service: appService, onClose: { settingsNav?.selectedServiceID = nil })
                 }
             }
         }

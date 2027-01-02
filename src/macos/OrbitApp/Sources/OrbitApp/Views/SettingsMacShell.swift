@@ -12,16 +12,22 @@ final class SettingsMacNav {
     var search = ""
     /// The workspace whose page is open (the Workspaces group); nil while `page` is.
     var workspaceID: String?
+    /// The hosted app whose right-hand detail panel is open on Settings → Apps.
+    var selectedServiceID: String?
 
-    /// Handles bare `Esc` inside macOS Settings: clears a visible sidebar search first,
-    /// then pops an open machine sub-page (engine, name, or connected This Mac),
-    /// then leaves Settings back to `back` (matching web's `SettingsLayout`).
+    /// Handles bare `Esc` inside macOS Settings: closes an open app detail panel first, then clears a
+    /// visible sidebar search, then pops an open machine sub-page (engine, name, or connected This Mac),
+    /// then leaves Settings back to `back` (matching web's `SettingsLayout` + `AppPanel`).
     @discardableResult
     func handleEscape(
         sidebarVisible: Bool,
         popSubpage: () -> Bool = { false },
         leave: (AppSection) -> Void
     ) -> Bool {
+        if selectedServiceID != nil {
+            selectedServiceID = nil
+            return true
+        }
         if sidebarVisible, !search.isEmpty {
             search = ""
             return true
@@ -125,6 +131,7 @@ struct SettingsMacSidebar: View {
             Button {
                 nav.page = .profile
                 nav.workspaceID = nil
+                nav.selectedServiceID = nil
                 model.selectedSection = .settings
             } label: {
                 HStack(spacing: 10) {
@@ -164,6 +171,7 @@ struct SettingsMacSidebar: View {
             head(title)
             ForEach(shown) { item in
                 row(icon: item.symbol, title: item.title(l10n: l10n), selected: inSettings && nav.workspaceID == nil && nav.page == item) {
+                    if nav.page != item { nav.selectedServiceID = nil }
                     nav.page = item
                     nav.workspaceID = nil
                     model.selectedSection = .settings
@@ -443,6 +451,7 @@ struct SettingsMacSidebar: View {
                     trailing: entry.1.flatMap { $0 > 0 ? AnyView(meta("\($0)")) : nil }) {
                     nav.page = entry.0
                     nav.workspaceID = nil
+                    nav.selectedServiceID = nil
                     model.selectedSection = .settings
                 }
             }
@@ -464,6 +473,7 @@ struct SettingsMacSidebar: View {
                 row(icon: "folder", title: workspace.name, selected: inSettings && nav.workspaceID == workspace.id,
                     trailing: machine.map { AnyView(meta($0)) }) {
                     nav.workspaceID = workspace.id
+                    nav.selectedServiceID = nil
                     model.selectedSection = .settings
                 }
             }
@@ -631,6 +641,8 @@ struct SettingsMacContent: View {
         case .appearance: SettingsMacAppearancePage()
         case .storage: SettingsMacStoragePage()
         case .sandboxes: SettingsMacSandboxesPage()
+        case .services: SettingsMacServicesPage(nav: nav)
+        case .billing: SettingsMacBillingPage()
         case .profile: SettingsMacProfilePage()
         case .sharedLinks: SettingsMacSharedLinksPage()
         case .accessTokens: SettingsMacAccessTokensPage()

@@ -126,4 +126,45 @@ final class ResourcesParityTests: XCTestCase {
         XCTAssertTrue(AccountSandboxes.previewShowsTryAgain(preview))
         XCTAssertTrue(AccountSandboxes.previewStatusLine(sandbox: heldRow, preview: preview).hasPrefix("Live · "))
     }
+
+    func testMacOSResourcesNavAndPagesMatchWebResourcePages() throws {
+        let root = try repoRoot()
+        let read = { (rel: String) throws -> String in
+            try String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)
+        }
+
+        let webIndex = try read("src/web/src/pages/settings/settingsIndex.ts")
+        XCTAssertTrue(webIndex.contains("path: '/settings/storage'"))
+        XCTAssertTrue(webIndex.contains("path: '/settings/sandboxes'"))
+        XCTAssertTrue(webIndex.contains("path: '/settings/apps'"))
+        XCTAssertTrue(webIndex.contains("path: '/settings/billing'"))
+
+        let macPage = try read("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacPage.swift")
+        XCTAssertTrue(macPage.contains("[.storage, .sandboxes, .services, .billing]"))
+        XCTAssertTrue(macPage.contains("model.user?.servicesAvailable == true"))
+        XCTAssertTrue(macPage.contains("model.user?.billingAvailable == true"))
+        XCTAssertTrue(macPage.contains("OrbitL10n.Settings.pageServices"))
+        XCTAssertTrue(macPage.contains("OrbitL10n.Settings.pageBilling"))
+
+        let macShell = try read("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
+        XCTAssertTrue(macShell.contains("case .services: SettingsMacServicesPage(nav: nav)"))
+        XCTAssertTrue(macShell.contains("case .billing: SettingsMacBillingPage()"))
+        XCTAssertTrue(macShell.contains("if selectedServiceID != nil"))
+
+        let macSandboxes = try read("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacSandboxesPage.swift")
+        XCTAssertTrue(macSandboxes.contains("MacBillingNoticeView(billing: model.billing?.view, low: true)"))
+        XCTAssertTrue(macSandboxes.contains(".settingRow(\"previewsEnabled\")"))
+        XCTAssertTrue(macSandboxes.contains("activePreviewsSection("))
+
+        for path in [
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacBillingPage.swift",
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacServicesPage.swift",
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/MacAppPanel.swift",
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacSandboxesPage.swift",
+        ] {
+            let source = try read(path)
+            XCTAssertFalse(source.contains(".system(size:"), "\(path) must use semantic font tokens")
+            XCTAssertFalse(source.contains(".confirmationDialog("), "\(path) must use .orbitConfirmation")
+        }
+    }
 }

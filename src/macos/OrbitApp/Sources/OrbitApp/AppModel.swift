@@ -860,6 +860,12 @@ final class AppModel {
     func installBillingForTests(_ store: BillingModel) {
         billing = store
     }
+    /// This account's Orbit Cloud hosted apps and usage: Settings → Apps.
+    private(set) var services: ServicesModel?
+
+    func installServicesForTests(_ store: ServicesModel) {
+        services = store
+    }
     /// The account's own Feishu or Lark app: Settings → Feishu on the Mac.
     private(set) var feishu: FeishuModel?
 
@@ -991,6 +997,7 @@ final class AppModel {
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
         billing = BillingModel(baseURL: url, tokenStore: tokenStore)
+        services = ServicesModel(baseURL: url, tokenStore: tokenStore)
         feishu = FeishuModel(baseURL: url, tokenStore: tokenStore)
         sharedPools = SharedPoolsModel(baseURL: url, tokenStore: tokenStore)
         let managedRunnerModel = ManagedRunnerModel(baseURL: url, tokenStore: tokenStore)
@@ -3355,6 +3362,10 @@ final class AppModel {
         #if os(iOS)
         if let page = place.page { nav.openSettings(at: page) } else { nav.openSettings() }
         #else
+        if place.key == "servicesEnabled", user?.servicesAvailable == true {
+            openSettings(page: .services)
+            return
+        }
         switch place.page {
         case .sandboxes:     openSettings(page: .sandboxes)
         case .notifications: openSettings(page: .notifications)
