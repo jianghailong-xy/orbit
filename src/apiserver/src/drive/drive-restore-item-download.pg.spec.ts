@@ -42,7 +42,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { DriveChunksService } from './drive-chunks.service';
 import { DriveContentService } from './drive-content.service';
-import { DRIVE_DOWNLOAD_LINK_NOT_FOUND, DriveDownloadLinks } from './drive-download-links';
+import { DRIVE_DOWNLOAD_LINK_NOT_FOUND, DRIVE_DOWNLOAD_LINK_TTL_SECONDS, DriveDownloadLinks } from './drive-download-links';
 import { DriveUploadsService } from './drive-uploads.service';
 import { DriveUsageStore } from './drive-usage.service';
 import { DriveController, DriveDownloadController } from './drive.controller';
@@ -240,7 +240,9 @@ test('Documents drive: restore one item out of Trash, and the minted download UR
     assert.equal(reply.status, 200, await reply.clone().text());
     const link = (await reply.json()) as { path: string; expiresAt: string };
     assert.match(link.path, /^\/api\/drive\/dl\/[^/]+$/);
-    assert.ok(Date.parse(link.expiresAt) > Date.now() && Date.parse(link.expiresAt) <= Date.now() + 5 * 60_000 + 1000);
+    const ttlMs = DRIVE_DOWNLOAD_LINK_TTL_SECONDS * 1000;
+    assert.equal(DRIVE_DOWNLOAD_LINK_TTL_SECONDS, 24 * 60 * 60);
+    assert.ok(Date.parse(link.expiresAt) > Date.now() + ttlMs - 10_000 && Date.parse(link.expiresAt) <= Date.now() + ttlMs + 1000);
     const whole = await open(link.path);
     assert.equal(whole.status, 200);
     assert.equal(whole.headers.get('content-disposition'), `attachment; filename*=UTF-8''${encodeURIComponent('eval report.bin')}`);
@@ -262,9 +264,21 @@ test('Documents drive: restore one item out of Trash, and the minted download UR
     const answers = [];
     answers.push(await open(forged));
     answers.push(await open('/api/documents/dl/not-a-token'));
-    // Minted ten minutes ago: expired five minutes later.
+    // Minted ten minutes ago: still live, so a browser's Range resume of a multi-GB download past five minutes succeeds.
     const realNow = Date.now;
     Date.now = () => realNow() - 10 * 60_000;
+    let tenMinutesOld: { path: string };
+    try {
+      tenMinutesOld = await app.get(DriveDownloadLinks).mint(owner, report);
+    } finally {
+      Date.now = realNow;
+    }
+    const resumed = await open(tenMinutesOld.path, { range: 'bytes=500-999' });
+    assert.equal(resumed.status, 206);
+    assert.deepEqual(Buffer.from(await resumed.arrayBuffer()), second.subarray(500, 1000));
+
+    // Minted 25 hours ago: expired after 24 hours.
+    Date.now = () => realNow() - 25 * 60 * 60_000;
     let expired: { path: string };
     try {
       expired = await app.get(DriveDownloadLinks).mint(owner, report);
@@ -280,6 +294,14 @@ test('Documents drive: restore one item out of Trash, and the minted download UR
       assert.equal(answer.status, 404);
       assert.equal(((await answer.json()) as { code: string }).code, DRIVE_DOWNLOAD_LINK_NOT_FOUND);
     }
+
+    // Trashed entry: a minted URL stops serving once the file itself is moved to Trash, and serves again if restored.
+    const trashedGroup = await drive.moveToTrash(owner, report);
+    const whileTrashed = await open(link.path);
+    assert.equal(whileTrashed.status, 404);
+    assert.equal(((await whileTrashed.json()) as { code: string }).code, DRIVE_DOWNLOAD_LINK_NOT_FOUND);
+    assert.equal((await restoreItem(owner, trashedGroup.trashGroupId, report)).status, 200);
+    assert.equal((await open(link.path, { range: 'bytes=0-15' })).status, 206);
 
     // Another account: the file, and its own file with this file's version, are not found.
     assert.equal((await mint(stranger, report)).status, 404);

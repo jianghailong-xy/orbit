@@ -7,8 +7,11 @@ import { DriveContentService, type DriveContent } from './drive-content.service'
 import { videoTypeOf } from './drive-video-types';
 import { DRIVE_ENTRY_NOT_FOUND, DRIVE_NOT_A_FILE, DRIVE_VERSION_NOT_FOUND } from './drive.service';
 
-/** How long a minted download URL opens its file: long enough for the browser to start, short enough to leak little. */
-export const DRIVE_DOWNLOAD_LINK_TTL_SECONDS = 5 * 60;
+/**
+ * How long a minted download URL opens its file: a day, so a browser's `Range` resumes a multi-gigabyte download
+ * after a connection drop, a deploy or a pause rather than losing what it has already written to disk.
+ */
+export const DRIVE_DOWNLOAD_LINK_TTL_SECONDS = 24 * 60 * 60;
 /**
  * How long a play URL opens its video (board drive-video-player 01, Q3 A): a `<video>` asks for ranges all through an
  * episode and on every seek, so it outlives a long film rather than the start of a download.
@@ -88,7 +91,7 @@ export class DriveDownloadLinks {
     };
   }
 
-  /** What a URL opens: the version it was minted for, while it has not expired and still belongs to that file. */
+  /** What a URL opens: the version it was minted for, while it has not expired and still belongs to that live file. */
   async open(token: string, request: { range?: string; ifRange?: string; ifNoneMatch?: string }): Promise<DriveContent> {
     let claims: Claims;
     try {
@@ -98,7 +101,7 @@ export class DriveDownloadLinks {
     }
     if ((claims.k !== KIND && claims.k !== PLAY_KIND) || !claims.sub || !claims.e || !claims.v) throw gone();
     const version = await this.prisma.driveVersion.findFirst({
-      where: { id: claims.v, ownerId: claims.sub, entryId: claims.e },
+      where: { id: claims.v, ownerId: claims.sub, entryId: claims.e, entry: { trashedAt: null } },
       select: { id: true },
     });
     if (!version) throw gone();

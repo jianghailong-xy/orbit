@@ -198,7 +198,7 @@ test('Documents drive: resumable upload and ranged download', { skip: !URL, conc
     const minted = await call('POST', `/entries/${done.id}/download-link`, { body: { play: true } });
     assert.equal(minted.status, 200);
     const link = (await minted.json()) as { path: string; expiresAt: string };
-    // Hours, not the download's five minutes: a <video> asks for ranges all through an episode.
+    // Six hours: a <video> asks for ranges all through an episode.
     assert.ok(Date.parse(link.expiresAt) - Date.now() > 5 * 60 * 60 * 1000, link.expiresAt);
     const base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
     const part = await fetch(`${base}${link.path}`, { headers: { range: 'bytes=2-5' } });
