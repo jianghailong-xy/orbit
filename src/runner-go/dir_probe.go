@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,6 +90,9 @@ var lookAtDirProbe = func(ctx context.Context, out DirProbe) DirProbe {
 				out.Branch = &branch
 			}
 		}
+		if origin := checkoutOriginURL(ctx, out.Path); origin != "" {
+			out.RepoURL = &origin
+		}
 	}
 	// The home directory however it is spelled: through a symlink, or in another case on a filesystem that ignores it.
 	if home := userHome(); home != "" {
@@ -97,6 +101,32 @@ var lookAtDirProbe = func(ctx context.Context, out DirProbe) DirProbe {
 		}
 	}
 	return out
+}
+
+// checkoutOriginURL is dir's origin remote URL (credentials omitted) when dir is the top of a checkout, matching
+// cloneOfSameRepository (clone_workdir.go); "" for a subdirectory, a checkout without origin, or an HTTP(S) URL
+// carrying inline userinfo (which cloneOfSameRepository also refuses).
+func checkoutOriginURL(ctx context.Context, dir string) string {
+	top, err := gitPathOut(gitCtx(ctx, dir, "rev-parse", "--show-toplevel"))
+	if err != nil {
+		return ""
+	}
+	resolvedTop, err1 := filepath.EvalSymlinks(top)
+	resolvedDir, err2 := filepath.EvalSymlinks(dir)
+	if err1 != nil || err2 != nil || resolvedTop != resolvedDir {
+		return ""
+	}
+	origin, err := gitCtx(ctx, dir, "remote", "get-url", "origin")
+	if err != nil {
+		return ""
+	}
+	raw := strings.TrimSpace(origin)
+	if strings.Contains(raw, "://") {
+		if u, parseErr := url.Parse(raw); parseErr == nil && u.User != nil && !strings.EqualFold(u.Scheme, "ssh") {
+			return ""
+		}
+	}
+	return agentDirRepoURL(raw)
 }
 
 // fileAbove is the nearest existing ancestor of path when it is not a directory, or "".

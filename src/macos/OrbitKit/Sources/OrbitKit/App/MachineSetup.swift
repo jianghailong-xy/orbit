@@ -208,13 +208,24 @@ public enum MachineSetup {
     /// How many repositories the picker shows before anything is typed (board 01, note 4).
     public static let firstRepositories = 8
 
-    /// What From GitHub would pick, on the machine's answer about the folder: only a folder that isn't there yet can
-    /// be cloned into.
+    /// Whether a probed folder can be used for a GitHub clone of `fullName`: either nothing is there yet, or it is
+    /// already a top-level HTTPS GitHub checkout of that same repository that no live workspace on this machine uses
+    /// (matching runner `clone_workdir.go`'s `cloneOfSameRepository` fast path).
+    public static func githubFolderUsable(_ probe: DirProbe?, fullName: String) -> Bool {
+        guard let probe, (probe.error ?? "").isEmpty else { return false }
+        if !probe.exists { return true }
+        guard probe.isDir, probe.isGit, probe.inUse != true,
+              let existing = WorkspaceClone.repositoryOf(probe.repoUrl) else { return false }
+        return existing.lowercased() == fullName.lowercased()
+    }
+
+    /// What From GitHub would pick, on the machine's answer about the folder: a folder that isn't there yet, or a
+    /// free existing checkout of that same repository.
     public static func githubPick(_ repository: GithubRepository, name: String, ref: String?, reposRoot: String,
                                   probe: DirProbe?, queued: Bool = false) -> PickedFolder? {
         guard isValidNewFolder(name) else { return nil }
         if !queued {
-            guard let probe, (probe.error ?? "").isEmpty, !probe.exists else { return nil }
+            guard githubFolderUsable(probe, fullName: repository.fullName) else { return nil }
         }
         return .github(GithubPick(repoId: repository.id, repository: repository.fullName, isPrivate: repository.private,
                                   defaultBranch: repository.defaultBranch, ref: ref, name: name,

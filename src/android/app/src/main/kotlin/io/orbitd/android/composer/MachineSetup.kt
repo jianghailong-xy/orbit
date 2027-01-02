@@ -27,6 +27,8 @@ data class DirProbe(
     val isHome: Boolean,
     val branch: String? = null,
     val freeBytes: Long? = null,
+    val repoUrl: String? = null,
+    val inUse: Boolean = false,
     val error: String? = null,
 ) {
     companion object {
@@ -38,6 +40,8 @@ data class DirProbe(
             isHome = json.flag("isHome") == true,
             branch = json.text("branch")?.takeIf { it.isNotEmpty() },
             freeBytes = (json["freeBytes"] as? JsonPrimitive)?.content?.toLongOrNull(),
+            repoUrl = json.text("repoUrl")?.takeIf { it.isNotEmpty() },
+            inUse = json.flag("inUse") == true,
             error = json.text("error")?.takeIf { it.isNotEmpty() },
         )
     }
@@ -216,9 +220,22 @@ object MachineSetup {
     /** How many repositories the picker shows before anything is typed (board 01, note 4). */
     const val FIRST_REPOSITORIES = 8
 
-    /** What From GitHub would pick, on the machine's answer about the folder: only a folder that isn't there yet can be cloned into. */
+    /**
+     * Whether a probed folder can be used for a GitHub clone of [fullName]: either nothing is there yet, or it is
+     * already a top-level HTTPS GitHub checkout of that same repository that no live workspace on this machine uses
+     * (matching runner `clone_workdir.go`'s `cloneOfSameRepository` fast path).
+     */
+    fun githubFolderUsable(probe: DirProbe?, fullName: String): Boolean {
+        if (probe == null || !probe.error.isNullOrEmpty()) return false
+        if (!probe.exists) return true
+        if (!probe.isDir || !probe.isGit || probe.inUse) return false
+        val existing = WorkspaceClone.repositoryOf(probe.repoUrl) ?: return false
+        return existing.equals(fullName, ignoreCase = true)
+    }
+
+    /** What From GitHub would pick, on the machine's answer about the folder: a folder that isn't there yet, or a free existing checkout of that same repository. */
     fun githubPick(repository: GithubRepository, name: String, ref: String?, reposRoot: String, probe: DirProbe?): PickedFolder? {
-        if (!isValidNewFolder(name) || probe == null || !probe.error.isNullOrEmpty() || probe.exists) return null
+        if (!isValidNewFolder(name) || !githubFolderUsable(probe, repository.fullName)) return null
         return PickedFolder.Github(GithubPick(repository.id, repository.fullName, repository.private, repository.defaultBranch, ref, name,
             newFolderPath(reposRoot, name)))
     }

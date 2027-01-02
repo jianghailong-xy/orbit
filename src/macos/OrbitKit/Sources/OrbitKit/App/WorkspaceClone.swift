@@ -79,7 +79,7 @@ public enum WorkspaceClone {
     /// `https://github.com/<owner>/<name>.git` → `owner/name`; nil for anything else.
     public static func repositoryOf(_ repoUrl: String?) -> String? {
         guard let repoUrl,
-              let re = try? NSRegularExpression(pattern: #"^https://github\.com/([^/]+/[^/]+?)(?:\.git)?/?$"#),
+              let re = try? NSRegularExpression(pattern: #"^https://github\.com/([^/]+/[^/]+?)(?:\.git)?/?$"#, options: [.caseInsensitive]),
               let match = re.firstMatch(in: repoUrl, range: NSRange(repoUrl.startIndex..., in: repoUrl)),
               let range = Range(match.range(at: 1), in: repoUrl) else { return nil }
         return String(repoUrl[range])

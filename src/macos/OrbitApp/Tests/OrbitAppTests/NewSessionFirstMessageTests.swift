@@ -124,6 +124,23 @@ final class NewSessionFirstMessageTests: XCTestCase {
         XCTAssertEqual(console.composerText, "")
     }
 
+    /// The machine's row read again while the draft is open, after a sign-in made on another page.
+    func testASignInMadeElsewhereOpensTheSend() throws {
+        func machine(_ id: String, _ auth: String) throws -> Runner {
+            try JSONDecoder().decode(Runner.self, from: Data(#"""
+            {"id":"\#(id)","name":"hpc","status":"ONLINE","online":true,
+             "engines":[{"engine":"claude","installed":true,"auth":"\#(auth)"}]}
+            """#.utf8))
+        }
+        let console = try draft()
+        console.adoptDraftRunner(try machine("hpc", "no"))
+        XCTAssertTrue(console.draftCantRun)
+        console.adoptDraftRunner(try machine("another", "yes"))
+        XCTAssertTrue(console.draftCantRun, "another machine's sign-in is not this one's")
+        console.adoptDraftRunner(try machine("hpc", "yes"))
+        XCTAssertFalse(console.draftCantRun)
+    }
+
     func testAutoDisplaysTheRecommendedRunnerAndOnlyAnExplicitMachinePinsTheRequest() async throws {
         let workspace = #"""
         {"id":"a1","name":"Project","source":"GITHUB","runnerId":"primary","recommendedMachineId":"m2",

@@ -156,8 +156,71 @@ test('the body is re-read rather than trusted: it crosses the runner boundary an
   assert.equal(readDirProbeResult({ path: ASKED, result: { freeBytes: Number.NaN } })?.result.freeBytes, null,
     'unknown, never zero: a client would read zero as a full disk');
   assert.equal(readDirProbeResult({ path: ASKED, result: { freeBytes: 12.9 } })?.result.freeBytes, 12);
+  assert.equal(
+    readDirProbeResult({ path: ASKED, result: { repoUrl: ' https://github.com/orbit-labs/orbit.git?tok=1#frag ' } })?.result.repoUrl,
+    'https://github.com/orbit-labs/orbit.git',
+  );
+  assert.equal(
+    readDirProbeResult({ path: ASKED, result: { repoUrl: 'https://x-access-token:ghs_secret@github.com/orbit-labs/orbit.git' } })?.result.repoUrl,
+    null,
+    'inline HTTP credentials are never echoed back to clients',
+  );
+  assert.equal(readDirProbeResult({ path: ASKED, result: { repoUrl: null } })?.result.repoUrl, null);
   assert.equal(readDirProbeResult({ path: ASKED, result: {} })?.result.path, ASKED, 'a runner that names no path answers for the one asked');
   assert.equal(readDirProbeResult({ path: '/'.repeat(DIR_PROBE_MAX_PATH + 1), result: {} }), null);
+});
+
+test('getDirProbe marks live workspace occupancy and enriches older runners from deleted workspace history', async () => {
+  let rows: Array<{
+    ownerId: string;
+    deletedAt: Date | null;
+    gitRemotes: unknown;
+    workspace: { deletedAt: Date | null; repoUrl: string | null };
+  }> = [
+    {
+      ownerId: 'owner',
+      deletedAt: null,
+      gitRemotes: null,
+      workspace: { deletedAt: new Date('2026-12-01T00:00:00Z'), repoUrl: 'https://github.com/jianghailong-xy/orbit.git' },
+    },
+  ];
+  let storedProbe: Record<string, unknown> = PROBE;
+  const service = new RunnersService({
+    runner: {
+      findFirst: async () => ({
+        dirProbeStatus: 'done',
+        dirProbePath: RESOLVED,
+        dirProbeResult: { path: RESOLVED, result: storedProbe },
+      }),
+    },
+    workspaceMachine: {
+      findMany: async () => rows,
+    },
+  } as never);
+
+  // Deleted workspace left its clone on an older runner (no repoUrl reported): reusable, not inUse.
+  const deletedOnly = await service.getDirProbe('owner', RUNNER_ID, RESOLVED);
+  assert.equal(deletedOnly.result?.repoUrl, 'https://github.com/jianghailong-xy/orbit.git');
+  assert.equal(deletedOnly.result?.inUse, undefined);
+
+  // Upgraded runner explicitly reports null repoUrl (not a checkout root / no origin): disk truth wins over DB history.
+  storedProbe = { ...PROBE, repoUrl: null };
+  const diskWins = await service.getDirProbe('owner', RUNNER_ID, RESOLVED);
+  assert.equal(diskWins.result?.repoUrl, null);
+
+  // Active workspace on that directory: marked inUse so another workspace does not overwrite its checkout marker.
+  storedProbe = { ...PROBE, repoUrl: 'https://github.com/jianghailong-xy/orbit.git' };
+  rows = [
+    {
+      ownerId: 'owner',
+      deletedAt: null,
+      gitRemotes: { origin: 'https://github.com/jianghailong-xy/orbit.git' },
+      workspace: { deletedAt: null, repoUrl: 'https://github.com/jianghailong-xy/orbit.git' },
+    },
+  ];
+  const occupied = await service.getDirProbe('owner', RUNNER_ID, RESOLVED);
+  assert.equal(occupied.result?.inUse, true);
+  assert.equal(occupied.result?.repoUrl, 'https://github.com/jianghailong-xy/orbit.git');
 });
 
 test('the read answers only the path it is asked about, and never with an answer about another', () => {

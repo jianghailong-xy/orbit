@@ -5861,13 +5861,26 @@ final class ConsoleModel {
         if let providers = try? await api.providers() {
             adoptProviders(providers, pools: pools ?? providerPools, shared: shared ?? sharedPools)
         }
+        settleDraftModel(runnerLoaded: agentRunner != nil && agentRunner?.id == runnerID)
+    }
+
+    /// The machine as AgentsModel's later reads have it: an engine signed in somewhere else while this draft is open
+    /// opens its send (`draftCantRun`), without leaving the page.
+    func adoptDraftRunner(_ runner: Runner?) {
+        guard isDraft, let runner, runner.id == runnerID else { return }
+        adoptRunnerSnapshot(runner)
+        applySlashItems(from: runner)
+        settleDraftModel(runnerLoaded: true)
+    }
+
+    private func settleDraftModel(runnerLoaded: Bool) {
         // AgentsModel resolves the seed from its cached runner snapshot so the composer is correct
         // immediately. Re-resolve only while no explicit picker action has ever occurred.
         if isDraft, modelSelectionRevision.isPristine {
             let fallback = AgentDefaults.refreshedDefaultModel(
                 currentModel: modelID, engine: engine, provider: provider, catalog: modelCatalog,
                 configured: configuredProviders, runtimeDefaults: runtimeDefaultModels,
-                runnerSnapshotLoaded: agentRunner != nil && agentRunner?.id == runnerID,
+                runnerSnapshotLoaded: runnerLoaded,
                 configuredProvidersLoaded: configuredProvidersLoaded)
             modelID = draftModelSeed(fallback, runtimeDefaults: runtimeDefaultModels)
         }

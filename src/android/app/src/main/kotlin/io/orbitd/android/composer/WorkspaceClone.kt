@@ -84,7 +84,7 @@ object WorkspaceClone {
         return live
     }
 
-    private val githubRepo = Regex("""^https://github\.com/([^/]+/[^/]+?)(?:\.git)?/?$""")
+    private val githubRepo = Regex("""^https://github\.com/([^/]+/[^/]+?)(?:\.git)?/?$""", RegexOption.IGNORE_CASE)
 
     /** `https://github.com/<owner>/<name>.git` → `owner/name`; null for anything else. */
     fun repositoryOf(repoUrl: String?): String? = repoUrl?.let { githubRepo.find(it)?.groupValues?.get(1) }

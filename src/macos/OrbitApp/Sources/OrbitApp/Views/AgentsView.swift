@@ -3010,6 +3010,7 @@ struct NewSessionView: View {
             onCreated: onCreated))
     }
 
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -3248,6 +3249,13 @@ struct NewSessionView: View {
         // New session again while this draft is showing (⌘N after a click elsewhere): back into the box.
         .onChange(of: app.newSessionFocusRequests) { _, _ in
             if focusesComposer { draft.focusRequests &+= 1 }
+        }
+        .onChange(of: draft.runnerID.flatMap { app.agents?.runnerRow($0) }) { _, runner in
+            draft.adoptDraftRunner(runner)
+        }
+        // Back from the web, where a key is added: nothing else reads the keys again while this page is up.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, draft.draftCantRun { Task { await draft.prepareDraft() } }
         }
         // @State keeps this ConsoleModel alive while the parent AgentsModel finishes its
         // best-effort provider/runner requests. Push those later snapshots into the draft so a

@@ -11,8 +11,9 @@ class MachineSetupGithubTest {
     private fun json(raw: String): JsonObject = Wire.json.parseToJsonElement(raw).jsonObject
 
     private val repo = GithubRepository(id = 77, fullName = "orbit-labs/orbit-web", private = true, defaultBranch = "main", installationId = 9)
-    private fun probe(exists: Boolean, error: String? = null) =
-        DirProbe(path = "/Users/austin/orbit-repos/orbit-web", exists = exists, isDir = exists, isGit = false, isHome = false, error = error)
+    private fun probe(exists: Boolean, error: String? = null, isGit: Boolean = false, repoUrl: String? = null, inUse: Boolean = false) =
+        DirProbe(path = "/Users/austin/orbit-repos/orbit-web", exists = exists, isDir = exists, isGit = isGit, isHome = false,
+            repoUrl = repoUrl, inUse = inUse, error = error)
 
     @Test fun aMachineClonesWithTheCapabilityAndAReposFolder() {
         assertTrue(MachineSetup.clonesRepositories(json("""{"capabilities":["clone-workdir/v1"],"reposRoot":"/r"}""")))
@@ -44,16 +45,19 @@ class MachineSetupGithubTest {
         assertEquals("dev", MachineSetup.cloneRef(" dev ", "main"))
     }
 
-    @Test fun onlyAFolderTheMachineSaysIsNotThereCanBePicked() {
+    @Test fun onlyAFreeFolderOrSameRepoCheckoutCanBePicked() {
         assertNull("no answer yet", MachineSetup.githubPick(repo, "orbit-web", null, "/Users/austin/orbit-repos", null))
-        assertNull("already there", MachineSetup.githubPick(repo, "orbit-web", null, "/Users/austin/orbit-repos", probe(exists = true)))
+        assertNull("non-git already there", MachineSetup.githubPick(repo, "orbit-web", null, "/Users/austin/orbit-repos", probe(exists = true)))
+        assertNull("another repo already there", MachineSetup.githubPick(repo, "orbit-web", null, "/Users/austin/orbit-repos",
+            probe(exists = true, isGit = true, repoUrl = "https://github.com/other/orbit-web.git")))
+        assertNull("same repo still in use", MachineSetup.githubPick(repo, "orbit-web", null, "/Users/austin/orbit-repos",
+            probe(exists = true, isGit = true, repoUrl = "https://github.com/orbit-labs/orbit-web.git", inUse = true)))
         assertNull("couldn't check", MachineSetup.githubPick(repo, "orbit-web", null, "/Users/austin/orbit-repos", probe(false, "denied")))
         assertNull("not a folder name", MachineSetup.githubPick(repo, "a/b", null, "/Users/austin/orbit-repos", probe(exists = false)))
-        val picked = MachineSetup.githubPick(repo, "orbit-web", "dev", "/Users/austin/orbit-repos/", probe(exists = false))
-        assertEquals(
-            PickedFolder.Github(GithubPick(77, "orbit-labs/orbit-web", true, "main", "dev", "orbit-web", "/Users/austin/orbit-repos/orbit-web")),
-            picked,
-        )
+        val expected = PickedFolder.Github(GithubPick(77, "orbit-labs/orbit-web", true, "main", "dev", "orbit-web", "/Users/austin/orbit-repos/orbit-web"))
+        assertEquals(expected, MachineSetup.githubPick(repo, "orbit-web", "dev", "/Users/austin/orbit-repos/", probe(exists = false)))
+        assertEquals(expected, MachineSetup.githubPick(repo, "orbit-web", "dev", "/Users/austin/orbit-repos/",
+            probe(exists = true, isGit = true, repoUrl = "https://github.com/Orbit-Labs/Orbit-Web.git")))
     }
 
     @Test fun theRequestCarriesTheRepositoryTheFolderAndARefOnlyWhenOneWasAsked() {

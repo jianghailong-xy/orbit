@@ -437,10 +437,59 @@ describe('P3: a repository picked', () => {
     expect(button('Create workspace')!.disabled).toBe(true);
   });
 
-  it('a folder already there can’t be cloned into: it says so, and Create workspace is off', async () => {
+  it('a folder already there can’t be cloned into: it opens Clone folder, says so, and Create workspace is off', async () => {
     await pickWeb();
+    expect(host!.querySelector<HTMLDetailsElement>('details.msc-clone-folder')!.open).toBe(false);
     await type(folderField(), 'orbit-runner');
     await wait(450);
+    expect(host!.querySelector<HTMLDetailsElement>('details.msc-clone-folder')!.open).toBe(true);
+    expect(said(step())).toContain('This folder already exists on orbit@austin. Pick another name.');
+    expect(button('Create workspace')!.disabled).toBe(true);
+  });
+
+  it('reuses an existing clone of the same repository left by a deleted workspace, but refuses one still in use', async () => {
+    vi.mocked(readDirProbe).mockImplementation(async (_runner, path) => ({
+      path,
+      status: 'done',
+      result: {
+        path,
+        exists: true,
+        isDir: true,
+        isGit: true,
+        branch: 'main',
+        isHome: false,
+        freeBytes: null,
+        repoUrl: 'https://github.com/Orbit-Labs/Orbit-Web.git',
+      },
+    }));
+    await pickWeb();
+    expect(host!.querySelector<HTMLDetailsElement>('details.msc-clone-folder')!.open).toBe(false);
+    expect(said(step())).not.toContain('This folder already exists');
+    expect(button('Create workspace')!.disabled).toBe(false);
+    await press(button('Create workspace')!);
+    expect(newWorkspaceOf(created!.folder)).toEqual({ github: { repoId: 11, folder: 'orbit-web' } });
+
+    // When an active workspace on that machine already owns that folder (inUse: true), it refuses and expands Clone folder.
+    await act(async () => root!.unmount());
+    root = null;
+    host!.remove();
+    vi.mocked(readDirProbe).mockImplementation(async (_runner, path) => ({
+      path,
+      status: 'done',
+      result: {
+        path,
+        exists: true,
+        isDir: true,
+        isGit: true,
+        branch: 'main',
+        isHome: false,
+        freeBytes: null,
+        repoUrl: 'https://github.com/orbit-labs/orbit-web.git',
+        inUse: true,
+      },
+    }));
+    await pickWeb();
+    expect(host!.querySelector<HTMLDetailsElement>('details.msc-clone-folder')!.open).toBe(true);
     expect(said(step())).toContain('This folder already exists on orbit@austin. Pick another name.');
     expect(button('Create workspace')!.disabled).toBe(true);
   });
