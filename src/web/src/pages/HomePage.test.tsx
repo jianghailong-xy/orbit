@@ -54,8 +54,8 @@ function renderHome() {
 }
 
 describe('homepage language and pricing', () => {
-  it('shows Simplified Chinese and RMB in live and prerendered pages only on orbitd.work', () => {
-    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+  it.each(['orbitd.work', 'www.orbitd.work'])('shows Simplified Chinese and RMB in live and prerendered pages on %s', (host) => {
+    vi.stubGlobal('location', new URL(`https://${host}/`));
     renderHome();
     const { bodyHtml, headHtml } = renderHomeDocument('1.0.0', 'CNY');
     const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
@@ -80,6 +80,9 @@ describe('homepage language and pricing', () => {
       expect(pricing).toContain('每核时 ¥0.2');
       expect(pricing).toContain('每席位 4 核 · 8 GiB · 512 GiB 磁盘');
       expect(pricing).toContain('+ 团队共享 8 核 · 16 GiB · 1 TiB 磁盘');
+      expect(pricing).not.toContain('沙箱上限');
+      expect(pricing).not.toContain('最多 2 核');
+      expect(pricing).not.toContain('最多 16 核');
       expect(pricing).not.toContain('保留 7 天');
       expect(pricing).not.toContain('保留 30 天');
       expect(pricing).toContain('新的云端任务会暂停等待');
@@ -111,7 +114,7 @@ describe('homepage language and pricing', () => {
     }
   });
 
-  it.each(['orbitd.io', 'orbitd.work.example', 'www.orbitd.work'])('keeps English and USD on %s', (host) => {
+  it.each(['orbitd.io', 'orbitd.work.example', 'sub.orbitd.work'])('keeps English and USD on %s', (host) => {
     vi.stubGlobal('location', new URL(`https://${host}/`));
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-CN']);
     renderHome();
@@ -128,9 +131,10 @@ describe('homepage language and pricing', () => {
       'off by default until you set a monthly spend cap',
       '4 cores · 8 GiB · 512 GiB disk / seat',
       '+ 8 cores · 16 GiB · 1 TiB shared',
-      'Up to 2 cores',
-      'Up to 16 cores',
     ]) expect(pricing).toContain(text);
+    expect(pricing).not.toContain('Sandbox cap');
+    expect(pricing).not.toContain('Up to 2 cores');
+    expect(pricing).not.toContain('Up to 16 cores');
     expect(pricing).not.toContain('kept 7d');
     expect(pricing).not.toContain('kept 30d');
   });

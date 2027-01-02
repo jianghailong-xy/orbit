@@ -17,7 +17,9 @@ const addressed = (expr) => `label_replace(${expr}, "address", "$1", "instance",
 test('the rules cover every alert the monitoring criterion names, and the Watchdog', () => {
   const uids = [...read(`${dir}/rules.yml`).matchAll(/^ {6}- uid: (\S+)/gm)].map((m) => m[1]);
   assert.deepEqual(uids.sort(), [
-    'orbit-apiserver-down', 'orbit-base-backup-old',
+    'orbit-apiserver-down', 'orbit-app-domains-entry-5xx', 'orbit-app-domains-entry-allowlist-stale',
+    'orbit-app-domains-entry-cert-expiring', 'orbit-app-domains-entry-down', 'orbit-app-domains-entry-probe-stale',
+    'orbit-app-domains-entry-target-down', 'orbit-app-domains-entry-traffic-high', 'orbit-base-backup-old',
     'orbit-ceph-csi-check-stopped', 'orbit-ceph-csi-plugin-down', 'orbit-ceph-csi-slow-call',
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-nbd-lost', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
     'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-disk-k3s-datastore', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
@@ -716,7 +718,7 @@ test('alerts about targets that do not answer are grouped by address for both co
   const rules = read(`${dir}/rules.yml`);
   // Every rule that reads up of a job whose targets are machines carries the address.
   const addressedRules = rules.split('\n  - orgId:').filter((group) => /label_replace\(.*"address"/.test(group)).map((group) => group.match(/- uid: (\S+)/)[1]);
-  assert.deepEqual(addressedRules.sort(), ['orbit-ceph-target-down', 'orbit-k8s-target-down', 'orbit-machine-down', 'orbit-machine-unreachable', 'orbit-registry-target-down', 'orbit-standby-down']);
+  assert.deepEqual(addressedRules.sort(), ['orbit-app-domains-entry-target-down', 'orbit-ceph-target-down', 'orbit-k8s-target-down', 'orbit-machine-down', 'orbit-machine-unreachable', 'orbit-registry-target-down', 'orbit-standby-down']);
   const policies = read(`${dir}/policies.yml`);
   for (const receiver of ['orbit-app', '$ORBIT_ALERT_CONTACT']) {
     assert.ok(policies.includes(`        routes:
@@ -750,4 +752,59 @@ test('the Host dashboard has a Machines row: up per machine and when each was la
     assert.equal(panel.targets[0].legendFormat, '{{host}} {{instance}}', panel.title);
     assert.equal(panel.targets[0].instant, true, panel.title);
   }
+});
+
+// Orbit's bare-domain entry proxy (deploy/app-domains-entry/README.md; docs/app-domains-design.md §6.5). Every rule
+// has noDataState: OK so a deployment without the entry stays quiet.
+test('the bare-domain entry rules watch outside availability, 14-day certificate expiry, allowlist sync and traffic', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    assert.ok(start >= 0, uid);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const probe = read('deploy/app-domains-entry/monitoring/orbit-app-domains-entry-probe');
+  const helper = read('deploy/app-domains-entry/allowlist/main.go');
+  for (const [uid, wait, severity, expr, op, value] of [
+    ['orbit-app-domains-entry-down', '2m', 'critical', 'min by (target) (last_over_time(orbit_app_domains_entry_outside_probe_up[3m]))', 'lt', '1'],
+    ['orbit-app-domains-entry-probe-stale', '5m', 'warning', 'time() - max by (target) (last_over_time(orbit_app_domains_entry_outside_probe_timestamp_seconds[10m]))', 'gt', '300'],
+    ['orbit-app-domains-entry-target-down', '5m', 'critical', addressed('up{job="app-domains-entry"}'), 'lt', '1'],
+    ['orbit-app-domains-entry-cert-expiring', '1h', 'warning', 'min by (domain) (orbit_app_domains_entry_cert_not_after_seconds{job="app-domains-entry",allowed="1"}) - time()', 'lt', String(14 * 86400)],
+    ['orbit-app-domains-entry-allowlist-stale', '5m', 'warning', 'time() - max by (instance) (orbit_app_domains_entry_allowlist_last_sync_timestamp_seconds{job="app-domains-entry"})', 'gt', '300'],
+    ['orbit-app-domains-entry-5xx', '5m', 'warning', '(sum(rate(caddy_http_request_duration_seconds_count{job="app-domains-entry",handler="reverse_proxy",code=~"5.."}[5m])) or vector(0)) / sum(rate(caddy_http_request_duration_seconds_count{job="app-domains-entry",handler="reverse_proxy"}[5m]))', 'gt', '0.05'],
+    ['orbit-app-domains-entry-traffic-high', '5m', 'warning', 'sum(rate(caddy_http_requests_total{job="app-domains-entry",handler!="subroute"}[5m]))', 'gt', '100'],
+  ]) {
+    const rule = block(uid);
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+  assert.ok(probe.includes('orbit_app_domains_entry_outside_probe_up'), 'probe writes outside_probe_up');
+  assert.ok(probe.includes('orbit_app_domains_entry_outside_probe_timestamp_seconds'), 'probe writes outside_probe_timestamp_seconds');
+  assert.ok(helper.includes('orbit_app_domains_entry_cert_not_after_seconds'), 'allowlist writes cert_not_after_seconds');
+  assert.ok(helper.includes('orbit_app_domains_entry_allowlist_last_sync_timestamp_seconds'), 'allowlist writes allowlist_last_sync_timestamp_seconds');
+
+  assert.match(read('deploy/monitoring/prometheus.yml'), /- job_name: app-domains-entry\n\s+file_sd_configs:\n\s+- files: \[\/etc\/prometheus\/targets\/app-domains-entry\/\*\.yml\]/);
+  for (const script of ['scripts/install-server.sh', '.claude/skills/upgrade/upgrade.sh', '.agents/skills/upgrade/scripts/upgrade.sh', 'deploy/two-stage/deploy-stage.sh']) {
+    assert.match(read(script), /mkdir -p [^\n)]*data\/monitoring\/targets\/app-domains-entry/, script);
+  }
+
+  const edge = JSON.parse(read('deploy/monitoring/grafana/dashboards/infrastructure/edge.json'));
+  const from = edge.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Bare-domain entry');
+  assert.ok(from >= 0, 'no Bare-domain entry row');
+  const ids = edge.panels.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+  const queries = edge.panels.slice(from + 1).flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  for (const family of [
+    'orbit_app_domains_entry_outside_probe_up',
+    'orbit_app_domains_entry_cert_not_after_seconds',
+    'orbit_app_domains_entry_allowlist_hosts',
+    'caddy_http_requests_total',
+    'caddy_http_request_duration_seconds_count',
+    'orbit_app_domains_entry_rate_limited_total',
+    'caddy_http_response_size_bytes_sum',
+    'caddy_http_request_size_bytes_sum',
+  ]) assert.match(queries, new RegExp(`\\b${family}\\b`), `no Bare-domain entry panel reads ${family}`);
 });

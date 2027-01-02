@@ -389,7 +389,7 @@ test('methods: web Apple is off until APPLE_SIGN_IN_WEB_CLIENT_ID is set, even w
   const methods = await call('GET', '/api/auth/methods');
   assert.equal(methods.status, 200);
   assert.deepEqual(methods.json, {
-    password: true, google: false, googleSignup: false, apple: true, appleWeb: false, appleSignup: true,
+    password: true, google: false, googleSignup: false, apple: true, appleWeb: false, appleSignup: true, emailSignup: false, passwordReset: false,
   });
 
   const start = await call('GET', `/api/auth/apple/start?client=web&code_challenge=${s256(generateToken(32))}`);
@@ -436,7 +436,7 @@ test('happy path: linked Apple ID (from iPhone) signs in on web, keeping refresh
 
   const methods = await call('GET', '/api/auth/methods');
   assert.deepEqual(methods.json, {
-    password: true, google: false, googleSignup: false, apple: true, appleWeb: true, appleSignup: false,
+    password: true, google: false, googleSignup: false, apple: true, appleWeb: true, appleSignup: false, emailSignup: false, passwordReset: false,
   });
 
   const started = await startFlow();

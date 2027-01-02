@@ -192,12 +192,45 @@ extension OrbitL10n {
         public static let deleteDataWhatKeptTitle = "auth.deleteDataWhatKeptTitle"
         public static let deleteDataWhatKeptBody = "auth.deleteDataWhatKeptBody"
         public static let deleteDataFooter = "auth.deleteDataFooter"
+        public static let pageTitleSignUp = "auth.pageTitleSignUp"
+        public static let pageTitleResetPassword = "auth.pageTitleResetPassword"
+        public static let createAccountTitle = "auth.createAccountTitle"
+        public static let createAccountSubtitle = "auth.createAccountSubtitle"
+        public static let verifyEmailTitle = "auth.verifyEmailTitle"
+        public static let verifyEmailSubtitle = "auth.verifyEmailSubtitle"
+        public static let resetPasswordTitle = "auth.resetPasswordTitle"
+        public static let resetPasswordSubtitle = "auth.resetPasswordSubtitle"
+        public static let resetPasswordVerifySubtitle = "auth.resetPasswordVerifySubtitle"
+        public static let forgotPassword = "auth.forgotPassword"
+        public static let nameOptional = "auth.nameOptional"
+        public static let newPassword = "auth.newPassword"
+        public static let newPasswordPlaceholder = "auth.newPasswordPlaceholder"
+        public static let verificationCode = "auth.verificationCode"
+        public static let verificationCodePlaceholder = "auth.verificationCodePlaceholder"
+        public static let sendVerificationCode = "auth.sendVerificationCode"
+        public static let sendingVerificationCode = "auth.sendingVerificationCode"
+        public static let createAccountButton = "auth.createAccountButton"
+        public static let creatingAccount = "auth.creatingAccount"
+        public static let sendResetCode = "auth.sendResetCode"
+        public static let resetPasswordButton = "auth.resetPasswordButton"
+        public static let resettingPassword = "auth.resettingPassword"
+        public static let resendCode = "auth.resendCode"
+        public static let resendCodeIn = "auth.resendCodeIn"
+        public static let changeEmail = "auth.changeEmail"
+        public static let haveAccountPrompt = "auth.haveAccountPrompt"
+        public static let newToOrbitPrompt = "auth.newToOrbitPrompt"
+        public static let createAccountLink = "auth.createAccountLink"
+        public static let backToSignIn = "auth.backToSignIn"
+        public static let couldNotSendCode = "auth.couldNotSendCode"
+        public static let couldNotCreateAccount = "auth.couldNotCreateAccount"
+        public static let couldNotResetPassword = "auth.couldNotResetPassword"
     }
 
     static let authEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 191)
+        var m = [String: [Node]](minimumCapacity: 223)
         fillAuthEn0(&m)
         fillAuthEn1(&m)
+        fillAuthEn2(&m)
         return m
     }()
 
@@ -396,12 +429,48 @@ extension OrbitL10n {
         m["auth.deleteDataWhatKeptTitle"] = [.text("What is kept")]
         m["auth.deleteDataWhatKeptBody"] = [.text("Your account itself and the email address you sign in with, which we need to let you sign in. Also records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleted data cannot be restored.")]
         m["auth.deleteDataFooter"] = [.text("To delete your account and all of its data instead, see "), .tag(0, [.text("Delete your account")]), .text(". Our "), .tag(1, [.text("Privacy Policy")]), .text(" explains what we collect and why.")]
+        m["auth.pageTitleSignUp"] = [.text("Create account — Orbit")]
+        m["auth.pageTitleResetPassword"] = [.text("Reset password — Orbit")]
+        m["auth.createAccountTitle"] = [.text("Create your account")]
+        m["auth.createAccountSubtitle"] = [.text("Verify your email to get started with Orbit")]
+        m["auth.verifyEmailTitle"] = [.text("Check your email")]
+        m["auth.verifyEmailSubtitle"] = [.text("Enter the 6-digit code sent to "), .arg("email")]
+        m["auth.resetPasswordTitle"] = [.text("Reset your password")]
+        m["auth.resetPasswordSubtitle"] = [.text("We'll send a 6-digit verification code to your email")]
+        m["auth.resetPasswordVerifySubtitle"] = [.text("If an account uses "), .arg("email"), .text(", we sent a 6-digit code")]
+    }
+
+    private static func fillAuthEn2(_ m: inout [String: [Node]]) {
+        m["auth.forgotPassword"] = [.text("Forgot password?")]
+        m["auth.nameOptional"] = [.text("Name (optional)")]
+        m["auth.newPassword"] = [.text("New password")]
+        m["auth.newPasswordPlaceholder"] = [.text("At least 6 characters")]
+        m["auth.verificationCode"] = [.text("Verification code")]
+        m["auth.verificationCodePlaceholder"] = [.text("6-digit code")]
+        m["auth.sendVerificationCode"] = [.text("Send verification code")]
+        m["auth.sendingVerificationCode"] = [.text("Sending code…")]
+        m["auth.createAccountButton"] = [.text("Create account")]
+        m["auth.creatingAccount"] = [.text("Creating account…")]
+        m["auth.sendResetCode"] = [.text("Send reset code")]
+        m["auth.resetPasswordButton"] = [.text("Reset password & sign in")]
+        m["auth.resettingPassword"] = [.text("Resetting password…")]
+        m["auth.resendCode"] = [.text("Resend code")]
+        m["auth.resendCodeIn"] = [.text("Resend code in "), .arg("seconds"), .text("s")]
+        m["auth.changeEmail"] = [.text("Use a different email")]
+        m["auth.haveAccountPrompt"] = [.text("Already have an account?")]
+        m["auth.newToOrbitPrompt"] = [.text("New to Orbit?")]
+        m["auth.createAccountLink"] = [.text("Create an account")]
+        m["auth.backToSignIn"] = [.text("Back to sign in")]
+        m["auth.couldNotSendCode"] = [.text("Couldn't send verification code")]
+        m["auth.couldNotCreateAccount"] = [.text("Couldn't create account")]
+        m["auth.couldNotResetPassword"] = [.text("Couldn't reset password")]
     }
 
     static let authZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 191)
+        var m = [String: [Node]](minimumCapacity: 223)
         fillAuthZhHans0(&m)
         fillAuthZhHans1(&m)
+        fillAuthZhHans2(&m)
         return m
     }()
 
@@ -600,5 +669,40 @@ extension OrbitL10n {
         m["auth.deleteDataWhatKeptTitle"] = [.text("将保留哪些内容")]
         m["auth.deleteDataWhatKeptBody"] = [.text("你的账号本身及用于登录的邮箱地址，以及依法必须保留的记录和有限期备份。已删除的数据无法恢复。")]
         m["auth.deleteDataFooter"] = [.text("若想删除整个账号及全部数据，请参阅"), .tag(0, [.text("删除你的账号")]), .text("。请参阅我们的"), .tag(1, [.text("隐私政策")]), .text("了解我们收集哪些数据及用途。")]
+        m["auth.pageTitleSignUp"] = [.text("创建账号 — Orbit")]
+        m["auth.pageTitleResetPassword"] = [.text("重置密码 — Orbit")]
+        m["auth.createAccountTitle"] = [.text("创建你的账号")]
+        m["auth.createAccountSubtitle"] = [.text("验证邮箱以开始使用 Orbit")]
+        m["auth.verifyEmailTitle"] = [.text("查收验证邮件")]
+        m["auth.verifyEmailSubtitle"] = [.text("输入发送至 "), .arg("email"), .text(" 的 6 位验证码")]
+        m["auth.resetPasswordTitle"] = [.text("重置密码")]
+        m["auth.resetPasswordSubtitle"] = [.text("我们将向你的邮箱发送 6 位验证码")]
+        m["auth.resetPasswordVerifySubtitle"] = [.text("如果 "), .arg("email"), .text(" 已注册账号，我们已发送 6 位验证码")]
+    }
+
+    private static func fillAuthZhHans2(_ m: inout [String: [Node]]) {
+        m["auth.forgotPassword"] = [.text("忘记密码？")]
+        m["auth.nameOptional"] = [.text("姓名（可选）")]
+        m["auth.newPassword"] = [.text("新密码")]
+        m["auth.newPasswordPlaceholder"] = [.text("至少 6 个字符")]
+        m["auth.verificationCode"] = [.text("验证码")]
+        m["auth.verificationCodePlaceholder"] = [.text("6 位数字验证码")]
+        m["auth.sendVerificationCode"] = [.text("发送验证码")]
+        m["auth.sendingVerificationCode"] = [.text("正在发送验证码…")]
+        m["auth.createAccountButton"] = [.text("创建账号")]
+        m["auth.creatingAccount"] = [.text("正在创建账号…")]
+        m["auth.sendResetCode"] = [.text("发送重置验证码")]
+        m["auth.resetPasswordButton"] = [.text("重置密码并登录")]
+        m["auth.resettingPassword"] = [.text("正在重置密码…")]
+        m["auth.resendCode"] = [.text("重新发送验证码")]
+        m["auth.resendCodeIn"] = [.arg("seconds"), .text(" 秒后可重发")]
+        m["auth.changeEmail"] = [.text("更换邮箱")]
+        m["auth.haveAccountPrompt"] = [.text("已有账号？")]
+        m["auth.newToOrbitPrompt"] = [.text("首次使用 Orbit？")]
+        m["auth.createAccountLink"] = [.text("创建账号")]
+        m["auth.backToSignIn"] = [.text("返回登录")]
+        m["auth.couldNotSendCode"] = [.text("无法发送验证码")]
+        m["auth.couldNotCreateAccount"] = [.text("无法创建账号")]
+        m["auth.couldNotResetPassword"] = [.text("无法重置密码")]
     }
 }

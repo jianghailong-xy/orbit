@@ -362,6 +362,20 @@ final class TeamPhoneLayoutTests: XCTestCase {
         }
     }
 
+    /// The alert of somebody who asks to join, pressed in the person's own account: that team, and their request.
+    func testAJoinAlertOpensItsRequestInItsTeam() async throws {
+        let asking = (1...9).map { #"{"id":"q\#($0)","name":"Lee","email":"lee\#($0)@acme.test"}"# }
+        let app = try await app(accounts: [Self.own, Self.acme],
+                                more: ["/api/account/join-requests": Data("[\(asking.joined(separator: ","))]".utf8)])
+        try await show(Gate(), in: app)
+        app.handle(.openJoinRequest(requestID: "q8"), in: try XCTUnwrap(app.accounts.all.first { $0.name == "Acme" }).id)
+        try await pump(2)
+        XCTAssertEqual(app.accounts.team?.name, "Acme")
+        let card = try XCTUnwrap(labels().first { $0.text == "lee8@acme.test asks to join Acme" }, "\(labels().map(\.text))")
+        XCTAssertTrue(try XCTUnwrap(window).bounds.contains(card.frame), "\(card.frame)")
+        try picture("join-request")
+    }
+
     /// The app's own gate (`OrbitiOSApp.RootView`), with nothing behind the pages.
     private struct Gate: View {
         @Environment(AppModel.self) private var model

@@ -58,6 +58,10 @@ class DriveApi(private val api: OrbitApi, private val handle: SessionHandle) : D
     /** One entry, with its `path`. */
     suspend fun entry(id: String): DriveEntry = decode(get(listOf("drive", "entries", id)), DriveEntry.serializer())
 
+    /** Resolve a live Drive path (such as `/6682.mov`) to its entry (§4.1). */
+    suspend fun resolve(path: String): DriveEntry =
+        decode(get(listOf("drive", "resolve"), listOf("path" to path)), DriveEntry.serializer())
+
     suspend fun versions(fileId: String): DriveVersions =
         decode(get(listOf("drive", "entries", fileId, "versions")), DriveVersions.serializer())
 

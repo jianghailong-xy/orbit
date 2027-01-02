@@ -119,7 +119,9 @@ describe('public/theme-boot.js', () => {
     ['orbitd.work', null, 'zh-Hans'],
     ['orbitd.work', 'en', 'en'],
     ['orbitd.work', 'system', 'en'],
-    ['www.orbitd.work', null, 'en'],
+    ['www.orbitd.work', null, 'zh-Hans'],
+    ['www.orbitd.work', 'en', 'en'],
+    ['sub.orbitd.work', null, 'en'],
   ])('paints %s with language preference %s', (host, choice, expected) => {
     vi.stubGlobal('location', new URL(`https://${host}/login`));
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);

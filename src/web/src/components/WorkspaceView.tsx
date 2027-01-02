@@ -504,7 +504,7 @@ import { FailureCardShownCtx, type FailureCardPresses } from './FailureCardFrame
 import { SessionFailureCard } from './SessionFailureCard';
 import { hasDeepSeekBalance } from '../lib/deepseekBalance';
 import { checkOutputTurnId, failureEventTs, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
-import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
+import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, StepsIncompleteContinueCtx, type StepsIncompleteContinueHandle, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, decliningPrefix } from './ApprovalPanel';
@@ -7203,6 +7203,10 @@ export function WorkspaceView({
   }, [events]);
 
   useEffect(() => {
+    setHasMoreOlder(hasOlderNow());
+  }, [events, loadingOlder, seeding, hasOlderNow]);
+
+  useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     if (atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
@@ -13585,6 +13589,17 @@ export function WorkspaceView({
     retryWordsAreTheReaders: retryIsTheReaders,
     onConnectOwn: selectedTrashed ? undefined : () => setConnectModelOpen(true),
   };
+  const stepsIncompleteContinue: StepsIncompleteContinueHandle | null =
+    !selectedTrashed && !selectedMissing && !live && resumable && !sameSessionSendBlocked
+      ? {
+          onContinue: () => {
+            if (retryInFlight) return;
+            pinToBottom();
+            sendMutate({ content: CONTINUE_MESSAGE, images: [], attachmentIds: [] });
+          },
+          disabled: retryInFlight,
+        }
+      : null;
   const pickEffort = (v: string): void => {
     if (v === shownEffort) return;
     effortSeedState.current = dirtyContextSeed(effortContextKey);
@@ -15694,6 +15709,7 @@ export function WorkspaceView({
               <AcceptedTurnCancelCtx.Provider value={acceptedTurnCancels}>
               <ResolutionTurnsCtx.Provider value={resolutionTurns}>
               <FailureCardShownCtx.Provider value={failureShown}>
+              <StepsIncompleteContinueCtx.Provider value={stepsIncompleteContinue}>
               <SessionConversation
                 sessionId={selectedId}
                 stream={shownTranscriptEvents === transcriptEvents ? stream : { ...stream, transcriptEvents: shownTranscriptEvents }}
@@ -15724,6 +15740,7 @@ export function WorkspaceView({
                 projectId={coordinatedProjectId ?? selectedSession?.projectMembership?.projectId ?? null}
                 onClaimLandingCandidate={coordinatedProjectId ? handleClaimLandingCandidate : null}
               />
+              </StepsIncompleteContinueCtx.Provider>
               </FailureCardShownCtx.Provider>
               </ResolutionTurnsCtx.Provider>
               </AcceptedTurnCancelCtx.Provider>
@@ -16284,7 +16301,7 @@ export function WorkspaceView({
         {selectedId && !selectedTrashed && (
           <BackgroundShellsTray
             sessionId={selectedId}
-            events={events}
+            events={stream.backgroundEvents ?? events}
             live={live}
             serverShells={serverBgShells}
             liveProgress={scopedLiveTaskProgress}

@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -258,21 +260,29 @@ private fun SwitcherAction(title: String, count: Int, press: () -> Unit) {
  * answer for and do not see, the people who ask to join, and the requests to take work out of the team. Under them, the other accounts with something waiting (boards ⑩ and ㉗). */
 @Composable
 private fun ColumnScope.WaitingOnYou(store: AccountsStore, back: () -> Unit, close: () -> Unit) {
-    val accounts = LocalAccounts.current
-    LaunchedEffect(Unit) { store.loadTeam() }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "Accounts", tint = MaterialTheme.colorScheme.primary) }
         Text("Waiting on you", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         PageAccountChip(Modifier.padding(end = 8.dp))
     }
     HorizontalDivider()
-    Column(Modifier.fillMaxWidth().heightIn(min = 320.dp).weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().heightIn(min = 320.dp).weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        WaitingCards(store, close)
+    }
+}
+
+/** The cards of Waiting on you, in the accounts' sheet and on the page a notification opens, which names the [joinRequest] it is about. */
+@Composable
+internal fun WaitingCards(store: AccountsStore, close: () -> Unit, joinRequest: String? = null) {
+    val accounts = LocalAccounts.current
+    var read by remember { mutableStateOf(false) }
+    LaunchedEffect(accounts.team?.id) { store.loadTeam(); read = true }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         accounts.team?.takeIf { accounts.pushAsMe?.ask == true }?.let { PushAsMeCard(it, store) }
         accounts.waitingOutOfSight.forEach { card -> key(card.id) { WaitingApprovalCard(card, store) } }
-        accounts.team?.let { team -> accounts.joinRequests.forEach { request -> key(request.id) { JoinRequestCard(request, team, store) } } }
+        accounts.team?.let { team -> accounts.joinRequests.forEach { request -> key(request.id) { JoinRequestCard(request, team, store, named = ObjectId.same(request.id, joinRequest)) } } }
         accounts.team?.let { team -> accounts.moveRequests.forEach { request -> key(request.id) { MoveRequestCard(request, team, store) } } }
-        if (accounts.waitingCount == 0) Text("Nothing here${accounts.current?.let { " in ${it.name}" }.orEmpty()} outside your conversations",
+        if (read && accounts.waitingCount == 0) Text("Nothing here${accounts.current?.let { " in ${it.name}" }.orEmpty()} outside your conversations",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TeamAccounts.waitingElsewhere(accounts.all, accounts.current)?.let { line ->
             Text(line, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -338,9 +348,11 @@ private fun WaitingApprovalCard(waiting: WaitingApproval, store: AccountsStore) 
 
 /** Somebody who asks to join by the team's link. It leads with the address: anybody can choose their name. */
 @Composable
-private fun JoinRequestCard(request: TeamJoinRequest, team: AccountSummary, store: AccountsStore) {
+private fun JoinRequestCard(request: TeamJoinRequest, team: AccountSummary, store: AccountsStore, named: Boolean) {
     val l10n = LocalOrbitL10n.current
-    TeamCard(Modifier.testTag("join-request:${request.id}")) {
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(named) { if (named) view.bringIntoView() }
+    TeamCard(Modifier.bringIntoViewRequester(view).testTag("join-request:${request.id}"), named) {
         Text(l10n.t(Settings.teamAskCard, mapOf("email" to request.email, "team" to team.name)), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         Text(l10n.t(Settings.teamAskCardText, mapOf("name" to request.name)), color = MaterialTheme.colorScheme.onSurfaceVariant)
         JoinRequestAnswer(request, store)
@@ -367,9 +379,9 @@ private fun MoveRequestCard(request: MoveRequest, team: AccountSummary, store: A
 
 /** A bordered card on a team's pages. */
 @Composable
-internal fun TeamCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun TeamCard(modifier: Modifier = Modifier, named: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium) {
-        Column(modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), RoundedCornerShape(12.dp)).padding(14.dp),
+        Column(modifier.fillMaxWidth().border(if (named) 2.dp else 1.dp, if (named) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), RoundedCornerShape(12.dp)).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }

@@ -70,6 +70,39 @@ export function readEmailSettings(db: Reader): Promise<EmailSettings | null> {
 }
 
 /**
+ * Whether the deployment's outgoing email channel is currently live (switched on, key saved and
+ * decryptable, From address set). Tolerates partial database doubles in standalone specs where
+ * `emailSettings` is absent.
+ */
+export async function isEmailChannelOn(db: { emailSettings?: Reader['emailSettings'] }): Promise<boolean> {
+  if (!db.emailSettings) return false;
+  const row = await readEmailSettings(db as Reader);
+  return missingOf(row).length === 0;
+}
+
+/**
+ * Reads the active outgoing email channel (decrypted Resend key, From, and effective Reply-To)
+ * directly from Prisma, or null when email is off or incomplete.
+ */
+export async function readEmailChannel(
+  db: { emailSettings?: Reader['emailSettings']; user?: Prisma.TransactionClient['user'] },
+): Promise<EmailChannel | null> {
+  if (!db.emailSettings) return null;
+  const row = await readEmailSettings(db as Reader);
+  if (missingOf(row).length > 0) return null;
+  let replyTo: string | null = row!.replyTo || null;
+  if (!replyTo && db.user?.findFirst) {
+    const admin = await db.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { createdAt: 'asc' }, select: { email: true } });
+    replyTo = admin?.email ?? null;
+  }
+  return {
+    apiKey: decryptSecret(row!.resendApiKeyEnc),
+    from: row!.fromAddress,
+    replyTo,
+  };
+}
+
+/**
  * Whether a new account's welcome row is written PENDING rather than SKIPPED (§3.3): the switch, a saved
  * key, a From and the welcome toggle. A key that no longer decrypts still counts as saved: sending is
  * paused until it is pasted again, and the row waits rather than being skipped.

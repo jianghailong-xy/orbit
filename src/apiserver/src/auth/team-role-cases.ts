@@ -612,6 +612,7 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
       'PUT /admin/integrations/dingtalk',
       'DELETE /admin/users/:id/dingtalk',
       'PUT /admin/sign-in/google',
+      'PUT /admin/sign-in/email',
       'POST /admin/accounts/:id/plan',
       'DELETE /admin/accounts/:id/plan',
       'PUT /admin/accounts/:id/spend-cap',

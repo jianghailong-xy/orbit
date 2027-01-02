@@ -280,6 +280,11 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
         else -> false
     }
     fun open(page: TeamPage) { switching = false; pages = pages + page }
+    /** The request to join a notification is about, which [TeamPage.WAITING] opens on. */
+    var joinRequest by mutableStateOf<String?>(null)
+        private set
+    /** Only a team has requests to join. */
+    fun openJoinRequest(id: String) { if (state.value.actingId != null) { joinRequest = id; open(TeamPage.WAITING) } }
     fun open(to: TeamLink) { switching = false; linkSigningIn = false; link = to }
     /** Back from the page on screen. */
     fun back() { if (link != null) link = null else pages = pages.dropLast(1) }

@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 56 |
+| `public` | 60 |
 | `user` | 757 |
-| `admin` | 80 |
+| `admin` | 82 |
 | `runner` | 316 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1213** |
+| **Total** | **1219** |
 
 ## Public routes
 
@@ -113,8 +113,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/auth/login` | body `LoginDto` | `AuthController.login` |
 | `POST` | `/api/auth/logout` | body `RefreshDto` | `AuthController.logout` |
 | `GET` | `/api/auth/methods` | — | `AuthController.methods` |
+| `POST` | `/api/auth/password-reset/send-code` | body `SendEmailCodeDto` | `EmailAuthController.sendPasswordResetCode` |
+| `POST` | `/api/auth/password-reset/verify` | body `VerifyPasswordResetDto` | `EmailAuthController.verifyPasswordReset` |
 | `POST` | `/api/auth/refresh` | body `RefreshDto` | `AuthController.refresh` |
 | `GET` | `/api/auth/setup-status` | — | `AuthController.setupStatus` |
+| `POST` | `/api/auth/signup/send-code` | body `SendEmailCodeDto` | `EmailAuthController.sendSignupCode` |
+| `POST` | `/api/auth/signup/verify` | body `VerifyEmailSignupDto` | `EmailAuthController.verifySignup` |
 | `GET` | `/api/clients/latest` | — | `ClientsController.latest` |
 | `GET` | `/api/documents/dl/:token` | path `token` | `DriveDownloadController.open` |
 | `GET` | `/api/drive/dl/:token` | path `token` | `DriveDownloadController.open` |
@@ -969,6 +973,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/services/routes` | — | `ServiceAdminController.publicRoutes` |
 | `POST` | `/api/admin/services/routes/:id/allow` | path `id` | `ServiceAdminController.allowRoute` |
 | `POST` | `/api/admin/services/routes/:id/revoke` | path `id` | `ServiceAdminController.revokeRoute` |
+| `GET` | `/api/admin/sign-in/email` | — | `AdminSignInController.email` |
+| `PUT` | `/api/admin/sign-in/email` | body `UpdateEmailSignInDto` | `AdminSignInController.updateEmail` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
 | `GET` | `/api/admin/teams` | — | `AdminController.listTeams` |

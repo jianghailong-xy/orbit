@@ -122,6 +122,7 @@ function LatestLanding({ candidate, projectId }: { candidate: ProjectLandingCand
       {preview !== null && pictures[preview] ? (
         <ImagePreview
           open
+          whole
           onClose={() => setPreview(null)}
           current={preview}
           onCurrentChange={setPreview}

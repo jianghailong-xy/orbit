@@ -51,6 +51,7 @@ import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { runnerInstallCommandUnix, runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
+import { isOrbitdWorkHost } from '../lib/uiLanguage';
 import { AppleMark } from './LoginPage';
 import './HomePage.css';
 
@@ -1858,7 +1859,7 @@ const teamEarlyAccessMailto = (t: HomeTranslator) => `mailto:jianghailong.rd@gma
  * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
 export function HomePage({
-  currency = typeof window !== 'undefined' && window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD',
+  currency = typeof window !== 'undefined' && isOrbitdWorkHost(window.location.hostname) ? 'CNY' : 'USD',
 }: { currency?: 'USD' | 'CNY' }) {
   const seo = homeSeo(currency);
   return (
@@ -3224,10 +3225,6 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                   <span className="home-row-right home-row-right--strong">{t('freeHours')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">{t('sandboxCap')}</span>
-                  <span className="home-row-right home-row-right--strong">{t('freeSandboxLimit')}</span>
-                </div>
-                <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
                   <span className="home-row-right home-row-right--strong">50 GiB</span>
                 </div>
@@ -3273,10 +3270,6 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 <div className="home-row">
                   <span className="home-meta">{t('sandboxes')}</span>
                   <span className="home-row-right home-row-right--strong">{t('proHours', price)}</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">{t('sandboxCap')}</span>
-                  <span className="home-row-right home-row-right--strong">{t('paidSandboxLimit')}</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
@@ -3327,10 +3320,6 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 <div className="home-row">
                   <span className="home-meta">{t('sandboxes')}</span>
                   <span className="home-row-right home-row-right--strong">{t('teamHours', price)}</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">{t('sandboxCap')}</span>
-                  <span className="home-row-right home-row-right--strong">{t('paidSandboxLimit')}</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>

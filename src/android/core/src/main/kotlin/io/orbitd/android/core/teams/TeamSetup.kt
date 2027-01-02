@@ -18,8 +18,9 @@ sealed interface TeamLink {
     data class Mine(val invitation: TeamInvitation) : TeamLink
 }
 
-/** One of the pages over the whole app that make a team or welcome somebody to one. */
-enum class TeamPage { CREATE, GET_STARTED, INVITE, WELCOME }
+/** One of the pages over the whole app that make a team, welcome somebody to one, or let somebody in (Waiting on you, on the request a
+ * notification is about). */
+enum class TeamPage { CREATE, GET_STARTED, INVITE, WELCOME, WAITING }
 
 object TeamSetup {
     // Inviting several people at once

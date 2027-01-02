@@ -2746,6 +2746,10 @@ object Settings {
     const val teamJoinSignupBoth = "settings.teamJoinSignupBoth"
     const val teamJoinSignupGoogle = "settings.teamJoinSignupGoogle"
     const val teamJoinSignupApple = "settings.teamJoinSignupApple"
+    const val teamJoinSignupEmail = "settings.teamJoinSignupEmail"
+    const val teamJoinSignupEmailAndOAuth = "settings.teamJoinSignupEmailAndOAuth"
+    const val teamJoinSignupEmailAndGoogle = "settings.teamJoinSignupEmailAndGoogle"
+    const val teamJoinSignupEmailAndApple = "settings.teamJoinSignupEmailAndApple"
     const val teamJoinNoSignup = "settings.teamJoinNoSignup"
     const val teamJoinOpenAgain = "settings.teamJoinOpenAgain"
     const val teamJoinSignIn = "settings.teamJoinSignIn"
@@ -5724,6 +5728,10 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinSignupBoth"] = listOf(Node.Text("New here? Google or Apple sign-in creates your account."))
     m["settings.teamJoinSignupGoogle"] = listOf(Node.Text("New here? Google sign-in creates your account."))
     m["settings.teamJoinSignupApple"] = listOf(Node.Text("New here? Apple sign-in creates your account."))
+    m["settings.teamJoinSignupEmail"] = listOf(Node.Text("New here? Create an account with your email on the sign-in page."))
+    m["settings.teamJoinSignupEmailAndOAuth"] = listOf(Node.Text("New here? Create an account with your email, Google or Apple."))
+    m["settings.teamJoinSignupEmailAndGoogle"] = listOf(Node.Text("New here? Create an account with your email or Google."))
+    m["settings.teamJoinSignupEmailAndApple"] = listOf(Node.Text("New here? Create an account with your email or Apple."))
     m["settings.teamJoinNoSignup"] = listOf(Node.Text("No account here yet? Ask this server's administrator for one."))
     m["settings.teamJoinOpenAgain"] = listOf(Node.Text("If signing in takes you to another browser, open the invitation there again afterwards."))
     m["settings.teamJoinSignIn"] = listOf(Node.Text("Sign in to join"))
@@ -5778,13 +5786,13 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskOpen"] = listOf(Node.Text("Open "), Node.Arg("team"))
     m["settings.teamAskHome"] = listOf(Node.Text("Go to Orbit"))
     m["settings.teamAskDeclinedTitle"] = listOf(Node.Arg("team"), Node.Text(" declined your request"))
+}
+
+private fun putSettingsEn28(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskDeclinedText"] = listOf(Node.Text("Ask the person who sent you the link if you think this is a mistake. You can ask again with a new link."))
     m["settings.teamAskAgainTitle"] = listOf(Node.Text("Open the link again"))
     m["settings.teamAskAgainText"] = listOf(Node.Text("This page needs the link somebody sent you. Open that link again."))
     m["settings.teamAskGoneTitle"] = listOf(Node.Text("This link no longer works"))
-}
-
-private fun putSettingsEn28(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskGoneText"] = listOf(Node.Text("It was replaced or turned off. Ask an owner or admin of the team for a new one."))
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("Couldn't open the link"))
     m["settings.teamGuideSkip"] = listOf(Node.Text("Skip setup"))
@@ -5881,7 +5889,7 @@ private fun putSettingsEn28(m: MutableMap<String, List<Node>>) {
     m["settings.teamMachineKey"] = listOf(Node.Text("Team key: "), Node.Arg("name"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2894) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2898) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -8737,6 +8745,10 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinSignupBoth"] = listOf(Node.Text("还没有账号？用 Google 或 Apple 登录即可创建。"))
     m["settings.teamJoinSignupGoogle"] = listOf(Node.Text("还没有账号？用 Google 登录即可创建。"))
     m["settings.teamJoinSignupApple"] = listOf(Node.Text("还没有账号？用 Apple 登录即可创建。"))
+    m["settings.teamJoinSignupEmail"] = listOf(Node.Text("还没有账号？在登录页用邮箱即可创建。"))
+    m["settings.teamJoinSignupEmailAndOAuth"] = listOf(Node.Text("还没有账号？用邮箱、Google 或 Apple 即可创建。"))
+    m["settings.teamJoinSignupEmailAndGoogle"] = listOf(Node.Text("还没有账号？用邮箱或 Google 即可创建。"))
+    m["settings.teamJoinSignupEmailAndApple"] = listOf(Node.Text("还没有账号？用邮箱或 Apple 即可创建。"))
     m["settings.teamJoinNoSignup"] = listOf(Node.Text("在这里还没有账号？请联系此服务器的管理员开通。"))
     m["settings.teamJoinOpenAgain"] = listOf(Node.Text("如果登录时转到了另一个浏览器，登录后请在那里重新打开邀请链接。"))
     m["settings.teamJoinSignIn"] = listOf(Node.Text("登录并加入"))
@@ -8791,13 +8803,13 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskOpen"] = listOf(Node.Text("打开 "), Node.Arg("team"))
     m["settings.teamAskHome"] = listOf(Node.Text("前往 Orbit"))
     m["settings.teamAskDeclinedTitle"] = listOf(Node.Arg("team"), Node.Text(" 拒绝了你的申请"))
+}
+
+private fun putSettingsZhHans28(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskDeclinedText"] = listOf(Node.Text("如果你认为这是误会，请联系发给你链接的人。拿到新链接后可以再次申请。"))
     m["settings.teamAskAgainTitle"] = listOf(Node.Text("请重新打开链接"))
     m["settings.teamAskAgainText"] = listOf(Node.Text("这个页面需要别人发给你的链接。请重新打开那个链接。"))
     m["settings.teamAskGoneTitle"] = listOf(Node.Text("这个链接已失效"))
-}
-
-private fun putSettingsZhHans28(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskGoneText"] = listOf(Node.Text("它已被更换或关闭。请向团队的所有者或管理员索取新链接。"))
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("无法打开链接"))
     m["settings.teamGuideSkip"] = listOf(Node.Text("稍后设置"))
@@ -8894,7 +8906,7 @@ private fun putSettingsZhHans28(m: MutableMap<String, List<Node>>) {
     m["settings.teamMachineKey"] = listOf(Node.Text("团队密钥："), Node.Arg("name"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2894) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2898) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

@@ -304,6 +304,113 @@ public enum DriveLogic {
     /// Whether this file is a video: a click opens it in the full-window viewer (board drive-mac-video-play, Q2 A).
     public static func isVideo(_ name: String) -> Bool { videos.contains(ext(name)) }
 
+    /// A video in Drive named by its mounted path in a sent user message (`/home/orbit/Drive/…`, `~/Drive/…`, or
+    /// `/run/orbit-drive/drive/…`), which the bubble plays above the words like an attached video.
+    public struct SentVideo: Identifiable, Equatable, Sendable {
+        public let path: String
+        public let name: String
+        public var id: String { path }
+
+        public init(path: String, name: String) {
+            self.path = path
+            self.name = name
+        }
+    }
+
+    private static let sentVideoPrefixes = ["/home/orbit/Drive/", "~/Drive/", "/run/orbit-drive/drive/"]
+    private static let sentVideoExts: Set<String> = ["mp4", "m4v", "mov", "webm", "mkv", "3gp"]
+
+    /// Extracts Drive video paths from a user turn's text and strips any trailing ones (`ConsoleModel.withDriveVideoPaths`)
+    /// from the displayed bubble prose so sent Drive videos render as video players above the bubble rather than raw paths.
+    public static func sentVideos(in text: String) -> (videos: [SentVideo], text: String) {
+        if text.drop(while: \.isWhitespace).hasPrefix("!") { return ([], text) }
+        var videos: [SentVideo] = []
+        var seen: Set<String> = []
+        var spans: [Range<String.Index>] = []
+        var inFence = false
+        var lineStart = text.startIndex
+        while lineStart < text.endIndex {
+            var lineEnd = lineStart
+            while lineEnd < text.endIndex, text[lineEnd] != "\n", text[lineEnd] != "\r" {
+                lineEnd = text.index(after: lineEnd)
+            }
+            let trimmed = text[lineStart..<lineEnd].drop(while: { $0 == " " || $0 == "\t" })
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                inFence.toggle()
+            } else if !inFence {
+                var pos = lineStart
+                while pos < lineEnd {
+                    let atBoundary = pos == lineStart || text[text.index(before: pos)].isWhitespace
+                    if atBoundary, let prefix = sentVideoPrefixes.first(where: { text[pos..<lineEnd].hasPrefix($0) }) {
+                        let bodyStart = text.index(pos, offsetBy: prefix.count)
+                        var limit = lineEnd
+                        if let backtick = text[bodyStart..<limit].firstIndex(of: "`") {
+                            limit = backtick
+                        }
+                        for nextPrefix in sentVideoPrefixes {
+                            if let nextRange = text.range(of: nextPrefix, range: bodyStart..<limit),
+                               nextRange.lowerBound < limit {
+                                limit = nextRange.lowerBound
+                            }
+                        }
+                        var matchedEnd: String.Index? = nil
+                        var search = bodyStart
+                        while search < limit, let dot = text[search..<limit].firstIndex(of: ".") {
+                            let afterDot = text.index(after: dot)
+                            var extEnd = afterDot
+                            while extEnd < limit, !text[extEnd].isWhitespace {
+                                extEnd = text.index(after: extEnd)
+                            }
+                            let candidateExt = text[afterDot..<extEnd].lowercased()
+                            if !candidateExt.isEmpty, sentVideoExts.contains(candidateExt),
+                               extEnd == lineEnd || text[extEnd].isWhitespace {
+                                let rawRel = String(text[bodyStart..<extEnd])
+                                let parts = rawRel.split(separator: "/", omittingEmptySubsequences: false)
+                                if !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+                                   let base = parts.last {
+                                    let drivePath = "/" + parts.joined(separator: "/")
+                                    if seen.insert(drivePath).inserted {
+                                        videos.append(SentVideo(path: drivePath, name: String(base)))
+                                    }
+                                    spans.append(pos..<extEnd)
+                                    matchedEnd = extEnd
+                                    break
+                                }
+                            }
+                            search = afterDot
+                        }
+                        pos = matchedEnd ?? bodyStart
+                        continue
+                    }
+                    pos = text.index(after: pos)
+                }
+            }
+            lineStart = lineEnd
+            while lineStart < text.endIndex, text[lineStart] == "\n" || text[lineStart] == "\r" {
+                lineStart = text.index(after: lineStart)
+            }
+        }
+        guard !spans.isEmpty else { return ([], text) }
+        var cut = text.endIndex
+        var trimmedEnd = cut
+        while trimmedEnd > text.startIndex {
+            let prev = text.index(before: trimmedEnd)
+            guard text[prev].isWhitespace else { break }
+            trimmedEnd = prev
+        }
+        while let last = spans.last, last.upperBound == trimmedEnd {
+            spans.removeLast()
+            cut = last.lowerBound
+            while cut > text.startIndex {
+                let prev = text.index(before: cut)
+                guard text[prev].isWhitespace else { break }
+                cut = prev
+            }
+            trimmedEnd = cut
+        }
+        return (videos, String(text[..<cut]))
+    }
+
     /// The viewer's run, as the web's: the folder's files in the list's order, which the counter counts and ‹ › step
     /// through. One with no preview, or too large to draw, says so in the viewer.
     public static func viewerFiles(_ rows: [DriveEntry]) -> [DriveEntry] {

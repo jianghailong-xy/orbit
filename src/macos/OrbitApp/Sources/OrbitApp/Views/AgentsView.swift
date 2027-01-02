@@ -493,44 +493,51 @@ struct AgentContentColumn: View {
                 .navigationTitle(a.name)
                 #endif
         } else {
-            switch app.agents?.listPresentation {
-            case .loading?:
-                if app.launchSnapshotRestoring {
-                    Color.clear
-                } else {
-                    ProgressView()
-                }
-            case .failed?:
-                // Offline the sidebar has nothing to pick and the launch landing is still waiting
-                // on a list that answers, so say the fetch failed rather than "Select a workspace".
-                VStack(spacing: 10) {
-                    ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listWorkspacesFailed), systemImage: "wifi.exclamationmark",
-                                           description: Text(app.agents?.localizedErrorText(l10n) ?? l10n.t(OrbitL10n.Sessions.listRequestFailed)))
-                    Button(l10n.t(OrbitL10n.Common.retry)) { Task { await app.loadAgentsThenLand() } }
-                }
-            case .content? where app.launchLandingPending, .empty? where app.launchLandingPending:
-                // The workspaces are in but the landing isn't: it waits for the rest of the
-                // workspace fetch (runners, providers, pools), and asking for a pick it is about
-                // to make is the "Select a workspace" a cold launch used to flash.
-                ProgressView()
-            case .empty?:
-                // Nothing to pick: a workspace is made by the session that needs one (board rule 11).
-                ContentUnavailableView {
-                    Label(MachineSetupCopy.noWorkspacesYet(l10n), systemImage: "folder")
-                } description: {
-                    Text(MachineSetupCopy.noWorkspacesDetail(l10n))
-                } actions: {
-                    // Not beside a machine's new session page, which is that session already.
-                    if app.machineDraftRunnerID == nil {
-                        Button(MachineSetupCopy.startASession(l10n)) { app.newSessionInCurrentAgent() }
-                            .buttonStyle(.bordered)
+            Group {
+                switch app.agents?.listPresentation {
+                case .loading?:
+                    if app.launchSnapshotRestoring {
+                        Color.clear
+                    } else {
+                        ProgressView()
                     }
+                case .failed?:
+                    // Offline the sidebar has nothing to pick and the launch landing is still waiting
+                    // on a list that answers, so say the fetch failed rather than "Select a workspace".
+                    VStack(spacing: 10) {
+                        ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listWorkspacesFailed), systemImage: "wifi.exclamationmark",
+                                               description: Text(app.agents?.localizedErrorText(l10n) ?? l10n.t(OrbitL10n.Sessions.listRequestFailed)))
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await app.loadAgentsThenLand() } }
+                    }
+                case .content? where app.launchLandingPending, .empty? where app.launchLandingPending:
+                    // The workspaces are in but the landing isn't: it waits for the rest of the
+                    // workspace fetch (runners, providers, pools), and asking for a pick it is about
+                    // to make is the "Select a workspace" a cold launch used to flash.
+                    ProgressView()
+                case .empty?:
+                    // Nothing to pick: a workspace is made by the session that needs one (board rule 11).
+                    ContentUnavailableView {
+                        Label(MachineSetupCopy.noWorkspacesYet(l10n), systemImage: "folder")
+                    } description: {
+                        Text(MachineSetupCopy.noWorkspacesDetail(l10n))
+                    } actions: {
+                        // Not beside a machine's new session page, which is that session already.
+                        if app.machineDraftRunnerID == nil {
+                            Button(MachineSetupCopy.startASession(l10n)) { app.newSessionInCurrentAgent() }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                default:
+                    ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listSelectWorkspace), systemImage: "folder",
+                                           description: Text(l10n.t(OrbitL10n.Sessions.listSelectWorkspaceDetail)))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            default:
-                ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listSelectWorkspace), systemImage: "folder",
-                                       description: Text(l10n.t(OrbitL10n.Sessions.listSelectWorkspaceDetail)))
             }
+            #if os(iOS)
+            // With no workspace there is nothing to search, and a field at the bottom keeps taking taps for a moment
+            // after a page is pushed over it: a new account's first tap on Skip for now was lost to it.
+            .toolbar(app.agents?.listPresentation == .empty ? .hidden : .automatic, for: .bottomBar)
+            #endif
         }
     }
 }

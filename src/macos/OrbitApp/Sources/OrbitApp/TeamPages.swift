@@ -108,6 +108,7 @@ private struct TeamPagesLayer: View {
             case .getStarted: if let team = model.accounts.team { GetStartedPage(team: team) }
             case .invite: if let team = model.accounts.team { InvitePeoplePage(team: team) }
             case .welcome: if let team = model.accounts.team { TeamWelcomePage(team: team) }
+            case .waiting(let request): if model.accounts.team != nil { WaitingPage(joinRequest: request).id(request) }
             }
         }
     }
@@ -397,6 +398,27 @@ private struct CreateTeamPage: View {
             case .failure(let error): failure = error.message
             }
             busy = false
+        }
+    }
+}
+
+// MARK: Waiting on you
+
+/// What waits on the person, opened by a notification of somebody who asks to join: on that request.
+private struct WaitingPage: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
+    let joinRequest: String
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            TeamPageFrame(back: { _ = model.teamPages.popLast() }) {
+                TeamPageTitle(title: l10n.t(OrbitL10n.Sessions.ownerRequestWaitingOnYou))
+                WaitingCards(joinRequest: joinRequest)
+            }
+            .onChange(of: model.accounts.joinRequests.contains { $0.id == joinRequest }, initial: true) { _, here in
+                if here { scroll.scrollTo(joinRequest, anchor: .center) }
+            }
         }
     }
 }

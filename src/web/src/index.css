@@ -13426,6 +13426,26 @@ a.md-reference:hover .md-reference-name {
   line-height: 1.5;
   margin: 6px 0;
 }
+.chat-notice-action {
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  vertical-align: baseline;
+}
+.chat-notice-action:hover:not(:disabled) {
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+.chat-notice-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .chat-diagnostic {
   display: flex;
   gap: 6px;

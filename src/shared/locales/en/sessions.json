@@ -1058,6 +1058,7 @@
   "transcriptKeyRejected": "{key} was rejected. Update it on the Machines & models page, then send your message again.",
   "transcriptTheApiKey": "The API key",
   "transcriptContinue": "Continue",
+  "transcriptStepsIncomplete": "Antigravity ended this turn with steps still in progress.",
   "transcriptSendsMessage": "Sends “{message}”",
   "transcriptQuotaModelTitle": "{model} limit reached",
   "transcriptQuotaFiveHourTitle": "5-hour limit reached",

@@ -115,19 +115,25 @@ func TestComponentsStartInOrderAfterHealthAndStopInReverseWithTheirSignals(t *te
 	if err := os.Chmod(events, 0o666); err != nil {
 		t.Fatal(err)
 	}
+	startDB := filepath.Join(openDir(t), "start-db")
 	webPort, apiPort, dbPort := freeTCPPort(t), freeTCPPort(t), freeTCPPort(t)
 	mustConfigure(t, addr, serviceConfig{Public: "web", Components: []componentConfig{
 		{Name: "web", User: webUser, Port: webPort, Command: run("peer", "web", webPort, events), DependsOn: []string{"api"}},
 		{Name: "api", User: "610003:610003", Port: apiPort, Command: run("peer", "api", apiPort, events), DependsOn: []string{"db"}, StopSignal: "SIGQUIT"},
-		{Name: "db", User: dbUser, Port: dbPort, Command: []string{"/bin/sh", "-c", "sleep 0.3; exec " + strings.Join(run("peer", "db", dbPort, events), " ")}, StopSignal: "SIGINT"},
+		{Name: "db", User: dbUser, Port: dbPort, Command: []string{"/bin/sh", "-c", "until [ -e " + startDB + " ]; do sleep 0.02; done; exec " + strings.Join(run("peer", "db", dbPort, events), " ")}, StopSignal: "SIGINT"},
 	}})
-	st := ctlStatus(t, addr).Service
+	var st *serviceStatus
+	waitFor(t, "web says what it waits for", func() bool {
+		st = ctlStatus(t, addr).Service
+		return component(st, "web").HealthDetail != ""
+	})
 	if web := component(st, "web"); web.State != "waiting" || web.Pid != 0 || web.HealthDetail != "waiting for api" {
 		t.Fatalf("web starts only once what it depends on is healthy: %+v", web)
 	}
 	if st.Health == "healthy" {
 		t.Fatalf("an App is not healthy while a component waits: %+v", st)
 	}
+	writeFile(t, startDB, "", 0o644)
 	st = waitHealthy(t, addr)
 	web, api, db := component(st, "web"), component(st, "api"), component(st, "db")
 	if !(db.HealthySince <= api.StartedAt && api.HealthySince <= web.StartedAt) {

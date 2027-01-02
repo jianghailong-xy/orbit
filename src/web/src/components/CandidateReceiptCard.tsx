@@ -372,6 +372,7 @@ export function EvidenceThumbnailStrip({
       {preview ? (
         <ImagePreview
           open
+          whole
           onClose={() => setPreview(null)}
           current={current}
           onCurrentChange={show}

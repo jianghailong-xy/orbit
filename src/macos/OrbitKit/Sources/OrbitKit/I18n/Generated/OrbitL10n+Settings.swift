@@ -2743,6 +2743,10 @@ extension OrbitL10n {
         public static let teamJoinSignupBoth = "settings.teamJoinSignupBoth"
         public static let teamJoinSignupGoogle = "settings.teamJoinSignupGoogle"
         public static let teamJoinSignupApple = "settings.teamJoinSignupApple"
+        public static let teamJoinSignupEmail = "settings.teamJoinSignupEmail"
+        public static let teamJoinSignupEmailAndOAuth = "settings.teamJoinSignupEmailAndOAuth"
+        public static let teamJoinSignupEmailAndGoogle = "settings.teamJoinSignupEmailAndGoogle"
+        public static let teamJoinSignupEmailAndApple = "settings.teamJoinSignupEmailAndApple"
         public static let teamJoinNoSignup = "settings.teamJoinNoSignup"
         public static let teamJoinOpenAgain = "settings.teamJoinOpenAgain"
         public static let teamJoinSignIn = "settings.teamJoinSignIn"
@@ -2898,7 +2902,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2894)
+        var m = [String: [Node]](minimumCapacity: 2898)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -5755,6 +5759,10 @@ extension OrbitL10n {
         m["settings.teamJoinSignupBoth"] = [.text("New here? Google or Apple sign-in creates your account.")]
         m["settings.teamJoinSignupGoogle"] = [.text("New here? Google sign-in creates your account.")]
         m["settings.teamJoinSignupApple"] = [.text("New here? Apple sign-in creates your account.")]
+        m["settings.teamJoinSignupEmail"] = [.text("New here? Create an account with your email on the sign-in page.")]
+        m["settings.teamJoinSignupEmailAndOAuth"] = [.text("New here? Create an account with your email, Google or Apple.")]
+        m["settings.teamJoinSignupEmailAndGoogle"] = [.text("New here? Create an account with your email or Google.")]
+        m["settings.teamJoinSignupEmailAndApple"] = [.text("New here? Create an account with your email or Apple.")]
         m["settings.teamJoinNoSignup"] = [.text("No account here yet? Ask this server's administrator for one.")]
         m["settings.teamJoinOpenAgain"] = [.text("If signing in takes you to another browser, open the invitation there again afterwards.")]
         m["settings.teamJoinSignIn"] = [.text("Sign in to join")]
@@ -5809,13 +5817,13 @@ extension OrbitL10n {
         m["settings.teamAskOpen"] = [.text("Open "), .arg("team")]
         m["settings.teamAskHome"] = [.text("Go to Orbit")]
         m["settings.teamAskDeclinedTitle"] = [.arg("team"), .text(" declined your request")]
+    }
+
+    private static func fillSettingsEn28(_ m: inout [String: [Node]]) {
         m["settings.teamAskDeclinedText"] = [.text("Ask the person who sent you the link if you think this is a mistake. You can ask again with a new link.")]
         m["settings.teamAskAgainTitle"] = [.text("Open the link again")]
         m["settings.teamAskAgainText"] = [.text("This page needs the link somebody sent you. Open that link again.")]
         m["settings.teamAskGoneTitle"] = [.text("This link no longer works")]
-    }
-
-    private static func fillSettingsEn28(_ m: inout [String: [Node]]) {
         m["settings.teamAskGoneText"] = [.text("It was replaced or turned off. Ask an owner or admin of the team for a new one.")]
         m["settings.teamAskLoadFailed"] = [.text("Couldn't open the link")]
         m["settings.teamGuideSkip"] = [.text("Skip setup")]
@@ -5913,7 +5921,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2894)
+        var m = [String: [Node]](minimumCapacity: 2898)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -8770,6 +8778,10 @@ extension OrbitL10n {
         m["settings.teamJoinSignupBoth"] = [.text("还没有账号？用 Google 或 Apple 登录即可创建。")]
         m["settings.teamJoinSignupGoogle"] = [.text("还没有账号？用 Google 登录即可创建。")]
         m["settings.teamJoinSignupApple"] = [.text("还没有账号？用 Apple 登录即可创建。")]
+        m["settings.teamJoinSignupEmail"] = [.text("还没有账号？在登录页用邮箱即可创建。")]
+        m["settings.teamJoinSignupEmailAndOAuth"] = [.text("还没有账号？用邮箱、Google 或 Apple 即可创建。")]
+        m["settings.teamJoinSignupEmailAndGoogle"] = [.text("还没有账号？用邮箱或 Google 即可创建。")]
+        m["settings.teamJoinSignupEmailAndApple"] = [.text("还没有账号？用邮箱或 Apple 即可创建。")]
         m["settings.teamJoinNoSignup"] = [.text("在这里还没有账号？请联系此服务器的管理员开通。")]
         m["settings.teamJoinOpenAgain"] = [.text("如果登录时转到了另一个浏览器，登录后请在那里重新打开邀请链接。")]
         m["settings.teamJoinSignIn"] = [.text("登录并加入")]
@@ -8824,13 +8836,13 @@ extension OrbitL10n {
         m["settings.teamAskOpen"] = [.text("打开 "), .arg("team")]
         m["settings.teamAskHome"] = [.text("前往 Orbit")]
         m["settings.teamAskDeclinedTitle"] = [.arg("team"), .text(" 拒绝了你的申请")]
+    }
+
+    private static func fillSettingsZhHans28(_ m: inout [String: [Node]]) {
         m["settings.teamAskDeclinedText"] = [.text("如果你认为这是误会，请联系发给你链接的人。拿到新链接后可以再次申请。")]
         m["settings.teamAskAgainTitle"] = [.text("请重新打开链接")]
         m["settings.teamAskAgainText"] = [.text("这个页面需要别人发给你的链接。请重新打开那个链接。")]
         m["settings.teamAskGoneTitle"] = [.text("这个链接已失效")]
-    }
-
-    private static func fillSettingsZhHans28(_ m: inout [String: [Node]]) {
         m["settings.teamAskGoneText"] = [.text("它已被更换或关闭。请向团队的所有者或管理员索取新链接。")]
         m["settings.teamAskLoadFailed"] = [.text("无法打开链接")]
         m["settings.teamGuideSkip"] = [.text("稍后设置")]

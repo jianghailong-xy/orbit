@@ -137,8 +137,8 @@ test("who reads what of an account's billing", { skip: !URL_, concurrency: 1, ti
       const { sandboxCoreHours, driveBytes, cloudMachines, runningSandboxes } = allowances;
       return [seats, effectiveSeats, sandboxCoreHours, driveBytes, cloudMachines, runningSandboxes, billing.currency, billing.period?.includedCoreHours ?? null];
     };
-    assert.deepEqual(await usageOf('Dollar', 'USD'), [3, 3, 600, 3 * 1024 ** 4, 4, 6, 'USD', 600]);
-    assert.deepEqual(await usageOf('Yuan', 'CNY'), [3, 3, 600, 3 * 1024 ** 4, 4, 6, 'CNY', 600]);
+    assert.deepEqual(await usageOf('Dollar', 'USD'), [3, 3, 600, 3 * 1024 ** 4, 4, null, 'USD', 600]);
+    assert.deepEqual(await usageOf('Yuan', 'CNY'), [3, 3, 600, 3 * 1024 ** 4, 4, null, 'CNY', 600]);
     assert.deepEqual(await usageOf('Unstarted'), [null, 0, 0, 0, 0, 0, null, null]);
     assert.deepEqual(await usageOf('Ended', 'USD', true), [null, 0, 0, 0, 0, 0, 'USD', null]);
   });

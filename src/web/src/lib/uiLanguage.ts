@@ -35,9 +35,13 @@ export async function loadUiTranslator(language: UiLanguage) {
 
 export const UI_LANGUAGE_STORAGE_KEY = 'orbit-ui-language';
 
+export function isOrbitdWorkHost(hostname: string = typeof location !== 'undefined' ? location.hostname : ''): boolean {
+  return hostname === 'orbitd.work' || hostname === 'www.orbitd.work';
+}
+
 export function uiLanguagePreference(value: unknown): UiLanguagePreference {
   if (value === 'system' || value === 'en' || value === 'zh-Hans') return value;
-  return typeof location !== 'undefined' && location.hostname === 'orbitd.work' ? 'zh-Hans' : 'system';
+  return isOrbitdWorkHost() ? 'zh-Hans' : 'system';
 }
 
 export function readStoredPreference(): UiLanguagePreference {

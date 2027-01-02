@@ -240,6 +240,7 @@ object Server {
     const val emailWelcomeHeading = "server.emailWelcomeHeading"
     const val emailWelcomeIntro = "server.emailWelcomeIntro"
     const val emailWelcomeSignInGoogle = "server.emailWelcomeSignInGoogle"
+    const val emailWelcomeSignInEmail = "server.emailWelcomeSignInEmail"
     const val emailWelcomeSignInAdminPassword = "server.emailWelcomeSignInAdminPassword"
     const val emailWelcomeSignInAdminPasswordless = "server.emailWelcomeSignInAdminPasswordless"
     const val emailWelcomeCta = "server.emailWelcomeCta"
@@ -252,6 +253,14 @@ object Server {
     const val emailWelcomeStep2Body = "server.emailWelcomeStep2Body"
     const val emailWelcomeStep3Title = "server.emailWelcomeStep3Title"
     const val emailWelcomeStep3Body = "server.emailWelcomeStep3Body"
+    const val emailVerifySignupSubject = "server.emailVerifySignupSubject"
+    const val emailVerifySignupHeading = "server.emailVerifySignupHeading"
+    const val emailVerifySignupIntro = "server.emailVerifySignupIntro"
+    const val emailVerifySignupExpiry = "server.emailVerifySignupExpiry"
+    const val emailPasswordResetSubject = "server.emailPasswordResetSubject"
+    const val emailPasswordResetHeading = "server.emailPasswordResetHeading"
+    const val emailPasswordResetIntro = "server.emailPasswordResetIntro"
+    const val emailPasswordResetExpiry = "server.emailPasswordResetExpiry"
     const val emailWelcomeFooter = "server.emailWelcomeFooter"
     const val emailSessionInviteUntitledSession = "server.emailSessionInviteUntitledSession"
     const val emailSessionInviteSubject = "server.emailSessionInviteSubject"
@@ -786,6 +795,7 @@ private fun putServerEn2(m: MutableMap<String, List<Node>>) {
     m["server.emailWelcomeHeading"] = listOf(Node.Text("Your Orbit account is ready"))
     m["server.emailWelcomeIntro"] = listOf(Node.Text("Hi "), Node.Arg("firstName"), Node.Text(", an account for "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" is open on "), Node.Tag(1, listOf(Node.Arg("host"))), Node.Text(". "), Node.Arg("signInLine"))
     m["server.emailWelcomeSignInGoogle"] = listOf(Node.Text("Sign in with Google, using that same address."))
+    m["server.emailWelcomeSignInEmail"] = listOf(Node.Text("Sign in with this email address and the password you set."))
     m["server.emailWelcomeSignInAdminPassword"] = listOf(Node.Arg("admin"), Node.Text(" added you to Orbit. Sign in with this email address and the password "), Node.Arg("admin"), Node.Text(" gave you."))
     m["server.emailWelcomeSignInAdminPasswordless"] = listOf(Node.Arg("admin"), Node.Text(" added you to Orbit. Sign in with Google, using this address."))
     m["server.emailWelcomeCta"] = listOf(Node.Text("Open Orbit"))
@@ -798,6 +808,14 @@ private fun putServerEn2(m: MutableMap<String, List<Node>>) {
     m["server.emailWelcomeStep2Body"] = listOf(Node.Text("Pick a workspace, describe what you want done, and an agent starts working on it."))
     m["server.emailWelcomeStep3Title"] = listOf(Node.Text("Keep an eye on it from anywhere"))
     m["server.emailWelcomeStep3Body"] = listOf(Node.Text("Turn tasks into tracked work and get notified when an agent needs you."))
+    m["server.emailVerifySignupSubject"] = listOf(Node.Arg("code"), Node.Text(" is your Orbit verification code"))
+    m["server.emailVerifySignupHeading"] = listOf(Node.Text("Verify your email address"))
+    m["server.emailVerifySignupIntro"] = listOf(Node.Text("Enter this 6-digit code on "), Node.Tag(0, listOf(Node.Arg("host"))), Node.Text(" to create your Orbit account for "), Node.Tag(1, listOf(Node.Arg("email"))), Node.Text(":"))
+    m["server.emailVerifySignupExpiry"] = listOf(Node.Text("This code expires in 10 minutes. If you didn't ask to create an account, you can ignore this email."))
+    m["server.emailPasswordResetSubject"] = listOf(Node.Arg("code"), Node.Text(" is your Orbit password reset code"))
+    m["server.emailPasswordResetHeading"] = listOf(Node.Text("Reset your Orbit password"))
+    m["server.emailPasswordResetIntro"] = listOf(Node.Text("Enter this 6-digit code on "), Node.Tag(0, listOf(Node.Arg("host"))), Node.Text(" to reset the password for "), Node.Tag(1, listOf(Node.Arg("email"))), Node.Text(":"))
+    m["server.emailPasswordResetExpiry"] = listOf(Node.Text("This code expires in 10 minutes. If you didn't request a password reset, you can ignore this email — your password has not changed."))
     m["server.emailWelcomeFooter"] = listOf(Node.Text("You are receiving this one-time email because an account was created for "), Node.Arg("email"), Node.Text(" on "), Node.Arg("host"), Node.Text(". If that wasn't you, reply to this email to reach the administrator."))
     m["server.emailSessionInviteUntitledSession"] = listOf(Node.Text("Untitled session"))
     m["server.emailSessionInviteSubject"] = listOf(Node.Arg("owner"), Node.Text(" invited you to reply in “"), Node.Arg("title"), Node.Text("”"))
@@ -841,6 +859,9 @@ private fun putServerEn2(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuAppTaken"] = listOf(Node.Text("This Feishu app is already connected to another Orbit account."))
     m["server.errFeishuNotAllowed"] = listOf(Node.Text("An administrator has turned off Feishu bots on this Orbit server."))
     m["server.errFeishuNoApp"] = listOf(Node.Text("No Feishu app is connected to this account."))
+}
+
+private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuNoOwner"] = listOf(Node.Text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first."))
     m["server.errFeishuAppOff"] = listOf(Node.Text("This Feishu app is switched off. Switch it on to send a test message."))
     m["server.errFeishuSecretUnreadable"] = listOf(Node.Text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message."))
@@ -850,9 +871,6 @@ private fun putServerEn2(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuUnreachable"] = listOf(Node.Text("Orbit could not check these credentials with "), Node.Arg("host"), Node.Text(" ("), Node.Arg("reason"), Node.Text("). Nothing was saved; try again."))
     m["server.errFeishuChatTicketInvalid"] = listOf(Node.Text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one."))
     m["server.errFeishuChatBotRemoved"] = listOf(Node.Text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again."))
-}
-
-private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuChatUsesAppSettings"] = listOf(Node.Text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group."))
     m["server.errFeishuChatNotFound"] = listOf(Node.Text("No such connected group."))
     m["server.errFeishuChatPlaceRequired"] = listOf(Node.Text("Choose the workspace, the permission mode and the limits for this group."))
@@ -944,6 +962,9 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOutcomeAnsweredInFeishu"] = listOf(Node.Text("Answered in Feishu · "), Node.Arg("time"))
     m["server.feishuOutcomeAnsweredInOrbit"] = listOf(Node.Text("Answered in Orbit · "), Node.Arg("time"))
     m["server.feishuOutcomeAnswered"] = listOf(Node.Text("Answered · "), Node.Arg("time"))
+}
+
+private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOutcomeResolvedInOrbit"] = listOf(Node.Text("Resolved in Orbit · "), Node.Arg("time"))
     m["server.feishuCoordinatorFallbackPrefix"] = listOf(Node.Text("Not reviewed by the coordinator · "))
     m["server.feishuCardWorking"] = listOf(Node.Text("Working…"))
@@ -953,9 +974,6 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuCardIncomplete"] = listOf(Node.Text("Answer every question, then submit."))
     m["server.feishuCardQuestionHidden"] = listOf(Node.Text("This question is answered in Orbit. Open it in Orbit to answer."))
     m["server.feishuCardStale"] = listOf(Node.Text("Already answered in Orbit."))
-}
-
-private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuCardOff"] = listOf(Node.Text("Answering approvals in Feishu is turned off. Open it in Orbit to answer."))
     m["server.feishuCardRemember"] = listOf(Node.Text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it."))
     m["server.feishuCardOpenInOrbit"] = listOf(Node.Text("Answer this in Orbit."))
@@ -1047,6 +1065,9 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventLoopMissed"] = listOf(Node.Text("Wakeup loop missed"))
     m["server.feishuEventWakeupDropped"] = listOf(Node.Text("Scheduled wakeup dropped"))
     m["server.feishuEventWikiManual"] = listOf(Node.Text("Wiki switched to Manual"))
+}
+
+private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventWikiTiered"] = listOf(Node.Text("Wiki extraction paused for cooldown"))
     m["server.feishuEventWikiMaintenance"] = listOf(Node.Text("Wiki maintenance needs attention"))
     m["server.feishuEventProjectOrphan"] = listOf(Node.Text("Nobody has this"))
@@ -1056,9 +1077,6 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventSchedule"] = listOf(Node.Text("Scheduled task"))
     m["server.feishuEventCondition"] = listOf(Node.Text("Condition"))
     m["server.feishuEventOrbitAlert"] = listOf(Node.Text("Orbit alert"))
-}
-
-private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.errHelpAskRateLimit"] = listOf(Node.Text("Ask allows "), Node.Arg("count"), Node.Text(" questions per account per hour, including follow-ups. Please try again later."))
     m["server.errHelpAskSurface"] = listOf(Node.Text("Unknown Ask surface."))
     m["server.errHelpAskSessionId"] = listOf(Node.Text("Invalid session id."))
@@ -1098,7 +1116,7 @@ private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackLinkStoppedShared"] = listOf(Node.Text("This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report's page."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(537) {
+internal val serverEn: Map<String, List<Node>> = buildMap(546) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1350,6 +1368,7 @@ private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
     m["server.emailWelcomeHeading"] = listOf(Node.Text("你的 Orbit 账号已就绪"))
     m["server.emailWelcomeIntro"] = listOf(Node.Text("你好 "), Node.Arg("firstName"), Node.Text("，你在 "), Node.Tag(1, listOf(Node.Arg("host"))), Node.Text(" 上使用 "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" 的账号已开通。"), Node.Arg("signInLine"))
     m["server.emailWelcomeSignInGoogle"] = listOf(Node.Text("请使用该邮箱地址通过 Google 登录。"))
+    m["server.emailWelcomeSignInEmail"] = listOf(Node.Text("请使用此邮箱地址以及你设置的密码登录。"))
     m["server.emailWelcomeSignInAdminPassword"] = listOf(Node.Arg("admin"), Node.Text(" 已将你添加到 Orbit。请使用此邮箱地址以及 "), Node.Arg("admin"), Node.Text(" 提供给你的密码登录。"))
     m["server.emailWelcomeSignInAdminPasswordless"] = listOf(Node.Arg("admin"), Node.Text(" 已将你添加到 Orbit。请使用此邮箱地址通过 Google 登录。"))
     m["server.emailWelcomeCta"] = listOf(Node.Text("打开 Orbit"))
@@ -1362,6 +1381,14 @@ private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
     m["server.emailWelcomeStep2Body"] = listOf(Node.Text("选择一个工作区，描述你想完成的任务，智能体就会开始处理。"))
     m["server.emailWelcomeStep3Title"] = listOf(Node.Text("随时随地掌握进度"))
     m["server.emailWelcomeStep3Body"] = listOf(Node.Text("将任务转化为可追踪的工作，并在智能体需要你时收到通知。"))
+    m["server.emailVerifySignupSubject"] = listOf(Node.Arg("code"), Node.Text(" 是你的 Orbit 验证码"))
+    m["server.emailVerifySignupHeading"] = listOf(Node.Text("验证你的邮箱地址"))
+    m["server.emailVerifySignupIntro"] = listOf(Node.Text("请在 "), Node.Tag(0, listOf(Node.Arg("host"))), Node.Text(" 输入以下 6 位验证码，以创建 "), Node.Tag(1, listOf(Node.Arg("email"))), Node.Text(" 的 Orbit 账号："))
+    m["server.emailVerifySignupExpiry"] = listOf(Node.Text("验证码将在 10 分钟后失效。如果这不是你本人的操作，请忽略此邮件。"))
+    m["server.emailPasswordResetSubject"] = listOf(Node.Arg("code"), Node.Text(" 是你的 Orbit 密码重置验证码"))
+    m["server.emailPasswordResetHeading"] = listOf(Node.Text("重置你的 Orbit 密码"))
+    m["server.emailPasswordResetIntro"] = listOf(Node.Text("请在 "), Node.Tag(0, listOf(Node.Arg("host"))), Node.Text(" 输入以下 6 位验证码，以重置 "), Node.Tag(1, listOf(Node.Arg("email"))), Node.Text(" 的密码："))
+    m["server.emailPasswordResetExpiry"] = listOf(Node.Text("验证码将在 10 分钟后失效。如果你未请求重置密码，请忽略此邮件，你的原密码不会改变。"))
     m["server.emailWelcomeFooter"] = listOf(Node.Text("你收到这封一次性邮件，是因为有人在 "), Node.Arg("host"), Node.Text(" 上为 "), Node.Arg("email"), Node.Text(" 创建了账号。如果这不是你本人的操作，请直接回复此邮件联系管理员。"))
     m["server.emailSessionInviteUntitledSession"] = listOf(Node.Text("未命名会话"))
     m["server.emailSessionInviteSubject"] = listOf(Node.Arg("owner"), Node.Text(" 邀请你在“"), Node.Arg("title"), Node.Text("”中回复"))
@@ -1405,6 +1432,9 @@ private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuAppTaken"] = listOf(Node.Text("此飞书应用已连接到另一个 Orbit 账号。"))
     m["server.errFeishuNotAllowed"] = listOf(Node.Text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。"))
     m["server.errFeishuNoApp"] = listOf(Node.Text("此账号尚未连接飞书应用。"))
+}
+
+private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuNoOwner"] = listOf(Node.Text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。"))
     m["server.errFeishuAppOff"] = listOf(Node.Text("此飞书应用已关闭，请先开启后再发送测试消息。"))
     m["server.errFeishuSecretUnreadable"] = listOf(Node.Text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。"))
@@ -1414,9 +1444,6 @@ private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuUnreachable"] = listOf(Node.Text("Orbit 无法向 "), Node.Arg("host"), Node.Text(" 验证这些凭据（"), Node.Arg("reason"), Node.Text("）。未保存任何更改，请重试。"))
     m["server.errFeishuChatTicketInvalid"] = listOf(Node.Text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。"))
     m["server.errFeishuChatBotRemoved"] = listOf(Node.Text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。"))
-}
-
-private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuChatUsesAppSettings"] = listOf(Node.Text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。"))
     m["server.errFeishuChatNotFound"] = listOf(Node.Text("未找到该已连接的群聊。"))
     m["server.errFeishuChatPlaceRequired"] = listOf(Node.Text("请为此群聊选择工作区、权限模式和用量上限。"))
@@ -1508,6 +1535,9 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOutcomeAnsweredInFeishu"] = listOf(Node.Text("已在飞书中回复 · "), Node.Arg("time"))
     m["server.feishuOutcomeAnsweredInOrbit"] = listOf(Node.Text("已在 Orbit 中回复 · "), Node.Arg("time"))
     m["server.feishuOutcomeAnswered"] = listOf(Node.Text("已回复 · "), Node.Arg("time"))
+}
+
+private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOutcomeResolvedInOrbit"] = listOf(Node.Text("已在 Orbit 中解决 · "), Node.Arg("time"))
     m["server.feishuCoordinatorFallbackPrefix"] = listOf(Node.Text("未经协调者审核 · "))
     m["server.feishuCardWorking"] = listOf(Node.Text("处理中…"))
@@ -1517,9 +1547,6 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuCardIncomplete"] = listOf(Node.Text("请回答所有问题后再提交。"))
     m["server.feishuCardQuestionHidden"] = listOf(Node.Text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。"))
     m["server.feishuCardStale"] = listOf(Node.Text("已在 Orbit 中处理。"))
-}
-
-private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuCardOff"] = listOf(Node.Text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。"))
     m["server.feishuCardRemember"] = listOf(Node.Text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。"))
     m["server.feishuCardOpenInOrbit"] = listOf(Node.Text("请在 Orbit 中处理。"))
@@ -1611,6 +1638,9 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventLoopMissed"] = listOf(Node.Text("定时唤醒已错过"))
     m["server.feishuEventWakeupDropped"] = listOf(Node.Text("计划唤醒已丢弃"))
     m["server.feishuEventWikiManual"] = listOf(Node.Text("Wiki 已切换为手动模式"))
+}
+
+private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventWikiTiered"] = listOf(Node.Text("Wiki 提取已暂停冷却"))
     m["server.feishuEventWikiMaintenance"] = listOf(Node.Text("Wiki 维护需要关注"))
     m["server.feishuEventProjectOrphan"] = listOf(Node.Text("当前无人负责"))
@@ -1620,9 +1650,6 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventSchedule"] = listOf(Node.Text("定时任务"))
     m["server.feishuEventCondition"] = listOf(Node.Text("条件触发"))
     m["server.feishuEventOrbitAlert"] = listOf(Node.Text("Orbit 提醒"))
-}
-
-private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.errHelpAskRateLimit"] = listOf(Node.Text("每个账号每小时最多可提问 "), Node.Arg("count"), Node.Text(" 次，包括追问。请稍后重试。"))
     m["server.errHelpAskSurface"] = listOf(Node.Text("未知的提问入口。"))
     m["server.errHelpAskSessionId"] = listOf(Node.Text("无效的会话 ID。"))
@@ -1662,7 +1689,7 @@ private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackLinkStoppedShared"] = listOf(Node.Text("这次会话已分享或有访客，因此无法写入报告。管理员可以在报告页面上撰写进展。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(537) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(546) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

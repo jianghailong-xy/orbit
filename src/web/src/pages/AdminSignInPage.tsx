@@ -27,6 +27,11 @@ export interface GoogleSignInSettings {
   redirectUri: string;
 }
 
+export interface EmailSignInSettings {
+  allowSignup: boolean;
+  emailChannelOn: boolean;
+}
+
 export const SIGN_IN_SETTINGS_TITLE = englishTranslator.t('admin.signInGoogleTitle');
 /** Said wherever open sign-up is chosen (§5.6, §7.1). */
 export const OPEN_SIGNUP_WARNING = englishTranslator.t('admin.signInOpenSignupWarning');
@@ -36,11 +41,19 @@ export const INCOMPLETE_WARNING = englishTranslator.t('admin.signInIncompleteWar
  * with Google until the secret is entered again. Entering the secret is the fix, so say so.
  */
 export const SECRET_UNREADABLE_WARNING = englishTranslator.t('admin.signInSecretUnreadableWarning');
+export const EMAIL_OPEN_SIGNUP_WARNING = englishTranslator.t('admin.signInEmailOpenSignupWarning');
+export const EMAIL_CHANNEL_OFF_WARNING = englishTranslator.t('admin.signInEmailChannelOffWarning');
 
 export const googleSignInSettingsQuery = () =>
   queryOptions({
     queryKey: ['admin', 'sign-in', 'google'] as const,
     queryFn: () => api<GoogleSignInSettings>('/admin/sign-in/google'),
+  });
+
+export const emailSignInSettingsQuery = () =>
+  queryOptions({
+    queryKey: ['admin', 'sign-in', 'email'] as const,
+    queryFn: () => api<EmailSignInSettings>('/admin/sign-in/email'),
   });
 
 /**
@@ -57,16 +70,38 @@ export function AdminSignInPage() {
   const message = useToast();
   const qc = useQueryClient();
   const saved = useQuery(googleSignInSettingsQuery());
+  const savedEmail = useQuery(emailSignInSettingsQuery());
   /** The fields being edited, over the saved ones; a field not touched shows what is saved. */
-  const [draft, setDraft] = useState<{ enabled?: boolean; clientId?: string; signupPolicy?: SignupPolicy }>({});
+  const [draft, setDraft] = useState<{ enabled?: boolean; clientId?: string; signupPolicy?: SignupPolicy; allowEmailSignup?: boolean }>({});
   const [secret, setSecret] = useState('');
-  const ids = { title: useId(), enabled: useId(), clientId: useId(), secret: useId(), policy: useId() };
+  const ids = {
+    title: useId(),
+    enabled: useId(),
+    clientId: useId(),
+    secret: useId(),
+    policy: useId(),
+    emailTitle: useId(),
+    emailSignup: useId(),
+  };
 
   const save = useMutation({
-    mutationFn: (body: { enabled: boolean; clientId: string; signupPolicy: SignupPolicy; clientSecret?: string }) =>
-      api<GoogleSignInSettings>('/admin/sign-in/google', { method: 'PUT', body }),
-    onSuccess: (settings) => {
-      qc.setQueryData(googleSignInSettingsQuery().queryKey, settings);
+    mutationFn: async (input: {
+      google?: { enabled: boolean; clientId: string; signupPolicy: SignupPolicy; clientSecret?: string };
+      email?: { allowSignup: boolean };
+    }) => {
+      const [googleResult, emailResult] = await Promise.all([
+        input.google
+          ? api<GoogleSignInSettings>('/admin/sign-in/google', { method: 'PUT', body: input.google })
+          : Promise.resolve(undefined),
+        input.email
+          ? api<EmailSignInSettings>('/admin/sign-in/email', { method: 'PUT', body: input.email })
+          : Promise.resolve(undefined),
+      ]);
+      return { googleResult, emailResult };
+    },
+    onSuccess: ({ googleResult, emailResult }) => {
+      if (googleResult) qc.setQueryData(googleSignInSettingsQuery().queryKey, googleResult);
+      if (emailResult) qc.setQueryData(emailSignInSettingsQuery().queryKey, emailResult);
       void qc.invalidateQueries({ queryKey: authMethodsQuery().queryKey });
       setDraft({});
       setSecret('');
@@ -80,44 +115,57 @@ export function AdminSignInPage() {
     else message.error(t('admin.signInRedirectCopyError'), t('admin.signInCopyManualHint'));
   };
 
-  if (saved.isPending) {
+  if (saved.isPending || savedEmail.isPending) {
     return (
       <div className="settings-page">
         <Spinner />
       </div>
     );
   }
-  if (saved.isError) {
+  if (saved.isError || savedEmail.isError) {
+    const loadError = saved.error ?? savedEmail.error;
     return (
       <div className="settings-page">
         <SettingsHeader title={t('admin.navSignIn')} />
         <p className="admin-signin-error" role="alert">
-          {t('admin.signInLoadError', { error: saved.error.message })}
+          {t('admin.signInLoadError', { error: loadError?.message ?? '' })}
         </p>
       </div>
     );
   }
 
   const settings = saved.data;
+  const emailSettings = savedEmail.data;
   const enabled = draft.enabled ?? settings.enabled;
   const clientId = draft.clientId ?? settings.clientId;
   const signupPolicy = draft.signupPolicy ?? settings.signupPolicy;
-  const changed =
+  const allowEmailSignup = draft.allowEmailSignup ?? emailSettings.allowSignup;
+  const googleChanged =
     enabled !== settings.enabled
     || clientId.trim() !== settings.clientId
     || signupPolicy !== settings.signupPolicy
     || secret.trim() !== '';
+  const emailChanged = allowEmailSignup !== emailSettings.allowSignup;
+  const changed = googleChanged || emailChanged;
   const on = settings.enabled && settings.clientId !== '' && settings.hasSecret && !settings.secretUnreadable;
+  const emailSignupOn = emailSettings.allowSignup && emailSettings.emailChannelOn;
   const incomplete = enabled && (clientId.trim() === '' || (!settings.hasSecret && secret.trim() === ''));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!changed || save.isPending) return;
     save.mutate({
-      enabled,
-      clientId: clientId.trim(),
-      signupPolicy,
-      ...(secret.trim() ? { clientSecret: secret.trim() } : {}),
+      ...(googleChanged
+        ? {
+            google: {
+              enabled,
+              clientId: clientId.trim(),
+              signupPolicy,
+              ...(secret.trim() ? { clientSecret: secret.trim() } : {}),
+            },
+          }
+        : {}),
+      ...(emailChanged ? { email: { allowSignup: allowEmailSignup } } : {}),
     });
   };
 
@@ -227,6 +275,45 @@ export function AdminSignInPage() {
           </div>
         )}
         {incomplete && <div className="admin-signin-note">{t('admin.signInIncompleteWarning')}</div>}
+      </SettingsSection>
+      <SettingsSection
+        title={<span id={ids.emailTitle}>{t('admin.signInEmailTitle')}</span>}
+        action={<Badge tone={emailSignupOn ? 'success' : 'default'}>{emailSignupOn ? t('common.on') : t('common.off')}</Badge>}
+      >
+        <SettingsCard>
+          <SettingsRow
+            title={<span id={ids.emailSignup}>{t('admin.signInAllowEmailSignup')}</span>}
+            description={t('admin.signInAllowEmailSignupDesc')}
+            control={
+              <Switch
+                aria-labelledby={ids.emailSignup}
+                checked={allowEmailSignup}
+                onCheckedChange={(value) => setDraft((d) => ({ ...d, allowEmailSignup: value }))}
+              />
+            }
+          />
+          <SettingsRow
+            title={t('admin.signInEmailPasswordResetTitle')}
+            description={
+              emailSettings.emailChannelOn
+                ? t('admin.signInEmailPasswordResetOnDesc')
+                : t('admin.signInEmailPasswordResetOffDesc')
+            }
+            control={
+              <Badge tone={emailSettings.emailChannelOn ? 'success' : 'default'}>
+                {emailSettings.emailChannelOn ? t('common.on') : t('common.off')}
+              </Badge>
+            }
+          />
+        </SettingsCard>
+        {allowEmailSignup && (
+          <div className="admin-signin-warning admin-form-note" role="note">
+            {t('admin.signInEmailOpenSignupWarning')}
+          </div>
+        )}
+        {allowEmailSignup && !emailSettings.emailChannelOn && (
+          <div className="admin-signin-note">{t('admin.signInEmailChannelOffWarning')}</div>
+        )}
       </SettingsSection>
       <div className="admin-form-actions">
         <Button variant="primary" type="submit" disabled={!changed} loading={save.isPending}>

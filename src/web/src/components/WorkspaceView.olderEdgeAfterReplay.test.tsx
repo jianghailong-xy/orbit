@@ -23,12 +23,17 @@ vi.mock('../api', async (importOriginal) => {
   return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn(), listQueuedTurns: vi.fn() };
 });
 // jsdom has no IndexedDB, and a cached transcript would seed the window instead of the stub.
-vi.mock('../lib/transcriptStore', () => ({
-  loadTranscript: async () => null,
-  saveTranscript: async () => {},
-}));
+vi.mock('../lib/transcriptStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/transcriptStore')>();
+  return {
+    ...actual,
+    loadTranscript: vi.fn(async () => null),
+    saveTranscript: vi.fn(async () => {}),
+  };
+});
 
 const { api, getSessionEventPage, listQueuedTurns } = await import('../api');
+const { loadTranscript } = await import('../lib/transcriptStore');
 const apiMock = vi.mocked(api);
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
@@ -163,6 +168,8 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
   apiMock.mockReset();
+  vi.mocked(loadTranscript).mockReset();
+  vi.mocked(loadTranscript).mockResolvedValue(null);
   vi.mocked(listQueuedTurns).mockImplementation(async () => []);
   vi.mocked(getSessionEventPage).mockImplementation((async (_id: string, opts: { tail?: number; before?: number }) => {
     asked.push(opts.before);
@@ -292,5 +299,55 @@ describe('a transcript seeded by the stream’s replay', { timeout: 60_000 }, ()
     await waitForUi(() => expect(shown(), 'the first message is loaded').toContain(FIRST));
     // Paged from the replay's first event, after the three failed tail attempts.
     expect(asked).toEqual([undefined, undefined, undefined, 5, 3]);
+  });
+
+  it('ignores seq=0 background_output frames when establishing the replay older edge', async () => {
+    vi.mocked(getSessionEventPage).mockImplementation((async (_id: string, opts: { tail?: number; before?: number }) => {
+      asked.push(opts.before);
+      if (opts.before == null) throw new Error('502');
+      return pageFor(opts);
+    }) as never);
+
+    await mountTranscript();
+    await waitForUi(() => expect(FakeEventSource.all.length).toBeGreaterThan(0));
+    const es = FakeEventSource.all.at(-1)!;
+    await act(async () => {
+      es.onmessage?.({ data: JSON.stringify({ seq: 0, type: 'background_output', payload: { shellId: 'bg-1', content: 'live' } }) });
+      for (const ev of PAGES[2]) es.onmessage?.({ data: JSON.stringify(ev) });
+    });
+    await waitForUi(() => expect(shown()).toContain(LATEST));
+
+    await scrollUpOffTail();
+    const jump = mounted().querySelector<HTMLElement>('.chat-jump-start');
+    expect(jump, 'seq=0 live frame did not poison oldestSeq/hasMoreOlder').not.toBeNull();
+    await act(async () => {
+      jump!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await waitForUi(() => expect(shown()).toContain(FIRST));
+    expect(asked).toEqual([undefined, undefined, undefined, 5, 3]);
+  });
+
+  it('self-heals an already-poisoned cached window whose oldestSeq was below its earliest durable event', async () => {
+    vi.mocked(loadTranscript).mockResolvedValueOnce({
+      events: [
+        { seq: 0, type: 'background_output', payload: { shellId: 'bg-1', content: 'stale' } },
+        ...PAGES[2],
+      ],
+      oldestSeq: 0,
+      hasMoreOlder: false,
+    });
+
+    await mountTranscript();
+    await waitForUi(() => expect(shown()).toContain(LATEST));
+    expect(shown()).not.toContain(FIRST);
+
+    await scrollUpOffTail();
+    const jump = mounted().querySelector<HTMLElement>('.chat-jump-start');
+    expect(jump, 'poisoned stored edge is healed so history above seq 5 can be reached').not.toBeNull();
+    await act(async () => {
+      jump!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await waitForUi(() => expect(shown()).toContain(FIRST));
+    expect(asked).toEqual([5, 3]);
   });
 });

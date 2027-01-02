@@ -59,7 +59,7 @@ const RUN = randomUUID().slice(0, 8);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOTHING = { sandboxCoreHours: 0, maxSandboxCoreHours: 0, driveBytes: 0, cloudMachines: 0, runningSandboxes: 0 };
 const allowancesOf = (seats: number) => ({
-  sandboxCoreHours: 200 * seats, maxSandboxCoreHours: 200 * seats, driveBytes: seats * TEAM_DRIVE_BYTES_PER_SEAT, cloudMachines: seats + 1, runningSandboxes: 2 * seats,
+  sandboxCoreHours: 200 * seats, maxSandboxCoreHours: 200 * seats, driveBytes: seats * TEAM_DRIVE_BYTES_PER_SEAT, cloudMachines: seats + 1, runningSandboxes: null,
 });
 
 test('with billing on, a team has what an administrator started for it', { skip: !URL_, concurrency: 1, timeout: 600_000 }, async (t) => {

@@ -391,13 +391,11 @@ struct WaitingCount: View {
 /// the cards of work they answer for and do not see, the people who ask to join, and the requests to take work out of the team. Under them, the other accounts with something waiting
 /// (boards ⑩ and ㉗).
 struct WaitingOnYouView: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     /// To the accounts it was opened from; the Mac's stand alone.
     var back: (() -> Void)?
 
     var body: some View {
-        let accounts = model.accounts
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 if let back {
@@ -412,24 +410,41 @@ struct WaitingOnYouView: View {
             .padding(.vertical, 16)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let team = accounts.team, accounts.pushAsMe?.ask == true { PushAsMeCard(team: team) }
-                    ForEach(accounts.waitingOutOfSight) { WaitingApprovalCard(card: $0) }
-                    if let team = accounts.team {
-                        ForEach(accounts.joinRequests) { JoinRequestCard(team: team, request: $0) }
-                    }
-                    ForEach(accounts.moveRequests) { MoveRequestCard(request: $0) }
-                    if accounts.waitingCount == 0 {
-                        Text("Nothing here\(accounts.current.map { " in \($0.name)" } ?? "") outside your conversations")
-                            .font(.orbitSubtext).foregroundStyle(.secondary)
-                    }
-                    elsewhere
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                WaitingCards(close: { dismiss() })
+                    .padding(16)
             }
         }
-        .task { await accounts.loadTeam() }
+    }
+}
+
+/// The cards of Waiting on you, in the accounts' sheet, the Mac's popover, and the page a notification opens.
+struct WaitingCards: View {
+    @Environment(AppModel.self) private var model
+    /// The request to join a notification is about.
+    var joinRequest: String?
+    var close: () -> Void = {}
+    @State private var read = false
+
+    var body: some View {
+        let accounts = model.accounts
+        VStack(alignment: .leading, spacing: 14) {
+            if let team = accounts.team, accounts.pushAsMe?.ask == true { PushAsMeCard(team: team) }
+            ForEach(accounts.waitingOutOfSight) { WaitingApprovalCard(card: $0) }
+            if let team = accounts.team {
+                ForEach(accounts.joinRequests) { JoinRequestCard(team: team, request: $0, named: $0.id == joinRequest) }
+            }
+            ForEach(accounts.moveRequests) { MoveRequestCard(request: $0) }
+            if read, accounts.waitingCount == 0 {
+                Text("Nothing here\(accounts.current.map { " in \($0.name)" } ?? "") outside your conversations")
+                    .font(.orbitSubtext).foregroundStyle(.secondary)
+            }
+            elsewhere
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task {
+            await accounts.loadTeam()
+            read = true
+        }
     }
 
     @ViewBuilder private var elsewhere: some View {
@@ -442,7 +457,7 @@ struct WaitingOnYouView: View {
                     WaitingCount(count: account.waiting)
                     Spacer()
                     Button("Open") {
-                        dismiss()
+                        close()
                         model.switchAccount(to: account)
                     }
                     .buttonStyle(.bordered)
@@ -541,6 +556,8 @@ private struct JoinRequestCard: View {
     @Environment(\.l10n) private var l10n
     let team: AccountSummary
     let request: TeamJoinRequest
+    /// A notification opened this one.
+    var named = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -551,7 +568,7 @@ private struct JoinRequestCard: View {
             JoinRequestAnswer(request: request)
         }
         .font(.orbitSubtext)
-        .teamCard()
+        .teamCard(named: named)
     }
 }
 
@@ -592,9 +609,9 @@ private struct MoveRequestCard: View {
 
 extension View {
     /// A bordered card on a team's pages.
-    func teamCard() -> some View {
+    func teamCard(named: Bool = false) -> some View {
         padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(named ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: named ? 2 : 1))
     }
 }

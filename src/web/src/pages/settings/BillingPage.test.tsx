@@ -96,9 +96,11 @@ describe('Settings → Billing', () => {
 
   it('an account without a currency sees the zero in the one the homepage shows on that domain', async () => {
     const { default: homePage } = await import('../HomePage.tsx?raw');
-    expect(homePage).toContain("window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD'");
-    expect(noBalanceYet('orbitd.work')).toMatchObject({ currency: 'CNY', coreHourPrice: 0.2, available: 0 });
-    for (const host of ['orbitd.io', 'orbit.example.com', 'localhost']) expect(noBalanceYet(host)).toMatchObject({ currency: 'USD', coreHourPrice: 0.04, available: 0 });
+    expect(homePage).toContain("isOrbitdWorkHost(window.location.hostname) ? 'CNY' : 'USD'");
+    for (const host of ['orbitd.work', 'www.orbitd.work']) {
+      expect(noBalanceYet(host)).toMatchObject({ currency: 'CNY', coreHourPrice: 0.2, available: 0 });
+    }
+    for (const host of ['orbitd.io', 'sub.orbitd.work', 'orbit.example.com', 'localhost']) expect(noBalanceYet(host)).toMatchObject({ currency: 'USD', coreHourPrice: 0.04, available: 0 });
     expect(noBalanceYet()).toEqual(noBalanceYet(window.location.hostname));
   });
 
