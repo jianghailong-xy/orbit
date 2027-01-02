@@ -1,8 +1,8 @@
 # Your own domain on an app: design
 
-Status: revision 4 (2026-12-31). The owner decided §11 on 2026-12-31 and asked for bare domains and for guidance at the
+Status: revision 5 (2027-01-02), after the lab (§8.1). The owner decided §11 on 2026-12-31 and asked for bare domains and for guidance at the
 DNS provider, both added here. Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1 and 2 (§10), not what came
-after. Nothing is built; the lab of §8 comes first.
+after. Nothing is built.
 Boards: `docs/mocks/app-domains/`. It replaces §3 of
 [cloud-services-capacity-deploys-domains-plan.md](cloud-services-capacity-deploys-domains-plan.md) where the two differ
 (§9), and builds on [cloud-services-design.md](cloud-services-design.md).
@@ -33,7 +33,7 @@ The person doing this may never have edited a DNS record. The three places it go
 | In the first version | Not in it |
 | --- | --- |
 | Apps (hosted services) that have a URL | Sandbox previews: they stop after two hours. Ask an agent to make it an app |
-| One name on each app: `app.example.com`, `www.example.com` or a bare `example.com` (§4.8) | Wildcards; several names on one app, `example.com` with `www` included |
+| One name on each app: `app.example.com`, `www.example.com` or, where its DNS is at Cloudflare, a bare `example.com` (§4.8) | Wildcards; several names on one app, `example.com` with `www` included |
 | Steps for the owner's own DNS provider (§4.9) | Opening a private app at the domain (§6.3) |
 | Web, the agent tools and the CLI | Native screens: Apps has none there today. Links in the native clients show the domain |
 | | Buying a domain; Orbit editing DNS; redirecting the Orbit address (§4.4) |
@@ -138,28 +138,34 @@ an app made again has another address and needs a new record.
 
 ### 4.8 A bare domain
 
-`example.com` has no prefix, and DNS does not let an ordinary CNAME stand there beside the mail records. What is possible
-depends on the provider, which Orbit reads from the zone's name servers before it shows anything:
+`example.com` works only when its DNS is at Cloudflare; where it was bought does not matter. Cloudflare for SaaS accepts
+a name that has a CNAME to us. A bare domain cannot show one: its provider answers with addresses. For its own customers
+Cloudflare sees through that. For everybody else it refuses, whatever they add (§8.1).
 
-| The provider | What Orbit shows |
+Orbit reads the name servers first, so nobody adds a record that cannot work:
+
+| DNS is at | What Orbit shows |
 | --- | --- |
-| Can point a bare domain at a name: Cloudflare (a CNAME that it flattens), Namecheap and Porkbun (ALIAS) | Two records: that one, and a TXT record as proof |
-| Cannot: GoDaddy, Route 53 | "GoDaddy cannot point example.com at another name." Then two ways on, the first with a button: **Use www.example.com**, with the provider's steps to forward `example.com` to it; or move the DNS to a provider that can, keeping the registrar |
-| Puts a real CNAME there: Alibaba Cloud | Two records. If the domain has MX records, first: "Mail to @example.com may fail. Use www.example.com instead" |
-| Not known to Orbit | Two records, with "Your provider may call it ALIAS, ANAME or CNAME flattening. If it has none of these, use www.example.com" |
+| Cloudflare | Two records: CNAME `@` to the app's address, which Cloudflare flattens, and a TXT record as proof |
+| Anywhere else | "example.com can open an app only if its DNS is at Cloudflare. It is at GoDaddy now." Then two ways on: **Use www.example.com** (one record; the provider's steps to forward `example.com` to it, where it can), or **Move the DNS to Cloudflare** |
 
 The two records:
 
 | Type | Name | Value |
 | --- | --- | --- |
-| CNAME or ALIAS, by provider | `@` | `p-3000-99bb….orbitd.app` |
+| CNAME | `@` | `p-3000-99bb….orbitd.app` |
 | TXT | `_orbit` | `orbit-app=99bb83f9922e4bc787aa11171b8bf594` |
 
-- **Why the second.** The provider answers with Cloudflare's shared addresses and not with the name, so nothing in the
-  answer says which app was meant. The TXT record does. It has to stay, and the row says so.
+- **Why the second.** The answer holds Cloudflare's shared addresses, so nothing in it says which app was meant. The TXT
+  record does. It has to stay, and the row says so.
 - Each record has its own tick, so the owner sees which one is missing.
 - If `example.com` has A or AAAA records now, they are listed as the ones to delete. Mail records are named as the ones to
   leave alone.
+- **Moving the DNS** is free and keeps the domain where it was bought, but it moves mail and every other record too. The
+  page says so before the steps: add the site at Cloudflare, compare every record it found, then change the name servers
+  where the domain was bought.
+- A live bare domain whose DNS leaves Cloudflare stops working within about a minute. The row then says that, and not only
+  "DNS changed".
 - `www.example.com` does not open the app unless the owner forwards it. The live row says so once.
 
 ### 4.9 At the DNS provider
@@ -174,23 +180,22 @@ has no working DNS yet. Set its name servers where you bought it first."
 
 1. **Open Cloudflare DNS ↗**: the provider's own page for DNS records, or its front page and the menu path.
 2. What to press there, in the provider's own words: "Add record".
-3. The record as **that provider's form**: its field names in its order, and the name in the form it wants (`app`, `@`, or
-   empty), each with Copy. Fields to leave as they are say so.
+3. The record as **that provider's form**: its field names in its order, and the name in the form it wants (`app`, `@`), each with Copy. Fields to leave as they are say so.
 4. What to delete first, from what Orbit found in DNS.
 5. "Save, then come back." **I've added it** checks at once and then goes on every minute.
 
-| Provider | Name field | Value field | For a bare domain | Its own trap |
-| --- | --- | --- | --- | --- |
-| Cloudflare | Name | Target | CNAME, `@` | Proxy status must be DNS only |
-| GoDaddy | Name; adds the domain itself | Value | Not possible: forward to `www` | `@` is refused as a CNAME's name |
-| Namecheap | Host | Value | ALIAS, `@` | Remove the URL redirect or parking record on that host first; only with Namecheap's own DNS |
-| Porkbun | Host | Answer | ALIAS, host left empty | |
-| Route 53 | Record name | Value | Not possible: its alias reaches AWS only | |
-| Alibaba Cloud | 主机记录 | 记录值 | CNAME, `@` | Mail can fail beside it |
-| Tencent Cloud DNSPod | 主机记录 | 记录值 | To be checked | |
-| Any other | The general table | | §4.8 | |
+| Provider | Name field | Value field | Its own trap |
+| --- | --- | --- | --- |
+| Cloudflare | Name | Target | Proxy status must be DNS only |
+| GoDaddy | Name; adds the domain itself | Value | |
+| Namecheap | Host | Value | Remove the URL redirect or parking record on that host first; only with Namecheap's own DNS |
+| Porkbun | Host | Answer | |
+| Route 53 | Record name | Value | |
+| Alibaba Cloud | 主机记录 | 记录值 | |
+| Tencent Cloud DNSPod | 主机记录 | 记录值 | |
+| Any other | The general table | | |
 
-- The guides are one data file: name-server patterns, link, menu path, fields, what a bare domain can do, date checked.
+- The guides are one data file: name-server patterns, link, menu path, fields, whether it can forward a bare domain to `www`, date checked.
   The page, the agent tools and the help article all read it, so a provider is one entry and not one screen.
 - Words and a copy of the form, no screenshots: those go out of date without anyone noticing.
 - A field name in Chinese is quoted as the provider's own label; the sentence around it is English.
@@ -311,13 +316,13 @@ Cloudflare for SaaS was turned on for `orbitd.app` on 2026-12-31, in the dashboa
 | 7 | The record is removed, comes back, moves to another app | The states Cloudflare reports, and how fast |
 | 8 | Before the certificate, and after removal | What a visitor sees, for the copy in §4.6 |
 
-**So far (2027-01-01).** The lab runs on `orbitd.app` with a tunnel of its own.
+**Results (2026-12-31 to 2027-01-02).** The lab ran on `orbitd.app` with a tunnel of its own, and is removed.
 
 | # | Result |
 | --- | --- |
-| 1 | Passed. With one CNAME to a name under the wildcard, the name was active within seconds and its certificate in about a minute |
+| 1 | Passed, for DNS at Cloudflare and at Alibaba Cloud. With one CNAME to a name under the wildcard, the name was active within seconds and its certificate in one to a few minutes |
 | 2 | Passed. The origin receives the custom Host; a named route of the same tunnel still answers by its own rule, and an existing app answered as before |
-| 3 | At Cloudflare: active with the flattened CNAME alone. **Elsewhere it is not enough**: a name that shows only addresses stays pending, "custom hostname does not CNAME to this zone". Cloudflare's own TXT record should settle that; it refuses to be tested on a zone that Cloudflare serves, so this waits for records at Alibaba Cloud, on `orbitd.work` |
+| 3 | DNS at Cloudflare: passed, with the flattened CNAME alone. **DNS anywhere else: not possible** (below) |
 | 4 | Not redirected by itself. The tunnel does tell the origin `X-Forwarded-Proto: http` or `https` correctly, so the gateway can redirect once it believes the tunnel (§6.1). No setting of the whole zone is needed |
 | 5 | Passed: a WebSocket, and five events one second apart |
 | 6 | The site stays up, and the CNAME disappears from DNS, as §6.3 expects |
@@ -325,12 +330,23 @@ Cloudflare for SaaS was turned on for `orbitd.app` on 2026-12-31, in the dashboa
 | 8 | Name not active: HTTP 530, "error code: 1016". Removed with the record left: whatever the Cloudflare zone of the owner answers, here a 404 |
 | | Not asked, found: a `.js` file without cache headers was served from Cloudflare's cache on the custom name (MISS, then HIT) and never on an `orbitd.app` name |
 
-If 1 fails, the target becomes `<the app's id>.<a target zone name>`, still different for every app. If 3 needs a third
-record, Orbit asks Cloudflare for the name only after its own TXT record is found, and shows Cloudflare's as a second step.
+A bare domain outside Cloudflare looks like a name with an A record to Cloudflare's addresses. Three orders were tried:
+
+| Order | Result |
+| --- | --- |
+| The address first, then Cloudflare's own TXT proof (Alibaba Cloud) | Refused: "The hostname is using Cloudflare and cannot be activated with an TXT or HTTP validation token" |
+| The TXT proof first, then the address | Active, then "moved" and no longer served within about two minutes of the change |
+| The TXT proof and the certificate first, then the address, and nothing touched after | Active and serving, then "moved" and no longer served 69 seconds after the change |
+
+The last two ran on `news-less.com`, whose zone is at Cloudflare, with an A record in place of a CNAME; the message is the
+same as for the name at Alibaba Cloud. What Cloudflare sells for this is apex proxying, for Enterprise only. The other way
+is an address and certificates of our own beside Cloudflare, which would give up its protection in front of those apps.
+Neither is worth it for a first version.
 
 ### 8.2 After it
 
-1. **First version**: §3, web and agent tools together, with a help article.
+1. **First version**: §3, web and agent tools together, with a help article. Before the first domain is added: the cache
+   rule for every name, `X-Forwarded-Proto` and the HTTPS redirect (§6.1).
 2. **If asked for**: `www` paired with a bare domain, several names on an app, moving a live site with no gap, adding the
    record by one press at providers that support Domain Connect.
 
@@ -380,7 +396,7 @@ Where they disagreed:
 | | Question | Decision |
 | --- | --- | --- |
 | D1 | Open the domain only while the app is public? | Yes. The price: a private tool cannot use its owner's domain |
-| D2 | Bare `example.com` in the first version? | **Yes**, against the recommendation and both reviewers (§4.8) |
+| D2 | Bare `example.com` in the first version? | **Yes**, against the recommendation and both reviewers. The lab then showed that it works only with DNS at Cloudflare (§4.8) |
 | D3 | One domain on an app, free? | Yes |
 | D4 | Leave the Orbit address without a redirect? | Yes |
 | D5 | Guidance for the owner's DNS provider? | Yes (§4.9) |
