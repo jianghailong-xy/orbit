@@ -37,7 +37,7 @@ export const settle = async (): Promise<void> => {
 };
 
 /** Draws `children` for that person, in the account given. */
-export async function drawIn(account: Account, accounts: Account[], children: ReactNode, switchTo: SwitchAccount = () => undefined): Promise<void> {
+export async function drawIn(account: Account, accounts: Account[], children: ReactNode, switchTo: SwitchAccount = () => undefined, at = '/'): Promise<void> {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   setAccounts(accounts);
   enterAccount(account);
@@ -45,7 +45,7 @@ export async function drawIn(account: Account, accounts: Account[], children: Re
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   await act(async () => root!.render(
     <SwitchAccountProvider value={switchTo}>
-      <QueryClientProvider client={client}><MemoryRouter>{children}</MemoryRouter></QueryClientProvider>
+      <QueryClientProvider client={client}><MemoryRouter initialEntries={[at]}>{children}</MemoryRouter></QueryClientProvider>
     </SwitchAccountProvider>,
   ));
   await settle();

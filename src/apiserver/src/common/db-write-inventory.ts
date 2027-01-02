@@ -2267,6 +2267,40 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "None inside. The welcome email is sent later by EmailOutboxWorker, from the committed row.",
     answer: "A unique violation reaches the global boundary as a 500, as before the transaction existed (the read before it answers an existing address with 409 first); a transient conflict is the typed 503, with nothing written.",
   },
+  // Email verification codes for self-service sign-up and password reset (migration 2549).
+  {
+    at: 'auth/email-auth.service.ts#storeCode',
+    shape: 'TX_RETRIED',
+    locks: 'Updates any unconsumed email_verification_code rows of (purpose, email_lower) to consumed_at = now, then inserts the new email_verification_code row by its pre-generated primary key. email_verification_code has no foreign key and no trigger.',
+    identity: 'The pre-generated verification code row id and (purpose, email_lower), derived before the closure.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Marking unconsumed rows consumed_at = now is idempotent, and the insert uses the same id and hash on retry.',
+    effects: 'None inside. After commit, the caller sends the code through Resend (and deletes the row via #discardCode if Resend did not accept it).',
+    answer: 'Typed 503 from the global boundary.',
+  },
+  {
+    at: 'auth/email-auth.service.ts#createAccount',
+    shape: 'TX_RETRIED',
+    locks: "Atomically claims the verified email_verification_code row by its primary key (consumed_at IS NULL, unexpired, attempts < 5); email_verification_code has no foreign key and no trigger. Then a plain read of `user` on lower(email), one `user` INSERT under its unique email index whose trigger (2342) inserts its PERSONAL `account` and `account_member` rows, one `activity` INSERT (no foreign key, no trigger), and enqueueWelcome (plain read of email_settings and one email_outbox INSERT under (kind, user_id), taking FOR KEY SHARE on the `user` row just inserted).",
+    identity: 'The verified email_verification_code row id and the normalized email address.',
+    isolation: '',
+    attempts: 4,
+    replay: 'If a transient conflict rolled the transaction back, the verification code claim rolled back with it and re-claims on retry; if another request already created the user or consumed the code, the retry refuses cleanly with 409 EMAIL_ALREADY_EXISTS or 400 INVALID_VERIFICATION_CODE.',
+    effects: 'None inside. After commit, the caller issues the login session through AuthService.completeLogin.',
+    answer: 'Typed 503 from the global boundary when transient conflicts exhaust the budget; 400 or 409 on code or email refusal.',
+  },
+  {
+    at: 'auth/email-auth.service.ts#applyPasswordReset',
+    shape: 'TX_RETRIED',
+    locks: "Atomically claims the verified email_verification_code row by its primary key (no foreign key, no trigger); plain read of `user` on lower(email); one `user` UPDATE of password_hash by primary key (FOR NO KEY UPDATE on `user`, rank 10 — no key or name column changes, so trigger 2342 does not touch `account`); one `refresh_token` UPDATE revoking active tokens of that user_id (no key column changed, no trigger); one `activity` INSERT (no foreign key, no trigger).",
+    identity: 'The verified email_verification_code row id and the target user row.',
+    isolation: '',
+    attempts: 4,
+    replay: 'All inputs (codeRowId, emailLower, passwordHash) sit outside the closure; a retry after transient rollback re-claims the unconsumed code row, sets the same passwordHash, and revokes live refresh tokens.',
+    effects: 'None inside. After commit, the caller issues the new login session through AuthService.completeLogin.',
+    answer: 'Typed 503 from the global boundary when transient conflicts exhaust the budget; 400 or 403 on code or disabled-account refusal.',
+  },
   // The outbox's send (docs/welcome-email-design.md §3.3, migrations 0517, 0618 and 2356): one due row claimed, sent, settled.
   {
     at: 'email/email-outbox.ts#sendOne',
@@ -5849,7 +5883,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'schedules/schedules.service.ts#lockSchedule', under: 'schedules.update, .undo, .decide and the controls: the one schedule row FOR UPDATE, after the advisory key' },
   // A new account's welcome email row (docs/welcome-email-design.md §3.3): a plain read of email_settings, then one
   // INSERT into email_outbox under its unique (kind, user_id) and its foreign key to the account just inserted.
-  { at: 'email/email-outbox.ts#enqueueWelcome', under: 'auth/google-login.service.ts#link and auth/apple-login.service.ts#link (a SIGNUP) and users/users.util.ts#createOrResetUser (a new account)' },
+  { at: 'email/email-outbox.ts#enqueueWelcome', under: 'auth/google-login.service.ts#link, auth/apple-login.service.ts#link, auth/email-auth.service.ts#createAccount (a SIGNUP) and users/users.util.ts#createOrResetUser (a new account)' },
   { at: 'runners/claude-account-swap.ts#swapClaudeAccountRecords', under: "sessions/sessions.service.ts#applyClaudeAccountSwap: the runner row FOR UPDATE fenced on the pending swap, then its UPDATE, the workspace UPDATE of claude_account on that runner, the session UPDATE of claude_account on that runner, batched session UPDATEs for sessions whose account nothing chose, and the batched reload turns of the live ones" },
   // A team's locks and what its writes share (docs/team-design.md §4).
   { at: 'accounts/accounts.service.ts#lockMembers', under: "every accounts.service unit but create: the `user` rows it names FOR KEY SHARE, sorted (10), then the team's `account` row FOR NO KEY UPDATE (12), before any write" },
@@ -6729,6 +6763,10 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "auth/apple-login.service.ts#keepRefreshToken", class: "ONE_ROW_BY_KEY", statements: 1, note: "After a sign-in, the refresh token Apple traded for the authorization code, sealed, onto the identity found by its unique (provider, subject) and the account it signed in. Writing it twice writes the newer token; no foreign key is written." },
   { at: "auth/google-login.service.ts#signInLinked", class: "ONE_ROW_BY_KEY", statements: 1, note: "Brings a linked Google identity up to date at sign-in — the email, Workspace domain and time Google reported — by its primary key. The `user_id` foreign key is not written, so it takes no parent lock." },
   { at: "auth/sign-in-providers.service.ts#updateGoogle", class: "ONE_ROW_BY_KEY", statements: 1, note: "An administrator's save of the Google sign-in setting: one INSERT … ON CONFLICT (provider) DO UPDATE of the one `google` row, keyed by its primary key. `sign_in_provider` has no foreign key and no trigger, so the statement takes that row and nothing else. Two saves racing both land, the later one whole, as two saves one after the other would." },
+  { at: "auth/sign-in-providers.service.ts#updateEmail", class: "ONE_ROW_BY_KEY", statements: 1, note: "An administrator's save of the email sign-up setting (PUT /admin/sign-in/email): one INSERT … ON CONFLICT (provider) DO UPDATE of the one `email` row of `sign_in_provider`, keyed by its primary key. No foreign key and no trigger; two racing saves both land, the later one whole." },
+  { at: "auth/email-auth.service.ts#sweep", class: "MANY_ROWS", statements: 1, note: "Deletes email_verification_code rows past expires_at before issuing a new code, as google-login.service.ts#sweep does for oauth_login_flow. No foreign key and no trigger." },
+  { at: "auth/email-auth.service.ts#discardCode", class: "ONE_ROW_BY_KEY", statements: 1, note: "Deletes the just-created email_verification_code row by its primary key when Resend did not accept the outgoing email, so a failed send leaves no row behind. No foreign key and no trigger." },
+  { at: "auth/email-auth.service.ts#recordWrongAttempt", class: "ONE_ROW_CAS", statements: 1, note: "Increments `attempts` on one unconsumed email_verification_code row by primary key (and sets `consumed_at` once `attempts` reaches 5), committed outside any throwing transaction so a wrong 6-digit guess always spends an attempt. No foreign key and no trigger." },
   { at: "github/github-app-config.service.ts#update", class: "ONE_ROW_BY_KEY", statements: 1, note: "An administrator's save of the GitHub App (PUT /admin/integrations/github, docs/github-workspace-design.md §5.1), after GitHub's GET /app vouched for it outside any transaction: one INSERT … ON CONFLICT (id) DO UPDATE of the one `github` row of github_app_config. The table has no foreign key and no trigger, so the statement takes that row and nothing else. Two saves racing both land, the later one whole, as two saves one after the other would." },
   { at: "github/github-connection.service.ts#start", class: "INSERT", statements: 2, note: "GET /integrations/github/start (§5.2): one DELETE of the github_oauth_flow rows past expires_at — a sweep of rows no callback can use any more — then one INSERT of the new flow, whose foreign key takes the `account` row FOR KEY SHARE. No trigger. Autocommit and not atomic: a lost sweep is the next start's, and a failed INSERT answers 500 with nothing started." },
   { at: "github/github-connection.service.ts#callback", class: "ONE_ROW_BY_KEY", statements: 2, note: "GitHub's return (§5.2): one DELETE … RETURNING of the flow by its unique state_hash, which is the single use — of two callbacks with one state, one takes the row and the other finds none — then, after GitHub traded the code outside any transaction, one INSERT … ON CONFLICT (owner_id) DO UPDATE of the account's github_connection row. Its foreign key takes `account` FOR KEY SHARE; the unique github_user_id refuses a GitHub account another Orbit account connected meanwhile (P2002, answered GITHUB_ACCOUNT_IN_USE). No trigger." },

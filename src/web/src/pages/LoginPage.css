@@ -156,11 +156,56 @@
   cursor: text;
 }
 
+.login-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .login-field-label {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
   color: var(--text-1);
+}
+
+.login-inline-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-2);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.15s;
+}
+
+.login-inline-link:hover:not(:disabled) {
+  color: var(--text-1);
+}
+
+.login-inline-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+  text-decoration: none;
+}
+
+.login-code-input {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace !important;
+  letter-spacing: 0.22em;
+}
+
+.login-verify-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
 }
 
 .login-field-box {

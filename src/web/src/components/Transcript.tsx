@@ -771,6 +771,16 @@ export interface SteerWithdrawHandle {
 /** A tag for one user bubble's foot row, by its seq: what holds the turn or how it is running. */
 export const TurnStatusFootCtx = createContext<{ seq: number; tag: ReactNode; running?: boolean } | null>(null);
 
+export const ANTIGRAVITY_STEPS_INCOMPLETE_NOTICE_KIND = 'antigravity-steps-incomplete';
+
+export interface StepsIncompleteContinueHandle {
+  onContinue: () => void;
+  disabled?: boolean;
+}
+
+/** Continue a turn Antigravity ended while steps were still marked in progress. Null where nothing can be sent. */
+export const StepsIncompleteContinueCtx = createContext<StepsIncompleteContinueHandle | null>(null);
+
 export const SteerWithdrawCtx = createContext<SteerWithdrawHandle | null>(null);
 
 /**
@@ -1083,6 +1093,8 @@ type NoticeNode = {
   confirmed?: boolean;
   /** A session this one created, which the line is about: linked after it (@orbit/shared AGY_REFUSAL_NOTICE_KINDS). */
   childSessionId?: string;
+  /** Antigravity ended the turn while `update_steps` still left steps `in_progress`. */
+  stepsIncomplete?: boolean;
 };
 // A failure that fixes itself, so the card carries a pending retry rather than a remedy: the
 // account's quota spent, or the provider briefly unable to answer. `stale` marks every such
@@ -2151,13 +2163,16 @@ function buildTranscript(
             ...(isMainCheckoutChanged(p) || isMainCheckoutResult(p) ? { mainCheckout: p } : {}),
             ...(p.subtype === 'agy_hooks_trusted' ? { confirmed: true } : {}),
             ...(typeof p.childSessionId === 'string' ? { childSessionId: p.childSessionId } : {}),
+            ...(p.noticeKind === ANTIGRAVITY_STEPS_INCOMPLETE_NOTICE_KIND ? { stepsIncomplete: true } : {}),
           };
           if (legacy) {
             notice.message = legacyWithheldMessage(1);
             notice.withheldFiles = 1;
             legacyWithheld = { node: notice, count: 1, turn: ev.turnId };
           }
-          if (p.noticeKind === 'pool-member-switched') openSwitches.push(notice);
+          if (p.noticeKind === 'pool-member-switched' || p.noticeKind === ANTIGRAVITY_STEPS_INCOMPLETE_NOTICE_KIND) {
+            openSwitches.push(notice);
+          }
           into(parent).push(notice);
           break;
         }
@@ -3504,6 +3519,9 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       if (node.mainCheckout && isMainCheckoutResult(node.mainCheckout)) {
         return <MainCheckoutResultRow notice={node.mainCheckout} seq={node.seq} />;
       }
+      if (node.stepsIncomplete) {
+        return <StepsIncompleteNoticeRow node={node} />;
+      }
       return (
         <div className={node.settled || node.confirmed ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
           {node.confirmed ? '✓' : '⚠'} {node.withheldFiles ? legacyWithheldMessage(node.withheldFiles, t) : node.message}
@@ -3534,6 +3552,29 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         />
       );
   }
+}
+
+function StepsIncompleteNoticeRow({ node }: { node: NoticeNode }) {
+  const { t } = useLocale();
+  const continueTurn = useContext(StepsIncompleteContinueCtx);
+  const showContinue = !node.settled && !!continueTurn;
+  return (
+    <div className={node.settled ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
+      {'⚠ '}
+      {t('sessions.transcriptStepsIncomplete')}
+      {showContinue && (
+        <button
+          type="button"
+          className="chat-notice-action"
+          disabled={continueTurn.disabled}
+          title={t('sessions.transcriptSendsMessage', { message: CONTINUE_MESSAGE })}
+          onClick={continueTurn.onContinue}
+        >
+          {t('sessions.transcriptContinue')}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -4532,8 +4573,18 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const flipFoot = translation?.state === 'DONE' && !bilingual;
   // The report a session was started from is its own card above the bubble, not a link in the words.
   const report = node.shell ? null : readFeedbackReference(typed);
-  const words = report?.text ?? typed;
-  const reportAlone = !!report && !words && !queued && !node.repliedTo && !node.images?.length && !node.attachmentRefs?.length;
+  const rawWords = report?.text ?? typed;
+  const extractedDriveVideos = node.shell ? { videos: [] as SentDriveVideo[], text: rawWords } : extractSentDriveVideos(rawWords);
+  const words = extractedDriveVideos.text;
+  const driveVideos = extractedDriveVideos.videos;
+  const reportAlone =
+    !!report
+    && !words
+    && !queued
+    && !node.repliedTo
+    && !node.images?.length
+    && !node.attachmentRefs?.length
+    && !driveVideos.length;
   const longText = words.length > USER_BUBBLE_TRUNCATE;
   const shownText = longText && !expanded && !exp ? words.slice(0, USER_BUBBLE_TRUNCATE) : words;
   const copy = () => {
@@ -4618,13 +4669,15 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
           data-turn-id={node.turnId}
         >
           {node.repliedTo && <RepliedToQuote text={node.repliedTo} />}
-          <TurnAttachments node={node} />
+          <TurnAttachments node={node} driveVideos={driveVideos} />
           {node.shell ? (
             <code className="chat-queued-cmd">!{shownText}</code>
           ) : (
             shownText && <MD breaks>{shownText}</MD>
           )}
-          {bilingual && !originalHidden && !node.shell && <BilingualEnglish text={readFeedbackReference(node.text)?.text ?? node.text} />}
+          {bilingual && !originalHidden && !node.shell && (
+            <BilingualEnglish text={extractSentDriveVideos(readFeedbackReference(node.text)?.text ?? node.text).text} />
+          )}
           {queued}
         </div>
       )}
@@ -4635,14 +4688,14 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
             : t('sessions.messageShowMoreCharacters', { count: (words.length - USER_BUBBLE_TRUNCATE).toLocaleString() })}
         </button>
       )}
-      {(typed || status || held || translationFoot || cancelAccepted) && (
+      {(words || status || held || translationFoot || cancelAccepted) && (
         // A failed translation's line says why and can wrap (frame 7): the row then grows below the bubble.
         <div className={translation?.state === 'FAILED' ? 'chat-user-meta has-failure-foot' : 'chat-user-meta'}>
           {/* A delivered translation's flip opens the row; copy and the time stay together at its
               end (docs/mocks/translation-user-hover). */}
           {flipFoot && translationFoot}
-          {flipFoot && typed && <span className="chat-meta-sep">·</span>}
-          {typed && (
+          {flipFoot && words && <span className="chat-meta-sep">·</span>}
+          {words && (
             <Tooltip content={copied ? t('sessions.transcriptCopied') : t('sessions.messageCopy')}>
               <button
                 type="button"
@@ -4654,7 +4707,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
               </button>
             </Tooltip>
           )}
-          {typed && !queued && onReply && (
+          {words && !queued && onReply && (
             <Tooltip content={t('sessions.messageReply')}>
               <button
                 type="button"
@@ -4666,8 +4719,8 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
               </button>
             </Tooltip>
           )}
-          {typed && node.ts && <span className="chat-time">{relTime(node.ts, t)}</span>}
-          {typed && node.ts && (status || held || (!flipFoot && translationFoot)) && (
+          {words && node.ts && <span className="chat-time">{relTime(node.ts, t)}</span>}
+          {words && node.ts && (status || held || (!flipFoot && translationFoot)) && (
             <span className="chat-meta-sep">·</span>
           )}
           {!flipFoot && translationFoot}
@@ -4675,7 +4728,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
           {held}
           {cancelAccepted && (
             <>
-              {((typed && node.ts) || (!flipFoot && translationFoot)) && <span className="chat-meta-sep">·</span>}
+              {((words && node.ts) || (!flipFoot && translationFoot)) && <span className="chat-meta-sep">·</span>}
               <button type="button" className="chat-accepted-cancel" onClick={cancelAccepted}>
                 {t('common.cancel')}
               </button>
@@ -4727,7 +4780,7 @@ function sentImageGridClass(count: number): string {
 // A user turn's images and files: the instant local previews when present, else the durable refs
 // (fetched on demand); non-image files always render as a downloadable chip. Shared by the bubble and
 // by the task-start card, which carries the task's inputs the same turn was delivered with.
-function TurnAttachments({ node }: { node: TextNode }) {
+function TurnAttachments({ node, driveVideos = [] }: { node: TextNode; driveVideos?: SentDriveVideo[] }) {
   const localImgs = node.images && node.images.length ? node.images : undefined;
   const refs = node.attachmentRefs ?? [];
   const imgRefs = localImgs ? [] : refs.filter((r) => !r.mime || r.mime.startsWith('image/'));
@@ -4750,10 +4803,13 @@ function TurnAttachments({ node }: { node: TextNode }) {
           ))}
         </div>
       )}
-      {videoRefs.length > 0 && (
+      {(videoRefs.length > 0 || driveVideos.length > 0) && (
         <div className="chat-images">
           {videoRefs.map((r) => (
             <AttachmentVideo key={r.id} id={r.id} mime={r.mime!} name={r.name} />
+          ))}
+          {driveVideos.map((v) => (
+            <DriveAttachmentVideo key={v.path} video={v} />
           ))}
         </div>
       )}
@@ -5118,6 +5174,54 @@ export function AttachmentVideo({ id, mime, name }: { id: string; mime: string; 
       preload="metadata"
       playsInline
       aria-label={name || t('sessions.transcriptVideoSentByUser')}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+export function DriveAttachmentVideo({ video }: { video: SentDriveVideo }) {
+  const { t } = useLocale();
+  const exp = useContext(ExportCtx);
+  const driveOff = useDriveSaidOff();
+  const [entry, setEntry] = useState<DriveEntry | null | undefined>(undefined);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (exp || driveOff) return;
+    let active = true;
+    setEntry(undefined);
+    setUrl(null);
+    setFailed(false);
+    resolveDrivePath(video.path)
+      .then(async (resolved) => {
+        if (!active) return;
+        setEntry(resolved);
+        if (resolved.kind !== 'FILE' || resolved.trashedAt) {
+          setFailed(true);
+          return;
+        }
+        const play = await drivePlayUrl(resolved.id);
+        if (active) setUrl(play);
+      })
+      .catch(() => {
+        if (!active) return;
+        setEntry((prev) => prev ?? null);
+        setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [video.path, exp, driveOff]);
+  if (exp || driveOff || failed) return <ResolvedDriveFileCard file={entry ?? null} label={video.name} />;
+  if (!url) return <span className="chat-video chat-image-loading" />;
+  return (
+    <video
+      className="chat-video"
+      src={url}
+      controls
+      preload="metadata"
+      playsInline
+      aria-label={entry?.name || video.name || t('sessions.transcriptVideoSentByUser')}
       onError={() => setFailed(true)}
     />
   );
@@ -5638,7 +5742,14 @@ function CodeBlock({ node, children }: any) {
   );
 }
 
-import { DriveFileCard, driveIdFromHref } from './drive/DriveFileCard';
+import { DriveFileCard, ResolvedDriveFileCard, driveIdFromHref } from './drive/DriveFileCard';
+import {
+  drivePlayUrl,
+  extractSentDriveVideos,
+  resolveDrivePath,
+  type DriveEntry,
+  type SentDriveVideo,
+} from '../lib/drive';
 import { DriveTransferCard } from './drive/DriveTransferCard';
 import { DriveSyncCard } from './drive/DriveSyncCard';
 import { driveSyncIdOf, isDriveSyncTool } from '../lib/driveSyncs';

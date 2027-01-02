@@ -261,6 +261,11 @@ export async function drivePlayUrl(fileId: string): Promise<string> {
   return path;
 }
 
+/** Resolve a live Drive path (such as `/6682.mov`) to its entry (§4.1). */
+export function resolveDrivePath(path: string): Promise<DriveEntry> {
+  return api<DriveEntry>(`/drive/resolve?${new URLSearchParams({ path })}`);
+}
+
 /** A file's bytes (or one version's) as a blob, for a preview: `maxBytes` reads only the start. Never a download. */
 export async function driveBlob(path: 'entries' | 'versions', id: string, maxBytes?: number): Promise<Blob> {
   const res = await authedFetch(`/api/drive/${path}/${enc(id)}/content`, {
@@ -467,6 +472,93 @@ export const isPdf = (name: string): boolean => extension(name) === 'pdf';
 
 /** The videos the viewer plays (board drive-video-player 01, Q1 A); a browser that can't decode one says so. */
 export const isVideo = (name: string): boolean => ['mp4', 'm4v', 'mov', 'webm', 'mkv'].includes(extension(name));
+
+export interface SentDriveVideo {
+  path: string;
+  name: string;
+}
+
+const SENT_VIDEO_PREFIXES = ['/home/orbit/Drive/', '~/Drive/', '/run/orbit-drive/drive/'] as const;
+const SENT_VIDEO_EXTS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', '3gp']);
+const isWs = (ch: string | undefined): boolean => ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
+
+/**
+ * Extracts Drive video paths from a sent user turn's text and strips any trailing ones (appended by native
+ * `withDriveVideoPaths` or the Drive picker) so sent Drive videos play above the bubble instead of showing raw paths.
+ */
+export function extractSentDriveVideos(text: string): { videos: SentDriveVideo[]; text: string } {
+  if (text.trimStart().startsWith('!')) return { videos: [], text };
+  const videos: SentDriveVideo[] = [];
+  const seen = new Set<string>();
+  const spans: Array<{ start: number; end: number }> = [];
+  let inFence = false;
+  let lineStart = 0;
+  while (lineStart < text.length) {
+    let lineEnd = lineStart;
+    while (lineEnd < text.length && text[lineEnd] !== '\n' && text[lineEnd] !== '\r') lineEnd += 1;
+    const trimmed = text.slice(lineStart, lineEnd).replace(/^[ \t]+/, '');
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      inFence = !inFence;
+    } else if (!inFence) {
+      let pos = lineStart;
+      while (pos < lineEnd) {
+        const atBoundary = pos === lineStart || isWs(text[pos - 1]);
+        const prefix = atBoundary ? SENT_VIDEO_PREFIXES.find((p) => text.startsWith(p, pos)) : undefined;
+        if (prefix) {
+          const bodyStart = pos + prefix.length;
+          let limit = lineEnd;
+          const backtick = text.indexOf('`', bodyStart);
+          if (backtick >= 0 && backtick < limit) limit = backtick;
+          for (const nextPrefix of SENT_VIDEO_PREFIXES) {
+            const nextIdx = text.indexOf(nextPrefix, bodyStart);
+            if (nextIdx >= 0 && nextIdx < limit) limit = nextIdx;
+          }
+          let matchedEnd = -1;
+          let search = bodyStart;
+          while (search < limit) {
+            const dot = text.indexOf('.', search);
+            if (dot < 0 || dot >= limit) break;
+            const afterDot = dot + 1;
+            let extEnd = afterDot;
+            while (extEnd < limit && !isWs(text[extEnd])) extEnd += 1;
+            const candidateExt = text.slice(afterDot, extEnd).toLowerCase();
+            if (candidateExt && SENT_VIDEO_EXTS.has(candidateExt) && (extEnd === lineEnd || isWs(text[extEnd]))) {
+              const rawRel = text.slice(bodyStart, extEnd);
+              const parts = rawRel.split('/');
+              if (parts.length > 0 && parts.every((p) => p.length > 0 && p !== '.' && p !== '..')) {
+                const drivePath = `/${parts.join('/')}`;
+                if (!seen.has(drivePath)) {
+                  seen.add(drivePath);
+                  videos.push({ path: drivePath, name: parts[parts.length - 1]! });
+                }
+                spans.push({ start: pos, end: extEnd });
+                matchedEnd = extEnd;
+                break;
+              }
+            }
+            search = afterDot;
+          }
+          pos = matchedEnd >= 0 ? matchedEnd : bodyStart;
+          continue;
+        }
+        pos += 1;
+      }
+    }
+    lineStart = lineEnd;
+    while (lineStart < text.length && (text[lineStart] === '\n' || text[lineStart] === '\r')) lineStart += 1;
+  }
+  if (spans.length === 0) return { videos: [], text };
+  let cut = text.length;
+  let trimmedEnd = cut;
+  while (trimmedEnd > 0 && isWs(text[trimmedEnd - 1])) trimmedEnd -= 1;
+  while (spans.length > 0 && spans[spans.length - 1]!.end === trimmedEnd) {
+    const last = spans.pop()!;
+    cut = last.start;
+    while (cut > 0 && isWs(text[cut - 1])) cut -= 1;
+    trimmedEnd = cut;
+  }
+  return { videos, text: text.slice(0, cut) };
+}
 
 /** Whether Drive can show a file at all: a picture, a video, Markdown, a PDF, a web page, or text or code. */
 export const hasPreview = (name: string): boolean =>

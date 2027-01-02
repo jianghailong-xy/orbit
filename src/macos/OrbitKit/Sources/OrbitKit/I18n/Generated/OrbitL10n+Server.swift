@@ -237,6 +237,7 @@ extension OrbitL10n {
         public static let emailWelcomeHeading = "server.emailWelcomeHeading"
         public static let emailWelcomeIntro = "server.emailWelcomeIntro"
         public static let emailWelcomeSignInGoogle = "server.emailWelcomeSignInGoogle"
+        public static let emailWelcomeSignInEmail = "server.emailWelcomeSignInEmail"
         public static let emailWelcomeSignInAdminPassword = "server.emailWelcomeSignInAdminPassword"
         public static let emailWelcomeSignInAdminPasswordless = "server.emailWelcomeSignInAdminPasswordless"
         public static let emailWelcomeCta = "server.emailWelcomeCta"
@@ -249,6 +250,14 @@ extension OrbitL10n {
         public static let emailWelcomeStep2Body = "server.emailWelcomeStep2Body"
         public static let emailWelcomeStep3Title = "server.emailWelcomeStep3Title"
         public static let emailWelcomeStep3Body = "server.emailWelcomeStep3Body"
+        public static let emailVerifySignupSubject = "server.emailVerifySignupSubject"
+        public static let emailVerifySignupHeading = "server.emailVerifySignupHeading"
+        public static let emailVerifySignupIntro = "server.emailVerifySignupIntro"
+        public static let emailVerifySignupExpiry = "server.emailVerifySignupExpiry"
+        public static let emailPasswordResetSubject = "server.emailPasswordResetSubject"
+        public static let emailPasswordResetHeading = "server.emailPasswordResetHeading"
+        public static let emailPasswordResetIntro = "server.emailPasswordResetIntro"
+        public static let emailPasswordResetExpiry = "server.emailPasswordResetExpiry"
         public static let emailWelcomeFooter = "server.emailWelcomeFooter"
         public static let emailSessionInviteUntitledSession = "server.emailSessionInviteUntitledSession"
         public static let emailSessionInviteSubject = "server.emailSessionInviteSubject"
@@ -541,7 +550,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 537)
+        var m = [String: [Node]](minimumCapacity: 546)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -794,6 +803,7 @@ extension OrbitL10n {
         m["server.emailWelcomeHeading"] = [.text("Your Orbit account is ready")]
         m["server.emailWelcomeIntro"] = [.text("Hi "), .arg("firstName"), .text(", an account for "), .tag(0, [.arg("email")]), .text(" is open on "), .tag(1, [.arg("host")]), .text(". "), .arg("signInLine")]
         m["server.emailWelcomeSignInGoogle"] = [.text("Sign in with Google, using that same address.")]
+        m["server.emailWelcomeSignInEmail"] = [.text("Sign in with this email address and the password you set.")]
         m["server.emailWelcomeSignInAdminPassword"] = [.arg("admin"), .text(" added you to Orbit. Sign in with this email address and the password "), .arg("admin"), .text(" gave you.")]
         m["server.emailWelcomeSignInAdminPasswordless"] = [.arg("admin"), .text(" added you to Orbit. Sign in with Google, using this address.")]
         m["server.emailWelcomeCta"] = [.text("Open Orbit")]
@@ -806,6 +816,14 @@ extension OrbitL10n {
         m["server.emailWelcomeStep2Body"] = [.text("Pick a workspace, describe what you want done, and an agent starts working on it.")]
         m["server.emailWelcomeStep3Title"] = [.text("Keep an eye on it from anywhere")]
         m["server.emailWelcomeStep3Body"] = [.text("Turn tasks into tracked work and get notified when an agent needs you.")]
+        m["server.emailVerifySignupSubject"] = [.arg("code"), .text(" is your Orbit verification code")]
+        m["server.emailVerifySignupHeading"] = [.text("Verify your email address")]
+        m["server.emailVerifySignupIntro"] = [.text("Enter this 6-digit code on "), .tag(0, [.arg("host")]), .text(" to create your Orbit account for "), .tag(1, [.arg("email")]), .text(":")]
+        m["server.emailVerifySignupExpiry"] = [.text("This code expires in 10 minutes. If you didn't ask to create an account, you can ignore this email.")]
+        m["server.emailPasswordResetSubject"] = [.arg("code"), .text(" is your Orbit password reset code")]
+        m["server.emailPasswordResetHeading"] = [.text("Reset your Orbit password")]
+        m["server.emailPasswordResetIntro"] = [.text("Enter this 6-digit code on "), .tag(0, [.arg("host")]), .text(" to reset the password for "), .tag(1, [.arg("email")]), .text(":")]
+        m["server.emailPasswordResetExpiry"] = [.text("This code expires in 10 minutes. If you didn't request a password reset, you can ignore this email — your password has not changed.")]
         m["server.emailWelcomeFooter"] = [.text("You are receiving this one-time email because an account was created for "), .arg("email"), .text(" on "), .arg("host"), .text(". If that wasn't you, reply to this email to reach the administrator.")]
         m["server.emailSessionInviteUntitledSession"] = [.text("Untitled session")]
         m["server.emailSessionInviteSubject"] = [.arg("owner"), .text(" invited you to reply in “"), .arg("title"), .text("”")]
@@ -849,6 +867,9 @@ extension OrbitL10n {
         m["server.errFeishuAppTaken"] = [.text("This Feishu app is already connected to another Orbit account.")]
         m["server.errFeishuNotAllowed"] = [.text("An administrator has turned off Feishu bots on this Orbit server.")]
         m["server.errFeishuNoApp"] = [.text("No Feishu app is connected to this account.")]
+    }
+
+    private static func fillServerEn3(_ m: inout [String: [Node]]) {
         m["server.errFeishuNoOwner"] = [.text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first.")]
         m["server.errFeishuAppOff"] = [.text("This Feishu app is switched off. Switch it on to send a test message.")]
         m["server.errFeishuSecretUnreadable"] = [.text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.")]
@@ -858,9 +879,6 @@ extension OrbitL10n {
         m["server.errFeishuUnreachable"] = [.text("Orbit could not check these credentials with "), .arg("host"), .text(" ("), .arg("reason"), .text("). Nothing was saved; try again.")]
         m["server.errFeishuChatTicketInvalid"] = [.text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one.")]
         m["server.errFeishuChatBotRemoved"] = [.text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again.")]
-    }
-
-    private static func fillServerEn3(_ m: inout [String: [Node]]) {
         m["server.errFeishuChatUsesAppSettings"] = [.text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group.")]
         m["server.errFeishuChatNotFound"] = [.text("No such connected group.")]
         m["server.errFeishuChatPlaceRequired"] = [.text("Choose the workspace, the permission mode and the limits for this group.")]
@@ -952,6 +970,9 @@ extension OrbitL10n {
         m["server.feishuOutcomeAnsweredInFeishu"] = [.text("Answered in Feishu · "), .arg("time")]
         m["server.feishuOutcomeAnsweredInOrbit"] = [.text("Answered in Orbit · "), .arg("time")]
         m["server.feishuOutcomeAnswered"] = [.text("Answered · "), .arg("time")]
+    }
+
+    private static func fillServerEn4(_ m: inout [String: [Node]]) {
         m["server.feishuOutcomeResolvedInOrbit"] = [.text("Resolved in Orbit · "), .arg("time")]
         m["server.feishuCoordinatorFallbackPrefix"] = [.text("Not reviewed by the coordinator · ")]
         m["server.feishuCardWorking"] = [.text("Working…")]
@@ -961,9 +982,6 @@ extension OrbitL10n {
         m["server.feishuCardIncomplete"] = [.text("Answer every question, then submit.")]
         m["server.feishuCardQuestionHidden"] = [.text("This question is answered in Orbit. Open it in Orbit to answer.")]
         m["server.feishuCardStale"] = [.text("Already answered in Orbit.")]
-    }
-
-    private static func fillServerEn4(_ m: inout [String: [Node]]) {
         m["server.feishuCardOff"] = [.text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")]
         m["server.feishuCardRemember"] = [.text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it.")]
         m["server.feishuCardOpenInOrbit"] = [.text("Answer this in Orbit.")]
@@ -1055,6 +1073,9 @@ extension OrbitL10n {
         m["server.feishuEventLoopMissed"] = [.text("Wakeup loop missed")]
         m["server.feishuEventWakeupDropped"] = [.text("Scheduled wakeup dropped")]
         m["server.feishuEventWikiManual"] = [.text("Wiki switched to Manual")]
+    }
+
+    private static func fillServerEn5(_ m: inout [String: [Node]]) {
         m["server.feishuEventWikiTiered"] = [.text("Wiki extraction paused for cooldown")]
         m["server.feishuEventWikiMaintenance"] = [.text("Wiki maintenance needs attention")]
         m["server.feishuEventProjectOrphan"] = [.text("Nobody has this")]
@@ -1064,9 +1085,6 @@ extension OrbitL10n {
         m["server.feishuEventSchedule"] = [.text("Scheduled task")]
         m["server.feishuEventCondition"] = [.text("Condition")]
         m["server.feishuEventOrbitAlert"] = [.text("Orbit alert")]
-    }
-
-    private static func fillServerEn5(_ m: inout [String: [Node]]) {
         m["server.errHelpAskRateLimit"] = [.text("Ask allows "), .arg("count"), .text(" questions per account per hour, including follow-ups. Please try again later.")]
         m["server.errHelpAskSurface"] = [.text("Unknown Ask surface.")]
         m["server.errHelpAskSessionId"] = [.text("Invalid session id.")]
@@ -1107,7 +1125,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 537)
+        var m = [String: [Node]](minimumCapacity: 546)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1360,6 +1378,7 @@ extension OrbitL10n {
         m["server.emailWelcomeHeading"] = [.text("你的 Orbit 账号已就绪")]
         m["server.emailWelcomeIntro"] = [.text("你好 "), .arg("firstName"), .text("，你在 "), .tag(1, [.arg("host")]), .text(" 上使用 "), .tag(0, [.arg("email")]), .text(" 的账号已开通。"), .arg("signInLine")]
         m["server.emailWelcomeSignInGoogle"] = [.text("请使用该邮箱地址通过 Google 登录。")]
+        m["server.emailWelcomeSignInEmail"] = [.text("请使用此邮箱地址以及你设置的密码登录。")]
         m["server.emailWelcomeSignInAdminPassword"] = [.arg("admin"), .text(" 已将你添加到 Orbit。请使用此邮箱地址以及 "), .arg("admin"), .text(" 提供给你的密码登录。")]
         m["server.emailWelcomeSignInAdminPasswordless"] = [.arg("admin"), .text(" 已将你添加到 Orbit。请使用此邮箱地址通过 Google 登录。")]
         m["server.emailWelcomeCta"] = [.text("打开 Orbit")]
@@ -1372,6 +1391,14 @@ extension OrbitL10n {
         m["server.emailWelcomeStep2Body"] = [.text("选择一个工作区，描述你想完成的任务，智能体就会开始处理。")]
         m["server.emailWelcomeStep3Title"] = [.text("随时随地掌握进度")]
         m["server.emailWelcomeStep3Body"] = [.text("将任务转化为可追踪的工作，并在智能体需要你时收到通知。")]
+        m["server.emailVerifySignupSubject"] = [.arg("code"), .text(" 是你的 Orbit 验证码")]
+        m["server.emailVerifySignupHeading"] = [.text("验证你的邮箱地址")]
+        m["server.emailVerifySignupIntro"] = [.text("请在 "), .tag(0, [.arg("host")]), .text(" 输入以下 6 位验证码，以创建 "), .tag(1, [.arg("email")]), .text(" 的 Orbit 账号：")]
+        m["server.emailVerifySignupExpiry"] = [.text("验证码将在 10 分钟后失效。如果这不是你本人的操作，请忽略此邮件。")]
+        m["server.emailPasswordResetSubject"] = [.arg("code"), .text(" 是你的 Orbit 密码重置验证码")]
+        m["server.emailPasswordResetHeading"] = [.text("重置你的 Orbit 密码")]
+        m["server.emailPasswordResetIntro"] = [.text("请在 "), .tag(0, [.arg("host")]), .text(" 输入以下 6 位验证码，以重置 "), .tag(1, [.arg("email")]), .text(" 的密码：")]
+        m["server.emailPasswordResetExpiry"] = [.text("验证码将在 10 分钟后失效。如果你未请求重置密码，请忽略此邮件，你的原密码不会改变。")]
         m["server.emailWelcomeFooter"] = [.text("你收到这封一次性邮件，是因为有人在 "), .arg("host"), .text(" 上为 "), .arg("email"), .text(" 创建了账号。如果这不是你本人的操作，请直接回复此邮件联系管理员。")]
         m["server.emailSessionInviteUntitledSession"] = [.text("未命名会话")]
         m["server.emailSessionInviteSubject"] = [.arg("owner"), .text(" 邀请你在“"), .arg("title"), .text("”中回复")]
@@ -1415,6 +1442,9 @@ extension OrbitL10n {
         m["server.errFeishuAppTaken"] = [.text("此飞书应用已连接到另一个 Orbit 账号。")]
         m["server.errFeishuNotAllowed"] = [.text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。")]
         m["server.errFeishuNoApp"] = [.text("此账号尚未连接飞书应用。")]
+    }
+
+    private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
         m["server.errFeishuNoOwner"] = [.text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。")]
         m["server.errFeishuAppOff"] = [.text("此飞书应用已关闭，请先开启后再发送测试消息。")]
         m["server.errFeishuSecretUnreadable"] = [.text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。")]
@@ -1424,9 +1454,6 @@ extension OrbitL10n {
         m["server.errFeishuUnreachable"] = [.text("Orbit 无法向 "), .arg("host"), .text(" 验证这些凭据（"), .arg("reason"), .text("）。未保存任何更改，请重试。")]
         m["server.errFeishuChatTicketInvalid"] = [.text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。")]
         m["server.errFeishuChatBotRemoved"] = [.text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。")]
-    }
-
-    private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
         m["server.errFeishuChatUsesAppSettings"] = [.text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。")]
         m["server.errFeishuChatNotFound"] = [.text("未找到该已连接的群聊。")]
         m["server.errFeishuChatPlaceRequired"] = [.text("请为此群聊选择工作区、权限模式和用量上限。")]
@@ -1518,6 +1545,9 @@ extension OrbitL10n {
         m["server.feishuOutcomeAnsweredInFeishu"] = [.text("已在飞书中回复 · "), .arg("time")]
         m["server.feishuOutcomeAnsweredInOrbit"] = [.text("已在 Orbit 中回复 · "), .arg("time")]
         m["server.feishuOutcomeAnswered"] = [.text("已回复 · "), .arg("time")]
+    }
+
+    private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
         m["server.feishuOutcomeResolvedInOrbit"] = [.text("已在 Orbit 中解决 · "), .arg("time")]
         m["server.feishuCoordinatorFallbackPrefix"] = [.text("未经协调者审核 · ")]
         m["server.feishuCardWorking"] = [.text("处理中…")]
@@ -1527,9 +1557,6 @@ extension OrbitL10n {
         m["server.feishuCardIncomplete"] = [.text("请回答所有问题后再提交。")]
         m["server.feishuCardQuestionHidden"] = [.text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。")]
         m["server.feishuCardStale"] = [.text("已在 Orbit 中处理。")]
-    }
-
-    private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
         m["server.feishuCardOff"] = [.text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")]
         m["server.feishuCardRemember"] = [.text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。")]
         m["server.feishuCardOpenInOrbit"] = [.text("请在 Orbit 中处理。")]
@@ -1621,6 +1648,9 @@ extension OrbitL10n {
         m["server.feishuEventLoopMissed"] = [.text("定时唤醒已错过")]
         m["server.feishuEventWakeupDropped"] = [.text("计划唤醒已丢弃")]
         m["server.feishuEventWikiManual"] = [.text("Wiki 已切换为手动模式")]
+    }
+
+    private static func fillServerZhHans5(_ m: inout [String: [Node]]) {
         m["server.feishuEventWikiTiered"] = [.text("Wiki 提取已暂停冷却")]
         m["server.feishuEventWikiMaintenance"] = [.text("Wiki 维护需要关注")]
         m["server.feishuEventProjectOrphan"] = [.text("当前无人负责")]
@@ -1630,9 +1660,6 @@ extension OrbitL10n {
         m["server.feishuEventSchedule"] = [.text("定时任务")]
         m["server.feishuEventCondition"] = [.text("条件触发")]
         m["server.feishuEventOrbitAlert"] = [.text("Orbit 提醒")]
-    }
-
-    private static func fillServerZhHans5(_ m: inout [String: [Node]]) {
         m["server.errHelpAskRateLimit"] = [.text("每个账号每小时最多可提问 "), .arg("count"), .text(" 次，包括追问。请稍后重试。")]
         m["server.errHelpAskSurface"] = [.text("未知的提问入口。")]
         m["server.errHelpAskSessionId"] = [.text("无效的会话 ID。")]

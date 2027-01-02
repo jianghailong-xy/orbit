@@ -1058,6 +1058,7 @@
   "transcriptKeyRejected": "{key} 被拒绝。请在“机器与模型”页面更新，然后重新发送消息。",
   "transcriptTheApiKey": "API 密钥",
   "transcriptContinue": "继续",
+  "transcriptStepsIncomplete": "Antigravity 在步骤仍在进行中时结束了本轮。",
   "transcriptSendsMessage": "将发送“{message}”",
   "transcriptQuotaModelTitle": "已达到 {model} 用量上限",
   "transcriptQuotaFiveHourTitle": "已达到 5 小时用量上限",

@@ -436,6 +436,14 @@ final class TeamAccountsCopyTests: XCTestCase {
         XCTAssertNil(page("orbit://session/x"))
     }
 
+    /// What apiserver `PushService.notifyJoinAsked` sends: an agent's message that names the request.
+    func testSomebodyAsksToJoinAndTheAlertOpensTheirRequest() {
+        let request = "0190a000-0000-7000-8000-0000000000c1"
+        XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
+                                            userInfo: ["kind": "agent-message", "joinRequestID": request, "accountID": team]),
+                       .openJoinRequest(requestID: PublicID.toPublic(request)), "as the server's lists spell it")
+    }
+
     func testAnAlertNamesItsAccountAndOpensThere() {
         let account = AccountSummary(id: team, kind: .team, name: "Lab")
         let event = NotificationEvent.needsApproval(sessionID: "s", title: "T", count: 1)

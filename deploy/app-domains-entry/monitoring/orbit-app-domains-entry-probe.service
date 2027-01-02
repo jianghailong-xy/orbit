@@ -1,0 +1,11 @@
+[Unit]
+Description=Outside probe for Orbit bare-domain entry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Replace <ENTRY_PUBLIC_IP> and <ORBIT_DEPLOY_DIR> when installing on the monitoring host.
+ExecStart=/usr/local/sbin/orbit-app-domains-entry-probe --host <ENTRY_PUBLIC_IP> --out <ORBIT_DEPLOY_DIR>/data/pg-archive/metrics/app-domains-entry-probe.prom
+# Always exit 0 after writing metrics so a failed probe still updates the textfile without marking the unit failed.
+SuccessExitStatus=0 1

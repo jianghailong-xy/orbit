@@ -40,6 +40,8 @@ data class PushPayload(
     val accountHealthId: String? = null,
     /** The account the alert is of, where the person is in more than one: a team, or their own by its id. */
     val accountId: String? = null,
+    /** Somebody asks to join the team [accountId] (apiserver `notifyJoinAsked`, an `agent-message`): the request. */
+    val joinRequestId: String? = null,
 ) {
     val isOwnerItem get() = kind in ownerItemKinds
     val isReminder get() = kind == "approval" || isOwnerItem
@@ -54,6 +56,7 @@ data class PushPayload(
 
     /** The existing ACTION_VIEW/OrbitLinks entry retains authentication and the caller's stack. */
     val link: String? get() = when {
+        joinRequestId != null -> "orbit://join-request/$joinRequestId"
         // A pending item of a project nobody has (the orphan sweep, owner with no coordinator): the quiet run's session, else the
         // task the item is about, else (an older server naming neither) its project, which does not show the item.
         kind == "project-orphan" -> sessionId?.let { "orbit-session:$it" } ?: taskId?.let { "orbit-task:$it" }
@@ -156,7 +159,7 @@ data class PushMessage(
                 number("generation"), id("wikiSpaceID"), ownerRequestId = id("ownerRequestID"), ownerRequestKind = string("ownerRequestKind"),
                 handoffId = id("handoffID"), scheduleId = id("scheduleID"),
                 scheduleKind = string("scheduleKind"), conditionId = id("conditionID"), accountHealthId = string("accountHealthID"),
-                accountId = id("accountID"))
+                accountId = id("accountID"), joinRequestId = id("joinRequestID"))
             if (type == PushType.ALERT) {
                 require(!payload.title.isNullOrBlank() && payload.body != null && payload.kind in kinds)
                 when (payload.kind) {

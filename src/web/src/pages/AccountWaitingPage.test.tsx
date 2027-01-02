@@ -147,6 +147,16 @@ describe('Waiting on you, for a person in several accounts', () => {
     expect(decided().map(([path]) => path)).toEqual(['/account/join-requests/j1/decline']);
   });
 
+  it('opens on the request a notification names', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = function () { scrolled(this.textContent); };
+    joins = ['j1', 'j2'].map((id) => ({ id, userId: `u-${id}`, name: 'Wang Min', email: `${id}@acme.test`, createdAt: '' }));
+    accounts = [OWN, acme('ADMIN')];
+    await drawIn(acme('ADMIN'), accounts, <AccountWaitingPage />, undefined, '/account/waiting#join-j2');
+    expect(scrolled.mock.calls).toEqual([[expect.stringContaining('j2@acme.test asks to join Acme')]]);
+    expect([...document.querySelectorAll('.is-named h2')].map((each) => each.id)).toEqual(['join-j2']);
+  });
+
   it('is not a page for somebody in one account', async () => {
     await drawIn(OWN, [OWN], <AccountWaitingPage />);
     expect(text()).toBe('');

@@ -312,8 +312,8 @@ monitoring_up() {
     echo "!!  warning: the disk this deployment is on is ${used}% full. Loki refuses every write once it passes 90%, so no logs are kept until space is freed." >&2
   fi
   # The operator's own targets (docs/self-hosting.md, "Extra targets"), readable by Prometheus, which runs as nobody.
-  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry ) \
-    || echo "!!  warning: could not create data/monitoring/targets/{ceph,node,postgres-standby,kube-state-metrics,kubelet,registry}; Prometheus reads your own targets from there" >&2
+  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/app-domains-entry data/monitoring/targets/node data/monitoring/targets/postgres-standby data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry ) \
+    || echo "!!  warning: could not create data/monitoring/targets/{ceph,app-domains-entry,node,postgres-standby,kube-state-metrics,kubelet,registry}; Prometheus reads your own targets from there" >&2
   echo "==> Starting the monitoring services"
   $DC up -d --wait --wait-timeout 300 $MONITORING_SERVICES
 }

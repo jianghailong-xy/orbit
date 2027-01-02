@@ -106,21 +106,13 @@ test("a team's 4-core Windows sandboxes against its pooled allowance", { skip: !
     return Object.fromEntries(usage.members.map((one: { email: string; sandboxCoreHours: number }) => [one.email, one.sandboxCoreHours]));
   };
 
-  await t.test('(1) the running limit counts sandboxes, not cores', async () => {
+  await t.test('(1) concurrent running sandboxes have no per-seat cap', async () => {
     const { owner, asOwner, asMember } = await twoSeats('limit');
     const running: string[] = [];
-    // 16 cores in all, where the limit at 2 seats is 4.
-    for (const caller of [asOwner, asMember, asMember, asMember]) running.push(await started(caller));
+    for (const caller of [asOwner, asMember, asMember, asMember, asOwner]) running.push(await started(caller));
     const usage = ok(await api(owner, 'GET', '/api/account/usage'), 'usage').json;
-    assert.equal(usage.allowances.runningSandboxes, 4);
-    const fifth = await ask(asOwner);
-    assert.equal(fifth.hold, 'RUNNING');
-
-    await stop(asMember, running[1]);
-    w.later(3_000);
-    assert.ok((await w.lifecycle.queuePass()).moved.includes(fifth.id), 'one stopped, so the fifth starts');
-    await run(fifth.id);
-    for (const id of [running[0], running[2], running[3], fifth.id]) await stop(asOwner, id);
+    assert.equal(usage.allowances.runningSandboxes, null);
+    for (const id of running) await stop(asOwner, id);
   });
 
   await t.test('(2) an hour is 4 core-hours of the pool, and of the member who started it', async () => {

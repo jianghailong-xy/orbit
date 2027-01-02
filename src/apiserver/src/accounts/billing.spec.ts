@@ -125,6 +125,12 @@ test('an administrator’s Drive quota applies to a team without a plan', () => 
     sandboxCoreHours: 0, maxSandboxCoreHours: 0, driveBytes: 0, cloudMachines: 0, runningSandboxes: 0,
   });
   assert.equal(computeAccountAllowances({ ...team, driveQuotaBytes: 2000n }).driveBytes, 2000);
+  const started = computeAccountAllowances({
+    ...team,
+    billing: billed({ startsAt: new Date(Date.now() - 86_400_000), endsAt: new Date(Date.now() + 29 * 86_400_000) }),
+    driveQuotaBytes: null,
+  });
+  assert.equal(started.runningSandboxes, null);
 }));
 
 test('personal Drive quotas: Free 50 GiB and Pro 500 GiB with billing on; deployment default when off', async () => {

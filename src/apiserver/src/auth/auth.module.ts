@@ -15,6 +15,8 @@ import { GoogleOAuthClient } from './google-oauth.client';
 import { AppleAuthController } from './apple-auth.controller';
 import { AppleLoginService } from './apple-login.service';
 import { AppleSignInClient } from './apple-sign-in';
+import { EmailAuthController } from './email-auth.controller';
+import { EmailAuthService } from './email-auth.service';
 import { createImpersonationJwt, IMPERSONATION_JWT, Impersonation } from './impersonation';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatDeviceLoginController } from './pat-device-login.controller';
@@ -55,6 +57,7 @@ import { WorkVisibilityWatch } from './work-visibility-watch';
     PatDeviceLoginController,
     GoogleAuthController,
     AppleAuthController,
+    EmailAuthController,
     AdminSignInController,
   ],
   providers: [
@@ -82,6 +85,7 @@ import { WorkVisibilityWatch } from './work-visibility-watch';
     // Sign in with Apple: Apple's keys and endpoints over the global fetch, and the sign-in itself.
     { provide: AppleSignInClient, useFactory: () => new AppleSignInClient() },
     AppleLoginService,
+    EmailAuthService,
     // For AdminSignInController's @UseGuards; it depends only on the global PrismaService, and
     // UsersModule does not export it (ProvidersModule provides its own the same way).
     AdminRoleGuard,

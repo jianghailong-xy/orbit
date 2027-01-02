@@ -30,6 +30,32 @@ final class ImageViewerGeometryTests: XCTestCase {
         XCTAssertTrue(ImageViewerGeometry(imageWidth: 780, imageHeight: 1688, viewportWidth: 402, viewportHeight: 640).fillsWidth)
     }
 
+    func testFitsWholeOpensPhoneAndLongScreenshotsAspectFitAboveTheCaption() {
+        let iPadRatio = 1180.0 / 820.0
+        // Without fitsWhole, an ordinary phone screenshot counts as long on iPad.
+        XCTAssertTrue(ImageViewerGeometry(imageWidth: 1080, imageHeight: 2400,
+                                          viewportWidth: 820, viewportHeight: 1020,
+                                          longerThan: iPadRatio).fillsWidth)
+
+        // With fitsWhole (iPad landing viewer), both phone and much longer pages open whole.
+        for (vw, vh) in [(820.0, 1020.0), (1180.0, 660.0)] {
+            for ih in [2400.0, 5400.0] {
+                let g = ImageViewerGeometry(imageWidth: 1080, imageHeight: ih,
+                                            viewportWidth: vw, viewportHeight: vh,
+                                            fitsWhole: true, longerThan: iPadRatio)
+                XCTAssertFalse(g.fillsWidth)
+                XCTAssertEqual(g.restHeight, vh, accuracy: 1e-9)
+                XCTAssertEqual(g.restWidth, 1080 * vh / ih, accuracy: 1e-9)
+                XCTAssertEqual(g.travel, 0)
+                XCTAssertEqual(g.restOffsetY, 0)
+                let zoomed = g.pan(x: 0, y: 0, rescaledFrom: 1, to: 2.6)
+                let back = g.pan(x: zoomed.x, y: zoomed.y, rescaledFrom: 2.6, to: 1)
+                XCTAssertEqual(back.x, 0, accuracy: 1e-9)
+                XCTAssertEqual(back.y, 0, accuracy: 1e-9)
+            }
+        }
+    }
+
     func testALongImageFillsTheWidthAndOpensAtItsTop() {
         // The reported case: a 962×2230 mockup, only a little longer than the screen's own shape.
         let long = onPhone(962, 2230)

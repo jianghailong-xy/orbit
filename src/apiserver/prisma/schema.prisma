@@ -473,16 +473,17 @@ model PatDeviceLogin {
 }
 
 /// A way to sign in other than a password, as an administrator saved it in the admin area's
-/// Sign-in settings (docs/google-sign-in-design.md §7.1, migration 0390): one row per provider, and
-/// only `google` exists. No row is the same as a row that is off.
+/// Sign-in settings (docs/google-sign-in-design.md §7.1, migration 0390; `email` added in 2549):
+/// one row per provider (`google` or `email`). No row is the same as a row that is off.
 ///
-/// It is on only when `enabled` is true AND `clientId` and the secret are both present
-/// (auth/sign-in-providers.service.ts); the empty string in either is "none saved". The secret is
+/// `google` is on only when `enabled` is true AND `clientId` and the secret are both present
+/// (auth/sign-in-providers.service.ts); the empty string in either is "none saved". `email` holds
+/// the self-service email sign-up switch (`enabled` / `signupPolicy`). The secret is
 /// kept encrypted as a model provider's API key is (providers/provider-crypto.ts), and no response
 /// carries it in either form. Two CHECKs carry the closed sets below and cannot be spelled here:
 /// `sign_in_provider_provider_chk` and `sign_in_provider_signup_policy_chk`.
 model SignInProvider {
-  /// `google`.
+  /// `google` | `email`.
   provider        String   @id
   enabled         Boolean  @default(false)
   /// The OAuth client ID.
@@ -497,6 +498,31 @@ model SignInProvider {
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("sign_in_provider")
+}
+
+/// A short-lived 6-digit verification code sent by email for self-service account creation
+/// (`SIGNUP`) or password reset (`PASSWORD_RESET`), migration 2549. Only `sha256("${id}:${code}")`
+/// is stored (`codeHash`), never the code itself. `attempts` counts wrong guesses up to 5, after
+/// which `consumedAt` burns the row; a redeemed or superseded code also sets `consumedAt`.
+/// `email_verification_code_purpose_chk` and `email_verification_code_attempts_chk` live in the migration.
+model EmailVerificationCode {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  /// `SIGNUP` | `PASSWORD_RESET`.
+  purpose    String
+  /// `lower(trim(email))`, for case-insensitive lookup.
+  emailLower String    @map("email_lower")
+  /// Trimmed email address as entered.
+  email      String
+  /// Hex sha256 of `${id}:${code}`.
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([purpose, emailLower], map: "email_verification_code_purpose_email_lower_idx")
+  @@index([expiresAt], map: "email_verification_code_expires_at_idx")
+  @@map("email_verification_code")
 }
 
 /// Outgoing email (docs/welcome-email-design.md §3.1; migration 0516): at most one row, id 1, written by an

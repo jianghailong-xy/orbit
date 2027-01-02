@@ -1,5 +1,5 @@
 import { EyeInvisibleOutlined, EyeOutlined } from '@ant-design/icons';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { api, setSession } from '../api';
 import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitcher';
 import { Button } from '../components/ui/Button';
@@ -20,6 +20,7 @@ import {
 } from '../lib/googleSignIn';
 import { useLocale, type Translator } from '../lib/locale';
 import { servesPublicHome } from '../lib/publicHome';
+import { isOrbitdWorkHost } from '../lib/uiLanguage';
 import './LoginPage.css';
 
 interface AuthResponse {
@@ -62,17 +63,27 @@ export const REMEMBERED_EMAIL_KEY = 'orbit_login_email';
 
 /** How long Continue with Apple keeps spinning after the browser is sent to Apple. */
 const APPLE_LEAVE_MS = 3000;
+const RESEND_COOLDOWN_SECONDS = 60;
+
+type AuthMode = 'signin' | 'signup' | 'reset';
+type VerifyStep = 'form' | 'verify';
 
 export function LoginPage() {
   const { t } = useLocale();
+  const passwordInputId = useId();
   // Read once: with an email already there, the password is the only field left to type.
   const [remembered] = useState(() => localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '');
+  const [mode, setMode] = useState<AuthMode>('signin');
+  const [step, setStep] = useState<VerifyStep>('form');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState(remembered);
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [cooldown, setCooldown] = useState(0);
   const [showsPassword, setShowsPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Whether this server offers Apple / Google (docs/google-sign-in-design.md §6). Until it answers —
+  // Whether this server offers Apple / Google / Email sign-up / Password reset. Until it answers —
   // and from a server too old to have the route — the page offers the password alone, as it always has.
   const [methods, setMethods] = useState<SignInMethods | null>(null);
   // Leaving for Google or Apple, or back with a ticket and exchanging it.
@@ -82,26 +93,44 @@ export function LoginPage() {
 
   useEffect(() => {
     const prev = document.title;
-    document.title = t('auth.pageTitleSignIn');
+    document.title =
+      mode === 'signup'
+        ? t('auth.pageTitleSignUp')
+        : mode === 'reset'
+          ? t('auth.pageTitleResetPassword')
+          : t('auth.pageTitleSignIn');
     return () => {
       document.title = prev;
     };
-  }, [t]);
-
-  const hideThirdPartySignIn = typeof location !== 'undefined' && location.hostname === 'orbitd.work';
+  }, [mode, t]);
 
   useEffect(() => {
-    if (hideThirdPartySignIn) return;
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown > 0]);
+
+  const hideThirdPartySignIn = isOrbitdWorkHost();
+
+  useEffect(() => {
     let live = true;
     api<SignInMethods>('/auth/methods')
       .then((answer) => {
-        if (live) setMethods(answer);
+        if (!live) return;
+        setMethods(answer);
+        const requested = new URLSearchParams(window.location.search).get('mode');
+        if (requested === 'signup' && answer.emailSignup) {
+          setMode('signup');
+          setStep('form');
+        }
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [hideThirdPartySignIn]);
+  }, []);
 
   // Back from Google (§4.2, §8.1): /login?google_ticket=T, or /login?google_error=CODE.
   useEffect(() => {
@@ -227,31 +256,142 @@ export function LoginPage() {
     }
   };
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (busy || googleBusy || appleBusy || !email || !password) return;
+  const switchMode = (nextMode: AuthMode) => {
+    if (busy || googleBusy || appleBusy) return;
+    setMode(nextMode);
+    setStep('form');
+    setError(null);
+    setCode('');
+    setShowsPassword(false);
+    if (nextMode === 'reset' || mode === 'reset') setPassword('');
+  };
+
+  const finishAuth = (res: AuthResponse, rememberedEmail: string) => {
+    setSession(res);
+    localStorage.setItem(REMEMBERED_EMAIL_KEY, rememberedEmail);
+    const next = new URLSearchParams(window.location.search).get('next');
+    location.href = loginDestination(next);
+  };
+
+  const sendCode = async (target: 'signup' | 'reset') => {
+    if (busy || googleBusy || appleBusy || !email.trim()) return;
+    if (target === 'signup' && [...password].length < 6) {
+      setError(t('auth.setupErrorPasswordShort'));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const res = await api<AuthResponse>('/auth/login', { method: 'POST', body: { email, password } });
-      setSession(res);
-      localStorage.setItem(REMEMBERED_EMAIL_KEY, email);
-      const next = new URLSearchParams(window.location.search).get('next');
-      // Back to the page that sent the visitor here (`next`), else land at the root and let
-      // <DefaultLanding> resolve the destination — the first workspace's session list, or
-      // onboarding (registration guide / runners) when there's no workspace to open yet. A full
-      // reload so BootGate pre-warms that first screen behind the splash.
-      location.href = loginDestination(next);
+      const endpoint = target === 'signup' ? '/auth/signup/send-code' : '/auth/password-reset/send-code';
+      await api<{ sent: true }>(endpoint, { method: 'POST', body: { email: email.trim() } });
+      setStep('verify');
+      setCode('');
+      if (target === 'reset') setPassword('');
+      setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
-      setError((err as Error).message || t('auth.couldNotSignIn'));
+      setError((err as Error).message || t('auth.couldNotSendCode'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || googleBusy || appleBusy) return;
+
+    if (mode === 'signin') {
+      if (!email || !password) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const res = await api<AuthResponse>('/auth/login', { method: 'POST', body: { email, password } });
+        finishAuth(res, email);
+      } catch (err) {
+        setError((err as Error).message || t('auth.couldNotSignIn'));
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (mode === 'signup') {
+      if (step === 'form') {
+        await sendCode('signup');
+        return;
+      }
+      if (code.length !== 6) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const trimmedEmail = email.trim();
+        const res = await api<AuthResponse>('/auth/signup/verify', {
+          method: 'POST',
+          body: {
+            email: trimmedEmail,
+            code,
+            password,
+            ...(name.trim() ? { name: name.trim() } : {}),
+          },
+        });
+        finishAuth(res, trimmedEmail);
+      } catch (err) {
+        setError((err as Error).message || t('auth.couldNotCreateAccount'));
+        setBusy(false);
+      }
+      return;
+    }
+
+    // mode === 'reset'
+    if (step === 'form') {
+      await sendCode('reset');
+      return;
+    }
+    if (code.length !== 6 || !password) return;
+    if ([...password].length < 6) {
+      setError(t('auth.setupErrorPasswordShort'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const trimmedEmail = email.trim();
+      const res = await api<AuthResponse>('/auth/password-reset/verify', {
+        method: 'POST',
+        body: { email: trimmedEmail, code, newPassword: password },
+      });
+      finishAuth(res, trimmedEmail);
+    } catch (err) {
+      setError((err as Error).message || t('auth.couldNotResetPassword'));
       setBusy(false);
     }
   };
 
   const appleOffered = !hideThirdPartySignIn && Boolean(methods?.appleWeb);
   const googleOffered = !hideThirdPartySignIn && Boolean(methods?.google);
-  const signupLine = hideThirdPartySignIn ? null : signupLineFor(methods, t);
+  const emailSignupOffered = Boolean(methods?.emailSignup);
+  const passwordResetOffered = Boolean(methods?.passwordReset);
+  const signupLine = emailSignupOffered || hideThirdPartySignIn ? null : signupLineFor(methods, t);
   const showHostedLinks = servesPublicHome();
+  const showOAuthButtons = (appleOffered || googleOffered) && (mode === 'signin' || (mode === 'signup' && step === 'form'));
+
+  const headingTitle =
+    mode === 'signup'
+      ? step === 'verify'
+        ? t('auth.verifyEmailTitle')
+        : t('auth.createAccountTitle')
+      : mode === 'reset'
+        ? t('auth.resetPasswordTitle')
+        : t('auth.welcomeBack');
+
+  const headingSubtitle =
+    mode === 'signup'
+      ? step === 'verify'
+        ? t('auth.verifyEmailSubtitle', { email: email.trim() })
+        : t('auth.createAccountSubtitle')
+      : mode === 'reset'
+        ? step === 'verify'
+          ? t('auth.resetPasswordVerifySubtitle', { email: email.trim() })
+          : t('auth.resetPasswordSubtitle')
+        : t('auth.signInSubtitle');
 
   return (
     <div
@@ -282,48 +422,199 @@ export function LoginPage() {
 
       <main className="login-main">
         <div className="login-head">
-          <h1 className="login-title">{t('auth.welcomeBack')}</h1>
-          <p className="login-subtitle">{t('auth.signInSubtitle')}</p>
+          <h1 className="login-title">{headingTitle}</h1>
+          <p className="login-subtitle">{headingSubtitle}</p>
         </div>
 
         <form className="login-form" onSubmit={submit}>
           <div className="login-fields">
-            <label className="login-field">
-              <span className="login-field-label">{t('auth.email')}</span>
-              <span className="login-field-box">
-                <input
-                  type="email"
-                  name="email"
-                  autoComplete="username"
-                  placeholder={t('auth.emailPlaceholder')}
-                  autoFocus={!remembered}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </span>
-            </label>
-            <label className="login-field">
-              <span className="login-field-label">{t('auth.password')}</span>
-              <span className="login-field-box">
-                <input
-                  type={showsPassword ? 'text' : 'password'}
-                  name="password"
-                  autoComplete="current-password"
-                  placeholder={t('auth.passwordPlaceholder')}
-                  autoFocus={Boolean(remembered)}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="login-eye"
-                  aria-label={showsPassword ? t('auth.hidePassword') : t('auth.showPassword')}
-                  onClick={() => setShowsPassword((v) => !v)}
-                >
-                  {showsPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-                </button>
-              </span>
-            </label>
+            {mode === 'signin' && (
+              <>
+                <label className="login-field">
+                  <span className="login-field-label">{t('auth.email')}</span>
+                  <span className="login-field-box">
+                    <input
+                      type="email"
+                      name="email"
+                      autoComplete="username"
+                      placeholder={t('auth.emailPlaceholder')}
+                      autoFocus={!remembered}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </span>
+                </label>
+                <div className="login-field">
+                  <span className="login-field-head">
+                    <label className="login-field-label" htmlFor={passwordInputId}>
+                      {t('auth.password')}
+                    </label>
+                    {passwordResetOffered && (
+                      <button
+                        type="button"
+                        className="login-inline-link"
+                        onClick={() => switchMode('reset')}
+                      >
+                        {t('auth.forgotPassword')}
+                      </button>
+                    )}
+                  </span>
+                  <span className="login-field-box">
+                    <input
+                      id={passwordInputId}
+                      type={showsPassword ? 'text' : 'password'}
+                      name="password"
+                      autoComplete="current-password"
+                      placeholder={t('auth.passwordPlaceholder')}
+                      autoFocus={Boolean(remembered)}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="login-eye"
+                      aria-label={showsPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                      onClick={() => setShowsPassword((v) => !v)}
+                    >
+                      {showsPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                    </button>
+                  </span>
+                </div>
+              </>
+            )}
+
+            {mode === 'signup' && step === 'form' && (
+              <>
+                <label className="login-field">
+                  <span className="login-field-label">{t('auth.nameOptional')}</span>
+                  <span className="login-field-box">
+                    <input
+                      type="text"
+                      name="name"
+                      autoComplete="name"
+                      placeholder={t('auth.setupNamePlaceholder')}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </span>
+                </label>
+                <label className="login-field">
+                  <span className="login-field-label">{t('auth.email')}</span>
+                  <span className="login-field-box">
+                    <input
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      placeholder={t('auth.emailPlaceholder')}
+                      autoFocus={!email}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </span>
+                </label>
+                <label className="login-field">
+                  <span className="login-field-label">{t('auth.password')}</span>
+                  <span className="login-field-box">
+                    <input
+                      type={showsPassword ? 'text' : 'password'}
+                      name="password"
+                      autoComplete="new-password"
+                      placeholder={t('auth.newPasswordPlaceholder')}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="login-eye"
+                      aria-label={showsPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                      onClick={() => setShowsPassword((v) => !v)}
+                    >
+                      {showsPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                    </button>
+                  </span>
+                </label>
+              </>
+            )}
+
+            {mode === 'signup' && step === 'verify' && (
+              <label className="login-field">
+                <span className="login-field-label">{t('auth.verificationCode')}</span>
+                <span className="login-field-box">
+                  <input
+                    type="text"
+                    name="code"
+                    className="login-code-input"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder={t('auth.verificationCodePlaceholder')}
+                    autoFocus
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  />
+                </span>
+              </label>
+            )}
+
+            {mode === 'reset' && step === 'form' && (
+              <label className="login-field">
+                <span className="login-field-label">{t('auth.email')}</span>
+                <span className="login-field-box">
+                  <input
+                    type="email"
+                    name="email"
+                    autoComplete="username"
+                    placeholder={t('auth.emailPlaceholder')}
+                    autoFocus
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </span>
+              </label>
+            )}
+
+            {mode === 'reset' && step === 'verify' && (
+              <>
+                <label className="login-field">
+                  <span className="login-field-label">{t('auth.verificationCode')}</span>
+                  <span className="login-field-box">
+                    <input
+                      type="text"
+                      name="code"
+                      className="login-code-input"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder={t('auth.verificationCodePlaceholder')}
+                      autoFocus
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    />
+                  </span>
+                </label>
+                <label className="login-field">
+                  <span className="login-field-label">{t('auth.newPassword')}</span>
+                  <span className="login-field-box">
+                    <input
+                      type={showsPassword ? 'text' : 'password'}
+                      name="newPassword"
+                      autoComplete="new-password"
+                      placeholder={t('auth.newPasswordPlaceholder')}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="login-eye"
+                      aria-label={showsPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                      onClick={() => setShowsPassword((v) => !v)}
+                    >
+                      {showsPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                    </button>
+                  </span>
+                </label>
+              </>
+            )}
 
             {error && (
               <div className="login-error" role="alert">
@@ -331,11 +622,101 @@ export function LoginPage() {
               </div>
             )}
 
-            <button type="submit" className="login-submit" disabled={busy || googleBusy || appleBusy || !email || !password}>
-              {busy ? t('auth.signingIn') : t('auth.signInButton')}
-            </button>
+            {mode === 'signin' && (
+              <button
+                type="submit"
+                className="login-submit"
+                disabled={busy || googleBusy || appleBusy || !email || !password}
+              >
+                {busy ? t('auth.signingIn') : t('auth.signInButton')}
+              </button>
+            )}
 
-            {(appleOffered || googleOffered) && (
+            {mode === 'signup' && step === 'form' && (
+              <button
+                type="submit"
+                className="login-submit"
+                disabled={busy || googleBusy || appleBusy || !email.trim() || !password}
+              >
+                {busy ? t('auth.sendingVerificationCode') : t('auth.sendVerificationCode')}
+              </button>
+            )}
+
+            {mode === 'signup' && step === 'verify' && (
+              <>
+                <button
+                  type="submit"
+                  className="login-submit"
+                  disabled={busy || code.length !== 6}
+                >
+                  {busy ? t('auth.creatingAccount') : t('auth.createAccountButton')}
+                </button>
+                <div className="login-verify-actions">
+                  <button
+                    type="button"
+                    className="login-inline-link"
+                    disabled={busy || cooldown > 0}
+                    onClick={() => void sendCode('signup')}
+                  >
+                    {cooldown > 0 ? t('auth.resendCodeIn', { seconds: String(cooldown) }) : t('auth.resendCode')}
+                  </button>
+                  <button
+                    type="button"
+                    className="login-inline-link"
+                    disabled={busy}
+                    onClick={() => {
+                      setStep('form');
+                      setError(null);
+                      setCode('');
+                    }}
+                  >
+                    {t('auth.changeEmail')}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {mode === 'reset' && step === 'form' && (
+              <button
+                type="submit"
+                className="login-submit"
+                disabled={busy || !email.trim()}
+              >
+                {busy ? t('auth.sendingVerificationCode') : t('auth.sendResetCode')}
+              </button>
+            )}
+
+            {mode === 'reset' && step === 'verify' && (
+              <>
+                <button
+                  type="submit"
+                  className="login-submit"
+                  disabled={busy || code.length !== 6 || !password}
+                >
+                  {busy ? t('auth.resettingPassword') : t('auth.resetPasswordButton')}
+                </button>
+                <div className="login-verify-actions">
+                  <button
+                    type="button"
+                    className="login-inline-link"
+                    disabled={busy || cooldown > 0}
+                    onClick={() => void sendCode('reset')}
+                  >
+                    {cooldown > 0 ? t('auth.resendCodeIn', { seconds: String(cooldown) }) : t('auth.resendCode')}
+                  </button>
+                  <button
+                    type="button"
+                    className="login-inline-link"
+                    disabled={busy}
+                    onClick={() => switchMode('signin')}
+                  >
+                    {t('auth.backToSignIn')}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {showOAuthButtons && (
               <>
                 <div className="login-or">{t('auth.or')}</div>
                 {appleOffered && (
@@ -362,8 +743,32 @@ export function LoginPage() {
                     {t('auth.continueWithGoogle')}
                   </Button>
                 )}
-                {signupLine && <p className="login-signup">{signupLine}</p>}
               </>
+            )}
+
+            {mode === 'signin' && signupLine && <p className="login-signup">{signupLine}</p>}
+            {mode === 'signin' && emailSignupOffered && (
+              <p className="login-signup">
+                {t('auth.newToOrbitPrompt')}{' '}
+                <button type="button" className="login-inline-link" onClick={() => switchMode('signup')}>
+                  {t('auth.createAccountLink')}
+                </button>
+              </p>
+            )}
+            {mode === 'signup' && step === 'form' && (
+              <p className="login-signup">
+                {t('auth.haveAccountPrompt')}{' '}
+                <button type="button" className="login-inline-link" onClick={() => switchMode('signin')}>
+                  {t('auth.signIn')}
+                </button>
+              </p>
+            )}
+            {mode === 'reset' && step === 'form' && (
+              <p className="login-signup">
+                <button type="button" className="login-inline-link" onClick={() => switchMode('signin')}>
+                  {t('auth.backToSignIn')}
+                </button>
+              </p>
             )}
           </div>
         </form>

@@ -24,6 +24,9 @@ test('only the first recognized login Host claims the account, without changing 
   await auth.completeLogin(user, 'orbitd.io');
   assert.equal(site, 'orbitd.work');
   site = null;
+  await auth.completeLogin(user, 'WWW.ORBITD.WORK:443');
+  assert.equal(site, 'orbitd.work');
+  site = null;
   await auth.completeLogin(user, 'orbitd.io');
   await auth.completeLogin(user, 'orbitd.work');
   assert.equal(site, 'orbitd.io');

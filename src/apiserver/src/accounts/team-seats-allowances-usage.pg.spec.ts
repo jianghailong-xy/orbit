@@ -56,7 +56,6 @@ import {
 import {
   TEAM_CLOUD_MACHINES_PER_SEAT,
   TEAM_DRIVE_BYTES_PER_SEAT,
-  TEAM_RUNNING_SANDBOXES_PER_SEAT,
   TEAM_SANDBOX_CORE_HOURS_PER_SEAT,
 } from './allowances';
 
@@ -231,7 +230,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
       maxSandboxCoreHours: 4 * TEAM_SANDBOX_CORE_HOURS_PER_SEAT,
       driveBytes: 4 * TEAM_DRIVE_BYTES_PER_SEAT, // 4 TiB
       cloudMachines: 4 * TEAM_CLOUD_MACHINES_PER_SEAT + 1, // 4 seats + Team Cloud Machine
-      runningSandboxes: 4 * TEAM_RUNNING_SANDBOXES_PER_SEAT, // 8
+      runningSandboxes: null,
     });
     const driveUsageAt4 = ok(await api(member1, 'GET', '/api/drive/usage'), 'drive usage at 4 seats').json;
     assert.equal(driveUsageAt4.quotaBytes, 4 * TEAM_DRIVE_BYTES_PER_SEAT);
@@ -243,7 +242,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
       maxSandboxCoreHours: 1000,
       driveBytes: 5 * TEAM_DRIVE_BYTES_PER_SEAT,
       cloudMachines: 6,
-      runningSandboxes: 10,
+      runningSandboxes: null,
     });
     // Back to 4 seats for subsequent tests ( wait: let's test 2 seats on a second 2-seat team so 200*2=400, 1 TiB*2, 2 machines, 4 running sandboxes are tested directly too!).
     ok(await api(owner, 'PUT', '/api/account/seats', { seats: 4 }), 'back to 4 seats');
@@ -269,7 +268,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
       maxSandboxCoreHours: 400,
       driveBytes: 2 * TEAM_DRIVE_BYTES_PER_SEAT,
       cloudMachines: 3,
-      runningSandboxes: 4,
+      runningSandboxes: null,
     });
 
     // Self-hosted administrator sets a 2,000-byte pooled quota on duoTeamId (1,000 bytes/seat equivalent) so we can
@@ -431,47 +430,27 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
     const otherPersonalAccountId = await w.account();
     const otherCaller = { accountId: otherPersonalAccountId, actorId: otherPersonalAccountId, runnerId: null };
 
-    // (4a) Running sandboxes limit: seats = 2 -> runningSandboxes = 4.
+    // (4a) Running sandboxes are uncapped per seat: all 5 concurrent sandboxes start immediately on a 2-seat team.
     const active: string[] = [];
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       const created = await control.create(i === 0 ? ownerCaller : memberSessionCaller, {
         purpose: `Active run ${i} ${PRIVATE_MARKER}`,
         cpu: 1,
         seed: 'none',
       });
-      assert.notEqual(created.state, 'QUEUED', `sandbox ${i} starts within 2 * seats = 4`);
+      assert.notEqual(created.state, 'QUEUED', `sandbox ${i} starts without a per-seat running cap`);
       const id = toUuid(created.id);
       await driveCreatedToRunning(id);
       active.push(id);
     }
 
-    // 5th sandbox on the team exceeds 2 * seats = 4 -> waits in QUEUED (allowanceHold = 'RUNNING')!
-    const fifth = await control.create(memberSessionCaller, {
-      purpose: 'Fifth waiting on running cap',
-      cpu: 1,
-      seed: 'none',
-    });
-    assert.equal(fifth.state, 'QUEUED');
-    const fifthId = toUuid(fifth.id);
-    const fifthRow = await db.managedSandbox.findUniqueOrThrow({ where: { id: fifthId } });
-    assert.deepEqual([fifthRow.queueCause, fifthRow.allowanceHold], ['QUOTA', 'RUNNING']);
-
-    // Crucial cluster isolation: another account's sandbox is NOT held back by sbTeamId's allowance-held sandbox!
     const otherSb = await control.create(otherCaller, { purpose: 'Unrelated personal sandbox', cpu: 2, seed: 'none' });
-    assert.equal(otherSb.state, 'RESOLVING', 'other account starts immediately without queuing behind team allowance hold');
+    assert.equal(otherSb.state, 'RESOLVING');
     await control.stop(otherCaller, otherSb.id);
 
-    // Stopping one of sbTeamId's running sandboxes frees a slot, and after the 3s release settle queuePass() starts the 5th sandbox!
-    await control.stop(ownerCaller, active[0]);
-    await w.drive(active[0], 'STOPPED');
-    w.later(3_000);
-    const passAfterStop = await w.lifecycle.queuePass();
-    assert.ok(passAfterStop.moved.includes(fifthId), '5th sandbox dequeued after slot freed');
-    await driveCreatedToRunning(fifthId);
-
-    // Stop all 4 running sandboxes after 1 minute so we can test core-hour pooling cleanly.
+    // Stop all 5 running sandboxes after 1 minute so we can test core-hour pooling cleanly.
     w.clock.now = new Date('2026-11-10T00:01:00.000Z');
-    for (const id of [...active.slice(1), fifthId]) {
+    for (const id of active) {
       await control.stop(ownerCaller, id);
       await w.drive(id, 'STOPPED');
     }
@@ -751,7 +730,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
     const teamsList = ok(await api(serverAdmin, 'GET', '/api/admin/teams'), 'admin listTeams').json as Array<{
       id: string;
       seats: number | null;
-      allowances: { sandboxCoreHours: number; driveBytes: number | null; cloudMachines: number; runningSandboxes: number };
+      allowances: { sandboxCoreHours: number; driveBytes: number | null; cloudMachines: number; runningSandboxes: number | null };
     }>;
     assert.ok(teamsList.some((row) => toUuid(row.id) === teamId));
 
@@ -764,7 +743,7 @@ test('Phase 5: team seats, computed pooled allowances, caps, actor attribution a
       maxSandboxCoreHours: 1200,
       driveBytes: 6 * TEAM_DRIVE_BYTES_PER_SEAT,
       cloudMachines: 7,
-      runningSandboxes: 12,
+      runningSandboxes: null,
     });
 
     const unlimitedQuota = ok(

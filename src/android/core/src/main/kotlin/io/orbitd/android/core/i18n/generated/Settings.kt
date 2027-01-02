@@ -2700,6 +2700,10 @@ object Settings {
     const val teamJoinSignupBoth = "settings.teamJoinSignupBoth"
     const val teamJoinSignupGoogle = "settings.teamJoinSignupGoogle"
     const val teamJoinSignupApple = "settings.teamJoinSignupApple"
+    const val teamJoinSignupEmail = "settings.teamJoinSignupEmail"
+    const val teamJoinSignupEmailAndOAuth = "settings.teamJoinSignupEmailAndOAuth"
+    const val teamJoinSignupEmailAndGoogle = "settings.teamJoinSignupEmailAndGoogle"
+    const val teamJoinSignupEmailAndApple = "settings.teamJoinSignupEmailAndApple"
     const val teamJoinNoSignup = "settings.teamJoinNoSignup"
     const val teamJoinOpenAgain = "settings.teamJoinOpenAgain"
     const val teamJoinSignIn = "settings.teamJoinSignIn"
@@ -5629,13 +5633,17 @@ private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinSignupBoth"] = listOf(Node.Text("New here? Google or Apple sign-in creates your account."))
     m["settings.teamJoinSignupGoogle"] = listOf(Node.Text("New here? Google sign-in creates your account."))
     m["settings.teamJoinSignupApple"] = listOf(Node.Text("New here? Apple sign-in creates your account."))
+    m["settings.teamJoinSignupEmail"] = listOf(Node.Text("New here? Create an account with your email on the sign-in page."))
+    m["settings.teamJoinSignupEmailAndOAuth"] = listOf(Node.Text("New here? Create an account with your email, Google or Apple."))
+    m["settings.teamJoinSignupEmailAndGoogle"] = listOf(Node.Text("New here? Create an account with your email or Google."))
+    m["settings.teamJoinSignupEmailAndApple"] = listOf(Node.Text("New here? Create an account with your email or Apple."))
+}
+
+private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinNoSignup"] = listOf(Node.Text("No account here yet? Ask this server's administrator for one."))
     m["settings.teamJoinOpenAgain"] = listOf(Node.Text("If signing in takes you to another browser, open the invitation there again afterwards."))
     m["settings.teamJoinSignIn"] = listOf(Node.Text("Sign in to join"))
     m["settings.teamJoinSees"] = listOf(Node.Text("The team sees your name, your email and the work you share there."))
-}
-
-private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinDoesNotSee"] = listOf(Node.Text("The team does not see your own account or anything in it."))
     m["settings.teamJoinAction"] = listOf(Node.Text("Join "), Node.Arg("team"))
     m["settings.teamJoinAs"] = listOf(Node.Text("You are signed in as "), Node.Arg("email"), Node.Text("."))
@@ -5732,13 +5740,13 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamGuideModelPoolAction"] = listOf(Node.Text("Configure pool"))
     m["settings.teamGuideModelOwnGroup"] = listOf(Node.Text("Sign in with your own subscription on this machine (used only for sessions you start, never shared)"))
     m["settings.teamGuideModelOwnWaiting"] = listOf(Node.Text("Personal subscription sign-ins appear here once "), Node.Arg("machine"), Node.Text(" finishes starting."))
+}
+
+private fun putSettingsEn28(m: MutableMap<String, List<Node>>) {
     m["settings.teamGuideModelOwnDesc"] = listOf(Node.Text("Stored in your slot on "), Node.Arg("machine"), Node.Text("; other members cannot run on it"))
     m["settings.teamGuideModelSignIn"] = listOf(Node.Text("Sign in"))
     m["settings.teamGuideModelFreePrompt"] = listOf(Node.Text("No team key yet? Start on a free model: "), Node.Arg("model"), Node.Text(", through OpenCode."))
     m["settings.teamGuideModelUseFree"] = listOf(Node.Text("Use free model for now"))
-}
-
-private fun putSettingsEn28(m: MutableMap<String, List<Node>>) {
     m["settings.teamGuideModelSkipPrompt"] = listOf(Node.Text("No key ready yet? Create your workspace and invite teammates first, then connect a model before your first message."))
     m["settings.teamGuideModelSkip"] = listOf(Node.Text("Skip for now →"))
     m["settings.teamGuideModelDoneSub"] = listOf(Node.Text("Model connected · ready for sessions"))
@@ -5789,7 +5797,7 @@ private fun putSettingsEn28(m: MutableMap<String, List<Node>>) {
     m["settings.teamMachineKey"] = listOf(Node.Text("Team key: "), Node.Arg("name"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2848) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2852) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -8596,13 +8604,17 @@ private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinSignupBoth"] = listOf(Node.Text("还没有账号？用 Google 或 Apple 登录即可创建。"))
     m["settings.teamJoinSignupGoogle"] = listOf(Node.Text("还没有账号？用 Google 登录即可创建。"))
     m["settings.teamJoinSignupApple"] = listOf(Node.Text("还没有账号？用 Apple 登录即可创建。"))
+    m["settings.teamJoinSignupEmail"] = listOf(Node.Text("还没有账号？在登录页用邮箱即可创建。"))
+    m["settings.teamJoinSignupEmailAndOAuth"] = listOf(Node.Text("还没有账号？用邮箱、Google 或 Apple 即可创建。"))
+    m["settings.teamJoinSignupEmailAndGoogle"] = listOf(Node.Text("还没有账号？用邮箱或 Google 即可创建。"))
+    m["settings.teamJoinSignupEmailAndApple"] = listOf(Node.Text("还没有账号？用邮箱或 Apple 即可创建。"))
+}
+
+private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinNoSignup"] = listOf(Node.Text("在这里还没有账号？请联系此服务器的管理员开通。"))
     m["settings.teamJoinOpenAgain"] = listOf(Node.Text("如果登录时转到了另一个浏览器，登录后请在那里重新打开邀请链接。"))
     m["settings.teamJoinSignIn"] = listOf(Node.Text("登录并加入"))
     m["settings.teamJoinSees"] = listOf(Node.Text("团队能看到你的姓名、邮箱，以及你在团队里分享的工作。"))
-}
-
-private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinDoesNotSee"] = listOf(Node.Text("团队看不到你自己的账号，也看不到其中的任何内容。"))
     m["settings.teamJoinAction"] = listOf(Node.Text("加入 "), Node.Arg("team"))
     m["settings.teamJoinAs"] = listOf(Node.Text("你当前登录的账号是 "), Node.Arg("email"), Node.Text("。"))
@@ -8699,13 +8711,13 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamGuideModelPoolAction"] = listOf(Node.Text("配置账号池"))
     m["settings.teamGuideModelOwnGroup"] = listOf(Node.Text("在此机器登录你自己的订阅（仅你自己发起的会话可用，不会共享给他人）"))
     m["settings.teamGuideModelOwnWaiting"] = listOf(Node.Arg("machine"), Node.Text(" 启动完成后即可在此登录你的个人订阅（仅你自己发起的会话可用）。"))
+}
+
+private fun putSettingsZhHans28(m: MutableMap<String, List<Node>>) {
     m["settings.teamGuideModelOwnDesc"] = listOf(Node.Text("登录在 "), Node.Arg("machine"), Node.Text(" 你的专属槽位中，其他成员无法调用"))
     m["settings.teamGuideModelSignIn"] = listOf(Node.Text("登录"))
     m["settings.teamGuideModelFreePrompt"] = listOf(Node.Text("还没有团队密钥？可先使用免费模型："), Node.Arg("model"), Node.Text("（通过 OpenCode）。"))
     m["settings.teamGuideModelUseFree"] = listOf(Node.Text("先用免费模型"))
-}
-
-private fun putSettingsZhHans28(m: MutableMap<String, List<Node>>) {
     m["settings.teamGuideModelSkipPrompt"] = listOf(Node.Text("暂时还没准备好密钥？可先创建工作区和邀请同事，首次发消息前再连接模型。"))
     m["settings.teamGuideModelSkip"] = listOf(Node.Text("暂时跳过 →"))
     m["settings.teamGuideModelDoneSub"] = listOf(Node.Text("已连接可用模型 · 团队会话可直接运行"))
@@ -8756,7 +8768,7 @@ private fun putSettingsZhHans28(m: MutableMap<String, List<Node>>) {
     m["settings.teamMachineKey"] = listOf(Node.Text("团队密钥："), Node.Arg("name"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2848) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2852) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

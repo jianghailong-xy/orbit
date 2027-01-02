@@ -2,7 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { FREE_REGISTERED_RUNNER_LIMIT } from '@orbit/shared';
 import { type ManagedSandboxKind, type ManagedServiceState, Prisma } from '@prisma/client';
 
-import { noPlanReason, PLAN_NOT_STARTED_REASON, planEnded, planNotStarted, type SandboxAllowanceHold, TEAM_RUNNING_SANDBOXES_PER_SEAT, teamTerms } from './allowances';
+import { noPlanReason, PLAN_NOT_STARTED_REASON, planEnded, planNotStarted, type SandboxAllowanceHold } from './allowances';
 import { BILLED, currentPeriod, MILLICORE_MS_PER_CORE_HOUR, usagePeriod } from './billing';
 import { availableBalance } from './billing-ledger';
 import { billingEnabled, billingLimitsEnforced } from './billing-switch';
@@ -18,9 +18,6 @@ import { billedUsage } from './billing-usage';
  */
 
 type Tx = Prisma.TransactionClient;
-
-/** The cores a person's plan may have running at once, sandboxes and hosted services together. A team's is by its seats. */
-const PLAN_RUNNING_CORES = { FREE: 2, PRO: 32 } as const;
 
 /** What is asked for: a sandbox by its kind, more time for a running one, or a hosted service. */
 type Asked = ManagedSandboxKind | 'MORE_TIME' | 'SERVICE';
@@ -63,10 +60,6 @@ export async function computeLimit(tx: Tx, ask: ComputeAsk): Promise<ComputeLimi
   if (!period || planNotStarted(account, at)) return { reason: 'PLAN_NOT_STARTED', planEnded: planEnded(account) };
 
   const team = account.kind === 'TEAM';
-  const pro = currentPeriod(account.billing, at) !== null;
-  const plan = team ? undefined : { name: pro ? 'Pro' as const : 'Free' as const, cores: PLAN_RUNNING_CORES[pro ? 'PRO' : 'FREE'] };
-  const starts = ask.asked !== 'MORE_TIME';
-  if (starts && plan && ask.cpu > plan.cores * 1000) return { reason: 'OVER_PLAN', plan };
 
   // A run row is written only once a sandbox is ready, so those still starting are counted from their own rows.
   const sandboxes = await tx.managedSandbox.findMany({
@@ -99,10 +92,7 @@ export async function computeLimit(tx: Tx, ask: ComputeAsk): Promise<ComputeLimi
     return { reason, neededMillicoreMs: needed, leftMillicoreMs: left };
   }
 
-  if (!starts) return null;
-  if (plan) return together > plan.cores * 1000 ? { reason: 'RUNNING' } : null;
-  const most = TEAM_RUNNING_SANDBOXES_PER_SEAT * teamTerms(account, 0, at).seats;
-  return ask.asked !== 'SERVICE' && sandboxes.length >= most ? { reason: 'RUNNING' } : null;
+  return null;
 }
 
 /** What a member has left of the sandbox core-hours their team allows them in a UTC month, or null for no such cap. */

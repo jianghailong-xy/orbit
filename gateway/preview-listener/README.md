@@ -18,6 +18,7 @@ it via two globs (`include /etc/nginx/preview-listener/main-server/*.conf;` and 
 | `tunnel.compose.yml` | The Compose file that fixes that address, on a network only cloudflared and the gateway share. |
 | `server/listen.conf.example` | Optional TLS listener (`listen 443 ssl;`) included inside the preview server block. Render to `server/listen.conf` if terminating TLS for `*.PREVIEW_DOMAIN` on the gateway. |
 | `server/custom-domains.conf.example` | Optional listener (`listen 10.251.7.2:8082 default_server;`) for owners' custom domains via the Cloudflare tunnel's catch-all ([Custom domains](#custom-domains)). Copy to `server/custom-domains.conf`. |
+| `http/entry.conf.example`, `server/entry.conf.example` | Optional fixed origin (`apps-entry.orbitd.app`) and loopback re-entry (`127.0.0.1:18083`) for bare domains whose DNS is outside Cloudflare ([Bare-domain entry](#bare-domain-entry)). |
 
 ## Switching it on
 
@@ -86,7 +87,7 @@ and its `trusted-proxies/cloudflare.conf` are already installed. If the tunnel I
 
    | Header | Value |
    | --- | --- |
-   | `X-Orbit-Original-Host` | Original lowercase hostname without a port: `orbitd.work`, or one label under `orbitd.cn` |
+   | `X-Orbit-Original-Host` | Original lowercase hostname without a port: `orbitd.work`, `www.orbitd.work`, or one label under `orbitd.cn` |
    | `X-Orbit-Client-IP` | Single visitor IPv4 or IPv6 address from ESA's connection metadata |
    | `X-Orbit-ESA-Key` | Independent random 64-character hex secret shared with the gateway |
 
@@ -212,6 +213,63 @@ docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload
 If you are also undoing `tunnel.compose.yml`, remove `server/custom-domains.conf` and reload **before**
 disconnecting `orbit_tunnel` from `orbit-gateway`; otherwise `10.251.7.2` is no longer present on the
 container and `nginx -t` will fail to bind `10.251.7.2:8082`.
+
+## Bare-domain entry
+
+Bare domains whose DNS is not at Cloudflare (`docs/app-domains-design.md` §4.8, §6.5) point their `A` record to Orbit's
+standalone entry (`deploy/app-domains-entry/`), which terminates TLS and forwards traffic over HTTPS to the fixed origin
+`apps-entry.orbitd.app` through the Cloudflare tunnel.
+
+- **Peer and secret.** `http/entry.conf` listens on `apps-entry.orbitd.app` and accepts requests only from the fixed
+  tunnel peer (`10.251.7.3`) carrying `X-Orbit-Entry-Key` matching `entry-key.inc`; missing or wrong values return `403`.
+- **Host and visitor address.** `X-Orbit-Original-Host` must be a valid DNS hostname and is refused with `400` for every
+  Orbit domain (`orbitd.app`, `orbitd.cn`, `orbitd.io`, `orbitd.work` and all subdomains). `X-Orbit-Client-IP` must parse
+  as a visitor IP address (otherwise `400`). The listener replaces `CF-Connecting-IP` (which held the entry's address)
+  with the visitor's address and strips `X-Orbit-*` and forwarded headers before re-entering on `127.0.0.1:18083`.
+- **Path identity and HTTPS.** Loopback re-entry on `127.0.0.1:18083` sets `X-Orbit-Preview-Via: entry` on
+  `/api/preview/authorize` and `/.orbit/*` and pins `X-Forwarded-Proto` to `https`.
+
+### Switching it on
+
+Prerequisites: the [private tunnel network](#behind-a-cloudflare-tunnel), `trusted-proxies/tunnel.conf.example`
+installed as `trusted-proxies/cloudflare.conf`, and `http/preview.conf` rendered from the current
+`http/preview.conf.example`.
+
+1. Route `apps-entry.orbitd.app` through `cloudflared` to `http://gateway:80`, keeping that Host. At Cloudflare, ensure
+   caching is bypassed and no bot challenge applies to `apps-entry.orbitd.app`.
+2. Save the shared 64-character hex secret (matching `deploy/app-domains-entry/secrets/entry-key`) without echoing it,
+   enable `server/entry.conf` and `http/entry.conf`, test, and reload:
+
+   ```bash
+   (
+     set -eu
+     set +x
+     cd gateway/preview-listener
+     umask 077
+     read -rsp 'Bare-domain entry key (64 hex characters): ' key
+     echo
+     [[ $key =~ ^[0-9a-fA-F]{64}$ ]] || exit 1
+     printf 'set $orbit_entry_key %s;\n' "$key" > entry-key.inc
+     chmod 600 entry-key.inc
+     cp server/entry.conf.example server/entry.conf
+     cp http/entry.conf.example http/entry.conf
+     docker exec orbit-gateway nginx -t
+     docker exec orbit-gateway nginx -s reload
+   )
+   ```
+
+**Verification.** Run `scripts/runner-link/app-domains-entry-check.sh` on an isolated Linux host with Docker, `curl`,
+`node`, `openssl`, and `python3`.
+
+### Switching it off
+
+Remove `http/entry.conf` and `server/entry.conf`, test, and reload nginx (and remove the `apps-entry.orbitd.app` route
+from `cloudflared` if retiring the entry):
+
+```sh
+rm -f gateway/preview-listener/http/entry.conf gateway/preview-listener/server/entry.conf
+docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload
+```
 
 ## Behind a Cloudflare tunnel
 

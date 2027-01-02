@@ -26,8 +26,8 @@ const URL_ = process.env.COORDINATOR_PG_URL;
 const HOUR = 3_600_000;
 const GIB = 1024 ** 3;
 
-type Hold = 'RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP';
-const HOLDS: Hold[] = ['RUNNING', 'CORE_HOURS', 'MEMBER_CAP'];
+type Hold = 'CORE_HOURS' | 'MEMBER_CAP';
+const HOLDS: Hold[] = ['CORE_HOURS', 'MEMBER_CAP'];
 
 /** The words of a wait for room, written out here: what an agent has always read. */
 const receiptWords = (position: number) => `Orbit Cloud has no room for this sandbox right now, so it is queued: position ${position}. It starts when room frees, `
@@ -74,7 +74,6 @@ test('a team’s sandbox its own limits hold back, with billing off', { skip: !U
   /** A team at the limit that `hold` names. What it runs already is let start. */
   const teamAt = async (hold: Hold) => {
     const made = await team();
-    if (hold === 'RUNNING') { await w.made(made.accountId); await w.made(made.accountId); }
     if (hold === 'CORE_HOURS') await uses(made.accountId, 200, made.ownerId);
     if (hold === 'MEMBER_CAP') {
       await db.accountMember.updateMany({ where: { accountId: made.accountId }, data: { sandboxCoreHoursCap: 1 } });
@@ -136,7 +135,7 @@ test('a team’s sandbox its own limits hold back, with billing off', { skip: !U
   }
 
   await t.test('its session is told once that it waits for room, whatever holds it since', async () => {
-    const { accountId, ownerId } = await teamAt('RUNNING');
+    const { accountId, ownerId } = await teamAt('MEMBER_CAP');
     const session = await parkedSandboxSession(db, ownerId);
     const waits = await ask(accountId, ownerId, { createdBySessionId: session, runsForSessionId: session });
     const notices = () => w.told.filter(({ sessionId }) => sessionId === session);
@@ -145,7 +144,8 @@ test('a team’s sandbox its own limits hold back, with billing off', { skip: !U
     await sweep.tellEvent(await w.row(waits.id), 'QUEUED');
     assert.equal(notices()[0].text, noticeWords(uuidToBase62(waits.id), 1));
     assert.equal(notices()[0].key, `sandbox:${waits.id}:queued:${waits.requestedAt.getTime()}`);
-    await uses(accountId, 200, ownerId);
+    await uses(accountId, 199, ownerId);
+    await db.accountMember.updateMany({ where: { accountId }, data: { sandboxCoreHoursCap: null } });
     await pass();
     const now = await w.row(waits.id);
     assert.deepEqual([now.state, now.allowanceHold], ['QUEUED', 'CORE_HOURS'], 'another limit holds it now');
@@ -157,13 +157,16 @@ test('a team’s sandbox its own limits hold back, with billing off', { skip: !U
   await t.test('at the kept limit the oldest stopped one is recycled at the call, and a held one is kept', async () => {
     const usual = inside.keptLimit;
     try {
-      for (const hold of ['CORE_HOURS', 'RUNNING'] as const) {
+      for (const hold of ['CORE_HOURS', 'MEMBER_CAP'] as const) {
         const { accountId, ownerId } = await team();
         const old = await w.made(accountId);
         await w.stopped(accountId, old.id);
         if (hold === 'CORE_HOURS') await uses(accountId, 200, ownerId);
-        else { await w.made(accountId); await w.made(accountId); }
-        inside.keptLimit = hold === 'CORE_HOURS' ? 1 : 3;
+        else {
+          await db.accountMember.updateMany({ where: { accountId }, data: { sandboxCoreHoursCap: 1 } });
+          await uses(accountId, 1, ownerId);
+        }
+        inside.keptLimit = 1;
         const waits = await ask(accountId, ownerId);
         assert.deepEqual([waits.state, waits.allowanceHold], ['QUEUED', hold]);
         const gone = await w.row(old.id);

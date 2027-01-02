@@ -82,4 +82,32 @@ class SentVideoTest {
         compose.waitUntil(30_000) { count("sent-file") == 1 }
         assertEquals(0, count("sent-video"))
     }
+
+    @Test
+    fun sentDriveVideoPathsExtractAndStripTrailingPaths() {
+        val extracted = io.orbitd.android.core.drive.DriveLogic.sentVideos(
+            "是否可以像图 3 一样，在处理的时候更新下状态，请思考下这里的设计 /home/orbit/Drive/6682.mov"
+        )
+        assertEquals(
+            listOf(io.orbitd.android.core.drive.DriveLogic.SentVideoRef("/6682.mov", "6682.mov")),
+            extracted.videos
+        )
+        assertEquals("是否可以像图 3 一样，在处理的时候更新下状态，请思考下这里的设计", extracted.text)
+
+        val alone = io.orbitd.android.core.drive.DriveLogic.sentVideos("/home/orbit/Drive/IMG_5766.MOV")
+        assertEquals(listOf(io.orbitd.android.core.drive.DriveLogic.SentVideoRef("/IMG_5766.MOV", "IMG_5766.MOV")), alone.videos)
+        assertEquals("", alone.text)
+
+        assertTrue(io.orbitd.android.core.drive.DriveLogic.sentVideos("!ffprobe /home/orbit/Drive/6682.mov").videos.isEmpty())
+        assertTrue(io.orbitd.android.core.drive.DriveLogic.sentVideos("`/home/orbit/Drive/6682.mov`").videos.isEmpty())
+    }
+
+    @Test
+    fun aSentDriveVideoFallsBackToFileCardWhenGone() {
+        server.respond = { ApiResponse(404, """{"code":"DRIVE_ENTRY_NOT_FOUND","message":"No such file."}""".toByteArray()) }
+        val driveVideo = SentFile("${SENT_DRIVE_VIDEO_PREFIX}/gone.mov", "gone.mov", "video/mov")
+        render(listOf(driveVideo), "s-drive-video-gone")
+        compose.waitUntil(30_000) { count("sent-file") == 1 }
+        assertEquals(0, count("sent-video"))
+    }
 }

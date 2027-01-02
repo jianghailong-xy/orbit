@@ -38,7 +38,14 @@ struct DriveLinkCard: View {
             }
         }
         .task(id: entryID) {
-            guard let drive = app?.drive else { return }
+            if entryID.isEmpty {
+                read = .gone(trashed: false)
+                return
+            }
+            guard let drive = app?.drive else {
+                read = .gone(trashed: false)
+                return
+            }
             if let entry = await drive.entry(entryID) {
                 read = .found(entry)
             } else {

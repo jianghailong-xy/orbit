@@ -18,6 +18,8 @@ export interface SignInMethods {
   apple?: boolean;
   appleWeb?: boolean;
   appleSignup?: boolean;
+  emailSignup?: boolean;
+  passwordReset?: boolean;
 }
 
 /** One started sign-in, as this tab keeps it until Google sends it back. */

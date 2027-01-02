@@ -145,7 +145,7 @@ export class TeamJoinService {
       // Withdrawn and asked again, it is no news.
       return { request, link, news: before.length === 0 };
     }, loggedRetry(this.log, 'accounts.askToJoin'));
-    if (news) void this.push.notifyJoinAsked({ accountId: link.accountId, userId });
+    if (news) void this.push.notifyJoinAsked({ accountId: link.accountId, userId, requestId: request.id });
     return { account: null, request: { ...request, teamName: link.account.name } };
   }
 

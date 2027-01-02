@@ -13,9 +13,11 @@ public enum TeamLink: Equatable, Sendable {
     case mine(TeamInvitation)
 }
 
-/// One of the pages over the whole app that make a team or welcome somebody to one.
+/// One of the pages over the whole app that make a team, welcome somebody to one, or let somebody in.
 public enum TeamPage: Equatable, Sendable {
     case create, getStarted, invite, welcome
+    /// Waiting on you, on the request a notification is about.
+    case waiting(joinRequest: String)
 }
 
 public enum TeamSetup {

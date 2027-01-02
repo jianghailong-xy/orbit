@@ -208,3 +208,58 @@ export class AppleExchangeDto {
   @IsString()
   codeVerifier!: string;
 }
+
+/** `PUT /admin/sign-in/email`: whether self-service email sign-up is allowed when outgoing email is on. */
+export class UpdateEmailSignInDto {
+  @IsBoolean()
+  allowSignup!: boolean;
+}
+
+/** `POST /auth/signup/send-code` and `POST /auth/password-reset/send-code`. */
+export class SendEmailCodeDto {
+  @Transform(trimmed)
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
+}
+
+/** `POST /auth/signup/verify`: complete email sign-up with the 6-digit code and initial password. */
+export class VerifyEmailSignupDto {
+  @Transform(trimmed)
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
+
+  @Transform(trimmed)
+  @IsString()
+  @MaxLength(32)
+  code!: string;
+
+  @IsString()
+  @MinLength(6)
+  @MaxLength(200)
+  password!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  name?: string;
+}
+
+/** `POST /auth/password-reset/verify`: set a new password after confirming email ownership with the 6-digit code. */
+export class VerifyPasswordResetDto {
+  @Transform(trimmed)
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
+
+  @Transform(trimmed)
+  @IsString()
+  @MaxLength(32)
+  code!: string;
+
+  @IsString()
+  @MinLength(6)
+  @MaxLength(200)
+  newPassword!: string;
+}

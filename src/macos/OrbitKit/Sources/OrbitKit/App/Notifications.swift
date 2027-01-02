@@ -169,6 +169,8 @@ public enum AppIntent: Equatable, Sendable {
     /// A scheduled task's alert (push kind `schedule`, apiserver `PushService.notifySchedule`): the run's session when
     /// it names one, else the schedule's detail on the Scheduled page (docs/scheduled-tasks-design.md §7.3).
     case openSchedule(scheduleID: String, sessionID: String?)
+    /// Somebody asks to join a team by its link (apiserver `PushService.notifyJoinAsked`): that request, in Waiting on you.
+    case openJoinRequest(requestID: String)
     /// The Share Extension's "N files ready … tap to finish": claim that inbox entry and stage its
     /// items in the session it names (docs/share-to-orbit-design.md §3.1).
     case openShare(entryID: String)
@@ -263,6 +265,8 @@ public enum Notifications {
     static let runnerKinds: Set<String> = [runnerUpdatingKind, "engine-signed-out", "claude-region-blocked",
                                        "runner-offline", "runner-online",
                                        AccountHealth.pushKind]
+    /// `userInfo` key naming the request to join a team an alert is about. Its kind is an agent's message, as every app knows that one.
+    public static let keyJoinRequest = "joinRequestID"
     /// The owner-item alert kind of a merge into main waiting on the owner (`OWNER_ITEM_PUSH_KINDS`).
     static let approveMergeKind = "approve-merge-to-main"
     /// An agent asking to take a task out of its project. A tap opens the conversation that draws
@@ -359,6 +363,7 @@ public enum Notifications {
             if actionId == actionOwnerRequestLater { return .snoozeOwnerRequest(requestID: request) }
             return .openOwnerRequest(requestID: request)
         }
+        if let request = userInfo[keyJoinRequest] { return .openJoinRequest(requestID: PublicID.toPublic(request)) }
         guard let sid = userInfo[keySession] else {
             // The machine's alerts (updating, an engine signed out, Claude blocked in its region, an account needing action) open the runner.
             if let kind = userInfo[keyKind], runnerKinds.contains(kind), let runner = userInfo[keyRunner] {

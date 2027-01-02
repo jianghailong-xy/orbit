@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Outside probe for Orbit's bare-domain entry (deploy/app-domains-entry/README.md).
+
+Run from the monitoring host (outside the entry host) on a 1-minute timer. Checks that:
+  1. Port 80 answers plain HTTP with a 301 redirect to https://probe.invalid/.orbit-entry-probe.
+  2. Port 443 accepts TCP and speaks TLS (returning a TLS handshake alert for the unallowed SNI
+     probe.invalid, proving the TLS listener is up without triggering certificate issuance).
+
+Writes Prometheus textfile metrics atomically for node-exporter's textfile collector.
+"""
+import argparse
+import http.client
+import os
+import socket
+import ssl
+import sys
+import tempfile
+import time
+
+
+def probe_http(host: str, port: int, timeout: float) -> bool:
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request("GET", "/.orbit-entry-probe", headers={"Host": "probe.invalid"})
+        resp = conn.getresponse()
+        resp.read()
+        loc = resp.getheader("Location", "")
+        return resp.status == 301 and loc == "https://probe.invalid/.orbit-entry-probe"
+    except Exception:
+        return False
+    finally:
+        conn.close()
+
+
+def probe_tls(host: str, port: int, timeout: float) -> bool:
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as raw:
+            with ctx.wrap_socket(raw, server_hostname="probe.invalid"):
+                # Unallowed SNI should fail TLS handshake, not succeed, though any TLS reply proves TLS is alive.
+                return True
+    except ssl.SSLError:
+        # A TLS alert (e.g. TLSV1_ALERT_INTERNAL_ERROR / UNRECOGNIZED_NAME) proves Caddy's TLS stack answered.
+        return True
+    except Exception:
+        return False
+
+
+def prom_escape(val: str) -> str:
+    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def write_metrics(out_path: str, address: str, http_ok: bool, tls_ok: bool, latency: float, now: int) -> None:
+    up = 1 if (http_ok and tls_ok) else 0
+    target = prom_escape(address)
+    lines = [
+        "# HELP orbit_app_domains_entry_outside_probe_up Whether the bare-domain entry answered both HTTP (80) and TLS (443) probes from outside (1=up, 0=down).",
+        "# TYPE orbit_app_domains_entry_outside_probe_up gauge",
+        f'orbit_app_domains_entry_outside_probe_up{{target="{target}"}} {up}',
+        "# HELP orbit_app_domains_entry_outside_probe_http_ok Whether port 80 returned the expected HTTPS redirect from outside.",
+        "# TYPE orbit_app_domains_entry_outside_probe_http_ok gauge",
+        f'orbit_app_domains_entry_outside_probe_http_ok{{target="{target}"}} {1 if http_ok else 0}',
+        "# HELP orbit_app_domains_entry_outside_probe_tls_ok Whether port 443 answered a TLS handshake from outside.",
+        "# TYPE orbit_app_domains_entry_outside_probe_tls_ok gauge",
+        f'orbit_app_domains_entry_outside_probe_tls_ok{{target="{target}"}} {1 if tls_ok else 0}',
+        "# HELP orbit_app_domains_entry_outside_probe_latency_seconds Total seconds spent running the outside probe.",
+        "# TYPE orbit_app_domains_entry_outside_probe_latency_seconds gauge",
+        f'orbit_app_domains_entry_outside_probe_latency_seconds{{target="{target}"}} {latency:.6f}',
+        "# HELP orbit_app_domains_entry_outside_probe_timestamp_seconds Unix timestamp of the latest completed outside probe.",
+        "# TYPE orbit_app_domains_entry_outside_probe_timestamp_seconds gauge",
+        f'orbit_app_domains_entry_outside_probe_timestamp_seconds{{target="{target}"}} {now}',
+    ]
+    payload = "\n".join(lines) + "\n"
+    if out_path == "-":
+        sys.stdout.write(payload)
+        return
+    out_dir = os.path.dirname(os.path.abspath(out_path))
+    os.makedirs(out_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".entry-probe-", dir=out_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, out_path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Probe Orbit bare-domain entry from outside.")
+    parser.add_argument("--host", required=True, help="Public IP or hostname of the entry")
+    parser.add_argument("--http-port", type=int, default=80, help="HTTP port to probe (default: 80)")
+    parser.add_argument("--https-port", type=int, default=443, help="HTTPS port to probe (default: 443)")
+    parser.add_argument("--timeout", type=float, default=10.0, help="Per-check timeout in seconds (default: 10)")
+    parser.add_argument("--out", default="-", help="Output .prom path, or '-' for stdout")
+    args = parser.parse_args()
+
+    start = time.monotonic()
+    http_ok = probe_http(args.host, args.http_port, args.timeout)
+    tls_ok = probe_tls(args.host, args.https_port, args.timeout)
+    latency = time.monotonic() - start
+    now = int(time.time())
+
+    write_metrics(args.out, args.host, http_ok, tls_ok, latency, now)
+    return 0 if (http_ok and tls_ok) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

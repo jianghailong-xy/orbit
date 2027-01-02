@@ -408,10 +408,15 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         // A person's turn as iOS draws it (`UserBubbleView`, UserBubble.kt): images and files over the bubble, the English the agent got
         // inside it under the words, then copy · time · the translation's press on the trailing edge.
         if (userBubble) {
+            val extracted = io.orbitd.android.core.drive.DriveLogic.sentVideos(shownWords(shown))
             val atts = (shown.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { a ->
                 a.string("id")?.let { id -> SentFile("orbit-attachment:$id", a.string("name"), a.string("mime")) }
+            } + extracted.videos.map { v ->
+                SentFile("$SENT_DRIVE_VIDEO_PREFIX${v.path}", v.name, "video/${io.orbitd.android.core.drive.DriveLogic.ext(v.name)}")
             }
-            val words = shownWords(shown)
+            val words = extracted.text
+            val english = BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth)
+                ?.let { io.orbitd.android.core.drive.DriveLogic.sentVideos(it).text.takeIf(String::isNotBlank) }
             val doors = console?.composer
             val turnId = event.turnId
             val foot = turnTranslation?.let { turn -> @Composable {
@@ -429,8 +434,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 if (title != l10n.t(Sessions.lineYou)) UserTurnSender(title)
                 UserTurnAttachments(atts, open, hasFollowingText = words.isNotBlank())
                 val repliedTo = repliedToOf(shown.fields)
-                if (words.isNotBlank() || repliedTo != null) UserWordsBubble(words,
-                    BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open, repliedTo)
+                if (words.isNotBlank() || repliedTo != null) UserWordsBubble(words, english, open, repliedTo)
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
                 if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(l10n.t(if (error) Sessions.transcriptFullMessageFailed else Sessions.transcriptReadFullMessage)) }

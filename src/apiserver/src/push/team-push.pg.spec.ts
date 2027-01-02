@@ -16,7 +16,9 @@
  *   (7) when a member leaves, or closes their account, each person their work passed to is told once how much, and
  *       nobody else is; no title is in it, and a leave that rolled back tells nobody;
  *   (8) an alert already on a member's devices stays when its conversation is hidden from them or shown to them while
- *       they still have to answer it, and is cleared once it is answered or no longer theirs.
+ *       they still have to answer it, and is cleared once it is answered or no longer theirs;
+ *   (9) somebody who asks to join by the team's link rings its owners and admins, and the tap opens that request, in the
+ *       apps and in a browser.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/push/team-push.pg.spec.ts
  */
@@ -28,12 +30,15 @@ import type { ConfigService } from '@nestjs/config';
 import { type AccountRole, Prisma, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { Client } from 'pg';
 
+import { uuidToBase62 } from '@orbit/shared';
+
 import { AccountsService } from '../accounts/accounts.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { AccountClosure } from '../users/account-closure';
 import { PushService } from './push.service';
+import { webPushMessage } from './web-push-transport';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -56,7 +61,7 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
   });
   await verifyCoordinatorPgIdentity(sql);
 
-  type Payload = { aps: { alert?: { title: string; body: string; subtitle?: string }; badge?: number }; accountID?: string; accountName?: string; kind?: string; sessionID?: string; approvalID?: string; clearSessions?: string[] };
+  type Payload = { aps: { alert?: { title: string; body: string; subtitle?: string }; badge?: number }; accountID?: string; accountName?: string; kind?: string; sessionID?: string; approvalID?: string; joinRequestID?: string; clearSessions?: string[] };
   const sent: Array<{ to: string; payload: Payload }> = [];
   const push = new PushService(db as unknown as PrismaService, CONFIG);
   Object.assign(push as object, {
@@ -342,5 +347,20 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
     await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: ines } }, data: { role: 'MEMBER' } });
     const lost = await cleared();
     assert.ok(lost.includes(shown.id) && lost.includes(other.id), 'no longer an admin, so neither is theirs');
+  });
+
+  await t.test('(9) a request to join rings the owners and admins, and opens on that request', async () => {
+    const wang = randomUUID();
+    await db.user.create({ data: { id: wang, email: `wang-${RUN}@team-push.invalid`, name: 'Wang', passwordHash: 'x' } });
+    const requestId = randomUUID();
+    const rung = await rang(() => push.notifyJoinAsked({ accountId: teamId, userId: wang, requestId }));
+    assert.deepEqual(rung.map(([to, team]) => [to, team]).sort(), [['ada', TEAM], ['olive', TEAM]], 'not a member, not the viewer');
+    for (const { payload } of sent) {
+      assert.equal(payload.kind, 'agent-message', 'the kind every version of the Android app shows');
+      assert.deepEqual([payload.joinRequestID, payload.accountID], [requestId, teamId]);
+      const web = webPushMessage(JSON.stringify(payload), 'alert');
+      const url = new URL(web?.type === 'alert' ? web.url : '');
+      assert.equal(url.pathname + url.hash, `/a/harbor-${RUN}/account/waiting#join-${uuidToBase62(requestId)}`);
+    }
   });
 });
