@@ -6,12 +6,14 @@
 #       preview.conf.example > preview.conf
 
 # 10.251.7.2:8082 is the tunnel's catch-all for owners' custom domains (server/custom-domains.conf).
+# 127.0.0.1:18083 is loopback re-entry from the bare-domain entry origin apps-entry.orbitd.app (http/entry.conf).
 # Every other listener sends a blank X-Orbit-Preview-Via so a visitor can never claim a custom-domain path.
 variables_hash_max_size 2048;
 
 map "$server_addr:$server_port" $orbit_preview_via {
     default "";
     10.251.7.2:8082 cloudflare;
+    127.0.0.1:18083 entry;
 }
 
 # Only the tunnel peer on the private tunnel network (10.251.7.3) may use the custom-domain listener or vouch for
@@ -33,11 +35,12 @@ map "$orbit_preview_from_tunnel:$http_x_forwarded_proto" $orbit_preview_tunnel_s
     "~*^1:https$" https;
 }
 
-# The optional ESA ingress accepts HTTPS traffic and forwards it over loopback. Keep 127.0.0.1:18082 at https so
-# loopback re-entry tells apps https and can never redirect in a loop.
+# The optional ESA (18082) and bare-domain entry (18083) ingresses accept HTTPS traffic and forward it over
+# loopback. Keep both at https so loopback re-entry tells apps https and can never redirect in a loop.
 map "$server_addr:$server_port" $orbit_preview_scheme {
     default $orbit_preview_tunnel_scheme;
     127.0.0.1:18082 https;
+    127.0.0.1:18083 https;
 }
 
 # Plain HTTP on custom domains redirects to HTTPS.
