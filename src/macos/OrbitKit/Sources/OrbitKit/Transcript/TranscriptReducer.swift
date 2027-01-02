@@ -532,6 +532,8 @@ public struct TranscriptReducer: Sendable, Codable {
             // sent beside stderr; if it ever were, it wins, as on web. Legacy temporary secret notices fold.
             if let item = mainCheckoutNotice(ev) {
                 state.items.append(.mainCheckout(item))
+            } else if let line = engineSwitchLine(ev) {
+                state.items.append(.engineSwitch(line))
             } else if let notice = nonEmpty(str(ev, "notice")) {
                 if legacy {
                     let previous = legacyWithheld
@@ -563,6 +565,15 @@ public struct TranscriptReducer: Sendable, Codable {
         case .resync:           break
         case .unknown:          break          // lifecycle noise — no transcript item
         }
+    }
+
+    /// The line of a session that changed engine. One naming an engine this app doesn't know is nil, so its
+    /// `notice` sentence still shows as a plain notice row (web parity).
+    private mutating func engineSwitchLine(_ ev: RunEvent) -> EngineSwitchLine? {
+        guard str(ev, "noticeKind") == EngineSwitchLine.noticeKind,
+              let from = str(ev, "fromEngine"), ProviderEngines.isEngine(from),
+              let to = str(ev, "toEngine"), ProviderEngines.isEngine(to) else { return nil }
+        return EngineSwitchLine(id: nextID(), from: from, to: to, model: nonEmpty(str(ev, "model")), ts: ev.ts)
     }
 
     /// A main checkout card or result line (contract §7), by the event's `noticeKind`. A payload that
@@ -975,7 +986,7 @@ public struct TranscriptReducer: Sendable, Codable {
         case .interrupt(_, let s, _, _, _): seq = s
         case .autoRetry(let n):         seq = n.seq
         case .user, .error, .authError: seq = nil
-        case .notice, .diagnostic:      seq = nil
+        case .notice, .diagnostic, .engineSwitch: seq = nil
         case .mainCheckout(let m):      seq = m.seq
         }
         return (seq ?? 0) > 0 ? seq : nil

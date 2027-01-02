@@ -199,6 +199,9 @@ final class ConsoleModel {
     /// The engine this session recorded, which never changes — or a draft's: the hero's pick, else what
     /// its workspace last ran on. Nil from an older server; `engine` then places the row by its provider.
     private(set) var recordedEngine: String?
+    /// The engine the session's own row last named, which changes when somebody continues it on another
+    /// (`adoptServerSnapshot`): this window, or any other.
+    private var rowEngine: String?
     /// The engine — the CLI on the runner — this draft or session runs on, fixed for a session's life
     /// (docs/provider-engine-contract.md §1.1). Its models, efforts, permission modes, fast lane and
     /// slash commands are asked of it, never of the provider's slug.
@@ -556,6 +559,52 @@ final class ConsoleModel {
         sendingAutoRetry = true
         defer { sendingAutoRetry = false }
         await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
+    }
+
+    /// The other engines this session can continue on, offered where its own can't answer.
+    var engineSwitchTargets: [EngineSwitchTarget] {
+        guard sessionStatus == .failed,
+              EngineSwitch.offered(canSwitch: worktree.detail?.canSwitchEngine,
+                                   failure: sessionFailureReason?.class) else { return [] }
+        return EngineSwitch.targets(current: engine, sources: choiceSources, automaticOn: automaticOffered)
+    }
+
+    /// What the confirmation of a switch says: the permission mode and effort only where they change.
+    func engineSwitchMessage(_ target: EngineSwitchTarget, l10n: OrbitL10n) -> String {
+        let mode = AgentDefaults.isSupported(permissionMode, engine: target.engine)
+            ? permissionMode : AgentDefaults.fallbackPermissionMode(target.engine)
+        let nextEffort = AgentDefaults.normalizedEffort(
+            effort, for: target.engine, provider: target.provider, model: target.model,
+            catalog: modelCatalog, configured: configuredProviders)
+        return EngineSwitch.message(target, mode: mode == permissionMode ? nil : mode,
+                                    effort: nextEffort == effort ? nil : nextEffort, l10n: l10n)
+    }
+
+    /// The card's switch to another engine, once confirmed: the message that failed goes out again there,
+    /// or the platform's continue when its turn had already done work (web `switchEngine`).
+    func switchEngine(_ target: EngineSwitchTarget) async {
+        guard !sending, !retryInFlight else { return }
+        retryInFlight = true
+        sending = true
+        defer { sending = false; retryInFlight = false }
+        let model = target.model.isEmpty ? nil : target.model
+        do {
+            if serverNothingToResend || failureWorkRan {
+                _ = try await api.resume(sessionID: sessionID, ResumeRequest(
+                    clientTurnId: UUID().uuidString, content: AutoRetryLogic.continueMessage, model: model,
+                    provider: target.provider, account: target.account,
+                    engine: target.engine, switchEngine: true))
+            } else {
+                _ = try await api.resendRetryMessage(sessionID: sessionID, provider: target.provider,
+                                                     account: target.account, model: model,
+                                                     engine: target.engine, switchEngine: true)
+            }
+            statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
+            adoptServerSnapshot(try? await api.session(sessionID))
+        } catch {
+            statusMessage = TeamAccounts.refusal(error) ?? ComposerLogic.sendFailureMessage(error)
+        }
+        await refreshRetryState()
     }
 
     /// The card's Edit message: the failed message back in the composer, where changing it and
@@ -3503,7 +3552,7 @@ final class ConsoleModel {
         case .assistant(let b): return b.isFinalized
         case .thinking(let b):  return b.isFinalized
         case .toolCall(let c):  return c.status != .running
-        case .user, .interrupt, .error, .authError, .autoRetry, .notice, .diagnostic, .mainCheckout: return true   // the agent still owes a reply
+        case .user, .interrupt, .error, .authError, .autoRetry, .notice, .diagnostic, .mainCheckout, .engineSwitch: return true   // the agent still owes a reply
         }
     }
 
@@ -3736,10 +3785,11 @@ final class ConsoleModel {
     /// using the cached Runtime default while the runner refresh is in flight.
     private func adoptSessionConfiguration(_ session: Session) {
         conversationCreatedAt = session.createdAt
-        // The session's engine never changes; a row an older replica wrote is placed by its provider.
+        // A row an older replica wrote is placed by its provider.
         // An OpenCode session an older client started on a key is read as that key and its bare model
         // (contract §3.3) — and stays on OpenCode, which the key alone would not say.
         recordedEngine = session.engine
+        rowEngine = session.engine ?? rowEngine
         let ownEngine = ProviderEngines.sessionEngine(session.engine, provider: session.provider,
                                                       configured: configuredProviders)
         let pick = ProviderEngines.sessionPick(engine: ownEngine, provider: session.provider ?? "claude",
@@ -3823,6 +3873,17 @@ final class ConsoleModel {
     /// heartbeat-derived capability changes, so an open console needn't keep an older denial.
     func adoptServerSnapshot(_ session: Session?) {
         guard let session, session.id == sessionID else { return }
+        // Continued on another engine: every pick here was for the one it left. A row older than what
+        // this window has read says nothing new.
+        if let row = session.engine, let known = rowEngine, row != known,
+           (session.updatedAt ?? "") >= (sessionUpdatedAt ?? "") {
+            pendingResumeProvider = nil
+            pendingResumeAccount = nil
+            pendingResumeFrom = nil
+            modelSelectionRevision = ModelSelectionRevision()
+            permissionModeWasEdited = false
+            adoptSessionConfiguration(session)
+        }
         adoptPermissionMode(session)
         if conversationCreatedAt != session.createdAt { conversationCreatedAt = session.createdAt }
         if sessionUpdatedAt != session.updatedAt { sessionUpdatedAt = session.updatedAt }
