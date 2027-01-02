@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { uuidToBase62 } from '@orbit/shared';
 import {
   MAX_STORED_EVENTS,
+  effectiveWrittenRange,
   eventsToPersist,
+  isDurableStoredEvent,
   rangeOf,
   sessionsToEvict,
   storageKey,
@@ -88,16 +90,67 @@ describe('trimForStorage', () => {
     expect(trimmed.events).toHaveLength(MAX_STORED_EVENTS);
     expect(trimmed.hasMoreOlder).toBe(true);
   });
+
+  it('drops non-durable seq=0 live events and heals a poisoned oldestSeq=0 boundary', () => {
+    const liveRow: StoredEvent = {
+      seq: 0,
+      type: 'background_output',
+      payload: { shellId: 'bg-1', content: 'running' },
+    };
+    const trimmed = trimForStorage({
+      events: [liveRow, ...page(169, 368)],
+      oldestSeq: 0,
+      hasMoreOlder: false,
+    });
+    expect(trimmed.events.map((e) => e.seq)).toEqual(page(169, 368).map((e) => e.seq));
+    expect(trimmed.oldestSeq).toBe(169);
+    expect(trimmed.hasMoreOlder).toBe(true);
+  });
+});
+
+describe('isDurableStoredEvent', () => {
+  it('accepts positive durable seqs and rejects seq<=0, terminal sentinels, and live-only types', () => {
+    expect(isDurableStoredEvent(ev(1))).toBe(true);
+    expect(isDurableStoredEvent({ seq: 0, type: 'assistant' })).toBe(false);
+    expect(isDurableStoredEvent({ seq: -1, type: 'assistant' })).toBe(false);
+    expect(isDurableStoredEvent({ seq: Number.MAX_SAFE_INTEGER, type: 'status' })).toBe(false);
+    expect(isDurableStoredEvent({ seq: 0, type: 'background_output' })).toBe(false);
+    expect(isDurableStoredEvent({ seq: 42, type: 'background_output' })).toBe(false);
+    expect(isDurableStoredEvent({ seq: 42, type: 'tool_output' })).toBe(false);
+    expect(isDurableStoredEvent({ seq: 42, type: 'task_progress' })).toBe(false);
+  });
+});
+
+describe('effectiveWrittenRange', () => {
+  it('advances min when another tab trimmed older events out of IndexedDB', () => {
+    expect(effectiveWrittenRange({ min: 1, max: 368 }, 169)).toEqual({ min: 169, max: 368 });
+    expect(
+      eventsToPersist(page(1, 369), effectiveWrittenRange({ min: 1, max: 368 }, 169)).map((e) => e.seq),
+    ).toEqual([...page(1, 168).map((e) => e.seq), 369]);
+  });
+
+  it('keeps tabWritten when disk oldestSeq has not moved past min, and resets when past max', () => {
+    expect(effectiveWrittenRange({ min: 51, max: 250 }, 51)).toEqual({ min: 51, max: 250 });
+    expect(effectiveWrittenRange({ min: 51, max: 250 }, 1)).toEqual({ min: 51, max: 250 });
+    expect(effectiveWrittenRange({ min: 1, max: 200 }, 250)).toBeNull();
+    expect(effectiveWrittenRange(null, 51)).toBeNull();
+  });
 });
 
 describe('storedOlderEdge', () => {
   it('keeps the edge a page recorded', () => {
     expect(storedOlderEdge({ oldestSeq: 35, hasMoreOlder: true }, page(35, 40))).toEqual({ oldestSeq: 35, hasMoreOlder: true });
     expect(storedOlderEdge({ oldestSeq: 1, hasMoreOlder: false }, page(1, 40))).toEqual({ oldestSeq: 1, hasMoreOlder: false });
+    // Noise pings at seq 1..4 filtered on the server still record oldestSeq === first (5) with hasMoreOlder: false.
+    expect(storedOlderEdge({ oldestSeq: 5, hasMoreOlder: false }, page(5, 40))).toEqual({ oldestSeq: 5, hasMoreOlder: false });
   });
   it('reads a window stored without an edge as possibly having older events above its first row', () => {
     // The owner's session: rows from seq 35 on disk, the edge lost to a replay after a failed tail page.
     expect(storedOlderEdge({ oldestSeq: null, hasMoreOlder: false }, page(35, 634))).toEqual({ oldestSeq: 35, hasMoreOlder: true });
+  });
+  it('heals a poisoned or cross-tab stale oldestSeq below the earliest stored durable row', () => {
+    expect(storedOlderEdge({ oldestSeq: 0, hasMoreOlder: false }, page(169, 368))).toEqual({ oldestSeq: 169, hasMoreOlder: true });
+    expect(storedOlderEdge({ oldestSeq: 1, hasMoreOlder: false }, page(169, 368))).toEqual({ oldestSeq: 169, hasMoreOlder: true });
   });
   it('knows nothing is older than a window that starts at the session’s first event', () => {
     expect(storedOlderEdge({ oldestSeq: null, hasMoreOlder: false }, page(1, 12))).toEqual({ oldestSeq: 1, hasMoreOlder: false });

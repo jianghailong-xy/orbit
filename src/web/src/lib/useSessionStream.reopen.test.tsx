@@ -156,4 +156,62 @@ describe('reopening a cached session', () => {
     const entry = { events: range(1, 200), oldestSeq: 1, hasMoreOlder: false };
     expect(reopenWindow(entry)).toBe(entry);
   });
+
+  it('heals a <=200-event cached window whose oldestSeq was poisoned below its first durable event', () => {
+    const poisoned = {
+      events: [
+        { seq: 0, type: 'background_output', payload: { shellId: 'bg-1', content: 'out' }, ts: '2026-11-22T00:00:00Z' },
+        ...range(169, 368),
+      ],
+      oldestSeq: 0,
+      hasMoreOlder: false,
+    };
+    const healed = reopenWindow(poisoned);
+    expect(healed.events).toHaveLength(200);
+    expect(healed.events[0].seq).toBe(169);
+    expect(healed.oldestSeq).toBe(169);
+    expect(healed.hasMoreOlder).toBe(true);
+
+    const crossTabStale = { events: range(169, 368), oldestSeq: 1, hasMoreOlder: false };
+    expect(reopenWindow(crossTabStale)).toEqual({
+      events: range(169, 368),
+      oldestSeq: 169,
+      hasMoreOlder: true,
+    });
+  });
+
+  it('keeps live seq=0 background_output out of durable events while updating live backgroundEvents across frames', async () => {
+    vi.mocked(apiModule.getSessionEventPage).mockImplementationOnce(async () => ({ events: range(101, 300), hasMore: true }) as never);
+    await open('S-bg');
+    const es = FakeEventSource.all[FakeEventSource.all.length - 1];
+    const savesBefore = vi.mocked(store.saveTranscript).mock.calls.length;
+
+    await act(async () => {
+      es.emit({ seq: 0, type: 'background_output', payload: { shellId: 'bg-1', toolUseId: 'toolu_1', content: 'step 1' } });
+    });
+    await act(async () => {
+      es.emit({ seq: 0, type: 'background_output', payload: { shellId: 'bg-1', toolUseId: 'toolu_1', content: 'step 2' } });
+    });
+
+    expect(latest.events.some((e) => e.type === 'background_output' || e.seq <= 0)).toBe(false);
+    expect(vi.mocked(store.saveTranscript).mock.calls.length).toBe(savesBefore);
+    expect(latest.oldestSeqNow()).toBe(101);
+    expect(latest.hasOlderNow()).toBe(true);
+    const bg = latest.backgroundEvents.filter((e) => e.type === 'background_output');
+    expect(bg).toHaveLength(1);
+    expect(bg[0].payload.content).toBe('step 2');
+    expect(bg[0].seq).toBeGreaterThan(300);
+  });
+
+  it('records oldestSeq when a freshly created empty session streams its first durable event', async () => {
+    vi.mocked(apiModule.getSessionEventPage).mockImplementationOnce(async () => ({ events: [], hasMore: false }) as never);
+    await open('S-empty');
+    expect(latest.oldestSeqNow()).toBeNull();
+    const es = FakeEventSource.all[FakeEventSource.all.length - 1];
+    await act(async () => {
+      es.emit({ seq: 1, type: 'user', payload: { text: 'hello' } });
+    });
+    expect(latest.oldestSeqNow()).toBe(1);
+    expect(latest.hasOlderNow()).toBe(false);
+  });
 });

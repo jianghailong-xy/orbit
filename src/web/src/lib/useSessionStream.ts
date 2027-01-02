@@ -45,6 +45,12 @@ import { mergeTimelineMarkers, trimTimelineMarkersForWindow } from './decisionRe
 import { memoizeEventFull } from './eventFull';
 import { streamStaleTime } from './listBudget';
 import {
+  EMPTY_LIVE_BACKGROUND_OUTPUTS,
+  isDurableTranscriptEvent,
+  reduceLiveBackgroundOutputs,
+  type SessionLiveBackgroundOutputs,
+} from './liveBackgroundOutputs';
+import {
   EMPTY_LIVE_TASK_PROGRESS,
   reduceLiveTaskProgress,
   type SessionLiveTaskProgress,
@@ -214,11 +220,33 @@ interface TranscriptCacheEntry {
  * a card. Trimming moves the older edge up to what is kept and turns "older exists" on, so scrolling
  * up pages the dropped events back in (loadOlder) rather than ending at a hole.
  */
-export function reopenWindow<E extends { seq: number }>(
+export function reopenWindow<E extends { seq: number; type?: string }>(
   entry: { events: E[]; markers?: TimelineMarker[]; oldestSeq: number | null; hasMoreOlder: boolean },
 ): { events: E[]; markers?: TimelineMarker[]; oldestSeq: number | null; hasMoreOlder: boolean } {
-  if (entry.events.length <= TAIL_PAGE) return entry;
-  const events = entry.events.slice(-TAIL_PAGE);
+  const hasNonDurable = entry.events.some((e) => !isDurableTranscriptEvent(e));
+  const durable = hasNonDurable ? entry.events.filter(isDurableTranscriptEvent) : entry.events;
+  if (durable.length === 0) {
+    return !hasNonDurable && entry.oldestSeq === null && !entry.hasMoreOlder
+      ? entry
+      : { ...entry, events: durable, oldestSeq: null, hasMoreOlder: false };
+  }
+  if (durable.length <= TAIL_PAGE) {
+    const first = durable[0].seq;
+    if (hasNonDurable || entry.oldestSeq === null || entry.oldestSeq <= 0 || entry.oldestSeq < first) {
+      const hasMoreOlder = entry.hasMoreOlder || first > 1;
+      return {
+        ...entry,
+        events: durable,
+        ...(entry.markers !== undefined
+          ? { markers: trimTimelineMarkersForWindow(entry.markers, first, hasMoreOlder) }
+          : {}),
+        oldestSeq: first,
+        hasMoreOlder,
+      };
+    }
+    return entry;
+  }
+  const events = durable.slice(-TAIL_PAGE);
   const oldestSeq = events[0].seq;
   return {
     events,
@@ -331,6 +359,10 @@ export function useSessionStream({
     sessionId: selectedId,
     progress: EMPTY_LIVE_TASK_PROGRESS,
   });
+  const [liveBgOutputState, setLiveBgOutputState] = useState<SessionLiveBackgroundOutputs>({
+    sessionId: selectedId,
+    outputs: EMPTY_LIVE_BACKGROUND_OUTPUTS,
+  });
   // The seq the stream was at when the current stretch of generation began, so the transcript can
   // render the drafts where they started rather than always last. A ref, not state: it only ever
   // moves alongside a draft update, so the render that shows the new text already reads the new
@@ -414,14 +446,14 @@ export function useSessionStream({
   const loadOlder = useCallback((): Promise<boolean> => {
     if (loadingOlderRef.current) return loadingOlderRef.current;
     if (!selectedId || !hasMoreOlderRef.current) return Promise.resolve(false);
-    const before = oldestSeqRef.current;
-    if (before == null) return Promise.resolve(false);
+    const before = oldestSeqRef.current ?? (accRef.current.length ? accRef.current[0].seq : null);
+    if (before == null || before <= 0) return Promise.resolve(false);
     setLoadingOlder(true);
     const inFlight = getSessionEventPage(selectedId, { before, limit: OLDER_PAGE })
       .then((page) => {
         if (selectedIdRef.current !== selectedId) return false; // user switched sessions mid-fetch
         const fresh = page.events.filter((e) => !seen.current.has(e.seq));
-        for (const e of fresh) if (typeof e.seq === 'number') seen.current.add(e.seq);
+        for (const e of fresh) if (typeof e.seq === 'number' && e.seq > 0) seen.current.add(e.seq);
         if (Array.isArray(page.markers)) {
           markersSupportedRef.current = true;
           setMarkersSupported(true);
@@ -441,12 +473,14 @@ export function useSessionStream({
         // A window opened at a record is not cached: the cache is a window that ends at the tail,
         // which a reopen resumes the live stream from.
         if (newerCursorRef.current === null) {
-          transcriptCache.current.set(selectedId, {
+          const snapshot = {
             events: accRef.current,
             ...(markersSupportedRef.current ? { markers: markersRef.current } : {}),
             oldestSeq: oldestSeqRef.current,
             hasMoreOlder: page.hasMore,
-          });
+          };
+          transcriptCache.current.set(selectedId, snapshot);
+          saveTranscript(selectedId, snapshot);
         }
         return fresh.length > 0;
       })
@@ -533,9 +567,17 @@ export function useSessionStream({
     liveTaskProgressState.sessionId === selectedId
       ? liveTaskProgressState.progress
       : EMPTY_LIVE_TASK_PROGRESS;
+  const scopedLiveBgOutputs =
+    liveBgOutputState.sessionId === selectedId
+      ? liveBgOutputState.outputs
+      : EMPTY_LIVE_BACKGROUND_OUTPUTS;
+  const backgroundEvents = useMemo(
+    () => (scopedLiveBgOutputs.size === 0 ? scopedEvents : [...scopedEvents, ...scopedLiveBgOutputs.values()]),
+    [scopedEvents, scopedLiveBgOutputs],
+  );
   // Which of the workspace's Agent/Workflow calls are still at work — the tray's own list, read the
   // same way, so a card's spinner and its tray row always agree.
-  const liveBgShells = useMemo(() => deriveBackgroundShells(events, { sessionLive: live }), [events, live]);
+  const liveBgShells = useMemo(() => deriveBackgroundShells(backgroundEvents, { sessionLive: live }), [backgroundEvents, live]);
   const runningTasks = useMemo(() => {
     const running = new Set<string>();
     const shells = mergeBackgroundShells(serverBgShells, liveBgShells);
@@ -659,6 +701,11 @@ export function useSessionStream({
         ? current
         : { sessionId: selectedId, progress: EMPTY_LIVE_TASK_PROGRESS },
     );
+    setLiveBgOutputState((current) =>
+      current.sessionId === selectedId && current.outputs.size === 0
+        ? current
+        : { sessionId: selectedId, outputs: EMPTY_LIVE_BACKGROUND_OUTPUTS },
+    );
     streamAnchorRef.current = null;
     setApprovals([]);
     setQueued([]);
@@ -688,7 +735,7 @@ export function useSessionStream({
       return;
     }
     const isSeq = (s: unknown): s is number =>
-      typeof s === 'number' && s !== Number.MAX_SAFE_INTEGER;
+      typeof s === 'number' && Number.isSafeInteger(s) && s > 0 && s !== Number.MAX_SAFE_INTEGER;
     const maxSeqOf = (list: RunEvent[]): number =>
       list.reduce((m, e) => (isSeq(e.seq) ? Math.max(m, e.seq) : m), 0);
     // A link to one record of this session (`?at=`) opens on the page around that record — not on
@@ -913,6 +960,8 @@ export function useSessionStream({
         olderEdgeUnknown = false;
         oldestSeqRef.current = ev.seq;
         hasMoreOlderRef.current = ev.seq > 1; // seqs start at 1; a page before it answers the rest
+      } else if (oldestSeqRef.current === null && isSeq(ev.seq)) {
+        oldestSeqRef.current = ev.seq;
       }
       accRef.current = [...accRef.current, ev];
       if (
@@ -957,6 +1006,16 @@ export function useSessionStream({
           : { sessionId: selectedId, outputs };
       });
     };
+    const applyLiveBackgroundOutputEvent = (ev: RunEvent): void => {
+      setLiveBgOutputState((current) => {
+        const base =
+          current.sessionId === selectedId ? current.outputs : EMPTY_LIVE_BACKGROUND_OUTPUTS;
+        const outputs = reduceLiveBackgroundOutputs(base, ev, lastSeq);
+        return current.sessionId === selectedId && outputs === current.outputs
+          ? current
+          : { sessionId: selectedId, outputs };
+      });
+    };
     /**
      * Throw the loaded window away and start over from a tail page, exactly as a cold open does.
      *
@@ -974,6 +1033,7 @@ export function useSessionStream({
       seen.current = new Set();
       setLiveToolOutputState({ sessionId: selectedId, outputs: EMPTY_LIVE_TOOL_OUTPUTS });
       setLiveTaskProgressState({ sessionId: selectedId, progress: EMPTY_LIVE_TASK_PROGRESS });
+      setLiveBgOutputState({ sessionId: selectedId, outputs: EMPTY_LIVE_BACKGROUND_OUTPUTS });
       oldestSeqRef.current = null;
       hasMoreOlderRef.current = false;
       lastSeq = 0;
@@ -1073,6 +1133,12 @@ export function useSessionStream({
           applyLiveToolEvent(ev);
           return;
         }
+        // Background shell output tails are broadcast-only animation too (seq 0 over Runner Link):
+        // update their side-channel snapshot and return before touching `seen`, `lastSeq`, or cache.
+        if (ev.type === 'background_output') {
+          applyLiveBackgroundOutputEvent(ev);
+          return;
+        }
         // How far a background agent or workflow has got: animation like the snapshot above — the
         // task's end (a durable background_task) carries the last of it into the transcript.
         if (ev.type === 'task_progress') {
@@ -1081,6 +1147,7 @@ export function useSessionStream({
         }
         if (ev.type === 'background_task' || (ev.type === 'system' && ev.payload?.subtype === 'resumed')) {
           applyLiveTaskEvent(ev);
+          applyLiveBackgroundOutputEvent(ev);
         }
         // The durable result wins in the same render that appends it. Clearing here also releases
         // the potentially large snapshot once the result has entered the ordinary transcript.
@@ -1092,7 +1159,10 @@ export function useSessionStream({
         ) {
           applyLiveToolEvent(ev);
         }
-        if (typeof ev.seq === 'number' && ev.seq !== Number.MAX_SAFE_INTEGER) {
+        if (ev.payload?.final) {
+          applyLiveBackgroundOutputEvent(ev);
+        }
+        if (isSeq(ev.seq)) {
           lastSeq = Math.max(lastSeq, ev.seq);
         }
         if (ev.payload?.final) {
@@ -1198,6 +1268,7 @@ export function useSessionStream({
           }
           return;
         }
+        if (!isSeq(ev.seq)) return;
         if (seen.current.has(ev.seq)) return;
         seen.current.add(ev.seq);
         // A block the provider closes with no text of its own would otherwise take its reasoning
@@ -1729,6 +1800,7 @@ export function useSessionStream({
 
   return {
     events,
+    backgroundEvents,
     markers: scopedMarkers,
     markersSupported: scopedMarkersSupported,
     eventsSessionId,
