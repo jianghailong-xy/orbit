@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approvalCard, approvalOutcome, progressWords } from './dingtalk-cards';
+import {
+  approvalCard, approvalOutcome, classifyToolStep, describeLiveStatus, liveFinalCard, liveStatusCard, progressWords,
+  type LiveTurnStatus,
+} from './dingtalk-cards';
 
-// What an approval's card says and offers (docs/design/dingtalk-bot.md §4). dingtalk-alerts.pg.spec.ts holds the sending,
-// the clicks and the settling.
+// What DingTalk approval and live status/reply cards draw (docs/design/dingtalk-bot.md §4, migration 2552).
 
 type Component = Record<string, unknown>;
 const URL = 'https://orbit.example/sessions/s';
@@ -65,4 +67,50 @@ test('an outcome says what became of the approval, and where', () => {
   assert.equal(of('AskUserQuestion', 'ALLOWED', 'LOGIN'), 'Answered in Orbit · 08:05 UTC');
   assert.equal(of('Bash', 'EXPIRED', null), 'No longer waiting for an answer');
   assert.equal(approvalOutcome(null), 'No longer waiting for an answer');
+});
+
+test('tool classification maps tool names alone and group status cards redact current steps and Orbit links', () => {
+  assert.equal(classifyToolStep('Bash'), 'shell');
+  assert.equal(classifyToolStep('run_command'), 'shell');
+  assert.equal(classifyToolStep('Read'), 'read');
+  assert.equal(classifyToolStep('Grep'), 'search');
+  assert.equal(classifyToolStep('Edit'), 'edit');
+  assert.equal(classifyToolStep('Write'), 'write');
+  assert.equal(classifyToolStep('WebSearch'), 'webSearch');
+  assert.equal(classifyToolStep('WebFetch'), 'fetch');
+  assert.equal(classifyToolStep('update_steps'), 'plan');
+  assert.equal(classifyToolStep('mcp__custom__query'), 'tools');
+
+  const base: LiveTurnStatus = {
+    isGroup: true,
+    locale: 'zh-Hans',
+    url: URL,
+    elapsedSeconds: 85,
+    thinkingSeconds: 30,
+    isThinking: false,
+    waitingApproval: false,
+    steps: { read: 4, shell: 12, search: 3 },
+    lastStep: 'shell',
+    text: '',
+  };
+  const groupText = describeLiveStatus(base);
+  assert.match(groupText, /1 分 25 秒[\s\S]*思考了 30 秒[\s\S]*读取了 4 个文件，搜索了 3 次，运行了 12 条 shell 命令/);
+  assert.doesNotMatch(groupText, /当前：/, 'groups omit the current step detail');
+  const groupDrawn = JSON.stringify(liveStatusCard('Zadig check', base).messages);
+  assert.doesNotMatch(groupDrawn, /orbit\.example|Open in Orbit|在 Orbit 中打开/i, 'groups never receive Orbit links');
+
+  const direct = { ...base, isGroup: false, locale: 'en' as const };
+  assert.match(describeLiveStatus(direct), /Working for 1m 25s · Thought for 30s\nread 4 files, searched 3 times, ran 12 shell commands\nCurrent: running a shell command/);
+  assert.match(JSON.stringify(liveStatusCard('Zadig check', direct).messages), /\[Open in Orbit\]\(https:\/\/orbit\.example\/sessions\/s\)/);
+
+  const waitingGroup = describeLiveStatus({ ...base, waitingApproval: true });
+  assert.match(waitingGroup, /正在等待机器人的主人确认操作权限…/);
+
+  const finalGroup = JSON.stringify(liveFinalCard('Zadig check', 'No permission.', { isGroup: true, url: URL, locale: 'zh-Hans' }));
+  assert.match(finalGroup, /"content":"No permission\."/);
+  assert.doesNotMatch(finalGroup, /"state"|orbit\.example/);
+
+  const finalDirect = JSON.stringify(liveFinalCard('Zadig check', 'All set.', { isGroup: false, url: URL, locale: 'zh-Hans' }));
+  assert.match(finalDirect, /"content":"All set\."[\s\S]*\[在 Orbit 中打开\]\(https:\/\/orbit\.example\/sessions\/s\)/);
+  assert.doesNotMatch(finalDirect, /"state"/);
 });

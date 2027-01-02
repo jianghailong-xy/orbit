@@ -62,7 +62,8 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 test('DingTalk: a connected group starts and continues sessions, within what its owner confirmed', {
   skip: !URL, concurrency: 1, timeout: 600_000,
 }, async (t) => {
-  const chat = await directChat(t, URL!, 50);
+  // Plain-message group routing suite (`liveReplies: false`); live group cards and reactions are covered in dingtalk-progress.pg.spec.ts.
+  const chat = await directChat(t, URL!, 50, { liveReplies: false });
   const { db, sql, fake, dm, again } = chat;
   const alice = await chat.account('alice');
   const other = await chat.account('other');

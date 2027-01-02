@@ -41,7 +41,7 @@ const refusal = (status: number, code: string): FakeAnswer => ({ status, body: J
 test('DingTalk: replies reach the owner at most once, and nothing waits on DingTalk or is lost with a worker', {
   skip: !URL, concurrency: 1, timeout: 600_000,
 }, async (t) => {
-  const chat = await directChat(t, URL!, 50);
+  const chat = await directChat(t, URL!, 50, { liveReplies: false });
   const { db, sql, fake, dm, queue, settled, session } = chat;
   // The first account's runner is the one the runner routes are called as.
   const alice = await chat.account('alice');

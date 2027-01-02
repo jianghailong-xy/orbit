@@ -69,7 +69,8 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
   });
   t.after(() => translator.stop());
   const translatorCalls = () => translator.calls.filter((c) => c.body.messages?.[0].content.startsWith('You are a translator.')).length;
-  const chat = await directChat(t, URL!, 20);
+  // Plain-message routing suite (`liveReplies: false`); live in-place card progression is covered in dingtalk-progress.pg.spec.ts.
+  const chat = await directChat(t, URL!, 20, { liveReplies: false });
   const { db, sql, fake, dm, again, post, age, session, turns, sessions } = chat;
   const alice = await chat.account('alice', null);
   const other = await chat.account('other');

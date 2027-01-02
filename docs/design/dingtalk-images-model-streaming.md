@@ -13,7 +13,7 @@ while they are written, and pictures sent to the bot. They are built and release
 |---|---|---|
 | A. Images | A picture sent to the bot reaches the session, as in Feishu | Small |
 | B. Model | Settings has "Model for new sessions" for the bot | Medium |
-| C. Streaming | In a direct chat a card shows the reply while it is written; the reply itself still comes as a message. Off by default | Medium |
+| C. Live status & replies | In direct chats and groups, incoming messages get a thinking reaction and a live AI Card that shows status and evolves in place into the reply. On by default | Medium |
 
 ## 1. What happens today
 
@@ -112,22 +112,18 @@ separate fix, and does not wait for this design.
 **Checks:** a spec for each of: unset is as today; set is what the session gets, model included; a null model; a model the key does not offer is
 refused at save; a removed key is refused in the chat; a group session; a web test for the row.
 
-## 4. Part C: streamed replies
+## 4. Part C: live status and in-place card replies
 
-**Built 2026-12-31, off by default** (migration 2541, `dingtalk/dingtalk-progress.ts`). §4.5 is still open: it is answered on the owner's own
-organization with the switch on, and the default stays off until then.
+**Upgraded 2027-01-02, on by default** (migrations 2541 and 2552, `dingtalk/dingtalk-progress.ts` and `dingtalk/dingtalk-outbox.ts`).
 
-### 4.1 What the owner sees
+### 4.1 What people see
 
-With "Show replies as they are written" on, in the direct chat only: when the agent begins to think, the bot posts a card with the
-session's title and "Thinking…". When the first words of the reply arrive, or at once if it does not think first, the card shows the words so far, and
-is redrawn while the agent writes. What the agent thinks is never shown. (Until 2027-01-02 the card came with the first words: in a real test the model thought for two minutes with nothing in the chat, then wrote 5,283
-characters in a quarter of a second.) When the turn ends the card says "Finished. The reply is sent as
-a message.", and the reply arrives as it does today.
+With "Show live status and replies" on (the default), in both direct chats and groups:
 
-So there are two items in the chat, the card and the message. Revision 1 turned the card into the reply. Both reviewers showed how that loses or
-doubles replies (§7), and the repair would touch the outbox's rules for crashes, retries and quotes. With the card as progress only,
-**the reply's path does not change at all**: nothing that goes wrong with a card can lose, delay or repeat a reply.
+1. As soon as an inbound message starts or continues a turn, the bot attaches DingTalk's built-in thinking reaction (`2659900`) to the user's message via `POST /v1.0/robot/emotion/reply`.
+2. The bot delivers one silent AI Card (`notificationOff: true`, `dtv1.card//im_robot.<staffId>` in direct chats and `dtv1.card//im_group.<openConversationId>` in groups) and redraws it with exponential backoff through thinking, desensitized tool-category counts, permission-approval waits, and streamed partial text. In groups, tool inputs, current step labels and Orbit links are never shown.
+3. When the turn finishes (or fails), `DingTalkOutboxService` draws the finished reply (or failure notice) directly onto that same AI Card via idempotent `finishCard` (`outUpdateId: "final"`, `flowStatus: "FINISH"`) and recalls the thinking reaction via `POST /v1.0/robot/emotion/recall` — leaving a single bot bubble in the chat (no separate "Started a new session" message and no duplicate plain message).
+4. If card creation was refused (for example, `AICard.Instance.Write` is not granted yet), or if the final reply exceeds `MAX_FINAL_CARD_BYTES` (12,000 bytes), `DingTalkOutboxService` automatically falls back to sending the full plain message (`sendToUser` / `sendToGroup`) so no reply is ever lost or truncated.
 
 ### 4.2 Which API
 
