@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -75,10 +77,17 @@ func TestMCPTaskToolsIgnoreCodeless(t *testing.T) {
 	assertNoCodelessFields(t, (*bodies)[0])
 
 	// A batch item goes to the server as it is written, which ignores both fields.
-	batch, batches := captureCreateBody(t, "/api/runner/tasks/batch-create")
+	var creates int
+	batch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/tasks/batch-create") {
+			creates++
+		}
+		_, _ = w.Write([]byte(`{"id":"ap1","status":"ALLOWED"}`))
+	}))
+	defer batch.Close()
 	call(t, batch.URL, "task_create_batch", map[string]interface{}{"tasks": []interface{}{item(retired)}})
-	if len(*batches) != 1 {
-		t.Fatalf("task_create_batch made %d requests", len(*batches))
+	if creates != 1 {
+		t.Fatalf("task_create_batch made %d creates", creates)
 	}
 
 	for _, fields := range []map[string]interface{}{
