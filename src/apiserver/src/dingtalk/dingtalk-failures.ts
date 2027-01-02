@@ -8,6 +8,7 @@ import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid'
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { dingtalkFailureWords } from './dingtalk-failure-words';
+import { DingTalkOutboxService } from './dingtalk-outbox';
 import { chatOf } from './dingtalk-outbox-register';
 
 /**
@@ -50,11 +51,18 @@ export class DingTalkFailures implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DingTalkFailures.name);
   private heard?: Subscription;
 
-  constructor(private readonly prisma: PrismaService, private readonly realtime: RealtimeService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeService,
+    private readonly outbox: DingTalkOutboxService,
+  ) {}
 
   onModuleInit(): void {
     this.heard = this.realtime.localPublications().subscribe(({ runId, event }) => {
-      if (event.type === RunEventType.STATUS && (event.payload as { final?: boolean }).final) void registerDingTalkFailure(this.prisma, this.logger, runId);
+      if (event.type === RunEventType.STATUS && (event.payload as { final?: boolean }).final) {
+        void registerDingTalkFailure(this.prisma, this.logger, runId)
+          .finally(() => this.outbox.settleFinalizedSession(runId).catch(() => undefined));
+      }
     });
   }
 

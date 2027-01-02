@@ -17,7 +17,8 @@ import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-clie
 import { DINGTALK_GROUP_REPLIES, DingTalkGroupService, NEW_GROUP, NEW_SESSION, newSessionWorkspace } from './dingtalk-group.service';
 import { DingTalkImages } from './dingtalk-images';
 import { POWER_COMMAND, SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
-import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
+import { DingTalkOwnerService, DINGTALK_OWNER_REPLIES } from './dingtalk-owner.service';
+import { DingTalkOutboxService } from './dingtalk-outbox';
 import { DingTalkProgress } from './dingtalk-progress';
 import type { InboundMessage } from './dingtalk-protocol';
 import { newSessionModelOf } from './dingtalk-session-model';
@@ -150,6 +151,7 @@ export class DingTalkDirectService {
     private readonly groups: DingTalkGroupService,
     private readonly images: DingTalkImages,
     private readonly progress: DingTalkProgress,
+    private readonly outbox: DingTalkOutboxService,
   ) {}
 
   async handle(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: Chat): Promise<void> {
@@ -170,6 +172,7 @@ export class DingTalkDirectService {
     const ids = await this.groups.sessionsToStop(app, message.conversationId!);
     if (ids === null) return;
     const stopped = await this.sessions.stopWork(app.ownerId, ids);
+    await this.outbox.settleStoppedGroup(app.id, message.conversationId!, ids);
     this.logger.log(`dingtalk app ${app.clientId}: the owner switched a group off${stopped ? '' : '; some of its work is still running'}`);
     await this.say(app, message, stopped ? DINGTALK_GROUP_REPLIES.off : DINGTALK_GROUP_REPLIES.offUnfinished);
   }
@@ -308,6 +311,7 @@ export class DingTalkDirectService {
   private async start(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, chat: Chat): Promise<string | null> {
     const find = () => this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: STARTED });
     let session = await find();
+    let createdHere = false;
     if (!session) {
       const refuse = async (words: string): Promise<string> => {
         await this.prisma.dingTalkThread.deleteMany({ where: { appId: app.id, sessionId, lastSpokenAt: null } });
@@ -335,8 +339,7 @@ export class DingTalkDirectService {
             ...said,
           },
         );
-        // Here alone, so a message handled twice is followed once.
-        if (chat === 'DIRECT') this.progress.follow(app, message, sessionId, openingTurnId(sessionId));
+        createdHere = true;
         session = await find();
         if (!session) return null;
       } catch (error) {
@@ -351,11 +354,15 @@ export class DingTalkDirectService {
       }
     }
     const { workspaceId } = session;
+    const turnId = openingTurnId(sessionId);
     await withTransactionRetry(this.prisma, async (tx) => {
       await this.spokeTo(tx, app, message, sessionId, chat);
-      await this.announce(tx, app, message, sessionId, DINGTALK_DIRECT_REPLIES.started);
+      await this.keepTurn(tx, message, turnId);
+      // With live status cards on, the card itself announces the new session and evolves into its reply.
+      if (!app.liveReplies) await this.announce(tx, app, message, sessionId, DINGTALK_DIRECT_REPLIES.started);
       await this.recordActivity(tx, app, message, 'dingtalk.session.created', { sessionId, workspaceId });
     }, loggedRetry(this.logger, 'dingtalkDirect.start'));
+    if (createdHere) this.progress.follow(app, message, sessionId, turnId, chat);
     this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a ${chat === 'GROUP' ? 'group' : 'direct'} message`);
     return null;
   }
@@ -413,7 +420,7 @@ export class DingTalkDirectService {
         if (!revive || !(error instanceof SessionNotSendable)) throw error;
         await this.sessions.resume(app.ownerId, sessionId, turn, opts);
       }
-      if (chat === 'DIRECT' && turnId !== null) this.progress.follow(app, message, sessionId, turnId);
+      if (turnId !== null) this.progress.follow(app, message, sessionId, turnId, chat);
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       await this.images.discard(app, message, sessionId);

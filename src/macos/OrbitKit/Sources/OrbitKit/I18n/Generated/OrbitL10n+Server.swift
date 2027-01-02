@@ -618,10 +618,31 @@ extension OrbitL10n {
         public static let errFeedbackLinkStoppedAdmin = "server.errFeedbackLinkStoppedAdmin"
         public static let errFeedbackLinkStoppedSession = "server.errFeedbackLinkStoppedSession"
         public static let errFeedbackLinkStoppedShared = "server.errFeedbackLinkStoppedShared"
+        public static let dingtalkEmotionThinking = "server.dingtalkEmotionThinking"
+        public static let dingtalkCardSummaryWorking = "server.dingtalkCardSummaryWorking"
+        public static let dingtalkCardSummaryWriting = "server.dingtalkCardSummaryWriting"
+        public static let dingtalkCardWriting = "server.dingtalkCardWriting"
+        public static let dingtalkCardWaitingApprovalDirect = "server.dingtalkCardWaitingApprovalDirect"
+        public static let dingtalkCardWaitingApprovalGroup = "server.dingtalkCardWaitingApprovalGroup"
+        public static let dingtalkCardOverflowNote = "server.dingtalkCardOverflowNote"
+        public static let dingtalkCardStopped = "server.dingtalkCardStopped"
+        public static let dingtalkCardStillWorking = "server.dingtalkCardStillWorking"
+        public static let dingtalkCardCurrentStep = "server.dingtalkCardCurrentStep"
+        public static let dingtalkStepNowShell = "server.dingtalkStepNowShell"
+        public static let dingtalkStepNowRead = "server.dingtalkStepNowRead"
+        public static let dingtalkStepNowList = "server.dingtalkStepNowList"
+        public static let dingtalkStepNowSearch = "server.dingtalkStepNowSearch"
+        public static let dingtalkStepNowEdit = "server.dingtalkStepNowEdit"
+        public static let dingtalkStepNowWrite = "server.dingtalkStepNowWrite"
+        public static let dingtalkStepNowWebSearch = "server.dingtalkStepNowWebSearch"
+        public static let dingtalkStepNowFetch = "server.dingtalkStepNowFetch"
+        public static let dingtalkStepNowPlan = "server.dingtalkStepNowPlan"
+        public static let dingtalkStepNowTool = "server.dingtalkStepNowTool"
+        public static let dingtalkSpanSeconds = "server.dingtalkSpanSeconds"
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 617)
+        var m = [String: [Node]](minimumCapacity: 638)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -1268,10 +1289,31 @@ extension OrbitL10n {
         m["server.errFeedbackLinkStoppedAdmin"] = [.text("Whoever gave you this report is no longer an administrator.")]
         m["server.errFeedbackLinkStoppedSession"] = [.text("The session this report was given to is completed or deleted.")]
         m["server.errFeedbackLinkStoppedShared"] = [.text("This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report's page.")]
+        m["server.dingtalkEmotionThinking"] = [.text("🤔Thinking")]
+        m["server.dingtalkCardSummaryWorking"] = [.arg("title"), .text(": working")]
+        m["server.dingtalkCardSummaryWriting"] = [.arg("title"), .text(": writing a reply")]
+        m["server.dingtalkCardWriting"] = [.text("Writing…")]
+        m["server.dingtalkCardWaitingApprovalDirect"] = [.text("Waiting for you to confirm permission…")]
+        m["server.dingtalkCardWaitingApprovalGroup"] = [.text("Waiting for the bot owner to confirm permission…")]
+        m["server.dingtalkCardOverflowNote"] = [.text("Finished. The full reply is sent below.")]
+        m["server.dingtalkCardStopped"] = [.text("Stopped.")]
+        m["server.dingtalkCardStillWorking"] = [.text("Still working. The reply will be sent as a message.")]
+        m["server.dingtalkCardCurrentStep"] = [.text("Current: "), .arg("step")]
+        m["server.dingtalkStepNowShell"] = [.text("running a shell command")]
+        m["server.dingtalkStepNowRead"] = [.text("reading files")]
+        m["server.dingtalkStepNowList"] = [.text("listing directory")]
+        m["server.dingtalkStepNowSearch"] = [.text("searching codebase")]
+        m["server.dingtalkStepNowEdit"] = [.text("editing files")]
+        m["server.dingtalkStepNowWrite"] = [.text("writing files")]
+        m["server.dingtalkStepNowWebSearch"] = [.text("searching the web")]
+        m["server.dingtalkStepNowFetch"] = [.text("fetching web page")]
+        m["server.dingtalkStepNowPlan"] = [.text("updating plan")]
+        m["server.dingtalkStepNowTool"] = [.text("using a tool")]
+        m["server.dingtalkSpanSeconds"] = [.arg("seconds"), .text("s")]
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 617)
+        var m = [String: [Node]](minimumCapacity: 638)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1918,5 +1960,26 @@ extension OrbitL10n {
         m["server.errFeedbackLinkStoppedAdmin"] = [.text("把这份报告交给你的那个人已不是管理员。")]
         m["server.errFeedbackLinkStoppedSession"] = [.text("附上这份报告的那次会话已结束或已删除。")]
         m["server.errFeedbackLinkStoppedShared"] = [.text("这次会话已分享或有访客，因此无法写入报告。管理员可以在报告页面上撰写进展。")]
+        m["server.dingtalkEmotionThinking"] = [.text("🤔思考中")]
+        m["server.dingtalkCardSummaryWorking"] = [.arg("title"), .text("：正在处理")]
+        m["server.dingtalkCardSummaryWriting"] = [.arg("title"), .text("：正在撰写回复")]
+        m["server.dingtalkCardWriting"] = [.text("正在撰写回复…")]
+        m["server.dingtalkCardWaitingApprovalDirect"] = [.text("正在等待你确认操作权限…")]
+        m["server.dingtalkCardWaitingApprovalGroup"] = [.text("正在等待机器人的主人确认操作权限…")]
+        m["server.dingtalkCardOverflowNote"] = [.text("已完成，完整回复见下方消息。")]
+        m["server.dingtalkCardStopped"] = [.text("已停止。")]
+        m["server.dingtalkCardStillWorking"] = [.text("仍在处理中，完成后将以消息发送回复。")]
+        m["server.dingtalkCardCurrentStep"] = [.text("当前："), .arg("step")]
+        m["server.dingtalkStepNowShell"] = [.text("运行 shell 命令")]
+        m["server.dingtalkStepNowRead"] = [.text("读取文件")]
+        m["server.dingtalkStepNowList"] = [.text("列出目录")]
+        m["server.dingtalkStepNowSearch"] = [.text("搜索代码")]
+        m["server.dingtalkStepNowEdit"] = [.text("编辑文件")]
+        m["server.dingtalkStepNowWrite"] = [.text("写入文件")]
+        m["server.dingtalkStepNowWebSearch"] = [.text("联网搜索")]
+        m["server.dingtalkStepNowFetch"] = [.text("读取网页")]
+        m["server.dingtalkStepNowPlan"] = [.text("更新计划")]
+        m["server.dingtalkStepNowTool"] = [.text("调用工具")]
+        m["server.dingtalkSpanSeconds"] = [.arg("seconds"), .text(" 秒")]
     }
 }

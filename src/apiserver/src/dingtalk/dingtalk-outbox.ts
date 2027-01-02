@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { UiLanguage } from '@orbit/shared';
 import { startedByLine } from '../feishu/cards/feishu-cards';
+import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
 import { PrismaService } from '../prisma/prisma.service';
 import { orbitUrl } from '../push/feishu-transport';
 import { DingTalkAppService, readableSecret } from './dingtalk-app.service';
-import { approvalCard, approvalOutcome, noteCard } from './dingtalk-cards';
-import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
+import { MAX_FINAL_CARD_BYTES, approvalCard, approvalOutcome, liveFallbackEnded, liveFinalCard, noteCard } from './dingtalk-cards';
+import { DingTalkClient, type DingTalkCredentials, describeFailure, mayHaveArrived } from './dingtalk-client';
+import { resolveDingTalkLocale } from './dingtalk-locale';
 import { GROUP_GONE_CODES } from './dingtalk-protocol';
 import { DingTalkPool } from './dingtalk-pool';
 import { backoffMs, dingtalkTiming, type DingTalkTiming } from './dingtalk-timing';
@@ -17,6 +20,12 @@ export const DINGTALK_OUTBOX_MAX_ATTEMPTS = 12;
 /** The alert_key of the notice that a group began to use the bot, before the group's id. It is sent with alerts off too: the owner was not asked. */
 export const GROUP_OPENED_KEY = 'group-opened-';
 
+/** Deterministic outTrackId and dingtalk_message.id of an inbound event's live progress/reply card. */
+export const liveCardId = (inboundEventId: string): string => derivedUuid('dingtalk-live-card', inboundEventId);
+
+/** How long a `CREATING` card claim may wait before another worker treats the crashed creator as `UNSURE`. */
+const CARD_CREATING_LEASE_MS = 20_000;
+
 /** Messages this process sends at once. */
 const AT_ONCE = 20;
 
@@ -24,8 +33,9 @@ const AT_ONCE = 20;
 const MAX_REPLY_BYTES = 15_000;
 
 /** A claimed row's columns. */
-const CLAIMED = Prisma.sql`o."id", o."app_id" AS "appId", o."session_id" AS "sessionId", o."conversation_id" AS "conversationId",
-  o."staff_id" AS "staffId", o."title", o."url", o."alert_key" AS "alertKey", o."approval_id" AS "approvalId", o."text", o."attempts",
+const CLAIMED = Prisma.sql`o."id", o."app_id" AS "appId", o."session_id" AS "sessionId", o."turn_id" AS "turnId",
+  o."conversation_id" AS "conversationId", o."staff_id" AS "staffId", o."title", o."url", o."alert_key" AS "alertKey",
+  o."approval_id" AS "approvalId", o."text", o."attempts",
   EXISTS (
     SELECT 1 FROM "dingtalk_thread" AS g
     WHERE g."app_id" = o."app_id" AND g."conversation_id" = o."conversation_id" AND g."session_id" = o."session_id" AND g."is_group"
@@ -38,6 +48,8 @@ interface ClaimedRow {
   appId: string;
   /** Null for an alert that is about no session. */
   sessionId: string | null;
+  /** Set on a turn's reply or failure row; equal to `id` on synthetic announcements (`started`, `switched`). */
+  turnId: string | null;
   /** Null when the owner's chat was not known: nothing then finds the session by a quote. */
   conversationId: string | null;
   staffId: string;
@@ -54,6 +66,22 @@ interface ClaimedRow {
   /** A card in the chat whose approval no longer waits: it is drawn once more, not sent. */
   settles?: true;
 }
+
+interface InboundTurnRow {
+  id: string;
+  msgId: string;
+  turnId: string | null;
+  emotionState: string | null;
+  cardState: string | null;
+  cardUpdatedAt: Date | null;
+  payload: Prisma.JsonValue;
+}
+
+const conversationOfPayload = (payload: Prisma.JsonValue): string | null => {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const v = (payload as Record<string, unknown>).conversationId;
+  return typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
+};
 
 const plainTitle = (heading: string): string => heading.replace(/[\s*#`]+/g, ' ').trim();
 /** Cut between characters: a cut inside one decodes to the replacement character, which goes. */
@@ -85,25 +113,15 @@ export function renderGroupMessage(heading: string, text: string): { msgKey: str
 }
 
 /**
- * The outbox's worker (docs/design/dingtalk-bot.md §6, `dingtalk_outbox`, migrations 2440 and 2453), on every replica: it
- * claims due rows, a session's in order, and sends each to the owner: a reply or an alert through the send API, an
- * approval as a card. A reply to a group goes to the group, while it is connected; nothing else ever does. The id that comes back is what a quoted reply names (§5).
+ * The outbox's worker (docs/design/dingtalk-bot.md §6, `dingtalk_outbox`, migrations 2440, 2453 and 2552), on every replica:
+ * it claims due rows, a session's in order, and delivers each:
  *
- * DingTalk has no key that would make a send safe to repeat, so a claim marks the row SENDING before anything goes out,
- * and what then happens decides whether it may go again:
- *
- *   - refused in a way that proves nothing was delivered: FAILED, tried again after a wait that doubles, up to
- *     DINGTALK_OUTBOX_MAX_ATTEMPTS; at the next probe while the organization is over its quota, and after the ban while
- *     this server's address is refused;
- *   - no answer, or the worker died with the row in hand: UNKNOWN, never sent again, and shown in Settings;
- *   - a recipient DingTalk does not know, or an app that can no longer send: GAVE_UP, shown in Settings. So is a reply to
- *     a group that is gone or that the bot was removed from, and the group is switched off, since no event says so.
- *
- * `dingtalk_message` has it from before its send, so the router counts one still under way as posted (§5, rule 4).
- *
- * A card in the chat is drawn once more when its approval no longer waits, wherever it was answered: the worker finds that
- * in the approval itself, so nothing has to tell it. DingTalk applies one update once, so that is tried again after any
- * failure. What cannot be drawn stays as it was, and a click on it then finds the approval settled.
+ *   - When an inbound DingTalk turn already has a live AI Card (`card_state` LIVE or UNSURE on `dingtalk_inbound_event`),
+ *     draws the finished reply (or failure notice) directly onto that card (`finishCard`, idempotent by `outUpdateId`) and
+ *     recalls any thinking reaction (`emotion/recall`) — leaving a single bubble in the chat. If the reply exceeds
+ *     `MAX_FINAL_CARD_BYTES` or DingTalk refuses the card update permanently (e.g. `cardNotExist`), closes/clears the card
+ *     and falls back seamlessly to a plain send.
+ *   - Otherwise sends a plain message (`sendToUser` / `sendToGroup`), or an approval card, and recalls any thinking reaction.
  */
 @Injectable()
 export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -134,6 +152,83 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
   /** There may be something to do now. */
   kick(): void {
     this.pool.kick();
+  }
+
+  /**
+   * When `@bot /off` stops a group's running sessions, recall any active thinking emotions and mark any live progress cards
+   * in that group as stopped so nothing stays hanging after the group is switched off.
+   */
+  async settleStoppedGroup(appId: string, conversationId: string, sessionIds: string[]): Promise<void> {
+    if (sessionIds.length === 0) return;
+    const app = await this.prisma.dingTalkApp.findUnique({
+      where: { id: appId },
+      select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true },
+    });
+    const clientSecret = app && readableSecret(app.clientSecretEnc);
+    if (!app || !clientSecret) return;
+    const sender = { clientId: app.clientId, clientSecret, robotCode: app.robotCode };
+    const locale = await resolveDingTalkLocale(this.prisma, app.ownerId);
+    const events = await this.prisma.dingTalkInboundEvent.findMany({
+      where: {
+        appId,
+        sessionId: { in: sessionIds },
+        OR: [{ emotionState: 'SET' }, { cardState: { in: ['LIVE', 'UNSURE'] } }],
+      },
+      select: { id: true, msgId: true, emotionState: true, cardState: true, payload: true },
+    });
+    for (const ev of events) {
+      if (conversationOfPayload(ev.payload) !== conversationId) continue;
+      await this.recallOneEmotion(sender, ev.id, conversationId, ev.msgId);
+      if (ev.cardState === 'LIVE' || ev.cardState === 'UNSURE') {
+        const closed = await this.prisma.$executeRaw`
+          UPDATE "dingtalk_inbound_event" SET "card_state" = 'FINISHED', "card_updated_at" = now()
+          WHERE "id" = ${ev.id}::uuid AND "card_state" IN ('LIVE', 'UNSURE')`;
+        if (closed > 0) {
+          await this.client.finishCard(sender, liveCardId(ev.id), 'stopped', liveFallbackEnded('stopped', '', locale));
+        }
+      }
+    }
+  }
+
+  /**
+   * When a session reaches a final settlement without producing an outbox reply or failure row (e.g. interrupted after a
+   * server restart lost its in-memory watcher), close any open live card and recall any active thinking emotion.
+   */
+  async settleFinalizedSession(sessionId: string): Promise<void> {
+    const events = await this.prisma.dingTalkInboundEvent.findMany({
+      where: {
+        sessionId,
+        OR: [{ emotionState: 'SET' }, { cardState: { in: ['LIVE', 'UNSURE'] } }],
+      },
+      select: { id: true, appId: true, msgId: true, turnId: true, emotionState: true, cardState: true, payload: true },
+    });
+    for (const ev of events) {
+      if (ev.turnId !== null) {
+        const retryTurnId = derivedUuid('dingtalk-retrying', sessionId, ev.turnId);
+        const queued = await this.prisma.dingTalkOutbox.count({
+          where: { appId: ev.appId, turnId: { in: [ev.turnId, retryTurnId] } },
+        });
+        if (queued > 0) continue;
+      }
+      const app = await this.prisma.dingTalkApp.findUnique({
+        where: { id: ev.appId },
+        select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true },
+      });
+      const clientSecret = app && readableSecret(app.clientSecretEnc);
+      if (!app || !clientSecret) continue;
+      const sender = { clientId: app.clientId, clientSecret, robotCode: app.robotCode };
+      const chat = conversationOfPayload(ev.payload);
+      await this.recallOneEmotion(sender, ev.id, chat, ev.msgId);
+      if (ev.cardState === 'LIVE' || ev.cardState === 'UNSURE') {
+        const closed = await this.prisma.$executeRaw`
+          UPDATE "dingtalk_inbound_event" SET "card_state" = 'FINISHED', "card_updated_at" = now()
+          WHERE "id" = ${ev.id}::uuid AND "card_state" IN ('LIVE', 'UNSURE')`;
+        if (closed > 0) {
+          const locale = await resolveDingTalkLocale(this.prisma, app.ownerId);
+          await this.client.finishCard(sender, liveCardId(ev.id), 'stopped', liveFallbackEnded('stopped', '', locale));
+        }
+      }
+    }
   }
 
   /** Rows a worker died with: the request may have gone out, so they are not sent again. */
@@ -205,7 +300,8 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
     let called = false;
     try {
       const app = await this.prisma.dingTalkApp.findUnique({
-        where: { id: row.appId }, select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true, ownerStaffId: true, enabled: true, alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: true },
+        where: { id: row.appId },
+        select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true, ownerStaffId: true, enabled: true, alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: true },
       });
       if (!app) return;
       const clientSecret = readableSecret(app.clientSecretEnc);
@@ -233,12 +329,23 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
         return;
       }
       const session = sessionId && (await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { title: true } }));
-      if (sessionId !== null && conversationId !== null) {
-        await this.prisma.dingTalkMessage.createMany({ data: [{ id: row.id, appId, conversationId, sessionId }], skipDuplicates: true });
-      }
       const sender = { clientId: app.clientId, clientSecret, robotCode: app.robotCode };
       const heading = row.title ?? (session ? session.title : null) ?? '';
       const url = app.showOrbit ? row.url ?? orbitUrl({ sessionId }) : null;
+
+      // For a turn's reply or failure row (not a synthetic `started` / `switched` notice where turnId === id), finish its
+      // live AI Card in place when one was created, and recall any thinking emotions attached to the turn's messages.
+      const isTurnReply = row.turnId !== null && row.turnId !== row.id && row.approvalId === null && row.title === null;
+      const inbounds = isTurnReply ? await this.inboundEventsForTurn(row) : [];
+      if (inbounds.length > 0) {
+        const locale = await resolveDingTalkLocale(this.prisma, app.ownerId);
+        const cardResult = await this.tryDeliverOnLiveCard(row, inbounds, sender, heading, url, locale);
+        if (cardResult === 'deferred' || cardResult === 'handled') return;
+      }
+
+      if (sessionId !== null && conversationId !== null) {
+        await this.prisma.dingTalkMessage.createMany({ data: [{ id: row.id, appId, conversationId, sessionId }], skipDuplicates: true });
+      }
       const startedBy = approval && sessionId ? await this.startedBy(appId, app.ownerId, sessionId) : null;
       called = true;
       const result = row.isGroup
@@ -250,12 +357,14 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
         : await this.client.sendToUser(sender, row.staffId, renderMessage(heading, row.text, url));
       if (result.ok) {
         await this.posted(row, 'SENT', result.messageKey, null);
+        if (inbounds.length > 0) await this.recallTurnEmotions(sender, inbounds, conversationId);
         this.logger.log(`dingtalk app ${app.clientId}: ${what} was sent`);
         return;
       }
       const reason = describeFailure(result);
       if (mayHaveArrived(result)) {
         await this.posted(row, 'UNKNOWN', null, reason);
+        if (inbounds.length > 0) await this.recallTurnEmotions(sender, inbounds, conversationId);
         this.logger.warn(`dingtalk app ${app.clientId}: whether ${what} arrived is not known, so it is not sent again (${reason})`);
         return;
       }
@@ -263,6 +372,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
       if (gone) await this.groupGone(appId, conversationId!, app.clientId, result.code);
       const again = !gone && row.attempts < DINGTALK_OUTBOX_MAX_ATTEMPTS && !(result.kind === 'undelivered' && result.reason === 'INVALID_RECIPIENT');
       await this.unsent(row, again ? 'FAILED' : 'GAVE_UP', reason, result.kind === 'banned' ? result.until : undefined);
+      if (!again && inbounds.length > 0) await this.recallTurnEmotions(sender, inbounds, conversationId);
       this.logger.warn(
         `dingtalk app ${app.clientId}: ${what} was refused on attempt ${row.attempts} (${reason})${again ? '' : '; it is given up on'}`,
       );
@@ -270,6 +380,173 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
       // The database or a bug, not DingTalk's answer. Once the call was made the row waits for its lease, and is UNKNOWN then.
       this.logger.warn(`dingtalk outbox row ${row.id} failed on attempt ${row.attempts}: ${messageOf(error)}`);
       if (!called) await this.unsent(row, row.attempts < DINGTALK_OUTBOX_MAX_ATTEMPTS ? 'FAILED' : 'GAVE_UP', messageOf(error)).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Inbound message rows belonging to `row.turnId` (including an armed auto-retry notice whose outbox `turnId` is
+   * `derivedUuid('dingtalk-retrying', sessionId, turnId)`).
+   */
+  private async inboundEventsForTurn(row: ClaimedRow): Promise<InboundTurnRow[]> {
+    const select = { id: true, msgId: true, turnId: true, emotionState: true, cardState: true, cardUpdatedAt: true, payload: true } as const;
+    const direct = await this.prisma.dingTalkInboundEvent.findMany({
+      where: { appId: row.appId, turnId: row.turnId! },
+      orderBy: { receivedAt: 'asc' },
+      select,
+    });
+    if (direct.length > 0 || row.sessionId === null) return direct;
+    const candidates = await this.prisma.dingTalkInboundEvent.findMany({
+      where: {
+        appId: row.appId,
+        sessionId: row.sessionId,
+        turnId: { not: null },
+        OR: [{ emotionState: 'SET' }, { cardState: { in: ['CREATING', 'LIVE', 'UNSURE'] } }],
+      },
+      orderBy: { receivedAt: 'desc' },
+      take: 5,
+      select,
+    });
+    return candidates.filter((c) => c.turnId !== null && derivedUuid('dingtalk-retrying', row.sessionId!, c.turnId) === row.turnId);
+  }
+
+  /**
+   * Coordinate with `DingTalkProgress` on the turn's live AI Card:
+   *   - `CREATING` (fresh): defer this outbox row briefly until `createAndDeliver` settles.
+   *   - `NULL`: atomically stamp `NONE` so no late card is created, and fall through to a plain message.
+   *   - `LIVE` / `UNSURE`: draw the finished reply onto the card via idempotent `finishCard`, or close/fall back when
+   *     the reply is over `MAX_FINAL_CARD_BYTES` or DingTalk reports no such card.
+   */
+  private async tryDeliverOnLiveCard(
+    row: ClaimedRow,
+    inbounds: InboundTurnRow[],
+    sender: DingTalkCredentials & { robotCode: string | null },
+    heading: string,
+    url: string | null,
+    locale: UiLanguage,
+  ): Promise<'deferred' | 'handled' | 'plain'> {
+    for (const ev of inbounds) {
+      if (ev.cardState === 'CREATING') {
+        const ageMs = ev.cardUpdatedAt ? Date.now() - ev.cardUpdatedAt.getTime() : CARD_CREATING_LEASE_MS;
+        if (ageMs < CARD_CREATING_LEASE_MS) {
+          const waitMs = Math.min(250, Math.max(25, Math.floor(this.timing.outboxPollMs / 4)));
+          const dueAt = new Date(Date.now() + waitMs);
+          await this.prisma.$executeRaw`
+            UPDATE "dingtalk_outbox"
+            SET "status" = 'PENDING', "attempts" = GREATEST("attempts" - 1, 0), "due_at" = ${dueAt}::timestamptz, "updated_at" = now()
+            WHERE "id" = ${row.id}::uuid AND "status" = 'SENDING'`;
+          return 'deferred';
+        }
+        await this.prisma.$executeRaw`
+          UPDATE "dingtalk_inbound_event" SET "card_state" = 'UNSURE', "card_updated_at" = now()
+          WHERE "id" = ${ev.id}::uuid AND "card_state" = 'CREATING'`;
+        ev.cardState = 'UNSURE';
+      } else if (ev.cardState === null) {
+        const lockedOut = await this.prisma.$executeRaw`
+          UPDATE "dingtalk_inbound_event" SET "card_state" = 'NONE', "card_updated_at" = now()
+          WHERE "id" = ${ev.id}::uuid AND "card_state" IS NULL`;
+        if (lockedOut === 0) {
+          const fresh = await this.prisma.dingTalkInboundEvent.findUnique({
+            where: { id: ev.id }, select: { cardState: true, cardUpdatedAt: true },
+          });
+          if (fresh) {
+            ev.cardState = fresh.cardState;
+            ev.cardUpdatedAt = fresh.cardUpdatedAt;
+            if (ev.cardState === 'CREATING') return this.tryDeliverOnLiveCard(row, inbounds, sender, heading, url, locale);
+          }
+        } else {
+          ev.cardState = 'NONE';
+        }
+      }
+    }
+
+    const holder = inbounds.find((ev) => ev.cardState === 'LIVE' || ev.cardState === 'UNSURE');
+    if (!holder) return 'plain';
+
+    const cardId = liveCardId(holder.id);
+    const words = row.text.trim();
+    if (Buffer.byteLength(words) > MAX_FINAL_CARD_BYTES) {
+      await this.prisma.$executeRaw`
+        UPDATE "dingtalk_inbound_event" SET "card_state" = 'FINISHED', "card_updated_at" = now()
+        WHERE "id" = ${holder.id}::uuid AND "card_state" IN ('LIVE', 'UNSURE')`;
+      await this.client.finishCard(sender, cardId, 'overflow', liveFallbackEnded('overflow', '', locale));
+      return 'plain';
+    }
+
+    const result = await this.client.finishCard(
+      sender,
+      cardId,
+      'final',
+      liveFinalCard(heading, words, { isGroup: row.isGroup, url: row.isGroup ? null : url, locale }),
+    );
+    if (result.ok) {
+      await this.prisma.$executeRaw`
+        UPDATE "dingtalk_inbound_event" SET "card_state" = 'FINISHED', "card_updated_at" = now()
+        WHERE "id" = ${holder.id}::uuid`;
+      await this.prisma.dingTalkMessage.updateMany({ where: { id: cardId }, data: { postedAt: new Date() } });
+      await this.prisma.$executeRaw`
+        UPDATE "dingtalk_outbox" SET "status" = 'SENT', "last_error" = NULL, "due_at" = now(), "updated_at" = now()
+        WHERE "id" = ${row.id}::uuid AND "status" IN ('SENDING', 'UNKNOWN')`;
+      await this.recallTurnEmotions(sender, inbounds, row.conversationId);
+      this.logger.log(`dingtalk app ${sender.clientId}: a reply of session ${row.sessionId} was finished on its live card`);
+      return 'handled';
+    }
+
+    // Permanent refusal on the card (e.g. `param.cardNotExist` when an `UNSURE` create never arrived, or `param.invalid`):
+    // drop any unconfirmed card placeholder and deliver as a plain message so the reply is never lost.
+    if (result.kind === 'refused' && !result.transient) {
+      if (row.isGroup && GROUP_GONE_CODES.has(result.code)) {
+        await this.groupGone(row.appId, row.conversationId!, sender.clientId, result.code);
+        await this.unsent(row, 'GAVE_UP', describeFailure(result));
+        await this.recallTurnEmotions(sender, inbounds, row.conversationId);
+        return 'handled';
+      }
+      await this.prisma.dingTalkMessage.deleteMany({ where: { id: cardId, messageKey: null } });
+      await this.prisma.$executeRaw`
+        UPDATE "dingtalk_inbound_event" SET "card_state" = 'NONE', "card_updated_at" = now()
+        WHERE "id" = ${holder.id}::uuid`;
+      this.logger.warn(`dingtalk app ${sender.clientId}: finishing live card ${cardId} was refused (${describeFailure(result)}); sending as a message instead`);
+      return 'plain';
+    }
+
+    // Transient / quota / ban / network failure: `finishCard` is idempotent by `outUpdateId`, so retrying never duplicates.
+    const reason = describeFailure(result);
+    const again = row.attempts < DINGTALK_OUTBOX_MAX_ATTEMPTS;
+    await this.unsent(row, again ? 'FAILED' : 'GAVE_UP', reason, result.kind === 'banned' ? result.until : undefined);
+    if (!again) await this.recallTurnEmotions(sender, inbounds, row.conversationId);
+    this.logger.warn(
+      `dingtalk app ${sender.clientId}: finishing live card ${cardId} failed on attempt ${row.attempts} (${reason})${again ? '' : '; it is given up on'}`,
+    );
+    return 'handled';
+  }
+
+  private async recallTurnEmotions(
+    sender: DingTalkCredentials & { robotCode: string | null },
+    inbounds: InboundTurnRow[],
+    fallbackConversationId: string | null,
+  ): Promise<void> {
+    for (const ev of inbounds) {
+      const chat = conversationOfPayload(ev.payload) ?? fallbackConversationId;
+      await this.recallOneEmotion(sender, ev.id, chat, ev.msgId);
+    }
+  }
+
+  private async recallOneEmotion(
+    sender: DingTalkCredentials & { robotCode: string | null },
+    inboundId: string,
+    conversationId: string | null,
+    msgId: string,
+  ): Promise<void> {
+    // Prevent a late async attachEmotion from running after the turn settled.
+    await this.prisma.$executeRaw`
+      UPDATE "dingtalk_inbound_event" SET "emotion_state" = 'CLEARED'
+      WHERE "id" = ${inboundId}::uuid AND "emotion_state" IS NULL`;
+    const had = await this.prisma.$executeRaw`
+      UPDATE "dingtalk_inbound_event" SET "emotion_state" = 'CLEARED'
+      WHERE "id" = ${inboundId}::uuid AND "emotion_state" = 'SET'`;
+    if (had === 0 || conversationId === null) return;
+    const result = await this.client.recallEmotion(sender, conversationId, msgId);
+    if (!result.ok) {
+      this.logger.warn(`dingtalk app ${sender.clientId}: thinking emotion on message ${msgId} was not recalled (${describeFailure(result)})`);
     }
   }
 
