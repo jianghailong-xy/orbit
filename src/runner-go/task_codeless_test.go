@@ -40,27 +40,73 @@ func TestMCPTaskToolsOfferNoCodeless(t *testing.T) {
 	}
 }
 
+// Through tools/call, as an engine calls it: the strict input check comes before the handler.
 func TestMCPTaskToolsIgnoreCodeless(t *testing.T) {
+	retired := map[string]interface{}{"codeless": true, "codelessReason": "it deploys"}
+	item := func(more map[string]interface{}) map[string]interface{} {
+		out := map[string]interface{}{"title": "Roll it out", "completionCriterion": "OWNER_CONFIRMED"}
+		for key, value := range more {
+			out[key] = value
+		}
+		return out
+	}
+	call := func(t *testing.T, url, tool string, args map[string]interface{}) {
+		t.Helper()
+		params, err := json.Marshal(map[string]interface{}{"name": tool, "arguments": args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mcp := &mcpServer{agentID: "agent-1", sessionID: "sess-1", t: NewTransport(url, "tok")}
+		resp, _ := mcp.handle(&rpcRequest{ID: json.RawMessage("1"), Method: "tools/call", Params: params})
+		raw, err := json.Marshal(resp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(raw, []byte(`"isError":true`)) || bytes.Contains(raw, []byte("unknown field")) {
+			t.Fatalf("%s = %s", tool, raw)
+		}
+	}
+
 	srv, bodies := captureCreateBody(t, "/api/runner/tasks")
-	mcp := &mcpServer{agentID: "agent-1", sessionID: "sess-1", t: NewTransport(srv.URL, "tok")}
-	res := mcp.callTool("task_create", map[string]interface{}{
-		"title": "Roll it out", "codeless": true, "completionCriterion": "OWNER_CONFIRMED",
-	})
-	if res["isError"] == true || len(*bodies) != 1 {
-		t.Fatalf("task_create = %#v after %d requests", res["content"], len(*bodies))
+	call(t, srv.URL, "task_create", item(retired))
+	if len(*bodies) != 1 {
+		t.Fatalf("task_create made %d requests", len(*bodies))
 	}
 	assertNoCodelessFields(t, (*bodies)[0])
 
-	updates, raws := captureUpdateRawBody(t)
-	mcp = &mcpServer{agentID: "agent-1", t: NewTransport(updates.URL, "tok")}
-	res = mcp.callTool("task_update", map[string]interface{}{
-		"taskId": "t1", "codeless": true, "codelessReason": "it deploys",
-	})
-	if res["isError"] == true || len(*raws) != 1 {
-		t.Fatalf("task_update = %#v after %d requests", res["content"], len(*raws))
+	// A batch item goes to the server as it is written, which ignores both fields.
+	batch, batches := captureCreateBody(t, "/api/runner/tasks/batch-create")
+	call(t, batch.URL, "task_create_batch", map[string]interface{}{"tasks": []interface{}{item(retired)}})
+	if len(*batches) != 1 {
+		t.Fatalf("task_create_batch made %d requests", len(*batches))
 	}
-	if got := strings.TrimSpace(string((*raws)[0])); got != "{}" {
-		t.Fatalf("task_update sent %s, want nothing", got)
+
+	for _, fields := range []map[string]interface{}{
+		{"codeless": true, "codelessReason": "it deploys"}, {"codeless": false}, {"codelessReason": nil},
+	} {
+		updates, raws := captureUpdateRawBody(t)
+		args := map[string]interface{}{"taskId": "t1"}
+		for key, value := range fields {
+			args[key] = value
+		}
+		call(t, updates.URL, "task_update", args)
+		if len(*raws) != 1 || strings.TrimSpace(string((*raws)[0])) != "{}" {
+			t.Fatalf("task_update %v sent %q, want one empty body", fields, *raws)
+		}
+	}
+}
+
+func TestCLIBatchDocumentMayStillSayCodeless(t *testing.T) {
+	batch, batches := captureCreateBody(t, "/api/runner/tasks/batch-create")
+	configureCLITestRunner(t, batch.URL)
+	t.Setenv("ORBIT_SESSION_ID", "")
+	var out, errOut bytes.Buffer
+	doc := `[{"title":"Roll it out","completionCriterion":"OWNER_CONFIRMED","codeless":true,"codelessReason":"it deploys"}]`
+	if err := runOrbitCLI([]string{"task", "create-batch", "--tasks", doc}, strings.NewReader(""), &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if len(*batches) != 1 {
+		t.Fatalf("requests = %d", len(*batches))
 	}
 }
 

@@ -1574,8 +1574,9 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		// a string is forwarded as given, and an explicit null survives as null rather than being
 		// mistaken for "not supplied" — that last one is the whole clear path.
 		copyIfPresent(body, args, "title", "description", "status", "projectId", "fixesOpenItemId", "assigneeId", "parentTaskId", "verifiesTaskId", "dueDate", "runAt", "engine", "provider", "model", "modelHint", "modelHintReason", "acceptanceCriteria", "criterionKey", "completionCriterion", "completionCriterionOverrideReason", "ownerConfirmationReason", "ownerConfirmationReasonNote", "acceptanceCommand", "acceptanceExpectedExitCode", "acceptanceTimeoutSeconds", "dependsOnTaskIds", "autoRunWhenReady", "priority", "completionPolicy", "verdict", "labels", "supersededByTaskId", "terminalReason", "handoff")
-		_, codeless := args["codeless"] // no longer read, and an agent that still sends it is not refused
-		if len(body) == 0 && !codeless {
+		_, codeless := args["codeless"]
+		_, codelessReason := args["codelessReason"]
+		if len(body) == 0 && !codeless && !codelessReason { // retiredFields: ignored, not refused
 			return toolResult("no fields to update", true)
 		}
 		if err := requireMoveRequestNamesItsDestination(body); err != nil {
