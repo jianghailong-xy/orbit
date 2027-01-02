@@ -354,7 +354,11 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
       expect(button('Switch account or model')).toBeNull();
       const chip = page().querySelector<HTMLElement>('.composer-model-chip')!;
       await act(async () => chip.click());
-      await waitFor(() => expect(document.querySelectorAll('[role^="menuitem"]').length).toBeGreaterThan(0));
+      const provider = () =>
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"][aria-haspopup="menu"]')].find((row) => row.textContent?.startsWith('Provider'));
+      await waitFor(() => expect(provider()).toBeDefined());
+      await act(async () => provider()!.click());
+      await waitFor(() => expect(document.querySelectorAll('[role="menu"][data-nested] [role^="menuitem"]').length).toBeGreaterThan(0));
       expect(document.body.textContent).not.toContain("Continues from Orbit's record");
       expect(codexRow()).toBeNull();
     });

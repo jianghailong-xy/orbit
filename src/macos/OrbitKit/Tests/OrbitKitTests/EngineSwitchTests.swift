@@ -70,7 +70,11 @@ final class EngineSwitchTests: XCTestCase {
         let health = engines(codexAuth: "no") + [RunnerEngineHealth(engine: "opencode", installed: true, auth: "unknown")]
         let choices = SessionProviderChoices.providers(for: "opencode", sources: ChoiceSources(configured: [orbit], engines: health))
         XCTAssertTrue(choices.contains { $0.slug == OrbitModels.provider }, "a new session may pick them")
-        XCTAssertFalse(try targets(nil, engines: health, configured: [orbit]).contains { $0.provider == OrbitModels.provider })
+        XCTAssertEqual(try targets(nil, engines: health, configured: [orbit]).map(\.provider), ["opencode"])
+        // Nor where they are the only thing an engine could run on.
+        let alone = ConfiguredProvider(slug: OrbitModels.provider, label: "Orbit", runtime: "codex",
+                                       models: orbit.models, defaultModel: "deepseek-flash", engines: ["codex"])
+        XCTAssertEqual(try targets(nil, engines: engines(codexAuth: "no"), configured: [alone]), [])
     }
 
     func testNamesTheAccountWithQuotaLeftUnlessOrbitPicksIt() throws {

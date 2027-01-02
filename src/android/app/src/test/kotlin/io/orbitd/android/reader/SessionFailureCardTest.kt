@@ -183,7 +183,12 @@ class SessionFailureCardTest : ComposerShellTest() {
         val detail = ComposerShell.obj("""{"canSwitchEngine":true,"failureReason":{"class":"PROVIDER_LIMIT","code":"USAGE_LIMIT"}}""")
         val catalog = ComposerCatalog(runner, listOf(orbit))
         assertTrue("a new session may pick them", catalog.engines().any { engine -> engine.providers.any { it.id == OrbitModels.PROVIDER } })
-        assertFalse(EngineSwitch.targets(detail, "claude", catalog, 0).any { it.provider == OrbitModels.PROVIDER })
+        assertEquals(listOf("opencode"), EngineSwitch.targets(detail, "claude", catalog, 0).map { it.provider })
+        // Nor where they are the only thing an engine could run on.
+        val signedOut = ComposerShell.obj("""{"id":"r","engines":[{"engine":"claude","installed":true,"auth":"yes"},{"engine":"codex","installed":true,"auth":"no"}]}""")
+        val alone = ComposerShell.obj("""{"slug":"${OrbitModels.PROVIDER}","label":"Orbit","runtime":"codex","engines":["codex"],
+            "models":[{"value":"deepseek-flash","label":"DeepSeek V4.1 Flash"}],"defaultModel":"deepseek-flash"}""")
+        assertEquals(emptyList<EngineSwitchTarget>(), EngineSwitch.targets(detail, "claude", ComposerCatalog(signedOut, listOf(alone)), 0))
     }
 
     @Test fun theConversationSaysWhereItChangedEngine() {

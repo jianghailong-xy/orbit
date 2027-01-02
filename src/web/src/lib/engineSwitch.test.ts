@@ -42,16 +42,16 @@ describe('the engines a stopped session can continue on', () => {
     expect(codex.spent).toBeUndefined();
   });
 
-  it('never lists Orbit’s own models, and moves to the person’s key beside them', () => {
+  it('never moves to Orbit’s own models, even where the workspace last ran on them', () => {
     const orbit = {
       slug: 'orbit-models', label: 'Orbit', runtime: 'opencode', engines: ['opencode'],
       models: [{ value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' }], defaultModel: 'deepseek-flash',
     };
-    const mine = { slug: 'mine', label: 'Mine', runtime: 'claude', engines: ['opencode'], models: [{ value: 'm', label: 'M' }], defaultModel: 'm' };
     const health = [...engines('no'), { engine: 'opencode', installed: true, auth: 'unknown' }] as RunnerEngineHealth[];
-    const sources = { configured: [orbit, mine] as never, engineHealth: health, planUsage: null };
-    expect(engineChoices(sources).flatMap((engine) => engine.providers.map((p) => p.slug))).toContain('orbit-models');
-    expect(targets(null, health, [orbit]).map((t) => t.provider)).not.toContain('orbit-models');
-    expect(targets(null, health, [orbit, mine]).map((t) => t.provider)).not.toContain('orbit-models');
+    const sources = { configured: [orbit] as never, engineHealth: health, planUsage: null };
+    const choices = engineChoices(sources, [{ engine: AgentProvider.OPENCODE, provider: 'orbit-models' }]);
+    expect(choices.find((engine) => engine.slug === AgentProvider.OPENCODE)?.provider?.slug).toBe('orbit-models');
+    const listed = engineSwitchTargets(choices, AgentProvider.CLAUDE, { ...sources, automaticOn: () => false });
+    expect(listed.map((t) => t.provider)).toEqual(['opencode']);
   });
 });
