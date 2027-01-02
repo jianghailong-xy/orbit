@@ -931,6 +931,8 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes, the provider key checks and the runners' Drive change feed, which hold a request open on purpose, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
+| Memory below 10% free | Less than 10% of a monitored machine's memory is available (`MemAvailable`, which counts cache that can be dropped). One alert for each machine. On a Kubernetes node, what runs outside Kubernetes should be in the kubelet's `systemReserved`, or the scheduler goes on placing Pods there. | 15 min |
+| Memory below 5% free | The same, under 5%. Critical: with none left the kernel kills processes, whichever they are. | 5 min |
 | Cluster database disk below 200 GiB free | A filesystem mounted at `/mnt/develop`, where the k3s server keeps its datastore ([K3s deployment](managed-runner-k3s-xfs-deployment.md)), has less than 200 GiB free. No machine with that mount means no data, which is OK. | 5 min |
 | Cluster database backup missing or old | The newest checked backup of the k3s datastore ([K3s backup and restore](k3s-backup-restore.md)) is over 30 hours old, or a machine with a filesystem at `/mnt/develop` reports no such backup at all. Critical. No machine with that mount means no data, which is OK. | 15 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
@@ -940,7 +942,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Machine down | A node-exporter target (job `node` or `node-extra`) does not answer. One alert for each target, naming its instance and `host` label. Critical. See [a machine that stops answering](#a-machine-that-stops-answering). | 3 min |
 | Machine unreachable from several jobs | Every target at one address, whatever its job, does not answer, and there are at least two (`host:port`) there. One alert for each address. Critical. | 3 min |
 | Managed runner pool over 80% | More than 80% of a resource of a managed runner pool is reserved: CPU, memory, temporary storage, runner slots, attachments, active users, or the storage pool (against usable less headroom). One alert for each resource, named in its summary. | 15 min |
-| Managed runner pool over 95% | The same, over 95%. Critical: the next runners will wait for room. | 15 min |
+| Managed runner pool over 95% | The same, over 95%. Critical: the next runners will wait for room. Neither rule watches a resource the profile sets no limit on: see "Managed runner queued for room over 10 minutes". | 15 min |
 | Files and Drive store over 80% | The S3 store holds more than 80% of `ORBIT_DRIVE_STORE_QUOTA_BYTES`. | 15 min |
 | Files and Drive store over 95% | The same, over 95%. Critical. | 15 min |
 | Drive accounts at their quota | At least one account's Drive is at or over its quota, so its writes are refused. | 15 min |
@@ -959,7 +961,8 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Ceph-CSI call running over 3 minutes | The node's plugin log says that a CSI call has been running for more than 180 seconds. Without `--feature-gates=SlowGRPCRestart=false` the plugin exits at 10 minutes and disconnects the node's volumes. Critical. | at once |
 | Ceph-CSI check stopped | `ceph-csi-metrics` has not written for over 2 minutes, so the three alerts above are blind on that node. | 2 min |
 | Pod restarting repeatedly | In a [Kubernetes](#kubernetes) namespace whose name starts with `orbit-`, a container restarted more than 3 times in 15 minutes, or is crash-looping: waiting in `CrashLoopBackOff`, or ended in error after a restart and not running again. One alert for each Pod. | 5 min |
-| Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
+| Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. A managed runner no node has room for is left to the next rule. | 10 min |
+| Managed runner queued for room over 10 minutes | The Kubernetes scheduler finds no node for a managed runner's Pod. It starts by itself once room frees up. One alert for each runner. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
 | Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
 | ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume storage of `sandbox-budget` is left out: when it is full, Orbit deletes the sandboxes stopped the longest to make room, which the next two rules watch. | 15 min |

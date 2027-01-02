@@ -149,6 +149,60 @@ groups:
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.85]}}]}
   - orgId: 1
+    name: orbit-memory-10
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-memory-10
+        title: 'Memory below 10% free'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A machine has had less than 10% of its memory free for 15 minutes: {{ .Labels.host }} {{ .Labels.instance }}'
+          description: 'Less than 10% of a monitored machine''s memory has been available for 15 minutes. Nothing is refused yet, but one large build or query can use it up. Find what holds it with ps -eo rss,args --sort=-rss, and move or stop some of it. On a Kubernetes node, what runs outside Kubernetes should be in the kubelet''s systemReserved.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (instance, host) (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [0.1]}}]}
+  - orgId: 1
+    name: orbit-memory-5
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-memory-5
+        title: 'Memory below 5% free'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'A machine is almost out of memory: {{ .Labels.host }} {{ .Labels.instance }}'
+          description: 'Less than 5% of a monitored machine''s memory has been available for 5 minutes. The kernel kills processes once none is left, whichever they are: Ceph, a database or a user''s session.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (instance, host) (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [0.05]}}]}
+  - orgId: 1
     name: orbit-disk-k3s-datastore
     folder: Orbit
     interval: 1m
@@ -946,7 +1000,34 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[2m]))', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[2m])) unless on (namespace, pod) last_over_time(kube_pod_status_unschedulable{pod=~"mr-.*"}[2m])', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-runner-queued-10m
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-runner-queued-10m
+        title: 'Managed runner queued for room over 10 minutes'
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A managed runner has waited 10 minutes for a node with room: {{ .Labels.pod }}'
+          description: 'The Kubernetes scheduler has found no node for a managed runner for 10 minutes, so its owner waits. It starts by itself once room frees up. kubectl describe pod says what each node lacks. Add a node, or free CPU or memory requests: sandboxes and hosted services share the nodes.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_unschedulable{pod=~"mr-.*"}[2m]))', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
