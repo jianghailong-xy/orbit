@@ -513,12 +513,7 @@ public enum InlineLandingCopy {
         return hasCoordinator ? words.noResultYet : nil
     }
 
-    public struct EvidenceItem: Equatable, Sendable {
-        public let stepId: String
-        public let fileIds: [String]
-        public let caption: String
-        public let isFailure: Bool
-    }
+    public typealias EvidenceItem = LandingEvidenceGallery.Check
 
     public static func evidenceItems(for candidate: ProjectLandingCandidate, hasCoordinator: Bool,
                                      l10n: OrbitL10n = OrbitL10n(.en)) -> [EvidenceItem] {
@@ -530,7 +525,9 @@ public enum InlineLandingCopy {
             let isFailure = step.status.isRed
             let caption = step.summary.flatMap { $0.isEmpty ? nil : $0 }
                 ?? l10n.t(isFailure ? PK.landingCardFailingElement : PK.landingCardVerifiedEvidence)
-            return EvidenceItem(stepId: step.id, fileIds: fileIds, caption: caption, isFailure: isFailure)
+            let status: LandingEvidenceGallery.Status =
+                isFailure ? .failed : (step.status == .needsOwner ? .needsDecision : .passed)
+            return EvidenceItem(stepId: step.id, name: step.name, fileIds: fileIds, caption: caption, status: status)
         }
     }
 

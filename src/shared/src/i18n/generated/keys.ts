@@ -11951,6 +11951,9 @@ export interface MessageParams {
   "projects.landingDetailsLastLine": { span: string };
   "projects.landingDetailsFailureLines": { count: number };
   "projects.landingDetailsCopyOutput": undefined;
+  "projects.landingShotOf": { check: string; index: string; count: string };
+  "projects.landingShotShowMoreOf": { check: string };
+  "projects.landingShotShowLessOf": { check: string };
   "projects.holdWorkPrivate": undefined;
   "projects.holdWorkAnother": undefined;
   "projects.holdMinutes": { minutes: string };

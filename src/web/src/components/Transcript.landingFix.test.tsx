@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectLandingCandidateDto } from '@orbit/shared';
-import { api } from '../api';
+import { api, fetchAttachment } from '../api';
 import { closeLandingPanel } from '../lib/landingPanel';
 import { LandingPanelHost } from '../test/LandingPanelHost';
 import { Transcript, type RunEvent } from './Transcript';
@@ -17,7 +17,7 @@ vi.mock('../api', async (importOriginal) => {
     api: vi.fn(),
     // The verifier's screenshot is stored; every other file answers 404 (and draws no tile).
     fetchAttachment: vi.fn(async (id: string) => {
-      if (id !== '4Hk1yFe1Kt1kI1YVMuLJLi') throw new Error('404 Not Found');
+      if (id !== '4Hk1yFe1Kt1kI1YVMuLJLi') throw Object.assign(new Error('404 Not Found'), { status: 404 });
       return { blob: new Blob(['x'], { type: 'image/png' }), mime: 'image/png', fileName: 'mobile-375px-overflow.png' };
     }),
   };
@@ -107,6 +107,7 @@ describe('the landing-fix turn', () => {
       '',
       'Copied verifier evidence attached to this turn (readable via file_fetch):',
       '- mobile-375px-overflow.png — Annotated failing element (image/png, fileId: 4Hk1yFe1Kt1kI1YVMuLJLi, step: Browser visual check · Mobile 375px)',
+      '- run.log (text/plain, fileId: 4Hk1yFe1Kt1kI1YVMuLJLk, step: Browser visual check · Mobile 375px)',
       '',
       'Nothing was merged. main is unchanged.',
       '',
@@ -132,13 +133,18 @@ describe('the landing-fix turn', () => {
     expect(text).toContain('Browser visual check · Mobile 375px');
     expect(text).toContain('Horizontal overflow on policy box (+28px) in LandingPolicyCard.');
     expect(text).toContain('Nothing was merged.');
-    // The tile appears once the stored image has loaded.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    const tile = card!.querySelector<HTMLElement>('[data-evidence-file="4Hk1yFe1Kt1kI1YVMuLJLi"]');
-    expect(tile).not.toBeNull();
-    expect(tile!.textContent).toContain('mobile-375px-overflow.png');
+    // One row for the check, its failure said once (above it); the log is not even read.
+    const row = card!.querySelector<HTMLElement>('.candidate-shots-row')!;
+    expect(row.classList.contains('is-failed')).toBe(true);
+    expect(row.textContent!.trim()).toBe('Browser visual check · Mobile 375px 1 screenshot');
+    expect(vi.mocked(fetchAttachment)).not.toHaveBeenCalledWith('4Hk1yFe1Kt1kI1YVMuLJLk');
+    // The viewer covers the card, so it says the failure.
+    await act(async () => row.querySelector<HTMLElement>('[data-evidence-file="4Hk1yFe1Kt1kI1YVMuLJLi"]')!.click());
+    expect(document.querySelector('.orbit-image-preview-name')?.textContent?.trim()).toBe('Browser visual check · Mobile 375px · Annotated failing element');
+    expect(document.querySelector('.orbit-image-preview-report-line')?.textContent).toBe('Horizontal overflow on policy box (+28px) in LandingPolicyCard.');
   });
 });
 
