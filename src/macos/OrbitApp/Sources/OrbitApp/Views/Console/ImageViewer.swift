@@ -353,7 +353,8 @@ struct ImagePagerView: View {
             let visibleHeight = zoomed ? geo.size.height : stageSize.height
             let shortSide = min(w, geo.size.height)
             let longerThan = caption != nil && shortSide > 0 ? Double(max(w, geo.size.height) / shortSide) : nil
-            let fit = geometry(currentImage, in: stageSize, longerThan: longerThan)
+            let fitsWhole = inset == nil && caption != nil && UIDevice.current.userInterfaceIdiom == .pad
+            let fit = geometry(currentImage, in: stageSize, longerThan: longerThan, fitsWhole: fitsWhole)
 
             let drag = DragGesture()
                 .onChanged { v in
@@ -442,7 +443,7 @@ struct ImagePagerView: View {
                     Group {
                         // Only the page on screen and the two a swipe can reveal are built.
                         if abs(i - index) <= 1 {
-                            page(item, isCurrent: i == index, size: stageSize, longerThan: longerThan)
+                            page(item, isCurrent: i == index, size: stageSize, longerThan: longerThan, fitsWhole: fitsWhole)
                         } else {
                             Color.clear
                         }
@@ -576,24 +577,27 @@ struct ImagePagerView: View {
         scale = next
     }
 
-    private func geometry(_ image: PlatformImage?, in size: CGSize, longerThan: Double? = nil) -> ImageViewerGeometry {
+    private func geometry(_ image: PlatformImage?, in size: CGSize, longerThan: Double? = nil,
+                          fitsWhole: Bool = false) -> ImageViewerGeometry {
         ImageViewerGeometry(imageWidth: Double(image?.size.width ?? 0),
                             imageHeight: Double(image?.size.height ?? 0),
                             viewportWidth: Double(size.width),
                             viewportHeight: Double(size.height),
+                            fitsWhole: fitsWhole,
                             longerThan: inset?.longerThan ?? longerThan)
     }
 
     @ViewBuilder
-    private func page(_ item: PreviewImage, isCurrent: Bool, size: CGSize, longerThan: Double?) -> some View {
+    private func page(_ item: PreviewImage, isCurrent: Bool, size: CGSize, longerThan: Double?,
+                      fitsWhole: Bool) -> some View {
         Group {
             switch item {
             case .attachment(_, let attachmentID, _): attachmentPage(attachmentID, isCurrent: isCurrent, size: size)
-            case .inline(_, let img, _): pageBody(img, isCurrent: isCurrent, size: size, longerThan: longerThan)
+            case .inline(_, let img, _): pageBody(img, isCurrent: isCurrent, size: size, longerThan: longerThan, fitsWhole: fitsWhole)
             case .landingEvidence(_, let download, let retry):
                 switch download() {
                 case .ready(let img):
-                    pageBody(img, isCurrent: isCurrent, size: size, longerThan: longerThan)
+                    pageBody(img, isCurrent: isCurrent, size: size, longerThan: longerThan, fitsWhole: fitsWhole)
                 case .failed:
                     LandingEvidenceViewerRetry(retry: retry)
                 case .loading, .discarded:
@@ -628,8 +632,9 @@ struct ImagePagerView: View {
         }
     }
 
-    private func pageBody(_ img: PlatformImage, isCurrent: Bool, size: CGSize, longerThan: Double? = nil) -> some View {
-        let fit = geometry(img, in: size, longerThan: longerThan)
+    private func pageBody(_ img: PlatformImage, isCurrent: Bool, size: CGSize, longerThan: Double? = nil,
+                          fitsWhole: Bool = false) -> some View {
+        let fit = geometry(img, in: size, longerThan: longerThan, fitsWhole: fitsWhole)
         return Image(platformImage: img)
             .resizable()
             .frame(width: CGFloat(fit.restWidth), height: CGFloat(fit.restHeight))
@@ -962,7 +967,8 @@ struct MacImagePreviewSheet: View {
         let visibleBottom = footerHeight > 0 ? Double(area.height - Self.footerInset - footerHeight - 16) : nil
         return LightboxGeometry(imageWidth: Double(pixels.width) / backing, imageHeight: Double(pixels.height) / backing,
                                 areaWidth: Double(area.width), areaHeight: Double(area.height),
-                                visibleBottom: visibleBottom, backingScale: backing)
+                                visibleBottom: visibleBottom, backingScale: backing,
+                                fitsWhole: current?.caption != nil)
     }
 
     private func restingScale(_ g: LightboxGeometry) -> Double {
