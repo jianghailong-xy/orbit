@@ -1,7 +1,7 @@
 # Your own domain on an app: design
 
-Status: revision 5 (2027-01-02), after the lab (§8.1). The owner decided §11 on 2026-12-31 and asked for bare domains and for guidance at the
-DNS provider, both added here. Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1 and 2 (§10), not what came
+Status: revision 6 (2027-01-02), after the lab (§8.1). The owner decided §11 on 2026-12-31 and asked for bare domains and for guidance at the
+DNS provider. On 2027-01-02 they decided that a bare domain must work with its DNS at any provider (§4.8, §6.5). Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1 and 2 (§10), not what came
 after. Nothing is built.
 Boards: `docs/mocks/app-domains/`. It replaces §3 of
 [cloud-services-capacity-deploys-domains-plan.md](cloud-services-capacity-deploys-domains-plan.md) where the two differ
@@ -33,7 +33,7 @@ The person doing this may never have edited a DNS record. The three places it go
 | In the first version | Not in it |
 | --- | --- |
 | Apps (hosted services) that have a URL | Sandbox previews: they stop after two hours. Ask an agent to make it an app |
-| One name on each app: `app.example.com`, `www.example.com` or, where its DNS is at Cloudflare, a bare `example.com` (§4.8) | Wildcards; several names on one app, `example.com` with `www` included |
+| One name on each app: `app.example.com`, `www.example.com` or a bare `example.com`, with its DNS at any provider (§4.8) | Wildcards; several names on one app, `example.com` with `www` included |
 | Steps for the owner's own DNS provider (§4.9) | Opening a private app at the domain (§6.3) |
 | Web, the agent tools and the CLI | Native screens: Apps has none there today. Links in the native clients show the domain |
 | | Buying a domain; Orbit editing DNS; redirecting the Orbit address (§4.4) |
@@ -138,34 +138,24 @@ an app made again has another address and needs a new record.
 
 ### 4.8 A bare domain
 
-`example.com` works only when its DNS is at Cloudflare; where it was bought does not matter. Cloudflare for SaaS accepts
-a name that has a CNAME to us. A bare domain cannot show one: its provider answers with addresses. For its own customers
-Cloudflare sees through that. For everybody else it refuses, whatever they add (§8.1).
+`example.com` works wherever its DNS is. It takes two records, and the first depends on the provider, so Orbit reads the
+name servers before it shows them:
 
-Orbit reads the name servers first, so nobody adds a record that cannot work:
+| DNS is at | Type | Name | Value |
+| --- | --- | --- | --- |
+| Cloudflare | CNAME | `@` | `p-3000-99bb….orbitd.app` |
+| Anywhere else | A | `@` | the address of Orbit's entry (§6.5), such as `203.0.113.80` |
+| Both | TXT | `_orbit` | `orbit-app=99bb83f9922e4bc787aa11171b8bf594` |
 
-| DNS is at | What Orbit shows |
-| --- | --- |
-| Cloudflare | Two records: CNAME `@` to the app's address, which Cloudflare flattens, and a TXT record as proof |
-| Anywhere else | "example.com can open an app only if its DNS is at Cloudflare. It is at GoDaddy now." Then two ways on: **Use www.example.com** (one record; the provider's steps to forward `example.com` to it, where it can), or **Move the DNS to Cloudflare** |
-
-The two records:
-
-| Type | Name | Value |
-| --- | --- | --- |
-| CNAME | `@` | `p-3000-99bb….orbitd.app` |
-| TXT | `_orbit` | `orbit-app=99bb83f9922e4bc787aa11171b8bf594` |
-
-- **Why the second.** The answer holds Cloudflare's shared addresses, so nothing in it says which app was meant. The TXT
-  record does. It has to stay, and the row says so.
+- **Why two kinds.** Most providers allow no CNAME on a bare name, and Cloudflare refuses a bare name whose DNS is
+  elsewhere, whatever its owner adds (§8.1). An address always works.
+- **Why the TXT record.** The address is the same for every app, so it does not say which app was meant. The TXT record
+  does. It has to stay, and the row says so.
 - Each record has its own tick, so the owner sees which one is missing.
-- If `example.com` has A or AAAA records now, they are listed as the ones to delete. Mail records are named as the ones to
-  leave alone.
-- **Moving the DNS** is free and keeps the domain where it was bought, but it moves mail and every other record too. The
-  page says so before the steps: add the site at Cloudflare, compare every record it found, then change the name servers
-  where the domain was bought.
-- A live bare domain whose DNS leaves Cloudflare stops working within about a minute. The row then says that, and not only
-  "DNS changed".
+- Other A and AAAA records on `example.com` are listed as the ones to delete: with one of them left, some visitors reach
+  the old site and the certificate can fail. Mail records are named as the ones to leave alone.
+- **When the DNS moves** to or from Cloudflare, the first record has to change. The row says "example.com's DNS moved to
+  GoDaddy. Replace the CNAME with this A record", and not only "DNS changed".
 - `www.example.com` does not open the app unless the owner forwards it. The live row says so once.
 
 ### 4.9 At the DNS provider
@@ -195,7 +185,7 @@ has no working DNS yet. Set its name servers where you bought it first."
 | Tencent Cloud DNSPod | 主机记录 | 记录值 | |
 | Any other | The general table | | |
 
-- The guides are one data file: name-server patterns, link, menu path, fields, whether it can forward a bare domain to `www`, date checked.
+- The guides are one data file: name-server patterns, link, menu path, fields, whether it can forward `www` to a bare domain, date checked.
   The page, the agent tools and the help article all read it, so a provider is one entry and not one screen.
 - Words and a copy of the form, no screenshots: those go out of date without anyone noticing.
 - A field name in Chinese is quoted as the provider's own label; the sentence around it is English.
@@ -246,6 +236,8 @@ app.example.com ─CNAME→ p-3000-….orbitd.app ─→ Cloudflare (custom host
   route too, or a second name doubles the budget; its first ceiling runs before the route is
   known and stays by Host. Its log must name the Host, and an abuse report must keep the reported one.
 
+This is the path of every name with a prefix, and of a bare name whose DNS is at Cloudflare. The others take §6.5.
+
 ### 6.2 Who may add a name
 
 1. Adding a name writes a row and nothing at Cloudflare. Several accounts can wait for the same name; none reserves it.
@@ -269,19 +261,60 @@ So `authorize` never starts a sign-in on a custom name, and `grant` and `redeem`
 domain can then reach only what was public already.
 
 **Orbit looks at DNS itself.** Cloudflare still reported a name active 31 hours after its record was deleted, so its state says when a name starts to work and not when it stops. For a bare domain Orbit never sees the CNAME:
-"DNS changed" is then the TXT record gone, or addresses that are not Cloudflare's.
+"DNS changed" is then the TXT record gone, or addresses that are not Cloudflare's (at the entry: not the entry's).
 
 This leaves the owner's Cloudflare proxy harmless as well. If it is turned on after the domain is live, Orbit can no
 longer see the CNAME, and the domain stays Live while the name still answers with Cloudflare's addresses.
 
 ### 6.4 Data
 
-`managed_service_domain`: `id`, `service_id` (unique), `host`, `state`, `cloudflare_id`, `found` (what the last look saw),
+`managed_service_domain`: `id`, `service_id` (unique), `host`, `via` (`cloudflare` or `entry`), `state`, `cloudflare_id`, `found` (what the last look saw),
 `checked_at`, `next_check_at`, `live_at`, `changed_at`, `previous_host`, `created_by_session_id`. Unique on `host` where
 verified. Removing a domain empties the row and keeps `previous_host`.
 
 `storedPreviewHost` stays as it is: `publicOrigin` takes any host it changes for an orbitd.work one. A custom name is
 resolved to its route beside it.
+
+### 6.5 The entry for bare domains outside Cloudflare
+
+A small proxy of Orbit's own, on a fixed public address, away from the production server:
+
+```
+example.com ─A→ entry (certificate, HTTPS redirect, limits) ─HTTPS→ apps-entry.orbitd.app
+  ─→ Cloudflare ─→ tunnel ─→ gateway ─→ /api/preview/authorize ─→ edge ─→ app
+```
+
+- **The way back exists.** `orbitd.cn` already reaches the gateway like this: a fixed name through the tunnel, a secret
+  header, and headers with the original Host and the visitor's address (`gateway/preview-listener`, ESA). The entry gets
+  the same, with its own name and its own secret. Production opens no port and its address stays out of DNS.
+- **Certificates.** Caddy, which gets and renews them from Let's Encrypt. Before it asks for a new one it asks Orbit, which says yes only
+  for a name whose TXT and A records it has just seen. Anyone can point a name at the address; without that question
+  strangers could use up the limits (300 new orders in 3 hours for the account). The certificates are kept on a disk that
+  survives a restart.
+- **The visitor's address.** At Fly the entry takes plain TCP and holds the certificates itself, which needs an address of
+  its own. Fly then adds the visitor's address with the PROXY protocol, and the entry must read it.
+- **If Orbit does not answer**, names that have a certificate must go on working. To be proved in the lab.
+- **What the entry can do if it is broken into.** It sees the traffic of the domains on it, including what visitors type. Its
+  secret works only for names with `via = entry`, never for an `orbitd.app` name, and those names open public apps only
+  (§6.3). So it reaches no private app and no Orbit sign-in.
+- **What is lost.** Cloudflare's protection does not stand in front of it. A large attack on one such domain can take down all
+  of them. Names with a prefix, Orbit addresses and Orbit itself do not depend on it. The dialog says to prefer
+  `www.example.com` or DNS at Cloudflare for a site that must withstand attacks.
+- **The address is a promise.** Owners write it into their DNS, and Orbit cannot change it there. Leaving the provider
+  that gives it means asking every owner to change a record.
+- **Watched**: the entry answering from outside, certificates that end within 14 days, and its traffic.
+
+Where it runs:
+
+| Way | Cost a month | For | Against |
+| --- | --- | --- | --- |
+| **Fly.io, two small machines and an address of our own** (recommended) | About $10: $2 for the address, $3.69 for each machine, disks; then $0.02 to $0.04 for a GB in most regions | Machines can be replaced behind the same address; cheap to try | A new provider. Its protection against attacks is described only in forum posts; to be asked |
+| A small rented server | Much the same | Nothing new to learn | One machine is one point of failure; under attack a provider may cut the address off |
+| A service for this, such as Approximated | From $50, up to 200 domains, 400 GB | Nothing to run | It holds the certificates and sees the traffic; its bare-domain address is to be confirmed |
+| Cloudflare apex proxying | On request | One path for every name, with full protection | Only for some customers, and the addresses cost extra |
+
+An entry that only redirects `example.com` to `www.example.com` would carry no app traffic and be safer. It is not
+taken, because the name in the browser would then not be the one the owner asked for.
 
 ## 7. Rules
 
@@ -340,13 +373,24 @@ A bare domain outside Cloudflare looks like a name with an A record to Cloudflar
 
 The last two ran on `news-less.com`, whose zone is at Cloudflare, with an A record in place of a CNAME; the message is the
 same as for the name at Alibaba Cloud. What Cloudflare sells for this is apex proxying, for Enterprise only. The other way
-is an address and certificates of our own beside Cloudflare, which would give up its protection in front of those apps.
-Neither is worth it for a first version.
+is an address and certificates of our own beside Cloudflare, which gives up its protection in front of those apps.
+The owner chose the second on 2027-01-02 (§6.5).
+
+**Still to test**, on a machine for the entry, before anything is built:
+
+| # | Question | Passes when |
+| --- | --- | --- |
+| 9 | A bare domain at Alibaba Cloud, through the entry | HTTPS works with the A and TXT records alone, and the app receives the right Host and visitor address |
+| 10 | WebSocket, a stream, and a large upload | As on an Orbit address |
+| 11 | Orbit does not answer the certificate question, and the entry restarts | Names with a certificate go on working; no new one is issued |
+| 12 | A name nobody added is pointed at the entry | No certificate is asked for, and nothing of Orbit's is shown |
+| 13 | A machine of the entry is lost | The address stays, and sites come back by themselves |
 
 ### 8.2 After it
 
 1. **First version**: §3, web and agent tools together, with a help article. Before the first domain is added: the cache
-   rule for every name, `X-Forwarded-Proto` and the HTTPS redirect (§6.1).
+   rule for every name, `X-Forwarded-Proto` and the HTTPS redirect (§6.1). Names with a prefix and bare names at
+   Cloudflare do not wait for the entry; it follows as its own step, after tests 9 to 13.
 2. **If asked for**: `www` paired with a bare domain, several names on an app, moving a live site with no gap, adding the
    record by one press at providers that support Domain Connect.
 
@@ -396,8 +440,10 @@ Where they disagreed:
 | | Question | Decision |
 | --- | --- | --- |
 | D1 | Open the domain only while the app is public? | Yes. The price: a private tool cannot use its owner's domain |
-| D2 | Bare `example.com` in the first version? | **Yes**, against the recommendation and both reviewers. The lab then showed that it works only with DNS at Cloudflare (§4.8) |
+| D2 | Bare `example.com` in the first version? | **Yes**, against the recommendation and both reviewers. The lab then showed that Cloudflare does it only with DNS at Cloudflare (§8.1) |
 | D3 | One domain on an app, free? | Yes |
 | D4 | Leave the Orbit address without a redirect? | Yes |
 | D5 | Guidance for the owner's DNS provider? | Yes (§4.9) |
 | D6 | The lab before anything is built? | Yes (§8.1) |
+| D7 | Bare domains whose DNS is not at Cloudflare? | **Yes** (2027-01-02), against the recommendation to send them to `www`. They go through an entry of Orbit's own (§6.5) |
+| D8 | Where does the entry run? | **Open.** Recommended: Fly.io |

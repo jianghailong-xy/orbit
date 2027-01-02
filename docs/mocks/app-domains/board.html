@@ -41,7 +41,7 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 <p class="cap">One new line in a section that exists.</p></div>
 
 <div><span class="tag">2 The name</span><div class="panel"><div class="t">Add your domain</div><div class="inp">app.example.com</div>
-<div class="m">A bare example.com works too, if its DNS is at Cloudflare. We check.</div><div class="r" style="justify-content:flex-end"><span class="b">Cancel</span><span class="b p">Continue</span></div></div>
+<div class="m">A bare example.com works too, with one more record.</div><div class="r" style="justify-content:flex-end"><span class="b">Cancel</span><span class="b p">Continue</span></div></div>
 <p class="cap">A pasted URL is cut down to its name.</p></div>
 
 <div><span class="tag">3 The record, in the provider’s own form</span><div class="panel"><div class="t">Add one record at Cloudflare</div>
@@ -95,8 +95,8 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 </div></section>
 
 <section class="board" id="b4">
-<h1>A bare example.com needs its DNS at Cloudflare, so Orbit checks first</h1>
-<p class="lead">Where the domain was bought does not matter. The owner is told before touching anything, and never left without a way on.</p>
+<h1>A bare example.com works at any DNS provider, with two records</h1>
+<p class="lead">Orbit reads where the DNS is and shows the records that work there. The owner does not have to know why they differ.</p>
 <div class="grid">
 <div><span class="tag">DNS at Cloudflare</span><div class="panel"><div class="t">Add two records at Cloudflare</div>
 <div class="st"><i>1</i><div><span class="b p">Open Cloudflare DNS ↗</span></div></div>
@@ -105,13 +105,18 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 <div class="rec"><div><span>Type</span><code>CNAME</code></div><div><span>Name</span><code>@</code><span class="b">Copy</span></div><div><span>Target</span><code>p-3000-99bb83f9922e4bc787aa11171b8bf594.orbitd.app</code><span class="b">Copy</span></div><div><span>Proxy</span><code>DNS only (grey cloud)</code></div></div>
 <div class="rec"><div><span>Type</span><code>TXT</code></div><div><span>Name</span><code>_orbit</code><span class="b">Copy</span></div><div><span>Content</span><code>orbit-app=99bb83f9922e4bc787aa11171b8bf594</code><span class="b">Copy</span></div></div>
 <div class="r"><span class="b p">I’ve added them</span><span class="b">Copy instructions</span></div></div>
-<p class="cap">The second record proves which app was meant: with a bare domain the first one cannot be seen from outside.</p></div>
-<div><span class="tag">DNS anywhere else: GoDaddy</span><div class="panel"><div class="t">example.com needs its DNS at Cloudflare</div><div>It is at GoDaddy now. A name with a prefix works from there.</div>
-<div class="box"><b>Use www.example.com</b><div class="m">One record. GoDaddy can then forward example.com to it, and we show how.</div><div><span class="b p">Use www.example.com</span></div></div>
-<div class="box"><b>Keep example.com and move its DNS to Cloudflare</b><div class="m">The domain stays at GoDaddy. Moving the DNS is free. Mail and all other records move with it, so check each one.</div><div><span class="b">Show how</span></div></div></div>
-<p class="cap">The easy way first. Moving DNS is a real job, and the page says so.</p></div>
+<p class="cap">The second record proves which app was meant: the first one cannot tell, for a bare domain.</p></div>
+<div><span class="tag">DNS anywhere else: GoDaddy</span><div class="panel"><div class="t">Add two records at GoDaddy</div>
+<div class="st"><i>1</i><div><span class="b p">Open GoDaddy DNS ↗</span></div></div>
+<div class="st"><i>2</i><div>Delete the record that is there now: <b>A</b>, name <code>@</code>, 198.51.100.7. Leave the mail records (MX).</div></div>
+<div class="st"><i>3</i><div>Choose <b>Add New Record</b>, twice:</div></div>
+<div class="rec"><div><span>Type</span><code>A</code></div><div><span>Name</span><code>@</code><span class="b">Copy</span></div><div><span>Value</span><code>203.0.113.80</code><span class="b">Copy</span></div></div>
+<div class="rec"><div><span>Type</span><code>TXT</code></div><div><span>Name</span><code>_orbit</code><span class="b">Copy</span></div><div><span>Value</span><code>orbit-app=99bb83f9922e4bc787aa11171b8bf594</code><span class="b">Copy</span></div></div>
+<div class="m">For a site that must withstand attacks, use www.example.com instead: it is behind Cloudflare’s protection.</div>
+<div class="r"><span class="b p">I’ve added them</span><span class="b">Copy instructions</span></div></div>
+<p class="cap">An address in place of the CNAME, which most providers do not allow on a bare name. The address is Orbit’s own entry.</p></div>
 <div><span class="tag">One of two found</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div><div class="box w"><div class="r"><b>example.com</b><span class="bg w">Waiting for DNS</span></div>
-<div class="r"><span>CNAME <code>@</code></span><span class="bg ok">Found</span></div><div class="r"><span>TXT <code>_orbit</code></span><span class="bg w">Not found yet</span></div>
+<div class="r"><span>A <code>@</code></span><span class="bg ok">Found</span></div><div class="r"><span>TXT <code>_orbit</code></span><span class="bg w">Not found yet</span></div>
 <div class="m">A new record can take some minutes to appear.</div><div class="r"><span class="m">Checked 20 seconds ago</span><span><span class="b">Show records</span> <span class="b">Check now</span></span></div></div>
 <div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div></div>
 <p class="cap">A tick for each record.</p></div>
