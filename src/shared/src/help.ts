@@ -128,6 +128,18 @@ export interface HelpAskPage {
   errors: string[];
 }
 
+export const HELP_ASK_GUIDE_FLOWS = ['personal', 'team'] as const;
+export type HelpAskGuideFlow = (typeof HELP_ASK_GUIDE_FLOWS)[number];
+
+export const HELP_ASK_GUIDE_STEPS = ['model', 'workspace', 'invite', 'share', 'done'] as const;
+export type HelpAskGuideStep = (typeof HELP_ASK_GUIDE_STEPS)[number];
+
+/** Which onboarding flow and step the person currently has open when asking from /guide or /get-started. */
+export interface HelpAskGuideContext {
+  flow: HelpAskGuideFlow;
+  step: HelpAskGuideStep;
+}
+
 /** What a session-based Ask's `session.help_ask` holds. `page` is null when the person took the page chip off. */
 export interface HelpAskMarker {
   page: HelpAskPage | null;
@@ -169,6 +181,8 @@ export function guideObjectLabel(failure: GuideFailure, translate = t): string {
 export interface HelpAskCreateBody {
   content: string;
   page?: HelpAskPage | null;
+  /** Present when asked from an embedded onboarding guide (/guide or /get-started). */
+  guide?: HelpAskGuideContext | null;
   /** A tagged card supplies its own object. Other entrances derive their origin from the attached page. */
   surface?: 'drawer' | 'article' | 'help-center' | 'failure-card';
   failure?: GuideFailure;
@@ -183,6 +197,8 @@ export const HELP_ASK_IMAGES = 4;
 export interface HelpAskFollowUpBody {
   content: string;
   attachmentIds?: string[];
+  /** Present when following up from an embedded onboarding guide (/guide or /get-started). */
+  guide?: HelpAskGuideContext | null;
 }
 
 /** Where an Ask stands: the server is waiting on DeepSeek, it answered, or the last question got no answer. */
@@ -198,6 +214,8 @@ export interface HelpAskMessage {
   error?: string;
   /** On a question: the images it carries. */
   attachmentIds?: string[];
+  /** On a question asked from an embedded onboarding page: which step was open on screen. */
+  guide?: HelpAskGuideContext;
   /** The one action this answer proposes, written by the server (GuideCard). */
   card?: GuideCard;
   /**

@@ -11,6 +11,7 @@ import {
   repositoryCount,
 } from '../lib/githubIntegration';
 import {
+  githubFolderUsable,
   isValidNewFolder,
   machineName,
   newFolderPath,
@@ -145,6 +146,7 @@ export function GithubFolderOption({
   const q = useSettled(search.trim());
   const [repo, setRepo] = useState<GithubRepository | null>(null);
   const [folder, setFolder] = useState('');
+  const [folderOpen, setFolderOpen] = useState(false);
   const [branch, setBranch] = useState('');
   const connected = integration.connected && !integration.needsReconnect;
   const repositories = useQuery({ ...githubRepositoriesQuery(q), enabled: connected && clones });
@@ -156,11 +158,15 @@ export function GithubFolderOption({
   const cloneRoot = root ?? '';
   const probe = useDirProbe(runner.id, repo && !queued && !disabled && isValidNewFolder(settledName) ? newFolderPath(cloneRoot, settledName) : undefined, true);
   const found = repo && settledName === name && probe.state === 'answered' ? probe.probe : null;
-  const free = !!found && !found.error && !found.exists;
+  const usable = !!repo && githubFolderUsable(found, repo.fullName);
+  const folderConflict = !queued && !!found && !found.error && !usable;
+  useEffect(() => {
+    if (folderConflict) setFolderOpen(true);
+  }, [folderConflict, settledName, runner.id]);
   const ref = branch.trim() && branch.trim() !== repo?.defaultBranch ? branch.trim() : null;
 
   const candidate: PickedFolder | null =
-    repo && clones && (queued || free) && isValidNewFolder(name)
+    repo && clones && (queued || usable) && isValidNewFolder(name)
       ? {
           kind: 'github',
           repoId: repo.id,
@@ -181,6 +187,7 @@ export function GithubFolderOption({
   const pick = (picked: GithubRepository) => {
     setRepo(picked);
     setFolder(repositoryFolder(picked.fullName));
+    setFolderOpen(false);
     setBranch('');
     setSearch('');
     setListOpen(false);
@@ -343,7 +350,7 @@ export function GithubFolderOption({
           <option key={b} value={b} />
         ))}
       </datalist>
-      <details className="msc-clone-folder">
+      <details className="msc-clone-folder" open={folderOpen} onToggle={(e) => setFolderOpen(e.currentTarget.open)}>
         <summary>{t('projects.machineGithubCloneFolder')}</summary>
         <Input
           className="msc-input"
@@ -364,10 +371,10 @@ export function GithubFolderOption({
         <span className="msc-verdict bad">{t('settings.machineSetupNewFolderInvalid')}</span>
       ) : queued ? (
         <span className="msc-meta">{t('projects.machineGithubCloudClones')}</span>
-      ) : found?.exists ? (
-        <span className="msc-verdict bad">{setupGithubFolderExists(machine, t)}</span>
       ) : found?.error ? (
         <span className="msc-verdict bad">{found.error}</span>
+      ) : folderConflict ? (
+        <span className="msc-verdict bad">{setupGithubFolderExists(machine, t)}</span>
       ) : settledName === name && (probe.state === 'unanswered' || probe.state === 'idle') ? (
         <span className="msc-verdict bad">
           {setupNoAnswer(machine, t)}{' '}

@@ -196,6 +196,18 @@ describe('the Continue with Google button', () => {
     expect(line?.textContent).toBe('New to Orbit? Continue with Google to create an account.');
     expect(googleButton()!.compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it('is not offered on orbitd.work even when the server has Google sign-in on', async () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/login'));
+    methods = on(true);
+    await open('/login');
+
+    expect(requests).toEqual([]);
+    expect(googleButton()).toBeUndefined();
+    expect(signupLine()).toBeUndefined();
+    expect(container.querySelector('.login-or')).toBeNull();
+    expect(container.textContent).not.toContain('Google');
+  });
 });
 
 describe('pressing Continue with Google', () => {

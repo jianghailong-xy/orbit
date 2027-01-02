@@ -1400,7 +1400,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     root = null;
     container.remove();
 
-    // 3. Help question page (/help/questions/:id, HelpQuestionPage)
+    // 3. Help question page (/help/questions/:id, HelpQuestionPage): keeps .help-ask-head (not embedded)
     ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')]);
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -1973,6 +1973,54 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
       ask([{ ...said('user', 'It does nothing'), attachmentIds: ['img-1'] }, said('assistant', 'What did you expect?')]);
       await mount('/', { askSession: 's-ask' });
       expect(pane().querySelectorAll('.help-ask-question .help-ask-images > *')).toHaveLength(1);
+    });
+  });
+
+  it('syncs personal FirstRunGuide step on ask and follow-up and suppresses the duplicate conversation header inline', async () => {
+    const fixture = JSON.parse(readWebFile('../shared/src/managed-runner-states.fixture.json')) as {
+      states: { name: string; status: ManagedRunnerStatus }[];
+    };
+    const unmapped = fixture.states.find(({ status }) => status.runnerId === null && status.actions.canEnsure)!.status;
+    ask([said('user', 'Can I skip this step?'), said('assistant', 'Yes, press Skip for now.')]);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const guideClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={guideClient}>
+          <MemoryRouter initialEntries={['/guide#model']}>
+            <FirstRunGuide managed={{ status: unmapped, display: managedRunnerDisplay(unmapped)! }} runners={[]} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('[data-step="model"]')?.getAttribute('data-highlighted')).toBe('true');
+
+    const firstInput = container.querySelector<HTMLTextAreaElement>('.first-run-thread textarea.orbit-textarea')!;
+    await act(async () => typeText(firstInput, 'Can I skip this step?'));
+    await click(container.querySelector<HTMLElement>('.first-run-thread .composer-send')!);
+    expect(posts[0]).toMatchObject({
+      url: '/api/help/ask',
+      body: { content: 'Can I skip this step?', guide: { flow: 'personal', step: 'model' } },
+    });
+
+    const embeddedPane = container.querySelector('[data-help-ask-session="s-ask"]')!;
+    expect(embeddedPane.hasAttribute('data-help-embedded')).toBe(true);
+    expect(embeddedPane.querySelector('.help-ask-head')).toBeNull();
+
+    // Advance to Step 2 (Skip for now) and follow up: the new step ('workspace') rides with the follow-up.
+    const skipBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Skip for now')!;
+    await click(skipBtn);
+    expect(container.querySelector('[data-step="workspace"]')).not.toBeNull();
+    ask([said('user', 'Can I skip this step?'), said('assistant', 'Yes.'), said('user', 'What folder?'), said('assistant', 'Pick any git repo.')]);
+    const followInput = embeddedPane.querySelector<HTMLTextAreaElement>('textarea.orbit-textarea')!;
+    await act(async () => typeText(followInput, 'What folder?'));
+    await click(embeddedPane.querySelector<HTMLElement>('.composer-send')!);
+    expect(posts[1]).toMatchObject({
+      url: '/api/help/ask/s-ask/messages',
+      body: { content: 'What folder?', guide: { flow: 'personal', step: 'workspace' } },
     });
   });
 });

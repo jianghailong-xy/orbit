@@ -62,7 +62,8 @@ beforeEach(() => {
   apiMock.mockReset();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (id: string) => {
-    if (id === 'gone') throw new Error('404 Not Found');
+    if (id === 'gone') throw Object.assign(new Error('404 Not Found'), { status: 404 });
+    if (id === 'broken') throw new TypeError('Failed to fetch');
     const mime = id.startsWith('log') ? 'text/plain' : 'image/png';
     return { blob: new Blob(['x'], { type: mime }), mime, fileName: `${id}.file` };
   });
@@ -126,14 +127,27 @@ describe('the latest landing', () => {
     expect(document.querySelector('[data-landing-row] img')).not.toBeNull();
   });
 
-  it('its details draw every picture of a check, and say the check\'s summary once', async () => {
-    const evidencePictures = [{ summary: 'The Brief matches the board', files: [{ id: 'a', label: 'Dark' }, { id: 'b', label: 'Phone' }] }];
-    await mount([landed('l', '2026-12-25T00:00:00Z', [], { evidencePictures })]);
+  it('leaves out a picture that failed to load', async () => {
+    await mount([landed('l', '2026-12-25T00:00:00Z', ['a', 'broken'])]);
+    expect(block()!.querySelectorAll('.latest-landing-picture')).toHaveLength(1);
+  });
+
+  it('its details draw one row per check, named by the step its pictures came from', async () => {
+    const evidencePictures = [
+      { summary: 'The Brief matches the board', files: [{ id: 'a', label: 'Dark' }, { id: 'b', label: null }] },
+      { summary: 'Taken by an earlier attempt', files: [{ id: 'c', label: null }] },
+    ];
+    await mount([landed('l', '2026-12-25T00:00:00Z', ['a'], { evidencePictures })]);
+    const step = landed('l', '2026-12-25T00:00:00Z', ['a']).plan!.steps.find((one) => one.evidenceFileIds.includes('a'))!;
     await press(block()!.querySelector('.latest-landing-foot button'));
     await settle();
     const panel = document.querySelector('.landing-details-panel')!;
     expect(panel.textContent).toContain('Pictures');
-    expect([...panel.querySelectorAll('.candidate-evidence-tile')].map((tile) => tile.textContent)).toEqual(['DarkThe Brief matches the board', 'Phone']);
+    // No step lists the second one's file or says its summary: the total takes the name's place.
+    expect([...panel.querySelectorAll('.candidate-shots-head')].map((head) => head.textContent!.trim())).toEqual([`${step.name} 2 screenshots`, '1 screenshot']);
+    await press(panel.querySelector('.candidate-shot'));
+    // The uploader's own words for a picture follow the check's name.
+    expect(document.querySelector('.orbit-image-preview-name')?.textContent?.trim()).toBe(`${step.name} · Dark`);
   });
 
   it('names the passed checks when the landing has no picture', async () => {

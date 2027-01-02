@@ -6,8 +6,8 @@ import {
   type ManagedRunnerDisplayKind,
 } from '@orbit/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
 import { AccountChip } from '../../components/accounts/AccountMark';
 import { JoinLink } from '../../components/accounts/JoinLink';
@@ -35,6 +35,8 @@ import './team.css';
 
 type TeamGuideStep = 'model' | 'workspace' | 'invite' | 'share';
 type TeamRunner = Runner & WhoseMachine & { managed?: boolean };
+
+const TEAM_GUIDE_STEPS: ReadonlySet<string> = new Set(['model', 'workspace', 'invite', 'share']);
 
 const CLOUD_STATE_LABEL_KINDS: ReadonlySet<ManagedRunnerDisplayKind> = new Set([
   'setup',
@@ -80,9 +82,27 @@ export function GetStartedPage() {
   const setup = useTeamSetup();
 
   const [pickedStep, setPickedStep] = useState<TeamGuideStep | null>(null);
+  const [highlightedStep, setHighlightedStep] = useState<TeamGuideStep | null>(null);
   const [pickedModel, setPickedModel] = useState<ModelStepChoice | null>(null);
   const [signingIn, setSigningIn] = useState<LoginEngine | null>(null);
   const [conversation, setConversation] = useState<string | null>(null);
+  const location = useLocation();
+
+  useEffect(() => {
+    const raw = location.hash.replace(/^#/, '');
+    if (!TEAM_GUIDE_STEPS.has(raw)) return;
+    const target = raw as TeamGuideStep;
+    setPickedStep(target);
+    setHighlightedStep(target);
+    const frame = requestAnimationFrame(() => {
+      document.querySelector(`[data-step="${target}"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    });
+    const timer = setTimeout(() => setHighlightedStep((prev) => (prev === target ? null : prev)), 1500);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [location.hash, location.key]);
 
   const invites = useQuery({ ...teamMembersQuery(), enabled: !!setup }).data?.invites ?? [];
   const runners = useQuery({ ...runnersQuery(), enabled: !!setup });
@@ -411,7 +431,12 @@ export function GetStartedPage() {
 
         {/* STEP 1: Connect a model for the team */}
         {activeStep === 'model' && (
-          <section className="first-run-workspace team-guide-card" aria-label={t('settings.teamGuideModelTitle')} data-step="model">
+          <section
+            className="first-run-workspace team-guide-card"
+            aria-label={t('settings.teamGuideModelTitle')}
+            data-step="model"
+            data-highlighted={highlightedStep === 'model' || undefined}
+          >
             <h2>
               <span>{t('settings.teamGuideModelTitle')}</span>
               <small>{t('settings.teamGuideStepOf', { step: '1' })}</small>
@@ -509,7 +534,12 @@ export function GetStartedPage() {
 
         {/* STEP 2: Inline workspace creation */}
         {activeStep === 'workspace' && (
-          <section className="first-run-workspace team-guide-card" aria-label={t('settings.teamGuideWorkspaceTitle')} data-step="workspace">
+          <section
+            className="first-run-workspace team-guide-card"
+            aria-label={t('settings.teamGuideWorkspaceTitle')}
+            data-step="workspace"
+            data-highlighted={highlightedStep === 'workspace' || undefined}
+          >
             <h2>
               <span>{t('settings.teamGuideWorkspaceTitle')}</span>
               <span className="team-guide-card-head-right">
@@ -591,7 +621,12 @@ export function GetStartedPage() {
 
         {/* STEP 3: Expanded Invite people */}
         {activeStep === 'invite' && (
-          <section className="first-run-workspace team-guide-card" aria-label={t('settings.teamStartInvite')} data-step="invite">
+          <section
+            className="first-run-workspace team-guide-card"
+            aria-label={t('settings.teamStartInvite')}
+            data-step="invite"
+            data-highlighted={highlightedStep === 'invite' || undefined}
+          >
             <h2>
               <span>{t('settings.teamGuideInviteTitle', { team: team.name })}</span>
               <small>{t('settings.teamGuideStepOf', { step: '3' })}</small>
@@ -633,7 +668,12 @@ export function GetStartedPage() {
 
         {/* STEP 4: Share first work (shown unlocked alongside Step 3 once workspace exists, or when Step 4 is selected) */}
         {(activeStep === 'share' || (activeStep === 'invite' && !!workspace && !shared)) && (
-          <section className="first-run-workspace team-guide-card" aria-label={t('settings.teamStartShare')} data-step="share">
+          <section
+            className="first-run-workspace team-guide-card"
+            aria-label={t('settings.teamStartShare')}
+            data-step="share"
+            data-highlighted={highlightedStep === 'share' || undefined}
+          >
             <h2>
               <span>{t('settings.teamStartShare')}</span>
               <small>{workspace ? t('settings.teamGuideStepUnlocked') : t('settings.teamGuideStepOf', { step: '4' })}</small>
@@ -716,12 +756,18 @@ export function GetStartedPage() {
 
         {guideAvailable && (
           conversation ? (
-            <AskConversation askId={conversation} onOpenArticle={(slug) => help.openHelp({ slug })} />
+            <AskConversation
+              askId={conversation}
+              guide={{ flow: 'team', step: activeStep }}
+              embedded
+              onOpenArticle={(slug) => help.openHelp({ slug })}
+            />
           ) : (
             <NewAsk
               article={null}
               query={null}
               pageChip={false}
+              guide={{ flow: 'team', step: activeStep }}
               setupQuestions={setupQuestions}
               onAsked={setConversation}
             />

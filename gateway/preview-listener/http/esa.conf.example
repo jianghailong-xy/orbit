@@ -1,8 +1,13 @@
-# Fixed ESA origin over the private cloudflared network. Install with server/esa.conf and
-# trusted-proxies/tunnel.conf.example as documented in ../README.md.
+# Fixed ESA origin over the private cloudflared network. Install with server/esa.conf,
+# main-server/esa.conf and trusted-proxies/tunnel.conf.example as documented in ../README.md.
 map $http_x_orbit_original_host $orbit_esa_host {
     default "";
-    "~^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.orbitd\.cn$" $http_x_orbit_original_host;
+    "~^(?:orbitd\.work|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.orbitd\.cn)$" $http_x_orbit_original_host;
+}
+
+map $orbit_esa_host $orbit_esa_upstream {
+    default 127.0.0.1:18082;
+    orbitd.work 127.0.0.1:18084;
 }
 
 server {
@@ -24,15 +29,20 @@ server {
     if ($orbit_esa_host = "") { return 400; }
 
     location / {
-        # Re-enter the normal preview listener before auth_request and all per-host/IP budgets.
-        proxy_pass http://127.0.0.1:18082;
+        # Re-enter the normal main or preview listener with the restored Host and visitor IP.
+        proxy_pass http://$orbit_esa_upstream$request_uri;
         proxy_http_version 1.1;
         proxy_set_header Host $orbit_esa_host;
         proxy_set_header X-Forwarded-Host $orbit_esa_host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Scheme "";
+        proxy_set_header X-Forwarded-Server "";
         proxy_set_header Forwarded "";
         proxy_set_header CF-Connecting-IP $remote_addr;
+        proxy_set_header X-Orbit-Preview-Via "";
         proxy_set_header X-Orbit-ESA-Key "";
         proxy_set_header X-Orbit-Original-Host "";
         proxy_set_header X-Orbit-Client-IP "";

@@ -1,5 +1,8 @@
+import { PLAN_CLOUD_MACHINE_SIZES } from '@orbit/shared';
 import type { ManagedRunner } from '@prisma/client';
 
+import { BILLED, type Billed, currentPeriod } from '../accounts/billing';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { quantityUnits, readReservation, storageShare, wholeQuantityUnits } from './managed-runner-capacity';
 import type { AnyManagedRunnerProfile, ManagedRunnerResourceAmounts } from './managed-runner-profile';
 import { coresText } from './sandbox-sizes';
@@ -43,13 +46,87 @@ export function profileDefaultSize(profile: AnyManagedRunnerProfile): ManagedRun
   return { cpuMillis: profileUnits(limits.cpu, 'milli'), memoryMiB: Math.floor(profileUnits(limits.memory) / MiB) };
 }
 
-/** The columns of a mapping that hold its size. */
-export type ManagedRunnerSized = Pick<ManagedRunner, 'sizeCpuMillis' | 'sizeMemoryMiB'>;
+/** The automatic Cloud Machine size tier for an account and machine role when no administrator override is stored. */
+export type CloudMachineTier = keyof typeof PLAN_CLOUD_MACHINE_SIZES;
 
-/** A mapping's own size, or null when it has none and is the profile's. */
+/** The columns of a mapping that hold its size, plus optional tier context when no explicit size is stored. */
+export type ManagedRunnerSized = Pick<ManagedRunner, 'sizeCpuMillis' | 'sizeMemoryMiB'> & {
+  teamShared?: boolean;
+  planTier?: CloudMachineTier | null;
+};
+
+/** A mapping's effective size (an administrator's explicit override first, then its plan/role tier), or null when it is the profile's. */
 export function mappingSize(mapping: ManagedRunnerSized | null | undefined): ManagedRunnerSizeAmounts | null {
-  if (!mapping || mapping.sizeCpuMillis == null || mapping.sizeMemoryMiB == null) return null;
-  return { cpuMillis: mapping.sizeCpuMillis, memoryMiB: mapping.sizeMemoryMiB };
+  if (!mapping) return null;
+  if (mapping.sizeCpuMillis != null && mapping.sizeMemoryMiB != null) {
+    return { cpuMillis: mapping.sizeCpuMillis, memoryMiB: mapping.sizeMemoryMiB };
+  }
+  const tier = mapping.planTier ?? (mapping.teamShared ? 'TEAM_SHARED' : null);
+  return tier ? { ...PLAN_CLOUD_MACHINE_SIZES[tier] } : null;
+}
+
+/** The default size of a runner without an administrator override: its plan/role tier's, or the profile's default. */
+export function effectiveDefaultSize(
+  profile: AnyManagedRunnerProfile,
+  planTier: CloudMachineTier | null | undefined,
+): ManagedRunnerSizeAmounts {
+  return planTier ? { ...PLAN_CLOUD_MACHINE_SIZES[planTier] } : profileDefaultSize(profile);
+}
+
+/**
+ * Resolves the automatic Cloud Machine tier for `account` and `mapping`:
+ *   - Team Cloud Machine (`teamShared`): 8 cores / 16 GiB (1 TiB disk at 128 GiB/core);
+ *   - Team seat Cloud Machine (`TEAM`, `!teamShared`): 4 cores / 8 GiB (512 GiB disk);
+ *   - Personal on Pro (billing on, active `PRO` period): 4 cores / 8 GiB (512 GiB disk);
+ *   - Personal on Free (billing on): 2 cores / 4 GiB (256 GiB disk), keeping an already-running larger instance
+ *     unshrunk while `ORBIT_BILLING_LIMITS=record`;
+ *   - Personal with billing off (self-hosted): null (the profile's default size).
+ */
+export function cloudMachineTierOf(
+  account: { kind: 'PERSONAL' | 'TEAM'; billing?: Billed } | null | undefined,
+  mapping: { teamShared?: boolean; reservation?: unknown } | null | undefined,
+  at: Date = new Date(),
+): CloudMachineTier | null {
+  if (mapping?.teamShared) return 'TEAM_SHARED';
+  if (!account) return null;
+  if (account.kind === 'TEAM') return 'TEAM_SEAT';
+  if (!billingEnabled()) return null;
+  if (currentPeriod(account.billing, at)?.plan === 'PRO') return 'PRO';
+  if (billingLimitsEnforced()) return 'FREE';
+  const held = readReservation(mapping?.reservation)?.compute?.size;
+  if (held && (held.cpuMillis > PLAN_CLOUD_MACHINE_SIZES.FREE.cpuMillis || held.memoryMiB > PLAN_CLOUD_MACHINE_SIZES.FREE.memoryMiB)) {
+    return 'PRO';
+  }
+  return 'FREE';
+}
+
+export interface CloudMachineAccountReader {
+  account?: {
+    findUnique(args: {
+      where: { id: string };
+      select: { kind: true } | ({ kind: true } & typeof BILLED);
+    }): Promise<{ kind: 'PERSONAL' | 'TEAM'; billing?: Billed } | null>;
+  };
+}
+
+/** Attaches the resolved `planTier` to `mapping`, reading `account` only when the mapping's own fields do not settle it. */
+export async function withCloudMachineTier<
+  M extends ManagedRunnerSized & { ownerId: string; assignedToId?: string | null; seat?: number; reservation?: unknown },
+>(
+  db: CloudMachineAccountReader,
+  mapping: M,
+  at: Date = new Date(),
+): Promise<M & { planTier: CloudMachineTier | null }> {
+  if (mapping.sizeCpuMillis != null && mapping.sizeMemoryMiB != null) return { ...mapping, planTier: null };
+  if (mapping.teamShared) return { ...mapping, planTier: 'TEAM_SHARED' };
+  if (mapping.assignedToId || (mapping.seat ?? 1) > 1) return { ...mapping, planTier: 'TEAM_SEAT' };
+  if (typeof db.account?.findUnique !== 'function') return { ...mapping, planTier: null };
+  if (!billingEnabled()) {
+    const account = await db.account.findUnique({ where: { id: mapping.ownerId }, select: { kind: true } });
+    return { ...mapping, planTier: account?.kind === 'TEAM' ? 'TEAM_SEAT' : null };
+  }
+  const account = await db.account.findUnique({ where: { id: mapping.ownerId }, select: { kind: true, ...BILLED } });
+  return { ...mapping, planTier: cloudMachineTierOf(account, mapping, at) };
 }
 
 /**

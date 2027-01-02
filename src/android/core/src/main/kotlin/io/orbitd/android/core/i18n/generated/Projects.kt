@@ -5146,6 +5146,9 @@ object Projects {
     const val landingDetailsLastLine = "projects.landingDetailsLastLine"
     const val landingDetailsFailureLines = "projects.landingDetailsFailureLines"
     const val landingDetailsCopyOutput = "projects.landingDetailsCopyOutput"
+    const val landingShotOf = "projects.landingShotOf"
+    const val landingShotShowMoreOf = "projects.landingShotShowMoreOf"
+    const val landingShotShowLessOf = "projects.landingShotShowLessOf"
     const val holdWorkPrivate = "projects.holdWorkPrivate"
     const val holdWorkAnother = "projects.holdWorkAnother"
     const val holdMinutes = "projects.holdMinutes"
@@ -10541,6 +10544,9 @@ private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsLastLine"] = listOf(Node.Text("Live · last line "), Node.Arg("span"), Node.Text(" ago"))
     m["projects.landingDetailsFailureLines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" failure line")), "other" to listOf(Node.Arg("count"), Node.Text(" failure lines")))))
     m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("Copy output"))
+    m["projects.landingShotOf"] = listOf(Node.Arg("check"), Node.Text(": screenshot "), Node.Arg("index"), Node.Text(" of "), Node.Arg("count"))
+    m["projects.landingShotShowMoreOf"] = listOf(Node.Text("Show more of the conclusion of "), Node.Arg("check"))
+    m["projects.landingShotShowLessOf"] = listOf(Node.Text("Show less of the conclusion of "), Node.Arg("check"))
     m["projects.holdWorkPrivate"] = listOf(Node.Text("Another member's work"))
     m["projects.holdWorkAnother"] = listOf(Node.Text("Another landing"))
     m["projects.holdMinutes"] = listOf(Node.Arg("minutes"), Node.Text(" min"))
@@ -10596,12 +10602,12 @@ private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.holdMergeNow"] = listOf(Node.Text("Merge now instead…"))
     m["projects.holdQueued"] = listOf(Node.Text("Merge queued · #"), Node.Arg("position"))
     m["projects.holdQueuedCommit"] = listOf(Node.Text("Merges "), Node.Tag(0, listOf(Node.Arg("sha"))), Node.Text(" automatically when its turn comes."))
-    m["projects.holdQueuedNoCommit"] = listOf(Node.Text("Merges automatically when its turn comes."))
-    m["projects.holdNewer"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" newer commit")), "other" to listOf(Node.Arg("count"), Node.Text(" newer commits")))), Node.Text(" not included"))
-    m["projects.holdInclude"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Include it")), "other" to listOf(Node.Text("Include them")))))
 }
 
 private fun putProjectsEn52(m: MutableMap<String, List<Node>>) {
+    m["projects.holdQueuedNoCommit"] = listOf(Node.Text("Merges automatically when its turn comes."))
+    m["projects.holdNewer"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" newer commit")), "other" to listOf(Node.Arg("count"), Node.Text(" newer commits")))), Node.Text(" not included"))
+    m["projects.holdInclude"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Include it")), "other" to listOf(Node.Text("Include them")))))
     m["projects.holdCancelQueued"] = listOf(Node.Text("Cancel queued merge"))
     m["projects.holdSkipped"] = listOf(Node.Text("Its turn came, but "), Node.Arg("reason"), Node.Text(". It keeps its place and is tried again."))
     m["projects.holdRecheck"] = listOf(Node.Text("If "), Node.Arg("branch"), Node.Text(" moves before its turn, it has to be checked again."))
@@ -10643,7 +10649,7 @@ private fun putProjectsEn52(m: MutableMap<String, List<Node>>) {
     m["projects.holdPushCost"] = listOf(Node.Text("A push moves "), Node.Arg("branch"), Node.Text(", so "), Node.Arg("work"), Node.Text(" may have to start its checks over."))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5239) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(5242) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -15995,6 +16001,9 @@ private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsLastLine"] = listOf(Node.Text("实时 · 最后一行在 "), Node.Arg("span"), Node.Text("前"))
     m["projects.landingDetailsFailureLines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 行失败信息")), "other" to listOf(Node.Arg("count"), Node.Text(" 行失败信息")))))
     m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("复制输出"))
+    m["projects.landingShotOf"] = listOf(Node.Arg("check"), Node.Text("：第 "), Node.Arg("index"), Node.Text(" 张截图，共 "), Node.Arg("count"), Node.Text(" 张"))
+    m["projects.landingShotShowMoreOf"] = listOf(Node.Text("展开“"), Node.Arg("check"), Node.Text("”的结论"))
+    m["projects.landingShotShowLessOf"] = listOf(Node.Text("收起“"), Node.Arg("check"), Node.Text("”的结论"))
     m["projects.holdWorkPrivate"] = listOf(Node.Text("另一位成员的工作"))
     m["projects.holdWorkAnother"] = listOf(Node.Text("另一次落地"))
     m["projects.holdMinutes"] = listOf(Node.Arg("minutes"), Node.Text(" 分钟"))
@@ -16050,12 +16059,12 @@ private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.holdMergeNow"] = listOf(Node.Text("改为立即合并…"))
     m["projects.holdQueued"] = listOf(Node.Text("合并已排队 · #"), Node.Arg("position"))
     m["projects.holdQueuedCommit"] = listOf(Node.Text("轮到时自动合并 "), Node.Tag(0, listOf(Node.Arg("sha"))), Node.Text("。"))
-    m["projects.holdQueuedNoCommit"] = listOf(Node.Text("轮到时自动合并。"))
-    m["projects.holdNewer"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个较新的提交")), "other" to listOf(Node.Arg("count"), Node.Text(" 个较新的提交")))), Node.Text("未包含"))
-    m["projects.holdInclude"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("包含它们")), "other" to listOf(Node.Text("包含它们")))))
 }
 
 private fun putProjectsZhHans52(m: MutableMap<String, List<Node>>) {
+    m["projects.holdQueuedNoCommit"] = listOf(Node.Text("轮到时自动合并。"))
+    m["projects.holdNewer"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个较新的提交")), "other" to listOf(Node.Arg("count"), Node.Text(" 个较新的提交")))), Node.Text("未包含"))
+    m["projects.holdInclude"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("包含它们")), "other" to listOf(Node.Text("包含它们")))))
     m["projects.holdCancelQueued"] = listOf(Node.Text("取消排队的合并"))
     m["projects.holdSkipped"] = listOf(Node.Text("轮到它时，"), Node.Arg("reason"), Node.Text("。它保留原来的位置，之后会再试。"))
     m["projects.holdRecheck"] = listOf(Node.Text("如果 "), Node.Arg("branch"), Node.Text(" 在轮到它之前移动，就需要重新检查。"))
@@ -16097,7 +16106,7 @@ private fun putProjectsZhHans52(m: MutableMap<String, List<Node>>) {
     m["projects.holdPushCost"] = listOf(Node.Text("推送会移动 "), Node.Arg("branch"), Node.Text("，"), Node.Arg("work"), Node.Text("的检查可能要重来。"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5239) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5242) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)

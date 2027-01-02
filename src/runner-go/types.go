@@ -1601,6 +1601,10 @@ type DirProbe struct {
 	IsHome bool `json:"isHome"`
 	// FreeBytes on its filesystem, for this user; null when unknown, which never means full.
 	FreeBytes *uint64 `json:"freeBytes"`
+	// RepoURL is the checkout's origin remote URL (credentials omitted) when Path is the top of a git
+	// repository; null otherwise. Always marshaled so the control plane can distinguish "checked, none"
+	// (null) from an older runner that never looked (field absent).
+	RepoURL *string `json:"repoUrl"`
 	// Error is why the look could not be taken. Absent on success, "nothing is there" included.
 	Error string `json:"error,omitempty"`
 }

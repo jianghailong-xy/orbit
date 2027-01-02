@@ -198,6 +198,7 @@ const tallyShare = (facts: TallyFacts): string => {
 const LIVE_SUMMARY_FIELDS = [
   'error', 'failureReason', 'numTurns', 'queuedReason',
   'status', 'runStatus', 'sessionState', 'runState', 'phase', 'released', 'lastTurnOutcome',
+  'engineStartedAt', 'enginePhase', 'runClaimedAt', 'enginePhaseSince',
 ] as const;
 
 type CachedRow = { id?: unknown } & Record<string, unknown>;

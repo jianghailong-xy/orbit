@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NotFoundException } from '@nestjs/common';
+import { HttpException, NotFoundException } from '@nestjs/common';
+import { PLAN_DRIVE_BYTES } from '@orbit/shared';
 
+import { DRIVE_STORAGE_FULL, DriveQuotaService } from '../drive/drive-quota.service';
 import { computeAccountAllowances, planNotStarted, teamTerms } from './allowances';
 import { addedSeatMillicoreMs, type Billed, billingView, coreHoursOf, currentPeriod, freePeriod, monthAfter, periodAfter, periodFrom, type Period } from './billing';
-import { BILLING_DISABLED, BILLING_ENABLED_ENV, billingEnabled, BillingEnabledGuard, readBillingSwitch } from './billing-switch';
+import { BILLING_DISABLED, BILLING_ENABLED_ENV, BILLING_LIMITS_ENV, billingEnabled, BillingEnabledGuard, readBillingSwitch } from './billing-switch';
 
 const at = (iso: string) => new Date(`${iso}Z`);
 
@@ -124,3 +126,84 @@ test('an administrator’s Drive quota applies to a team without a plan', () => 
   });
   assert.equal(computeAccountAllowances({ ...team, driveQuotaBytes: 2000n }).driveBytes, 2000);
 }));
+
+test('personal Drive quotas: Free 50 GiB and Pro 500 GiB with billing on; deployment default when off', async () => {
+  const now = new Date();
+  const proBilling: NonNullable<Billed> = {
+    id: 'ba',
+    currency: 'USD',
+    spendCapMicros: null,
+    periods: [{ id: 'bp', ...periodFrom({ plan: 'PRO', seats: null, currency: 'USD', anchorDay: now.getUTCDate() }, new Date(now.getTime() - 60_000)) }],
+  };
+  let storedBytes = 0;
+  let accountRow: { kind: 'PERSONAL'; seats: null; billing: Billed; driveQuotaBytes: bigint | null; driveQuotaUnlimited: boolean; _count: { members: number } } = {
+    kind: 'PERSONAL', seats: null, billing: null, driveQuotaBytes: null, driveQuotaUnlimited: false, _count: { members: 1 },
+  };
+  const makeQuota = (accountQuotaBytes?: number) => new DriveQuotaService(
+    {
+      account: { findUnique: async () => accountRow },
+      driveVersionChunk: { findFirst: async () => null },
+      driveStagingChunk: { findFirst: async () => null },
+    } as never,
+    { config: { accountQuotaBytes } } as never,
+    {
+      stored: async () => ({ driveBytes: storedBytes }),
+      recompute: async () => ({ driveBytes: storedBytes }),
+      all: async () => new Map(),
+    } as never,
+  );
+
+  // Billing off: follows ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (or null when unset).
+  withSwitch(undefined, () => {
+    const q = makeQuota(1234);
+    assert.equal(q.quotaOf({ kind: 'PERSONAL', driveQuotaBytes: null, driveQuotaUnlimited: false }).limitBytes, 1234);
+    assert.equal(
+      computeAccountAllowances({ kind: 'PERSONAL', seats: null, seatedMembers: 1, billing: proBilling, driveQuotaBytes: null, driveQuotaUnlimited: false, defaultPersonalDriveBytes: 1234 }).driveBytes,
+      1234,
+    );
+  });
+
+  // Billing on: Free gets 50 GiB and Pro gets 500 GiB (custom and unlimited overrides still win).
+  const prevLimits = process.env[BILLING_LIMITS_ENV];
+  try {
+    process.env[BILLING_ENABLED_ENV] = 'true';
+    const q = makeQuota(PLAN_DRIVE_BYTES.FREE);
+    assert.equal(q.quotaOf({ kind: 'PERSONAL', billing: null, driveQuotaBytes: null, driveQuotaUnlimited: false }, now).limitBytes, PLAN_DRIVE_BYTES.FREE);
+    assert.equal(q.quotaOf({ kind: 'PERSONAL', billing: proBilling, driveQuotaBytes: null, driveQuotaUnlimited: false }, now).limitBytes, PLAN_DRIVE_BYTES.PRO);
+    assert.equal(q.quotaOf({ kind: 'PERSONAL', billing: proBilling, driveQuotaBytes: 999n, driveQuotaUnlimited: false }, now).limitBytes, 999);
+    assert.equal(q.quotaOf({ kind: 'PERSONAL', billing: null, driveQuotaBytes: null, driveQuotaUnlimited: true }, now).limitBytes, null);
+
+    // Pro unlocks writes above 50 GiB up to 500 GiB; enforce refuses Free past 50 GiB and Pro past 500 GiB.
+    process.env[BILLING_LIMITS_ENV] = 'enforce';
+    const qUnsetEnv = makeQuota(undefined);
+    accountRow = { kind: 'PERSONAL', seats: null, billing: null, driveQuotaBytes: null, driveQuotaUnlimited: false, _count: { members: 1 } };
+    storedBytes = PLAN_DRIVE_BYTES.FREE;
+    qUnsetEnv.forget('u1');
+    await assert.rejects(
+      qUnsetEnv.assertRoom('u1', 1),
+      (err: unknown) => err instanceof HttpException && (err.getResponse() as { code?: string }).code === DRIVE_STORAGE_FULL,
+    );
+
+    // Record mode with no ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES does not newly block Free writes, while reporting 50 GiB.
+    process.env[BILLING_LIMITS_ENV] = 'record';
+    qUnsetEnv.forget('u1');
+    assert.equal(await qUnsetEnv.limitOf('u1'), PLAN_DRIVE_BYTES.FREE);
+    await assert.doesNotReject(qUnsetEnv.assertRoom('u1', 1));
+
+    // Upgrading to Pro allows writes past 50 GiB and refuses past 500 GiB under enforce.
+    process.env[BILLING_LIMITS_ENV] = 'enforce';
+    accountRow = { kind: 'PERSONAL', seats: null, billing: proBilling, driveQuotaBytes: null, driveQuotaUnlimited: false, _count: { members: 1 } };
+    q.forget('u1');
+    await assert.doesNotReject(q.assertRoom('u1', 1024));
+    storedBytes = PLAN_DRIVE_BYTES.PRO;
+    q.forget('u1');
+    await assert.rejects(
+      q.assertRoom('u1', 1),
+      (err: unknown) => err instanceof HttpException && (err.getResponse() as { code?: string }).code === DRIVE_STORAGE_FULL,
+    );
+  } finally {
+    delete process.env[BILLING_ENABLED_ENV];
+    if (prevLimits === undefined) delete process.env[BILLING_LIMITS_ENV];
+    else process.env[BILLING_LIMITS_ENV] = prevLimits;
+  }
+});

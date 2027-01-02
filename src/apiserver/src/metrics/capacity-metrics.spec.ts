@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { ManagedSandboxState, type PrismaClient } from '@prisma/client';
 
-import { NO_STORAGE_LIMIT_BYTES } from '../managed-runners/managed-runner-capacity';
+import { NO_LIMIT_AMOUNT, NO_LIMIT_COUNT } from '../managed-runners/managed-runner-capacity';
 import type { ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import {
@@ -149,12 +149,24 @@ test('the runner storage pool: usable, headroom, reserved, volumes, and its rati
 
 test('a pool with no storage limit: what is reserved and its volumes, and no limit or ratio to read', async () => {
   resetCapacityGauges();
-  const unlimited = { ...POOL_ROW, storage_usable_bytes: NO_STORAGE_LIMIT_BYTES, storage_headroom_bytes: 0 };
+  const unlimited = { ...POOL_ROW, storage_usable_bytes: NO_LIMIT_AMOUNT, storage_headroom_bytes: 0 };
   const body = await renderCapacityMetrics(asReader(database({ pool: unlimited })), EVERYTHING);
   assert.doesNotMatch(body, /^orbit_managed_runner_storage_(usable|headroom)_bytes /m);
   assert.doesNotMatch(body, /^orbit_managed_runner_pool_fullest_ratio\{resource="storage"\}/m);
   assert.match(body, /^orbit_managed_runner_pool_fullest_ratio\{resource="cpu"\} /m);
   assert.ok(body.includes(`\norbit_managed_runner_storage_reserved_bytes ${400 * GIB}\n`));
+});
+
+test('a pool with no compute limit: what is reserved, and no limit or ratio for any compute resource', async () => {
+  resetCapacityGauges();
+  const unlimited = {
+    ...POOL_ROW, cpu_millis: NO_LIMIT_AMOUNT, memory_bytes: NO_LIMIT_AMOUNT, ephemeral_bytes: NO_LIMIT_AMOUNT,
+    pods: NO_LIMIT_COUNT, attachments: NO_LIMIT_COUNT, active_users: NO_LIMIT_COUNT,
+  };
+  const body = await renderCapacityMetrics(asReader(database({ pool: unlimited })), EVERYTHING);
+  assert.doesNotMatch(body, /^orbit_managed_runner_pool_limit\{/m);
+  assert.deepEqual(body.match(/^orbit_managed_runner_pool_fullest_ratio\{.*?\}/gm), ['orbit_managed_runner_pool_fullest_ratio{resource="storage"}']);
+  assert.match(body, /^orbit_managed_runner_pool_reserved\{resource="pods"\} 5$/m);
 });
 
 test('sandboxes: every state of the schema, what they hold in base units, and the per-account limits', async () => {

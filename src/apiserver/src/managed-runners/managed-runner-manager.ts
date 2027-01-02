@@ -51,7 +51,7 @@ import {
 import { ownerAccountDisabled, ownerPlanNotStarted } from './managed-runner-eligibility';
 import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
-import { MANAGED_RUNNER_UNSCHEDULABLE, ownSize, pendingResize, sizeText, unschedulableMessage, type ManagedRunnerSizeAmounts } from './managed-runner-size';
+import { MANAGED_RUNNER_UNSCHEDULABLE, ownSize, pendingResize, sizeText, unschedulableMessage, withCloudMachineTier, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { freshInstanceReport, noUserWork, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { acceptsBetaUpdates, heldBetaVersion, runsNewerBeta } from './managed-runner-beta';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
@@ -787,7 +787,8 @@ export class ManagedRunnerManager {
     }
   }
 
-  private async step(mapping: ManagedRunner, verified?: VerifiedVolume): Promise<Step> {
+  private async step(rawMapping: ManagedRunner, verified?: VerifiedVolume): Promise<Step> {
+    const mapping = await withCloudMachineTier(this.prisma, rawMapping, this.now());
     if (
       billingEnabled()
       && !billingLimitsEnforced()
@@ -967,13 +968,21 @@ export class ManagedRunnerManager {
     const pool = await this.capacityPool();
     const held = readReservation(mapping.reservation);
     const resized = held?.compute ? this.resizeTo(mapping) : null;
-    const needStorage = held?.storage ? null : this.backend.storageShare(mapping);
+    const targetStorage = this.backend.storageShare(mapping);
+    const extraStorage = held?.storage && targetStorage.durableBytes > held.storage.durableBytes
+      ? { durableBytes: targetStorage.durableBytes - held.storage.durableBytes }
+      : null;
+    const needStorage = held?.storage ? extraStorage : targetStorage;
     const needCompute = held?.compute && !resized ? null : this.backend.computeShare(mapping);
     const size = this.builtSize(mapping);
     const reservation: ManagedRunnerReservation = {
       version: 1,
       pool: held?.pool ?? pool.id,
-      storage: held?.storage ?? { ...needStorage!, reservedAt: now.toISOString() },
+      storage: !held?.storage
+        ? { ...targetStorage, reservedAt: now.toISOString() }
+        : extraStorage
+          ? { ...held.storage, durableBytes: targetStorage.durableBytes, grownAt: now.toISOString() }
+          : held.storage,
       compute: needCompute
         ? { ...needCompute, reservedAt: now.toISOString(), generation: mapping.generation, ...(size ? { size } : {}) }
         : held!.compute,
@@ -2917,7 +2926,7 @@ export class ManagedRunnerManager {
   private async reread(id: string): Promise<ManagedRunner> {
     const row = await this.prisma.managedRunner.findUnique({ where: { id } });
     if (!row) throw new Superseded();
-    return row;
+    return withCloudMachineTier(this.prisma, row, this.now());
   }
 
   /**

@@ -1,10 +1,11 @@
 import { ConflictException } from '@nestjs/common';
-import type { ManagedSandboxKind, ManagedServiceState, Prisma } from '@prisma/client';
+import { FREE_REGISTERED_RUNNER_LIMIT } from '@orbit/shared';
+import { type ManagedSandboxKind, type ManagedServiceState, Prisma } from '@prisma/client';
 
 import { noPlanReason, PLAN_NOT_STARTED_REASON, planEnded, planNotStarted, type SandboxAllowanceHold, TEAM_RUNNING_SANDBOXES_PER_SEAT, teamTerms } from './allowances';
 import { BILLED, currentPeriod, MILLICORE_MS_PER_CORE_HOUR, usagePeriod } from './billing';
 import { availableBalance } from './billing-ledger';
-import { billingLimitsEnforced } from './billing-switch';
+import { billingEnabled, billingLimitsEnforced } from './billing-switch';
 import { billedUsage } from './billing-usage';
 
 /**
@@ -179,4 +180,41 @@ export function limitRefusal(limit: ComputeLimit, what: string, then = ''): Conf
     ? `the ${limit.plan.name} plan never runs more than ${limit.plan.cores} cores at once. Ask for less cpu, or its owner can ask ${ADMINISTRATOR} for a larger plan.`
     : [`${limitReason(limit.reason, limit.planEnded)}.`, limitRemedy(limit.reason)].filter(Boolean).join(' ');
   return new ConflictException({ code: PLAN_LIMIT, reason: limit.reason, message: `${what}: ${why}${then && ` ${then}`}` });
+}
+
+/**
+ * Serializes self-managed runner registrations of `ownerId` at rank 12 (`account`) while billing is on, so two
+ * registrations racing for the 2nd slot on Free cannot both pass.
+ */
+export async function lockRegisteredRunnerAccount(tx: Tx, ownerId: string): Promise<void> {
+  await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${ownerId}::uuid FOR NO KEY UPDATE`;
+}
+
+/**
+ * Checks whether a new self-managed runner (`!existing`) fits `ownerId`'s plan while billing is on. Pro and Team have no
+ * limit; Free allows up to `FREE_REGISTERED_RUNNER_LIMIT` (2) registered self-managed machines. With `ORBIT_BILLING_LIMITS=enforce`,
+ * throws `409 PLAN_LIMIT` (`reason: 'OVER_PLAN'`); with `record`, returns `true` so the caller records the decision in
+ * `billing_limit_record` after creating the runner.
+ */
+export async function checkRegisteredRunnerLimit(tx: Tx, ownerId: string, at: Date = new Date()): Promise<boolean> {
+  if (!billingEnabled()) return false;
+  const account = await tx.account.findUniqueOrThrow({ where: { id: ownerId }, select: { kind: true, ...BILLED } });
+  if (account.kind !== 'PERSONAL' || currentPeriod(account.billing, at) !== null) return false;
+  const registered = await tx.runner.count({ where: { ownerId, managedRunner: { is: null } } });
+  if (registered < FREE_REGISTERED_RUNNER_LIMIT) return false;
+  if (billingLimitsEnforced()) {
+    throw new ConflictException({
+      code: PLAN_LIMIT,
+      reason: 'OVER_PLAN',
+      message: `The Free plan allows up to ${FREE_REGISTERED_RUNNER_LIMIT} registered machines. Remove one you no longer use, or ask ${ADMINISTRATOR} for the Pro plan.`,
+    });
+  }
+  return true;
+}
+
+/** Records a 3rd+ self-managed machine registration on Free while limits are only recorded (`ORBIT_BILLING_LIMITS=record`). */
+export async function recordRegisteredRunnerLimit(tx: Tx, accountId: string, runnerId: string): Promise<void> {
+  await tx.billingLimitRecord.create({
+    data: { accountId, asked: 'REGISTERED_RUNNER', runnerId, outcome: 'REFUSED', reason: 'OVER_PLAN', cpu: 0 },
+  });
 }

@@ -9,7 +9,7 @@ import type { ManagedRunnerInstance } from './managed-runner-instance';
 import { readReservation } from './managed-runner-capacity';
 import type { ManagedCeilingSource } from './managed-runner-concurrency';
 import { ownerPlanNotStarted } from './managed-runner-eligibility';
-import { mappingSize } from './managed-runner-size';
+import { mappingSize, withCloudMachineTier } from './managed-runner-size';
 import { ownerUpdateDrain, type ManagedRunnerResizeHold } from './managed-runner-status';
 import { managedRunnerWork } from './managed-runner-work';
 
@@ -197,19 +197,28 @@ export async function managedRunnerHeartbeat(
   workload: (ManagedRunnerWorkload & { sleepReady?: string }) | null,
   now: Date,
 ): Promise<ManagedHeartbeatAnswer> {
-  const mapping = await prisma.managedRunner.findUnique({
+  const found = await prisma.managedRunner.findUnique({
     where: { id: instance.mappingId },
     select: {
       id: true, ownerId: true, runnerId: true, generation: true, podUid: true, managementState: true, desiredState: true, concurrencyCap: true,
       demandRevision: true, drainDemandRevision: true, stopRequestedAt: true, stopAcknowledgedAt: true,
       imageRollTo: true, updateRequestedAt: true, updateCompletedAt: true, sizeCpuMillis: true, sizeMemoryMiB: true,
-      reservation: true,
+      teamShared: true, assignedToId: true, seat: true, reservation: true,
     },
   });
-  if (!mapping) return { draining: false };
+  if (!found) return { draining: false };
+  const mapping = await withCloudMachineTier(prisma, found, now);
   const cap = {
     ...(mappingSize(mapping) || readReservation(mapping.reservation)?.compute?.size
-      ? { size: { sizeCpuMillis: mapping.sizeCpuMillis, sizeMemoryMiB: mapping.sizeMemoryMiB, reservation: mapping.reservation } }
+      ? {
+          size: {
+            sizeCpuMillis: mapping.sizeCpuMillis,
+            sizeMemoryMiB: mapping.sizeMemoryMiB,
+            teamShared: mapping.teamShared,
+            planTier: mapping.planTier,
+            reservation: mapping.reservation,
+          },
+        }
       : {}),
     ...(mapping.concurrencyCap == null ? {} : { concurrencyCap: mapping.concurrencyCap }),
   };

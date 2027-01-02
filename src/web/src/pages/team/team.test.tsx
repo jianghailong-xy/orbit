@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import { act } from 'react';
 import { useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Account, AccountRole } from '../../lib/accounts';
+import { GuideProvider } from '../../lib/guide';
 import { acme, button, clear, drawIn, ME, MEI, member, OWN, press, text, type } from '../../test/teamAccount';
 
 vi.mock('../../api', async (importOriginal) => ({
@@ -18,7 +20,7 @@ const { WelcomePage } = await import('./WelcomePage');
 const W1 = '01a2a127-e000-7000-8000-000000000001';
 let reads: Record<string, unknown>;
 let write: (path: string, body: any) => unknown;
-const Address = () => { const { pathname, search } = useLocation(); return <p data-address>{pathname}{search}</p>; };
+const Address = () => { const { pathname, search, hash } = useLocation(); return <p data-address>{pathname}{search}{hash}</p>; };
 const address = () => document.querySelector('[data-address]')!.textContent;
 const written = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.method).map(([path, options]) => [path, options!.body]);
 const team = (role: AccountRole, memberCount = 1): Account => ({ ...acme(role), memberCount });
@@ -88,7 +90,7 @@ describe('Get started', () => {
   it('shows Cloud Machine 1, team model setup, inline workspace skip, and immediate inviting before a workspace exists', async () => {
     reads['/runners'] = [{ id: 'r-cloud', name: 'managed-1', displayName: 'Cloud Machine 1', online: true, managed: true, assignedTo: { id: ME, name: 'Hailong' } }];
     reads['/free-model-trial?runnerId=r-cloud'] = { eligible: false, reason: 'MANAGED_RUNNER', consented: false, models: [], defaultModel: '' };
-    await draw(<GetStartedPage />, team('OWNER'));
+    await draw(<GuideProvider><GetStartedPage /></GuideProvider>, team('OWNER'));
     expect(steps()).toEqual([
       'Connect model — To do',
       'Create workspace — To do',
@@ -163,7 +165,7 @@ describe('Get started', () => {
   });
 
   it('offers adding a team machine inline when self-hosted with no machines', async () => {
-    await draw(<GetStartedPage />, team('OWNER'));
+    await draw(<GuideProvider><GetStartedPage /></GuideProvider>, team('OWNER'));
     expect(document.querySelector('[data-testid="team-machine-bar"]')?.textContent).toContain('No team machine yet');
     await press(button('Skip for now →'));
     expect(document.querySelector('[data-step="workspace"]')?.textContent).toContain('Register a dedicated machine for Acme');
@@ -174,6 +176,81 @@ describe('Get started', () => {
   it('is home for a member', async () => {
     await draw(<GetStartedPage />, team('MEMBER', 2));
     expect(address()).toBe('/');
+  });
+
+  it('embeds Ask without a duplicate title header, syncs active step on ask and follow-up, and unfolds a step from an orbit:/get-started#hash link', async () => {
+    localStorage.setItem('orbit_token', 'tok');
+    reads['/auth/capabilities'] = { helpAsk: { enabled: true } };
+    reads['/users/me'] = { id: ME, name: 'Hailong', email: 'h@acme.test', role: 'MEMBER', preferences: {} };
+    reads['/help'] = { categories: [], articles: [] };
+    reads['/workspaces'] = [{ id: W1, name: 'orbit', runnerId: 'r1', createdAt: '2026-12-01' }];
+    reads['/help/ask/ask-1/stuck'] = { admin: null, sentToAdmin: null };
+    reads['/help/ask/ask-1'] = {
+      id: 'ask-1',
+      title: '这一步是否可以跳过',
+      page: { route: '/get-started', label: '开始使用', errors: [] },
+      status: 'answered',
+      messages: [
+        { role: 'user', text: '这一步是否可以跳过', at: '2027-01-02T00:00:00Z' },
+        {
+          role: 'assistant',
+          text: '可以跳过，随时回来完成。\n\n[去第 1 步：连接模型](orbit:/get-started#model)',
+          at: '2027-01-02T00:00:01Z',
+        },
+      ],
+      createdAt: '2027-01-02T00:00:00Z',
+      checks: [],
+      actions: [],
+      feedback: [],
+      replies: [],
+    };
+    write = (path) => {
+      if (path === '/help/ask') return { id: 'ask-1' };
+      if (path === '/help/ask/ask-1/messages') return reads['/help/ask/ask-1'];
+      throw new Error(`unexpected write ${path}`);
+    };
+
+    await draw(<GuideProvider><GetStartedPage /></GuideProvider>, team('OWNER'));
+    // Workspace exists, people = false -> activeStep defaults to 'invite' (Step 3).
+    expect(document.querySelector('[data-step="invite"]')).not.toBeNull();
+
+    const textarea = document.querySelector<HTMLTextAreaElement>('.first-run-thread textarea.orbit-textarea')!;
+    expect(textarea).not.toBeNull();
+    // Ask by clicking a suggested question or typing in the composer.
+    await press(document.querySelector('.help-ask-suggestion')!);
+    expect(written()[0]).toEqual([
+      '/help/ask',
+      expect.objectContaining({ guide: { flow: 'team', step: 'invite' } }),
+    ]);
+
+    // Embedded conversation omits the duplicate .help-ask-head title bar.
+    const askPane = document.querySelector('[data-help-ask-session="ask-1"]')!;
+    expect(askPane.hasAttribute('data-help-embedded')).toBe(true);
+    expect(askPane.querySelector('.help-ask-head')).toBeNull();
+
+    // Clicking the answer's orbit:/get-started#model button unfolds Step 1 and highlights it.
+    const stepLinkBtn = [...askPane.querySelectorAll<HTMLButtonElement>('.help-ask-button')].find((b) =>
+      b.textContent?.includes('去第 1 步：连接模型'),
+    );
+    expect(stepLinkBtn).toBeDefined();
+    await press(stepLinkBtn);
+    expect(address()).toBe('/get-started#model');
+    const modelCard = document.querySelector('[data-step="model"]')!;
+    expect(modelCard).not.toBeNull();
+    expect(modelCard.getAttribute('data-highlighted')).toBe('true');
+
+    // Sending a follow-up after switching to Step 1 carries the updated step enum ('model').
+    const followUpInput = askPane.querySelector<HTMLTextAreaElement>('textarea.orbit-textarea')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(followUpInput, '那第 1 步怎么配团队 Key？');
+      followUpInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press(askPane.querySelector<HTMLElement>('.composer-send')!);
+    expect(written()[1]).toEqual([
+      '/help/ask/ask-1/messages',
+      { content: '那第 1 步怎么配团队 Key？', guide: { flow: 'team', step: 'model' } },
+    ]);
   });
 });
 

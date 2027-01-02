@@ -481,28 +481,70 @@ object LandingNoResult {
     }
 
     /**
-     * The evidence tiles of a candidate's steps: one per step and text, so entries of one step that carry the same text draw once.
-     * A step left to the coordinator ([line] not null) draws none: its verifier note is not evidence for the owner.
+     * The checks whose screenshots a candidate's card draws, one row each (board docs/mocks/landing-card-screenshots): failed ones
+     * first, then those that need a decision, then the rest, in the plan's order inside each group. A step left to the coordinator
+     * ([line] not null) draws none: its verifier note is not evidence for the owner.
      */
-    fun evidence(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<LandingEvidenceTile> =
+    fun evidence(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<LandingEvidenceCheck> =
         candidate.plan?.steps.orEmpty().mapNotNull { step ->
             if (step.evidenceFileIds.isEmpty() || line(candidate, step, hasCoordinator) != null) return@mapNotNull null
-            val failed = step.status == LandingPlanStepStatuses.FAILED || step.status == LandingPlanStepStatuses.INCONCLUSIVE
-            val caption = step.summary?.takeIf { it.isNotBlank() }
-                ?: if (failed) LandingCandidateWords(l10n).evidenceFailingElement else LandingCandidateWords(l10n).evidenceVerified
-            LandingEvidenceTile(step.id, step.evidenceFileIds.filter { it.isNotBlank() }.distinct(), caption, failed)
-        }.filter { it.fileIds.isNotEmpty() }
+            val conclusion = step.summary?.takeIf { it.isNotBlank() }
+                ?: if (step.isFailed) LandingCandidateWords(l10n).evidenceFailingElement else LandingCandidateWords(l10n).evidenceVerified
+            LandingEvidenceCheck(step.id, step.name.trim().ifEmpty { null }, step.evidenceFileIds.filter { it.isNotBlank() }.distinct(),
+                conclusion, LandingEvidenceMark.of(step))
+        }.filter { it.fileIds.isNotEmpty() }.sortedBy { minOf(it.mark.ordinal, LandingEvidenceMark.PASSED.ordinal) }
+}
 
-    /** A tile's name: its first picture's stored name, and "+N" for the others behind it (web `EvidenceThumbnailStrip`). */
-    fun tileLabel(names: List<String>, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
-        names.isEmpty() -> null
-        names.size == 1 -> names[0].trim().ifEmpty { null }
-        else -> "${names[0].trim().ifEmpty { LandingCandidateWords(l10n).screenshot }} +${names.size - 1}"
+/** A check's mark on its screenshots row, the check list's own; the first two sort before the rest, in this order. */
+enum class LandingEvidenceMark(val glyph: String) {
+    FAILED("✕"), NEEDS_DECISION("◆"), PASSED("✓"), RUNNING("↻"), PREEXISTING("="), PENDING("○");
+
+    companion object {
+        fun of(step: ProjectLandingPlanStep): LandingEvidenceMark = when {
+            step.isPreexisting -> PREEXISTING
+            step.needsDecision -> NEEDS_DECISION
+            step.isPassed -> PASSED
+            step.isFailed -> FAILED
+            step.isRunning -> RUNNING
+            else -> PENDING
+        }
     }
 }
 
-/** One evidence tile: every file of one step whose entries carry this same text. Drawn only once one of them is a stored image. */
-data class LandingEvidenceTile(val stepId: String, val fileIds: List<String>, val caption: String, val failed: Boolean)
+/** One check's screenshots: its row on a landing card, and its pictures in the viewer. */
+data class LandingEvidenceCheck(
+    val stepId: String,
+    /** Null when the files name no check: the total takes its place. */
+    val name: String?,
+    val fileIds: List<String>,
+    val conclusion: String?,
+    val mark: LandingEvidenceMark,
+    /** The uploader's own label of a file, by id: it follows the check's name in the viewer. */
+    val labels: Map<String, String> = emptyMap(),
+    /** False where the card prints the conclusion elsewhere: only the viewer says it then. */
+    val conclusionInRow: Boolean = true,
+) {
+    /** The pictures with a place in the row; the last of them carries [hidden] as "+N". */
+    val placed: List<String> get() = fileIds.take(MAX_PLACES)
+    val hidden: Int get() = fileIds.size - placed.size
+
+    /** The check once [dropped] turned out not to be stored pictures, or null when none is left. */
+    fun without(dropped: Set<String>): LandingEvidenceCheck? =
+        copy(fileIds = fileIds - dropped).takeIf { it.fileIds.isNotEmpty() }
+
+    fun total(l10n: OrbitL10n): String = l10n.t(Projects.landingCardScreenshots, mapOf("count" to fileIds.size))
+
+    /** "Settings page: screenshot 2 of 3", or "Image 2 of 3" without a check's name. */
+    fun pictureLabel(fileId: String, l10n: OrbitL10n): String {
+        val place = mapOf("index" to "${fileIds.indexOf(fileId) + 1}", "count" to "${fileIds.size}")
+        return if (name == null) l10n.t(Sessions.transcriptImageOf, place) else l10n.t(Projects.landingShotOf, place + ("check" to name))
+    }
+
+    /** The viewer's name line: "Settings page · Dark". */
+    fun viewerName(fileId: String): String? = name?.let { listOfNotNull(it, labels[fileId]).joinToString(" · ") }
+
+    companion object { const val MAX_PLACES = 3 }
+}
 
 /** Response of `GET /projects/:id/landings` (§10.3, Phase 1 read-model parity). */
 @Serializable
@@ -937,7 +979,7 @@ open class LandingCandidateWords(val l10n: OrbitL10n) {
     val noResultCoordinatorHandles get() = t(Projects.landingReviewNoResultCoordinatorHandles)
     val verifierNote get() = t(Projects.landingReviewVerifierNote)
     val needsADecision get() = t(Projects.landingReviewNeedsADecision)
-    // An evidence tile's text when its step has no summary (web `candidateEvidenceItems`).
+    // An evidence row's text when its step has no summary (web `candidateEvidenceItems`).
     val evidenceFailingElement get() = t(Projects.landingCardFailingElement)
     val evidenceVerified get() = t(Projects.landingCardVerifiedEvidence)
 

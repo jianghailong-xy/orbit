@@ -9,8 +9,8 @@ import org.junit.Test
 
 /**
  * A check the verifier left without a result, by who holds it (board docs/mocks/landing-card-needs-owner-native step 1, web
- * b8b04b57e7 `noResultLine`), and the evidence tiles a candidate's card draws: one per step and text, none for a step left to the
- * coordinator.
+ * b8b04b57e7 `noResultLine`), and the screenshot rows a candidate's card draws: one per check, failed first, none for a step left to
+ * the coordinator.
  */
 class LandingNoResultTest {
     private val note = "Couldn't run: this verifier has no Mac to reach (the step needs os:darwin), so the menu bar was never opened."
@@ -36,7 +36,7 @@ class LandingNoResultTest {
     }
 
     /** The same words in Chinese: the web's `projects.landingReview…` keys, rendered through [LandingCandidateWords]. */
-    @Test fun theLineAndTheTilesReadInTheReadersLanguage() {
+    @Test fun theLineAndTheRowsReadInTheReadersLanguage() {
         val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val s = step()
         assertEquals(zh.t(Projects.landingReviewNoResultYet), LandingNoResult.line(candidate(LandingCandidateStates.VERIFYING, null, s), s, true, zh))
@@ -45,8 +45,7 @@ class LandingNoResultTest {
         assertNotEquals(LandingCandidateCopy.noResultYet, LandingCandidateWords(zh).noResultYet)
         val bare = step(id = "bare", status = LandingPlanStepStatuses.FAILED, evidence = listOf("f3"), summary = null)
         assertEquals(zh.t(Projects.landingCardFailingElement),
-            LandingNoResult.evidence(candidate(LandingCandidateStates.FAILED, null, bare), true, zh).single().caption)
-        assertEquals("${zh.t(Projects.landingCardScreenshot)} +1", LandingNoResult.tileLabel(listOf(" ", "b.png"), zh))
+            LandingNoResult.evidence(candidate(LandingCandidateStates.FAILED, null, bare), true, zh).single().conclusion)
     }
 
     @Test fun reviewHolderDecodesAndIsNullFromAnOlderServer() {
@@ -91,38 +90,63 @@ class LandingNoResultTest {
         assertNull(LandingNoResult.line(candidate(LandingCandidateStates.VERIFYING, null, shell), shell, true))
     }
 
-    @Test fun evidenceMergesOneStepsSameTextEntriesAndSkipsStepsLeftToTheCoordinator() {
+    @Test fun evidenceIsOneRowPerCheckAndSkipsStepsLeftToTheCoordinator() {
         val passed = step(id = "copy", status = LandingPlanStepStatuses.PASSED, summary = "Copy matches the design.",
             evidence = listOf("f1", "f2", "f1", ""))
         val bare = step(id = "bare", status = LandingPlanStepStatuses.FAILED, summary = null, evidence = listOf("f3"))
         val handed = step(id = "mac", evidence = listOf("n1", "n2"))
         val none = step(id = "none", status = LandingPlanStepStatuses.PASSED, evidence = emptyList())
+        val name = "Check the menu bar sync badge on macOS"
 
         val verifying = candidate(LandingCandidateStates.VERIFYING, null, passed, bare, handed, none)
         assertEquals(
             listOf(
-                LandingEvidenceTile("copy", listOf("f1", "f2"), "Copy matches the design.", failed = false),
-                LandingEvidenceTile("bare", listOf("f3"), LandingCandidateCopy.evidenceFailingElement, failed = true),
+                LandingEvidenceCheck("bare", name, listOf("f3"), LandingCandidateCopy.evidenceFailingElement, LandingEvidenceMark.FAILED),
+                LandingEvidenceCheck("copy", name, listOf("f1", "f2"), "Copy matches the design.", LandingEvidenceMark.PASSED),
             ),
             LandingNoResult.evidence(verifying, hasCoordinator = true),
         )
-        // No coordinator: the owner decides the check, and its files are evidence for them.
+        // No coordinator: the owner decides the check, and its files are evidence for them, after the failed one.
         val owners = LandingNoResult.evidence(verifying, hasCoordinator = false)
-        assertEquals(listOf("copy", "bare", "mac"), owners.map { it.stepId })
-        assertEquals(LandingEvidenceTile("mac", listOf("n1", "n2"), note, failed = false), owners.last())
+        assertEquals(listOf("bare", "mac", "copy"), owners.map { it.stepId })
+        assertEquals(LandingEvidenceCheck("mac", name, listOf("n1", "n2"), note, LandingEvidenceMark.NEEDS_DECISION), owners[1])
         // Held by the coordinator once it waits on a review.
         val held = candidate(LandingCandidateStates.AWAITING_OWNER, LandingReviewHolders.COORDINATOR, passed, handed)
         assertEquals(listOf("copy"), LandingNoResult.evidence(held, hasCoordinator = false).map { it.stepId })
-        val inconclusive = step(id = "x", status = LandingPlanStepStatuses.INCONCLUSIVE, summary = null, evidence = listOf("f9"))
-        assertTrue(LandingNoResult.evidence(candidate(LandingCandidateStates.AWAITING_OWNER, LandingReviewHolders.OWNER, inconclusive), true)
-            .single().failed)
     }
 
-    @Test fun aTileNamesItsCoverAndCountsTheRest() {
-        assertNull(LandingNoResult.tileLabel(emptyList()))
-        assertEquals("menu-bar.png", LandingNoResult.tileLabel(listOf("menu-bar.png")))
-        assertNull(LandingNoResult.tileLabel(listOf(" ")))
-        assertEquals("menu-bar.png +2", LandingNoResult.tileLabel(listOf("menu-bar.png", "b.png", "c.png")))
-        assertEquals("Screenshot +1", LandingNoResult.tileLabel(listOf("", "b.png")))
+    @Test fun failedChecksComeFirstThenDecisionsThenTheRestInThePlansOrder() {
+        fun of(id: String, status: String) = step(id = id, status = status, evidence = listOf("file-$id"))
+        val mixed = candidate(LandingCandidateStates.AWAITING_OWNER, LandingReviewHolders.OWNER,
+            of("p1", LandingPlanStepStatuses.PASSED), of("d1", LandingPlanStepStatuses.INCONCLUSIVE), of("r1", LandingPlanStepStatuses.RUNNING),
+            of("f1", LandingPlanStepStatuses.FAILED), of("p2", LandingPlanStepStatuses.FAST_CARRIED), of("d2", LandingPlanStepStatuses.NEEDS_OWNER),
+            of("m1", LandingPlanStepStatuses.PREEXISTING), of("f2", LandingPlanStepStatuses.FAILED))
+        val rows = LandingNoResult.evidence(mixed, hasCoordinator = true)
+        assertEquals(listOf("f1", "f2", "d1", "d2", "p1", "r1", "p2", "m1"), rows.map { it.stepId })
+        assertEquals(listOf("✕", "✕", "◆", "◆", "✓", "↻", "✓", "="), rows.map { it.mark.glyph })
+    }
+
+    @Test fun aRowPlacesThreeAndCountsTheRestWithoutTheDroppedFiles() {
+        fun row(count: Int) = LandingEvidenceCheck("s", "Settings page", (1..count).map { "f$it" }, null, LandingEvidenceMark.PASSED)
+        val en = OrbitL10n(UiLanguage.EN)
+        assertEquals("1 screenshot", row(1).total(en))
+        assertEquals("3 screenshots", row(3).total(en))
+        assertEquals(listOf(0, 0, 0, 1, 2), (1..5).map { row(it).hidden })
+        assertEquals(listOf("f1", "f2", "f3"), row(5).placed)
+        val left = row(5).without(setOf("f2", "other"))!!
+        assertEquals("4 screenshots", left.total(en))
+        assertEquals(listOf("f1", "f3", "f4"), left.placed)
+        assertEquals(1, left.hidden)
+        assertNull(row(2).without(setOf("f1", "f2")))
+    }
+
+    @Test fun aPictureIsNamedByItsCheckAndItsPlace() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val row = LandingEvidenceCheck("s", "Settings page", listOf("a", "b"), null, LandingEvidenceMark.FAILED, labels = mapOf("b" to "Dark"))
+        assertEquals("Settings page: screenshot 2 of 2", row.pictureLabel("b", en))
+        assertEquals("Image 1 of 2", row.copy(name = null).pictureLabel("a", en))
+        assertEquals("Settings page", row.viewerName("a"))
+        assertEquals("Settings page · Dark", row.viewerName("b"))
+        assertNull(row.copy(name = null).viewerName("b"))
     }
 }

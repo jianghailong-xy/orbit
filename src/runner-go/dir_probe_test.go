@@ -49,11 +49,12 @@ func probeHome(t *testing.T) string {
 	return home
 }
 
-// dirProbeWant is a DirProbe's expected fields, the branch by value.
+// dirProbeWant is a DirProbe's expected fields, the branch and origin URL by value.
 type dirProbeWant struct {
 	path                                string
 	exists, isDir, isGit, isHome, freed bool
 	branch                              string
+	repoURL                             string
 }
 
 func checkDirProbe(t *testing.T, what string, got DirProbe, want dirProbeWant) {
@@ -65,27 +66,41 @@ func checkDirProbe(t *testing.T, what string, got DirProbe, want dirProbeWant) {
 			t.Errorf("%s: branch is an empty string, want a name or null", what)
 		}
 	}
+	repoURL := ""
+	if got.RepoURL != nil {
+		repoURL = *got.RepoURL
+		if repoURL == "" {
+			t.Errorf("%s: repoUrl is an empty string, want a URL or null", what)
+		}
+	}
 	if got.Path != want.path || got.Exists != want.exists || got.IsDir != want.isDir || got.IsGit != want.isGit ||
-		got.IsHome != want.isHome || branch != want.branch || (got.FreeBytes != nil) != want.freed || got.Error != "" {
-		t.Errorf("%s: got path=%q exists=%v isDir=%v isGit=%v branch=%q isHome=%v freeBytes=%v error=%q\n"+
-			"want path=%q exists=%v isDir=%v isGit=%v branch=%q isHome=%v freeBytes set=%v, no error",
-			what, got.Path, got.Exists, got.IsDir, got.IsGit, branch, got.IsHome, got.FreeBytes, got.Error,
-			want.path, want.exists, want.isDir, want.isGit, want.branch, want.isHome, want.freed)
+		got.IsHome != want.isHome || branch != want.branch || repoURL != want.repoURL || (got.FreeBytes != nil) != want.freed || got.Error != "" {
+		t.Errorf("%s: got path=%q exists=%v isDir=%v isGit=%v branch=%q repoUrl=%q isHome=%v freeBytes=%v error=%q\n"+
+			"want path=%q exists=%v isDir=%v isGit=%v branch=%q repoUrl=%q isHome=%v freeBytes set=%v, no error",
+			what, got.Path, got.Exists, got.IsDir, got.IsGit, branch, repoURL, got.IsHome, got.FreeBytes, got.Error,
+			want.path, want.exists, want.isDir, want.isGit, want.branch, want.repoURL, want.isHome, want.freed)
 	}
 }
 
 func TestProbeDirSaysWhatIsAtAPath(t *testing.T) {
 	home := probeHome(t)
 	app := filepath.Join(home, "code", "app")
+	sub := filepath.Join(app, "nested")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, app, "remote", "add", "origin", "https://github.com/orbit-labs/orbit-web.git")
+	mustGit(t, filepath.Join(home, "code", "tagged"), "remote", "add", "origin", "https://x-access-token:ghs_secret@github.com/orbit-labs/orbit-web.git")
 	for _, tc := range []struct {
 		name, path string
 		want       dirProbeWant
 	}{
-		{"a checkout, by ~", "~/code/app", dirProbeWant{path: app, exists: true, isDir: true, isGit: true, freed: true, branch: "feature/first-workspace"}},
-		{"the same checkout, absolute", app, dirProbeWant{path: app, exists: true, isDir: true, isGit: true, freed: true, branch: "feature/first-workspace"}},
+		{"a checkout, by ~", "~/code/app", dirProbeWant{path: app, exists: true, isDir: true, isGit: true, freed: true, branch: "feature/first-workspace", repoURL: "https://github.com/orbit-labs/orbit-web.git"}},
+		{"the same checkout, absolute", app, dirProbeWant{path: app, exists: true, isDir: true, isGit: true, freed: true, branch: "feature/first-workspace", repoURL: "https://github.com/orbit-labs/orbit-web.git"}},
+		{"a subdirectory inside a checkout reports no top-level repoUrl", "~/code/app/nested", dirProbeWant{path: sub, exists: true, isDir: true, isGit: true, freed: true, branch: "feature/first-workspace"}},
 		{"a directory that is no checkout", "~/notes", dirProbeWant{path: filepath.Join(home, "notes"), exists: true, isDir: true, freed: true}},
 		{"a checkout on a detached HEAD", "~/code/detached", dirProbeWant{path: filepath.Join(home, "code", "detached"), exists: true, isDir: true, isGit: true, freed: true}},
-		{"a branch a tag shares its name with", "~/code/tagged", dirProbeWant{path: filepath.Join(home, "code", "tagged"), exists: true, isDir: true, isGit: true, freed: true, branch: "v1"}},
+		{"a branch a tag shares its name with (inline HTTP token omitted)", "~/code/tagged", dirProbeWant{path: filepath.Join(home, "code", "tagged"), exists: true, isDir: true, isGit: true, freed: true, branch: "v1"}},
 		{"a checkout with no commit yet", "~/code/unborn", dirProbeWant{path: filepath.Join(home, "code", "unborn"), exists: true, isDir: true, isGit: true, freed: true, branch: "feature/first-workspace"}},
 		{"a file", "~/notes.txt", dirProbeWant{path: filepath.Join(home, "notes.txt"), exists: true}},
 		// Nothing there is an answer, not a failure: exists false and no error.

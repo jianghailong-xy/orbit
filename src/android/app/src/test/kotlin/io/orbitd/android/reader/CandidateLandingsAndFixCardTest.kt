@@ -26,6 +26,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -81,7 +82,7 @@ class CandidateLandingsAndFixCardTest {
             compose.activity.setContent {
                 OrbitTheme(darkTheme = false) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        LandingFixCardView(card, event = null)
+                        LandingFixCardView(card, event = null, loadEvidence = { awaitCancellation() })
                     }
                 }
             }
@@ -90,10 +91,14 @@ class CandidateLandingsAndFixCardTest {
 
         compose.onNodeWithTag("landing-fix:1:kind").assertTextEquals("Agent check failed")
         compose.onNodeWithTag("landing-fix:1:agent-check:0").assertExists()
-        compose.onNodeWithTag("landing-fix:1:evidence:0:name").assertTextEquals("mobile-375px-overflow.png")
+        // The shared screenshots row, failed, without the conclusion the card already prints above it.
+        val row = "landing-fix:1:evidence:Browser visual check · Mobile 375px"
+        compose.onNodeWithTag("$row:head").assertContentDescriptionEquals("Failed, Browser visual check · Mobile 375px, 1 screenshot")
+        compose.onNodeWithTag("$row:conclusion").assertDoesNotExist()
+        compose.onNodeWithText("mobile-375px-overflow.png").assertDoesNotExist()
     }
 
-    /** The card's own words in Chinese — eyebrow, chip, title, foot and the evidence caption — with the turn's lines as written. */
+    /** The card's own words in Chinese — eyebrow, chip, title, foot and the screenshots row — with the turn's lines as written. */
     @Test fun theLandingFixCardReadsInChinese() {
         val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val card = card()
@@ -101,7 +106,7 @@ class CandidateLandingsAndFixCardTest {
             compose.activity.setContent {
                 CompositionLocalProvider(LocalOrbitL10n provides zh) {
                     OrbitTheme(darkTheme = false) {
-                        Column(Modifier.verticalScroll(rememberScrollState())) { LandingFixCardView(card, event = null) }
+                        Column(Modifier.verticalScroll(rememberScrollState())) { LandingFixCardView(card, event = null, loadEvidence = { awaitCancellation() }) }
                     }
                 }
             }
@@ -112,8 +117,8 @@ class CandidateLandingsAndFixCardTest {
         compose.onNodeWithTag("landing-fix:1:title").assertTextEquals(LandingFixWords(zh).couldNotLand("main"))
         compose.onNodeWithTag("landing-fix:1:foot").assertTextEquals(zh.t(Projects.landingFixFoot, mapOf("branch" to "main")))
         compose.onNodeWithText(zh.t(Projects.landingCardAgentBadge), useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("Annotated failing element attached to fix turn · " +
-            zh.t(Projects.landingFixAttachedToFixTurn, mapOf("step" to "Browser visual check · Mobile 375px")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("landing-fix:1:evidence:Browser visual check · Mobile 375px:head").assertContentDescriptionEquals(
+            "${zh.t(Projects.landingCardStepFailed)}, Browser visual check · Mobile 375px, ${zh.t(Projects.landingCardScreenshots, mapOf("count" to 1))}")
         assertNotEquals("Agent check failed", zh.t(Projects.landingFixAgentCheckFailed))
         assertNotEquals(LandingFixCopy.couldNotLand("main"), LandingFixWords(zh).couldNotLand("main"))
     }

@@ -16,23 +16,9 @@ struct LandingFixCardView: View {
 
     @Environment(\.l10n) private var l10n
 
-    private var evidenceThumbnails: [LandingEvidenceThumbnailGrid.Item] {
-        var items: [LandingEvidenceThumbnailGrid.Item] = card.evidenceFiles.map { ev in
-            LandingEvidenceThumbnailGrid.Item(
-                fileId: ev.fileId,
-                title: ev.fileName,
-                subtitle: ev.label ?? ev.stepName,
-                isFailure: true)
-        }
-        let known = Set(items.map(\.id))
-        for att in attachments where att.isImage && !known.contains(att.id) {
-            items.append(LandingEvidenceThumbnailGrid.Item(
-                fileId: att.id,
-                title: att.name ?? InlineLandingCopy.Words(l10n).screenshotLink,
-                subtitle: LandingFixCopy.Words(l10n).evidenceAttached,
-                isFailure: true))
-        }
-        return items
+    private var evidenceThumbnails: [InlineLandingCopy.EvidenceItem] {
+        LandingEvidenceGallery.fixChecks(for: card, imageAttachmentIDs: attachments.filter(\.isImage).map(\.id),
+                                         l10n: l10n)
     }
 
     var body: some View {

@@ -1227,10 +1227,11 @@ func TestLandCandidateFastCarryScansWhatItLands(t *testing.T) {
 // fastCarryWallCeiling budget, while slow fast-carry execution after FETCH still fails with FAST_CARRY_TIMEOUT.
 func TestLandCandidateFastCarryWallClockStartsAfterFetch(t *testing.T) {
 	scopes, _ := orbitLandingScopes(t)
-	ceiling := 1500 * time.Millisecond
-	was := fastCarryWallCeiling
-	fastCarryWallCeiling = ceiling
-	t.Cleanup(func() { fastCarryWallCeiling = was })
+	ceiling := func(t *testing.T, d time.Duration) {
+		was := fastCarryWallCeiling
+		fastCarryWallCeiling = d
+		t.Cleanup(func() { fastCarryWallCeiling = was })
+	}
 
 	installSlowUploadPack := func(t *testing.T, workDir string, delaySeconds string) {
 		t.Helper()
@@ -1242,23 +1243,31 @@ func TestLandCandidateFastCarryWallClockStartsAfterFetch(t *testing.T) {
 		mustGit(t, workDir, "config", "remote.origin.uploadpack", script)
 	}
 
-	t.Run("slow FETCH exceeding ceiling still carries and lands", func(t *testing.T) {
+	t.Run("slow FETCH does not count against the ceiling", func(t *testing.T) {
+		// Out of reach on any machine: when the clock started is read from the carry's deadline, not from running out of it.
+		ceiling(t, time.Hour)
 		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
 		movedTo := l.moveMain(map[string]string{"src/web/src/pages/New.tsx": "export {};\n"})
-		// Two initial fetches (upstreamRef + candidateRef) sleep 1.1s each (> 1.5s ceiling total).
+		// Two initial fetches (upstreamRef + candidateRef) sleep 1.1s each, so a clock that starts after both starts
+		// more than 2s into the landing.
 		installSlowUploadPack(t, l.work, "1.1")
+		var deadline time.Time
+		attest := l.cmd.attestFastCarry
+		l.cmd.attestFastCarry = func(ctx context.Context, req IntegrationFastCarryAttestRequest) error {
+			deadline, _ = ctx.Deadline()
+			return attest(ctx, req)
+		}
 
 		started := time.Now()
 		res := l.land(nil)
-		elapsed := time.Since(started)
-		if elapsed < 2*time.Second {
-			t.Fatalf("elapsed = %s, expected slow FETCH to exceed %s ceiling", elapsed, ceiling)
-		}
 		if res.State != "LANDED" || res.Phase != "VERIFY" {
 			t.Fatalf("result = %s/%s %s %v, want LANDED/VERIFY despite slow FETCH", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
 		}
 		if len(l.attested) != 1 {
 			t.Fatalf("attested %d carries, want 1", len(l.attested))
+		}
+		if after := deadline.Add(-fastCarryWallCeiling).Sub(started); after < 2*time.Second {
+			t.Fatalf("the carry's clock started %s into the landing, want it to start after the slow FETCH", after)
 		}
 		if got := l.originRev("refs/heads/main"); got != res.LandedSha || got == movedTo || got != l.attested[0].CandidateCommitSha {
 			t.Fatalf("origin main = %s, landed = %s, attested = %s, movedTo = %s", got, res.LandedSha, l.attested[0].CandidateCommitSha, movedTo)
@@ -1269,6 +1278,7 @@ func TestLandCandidateFastCarryWallClockStartsAfterFetch(t *testing.T) {
 	})
 
 	t.Run("slow fast-carry execution after FETCH still fails with FAST_CARRY_TIMEOUT", func(t *testing.T) {
+		ceiling(t, 1500*time.Millisecond)
 		l := newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
 		movedTo := l.moveMain(map[string]string{"src/web/src/pages/New.tsx": "export {};\n"})
 		installSlowUploadPack(t, l.work, "1.1")

@@ -760,6 +760,8 @@ import {
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { personOf, preferencesHolderOf, spenderOf, WORK_PEOPLE, WORK_PREFERENCES, type SpendingWork } from '../auth/work-people';
 import { enrollmentTokenMaker, recordForTeam } from '../accounts/team-audit';
+import { checkRegisteredRunnerLimit, lockRegisteredRunnerAccount, recordRegisteredRunnerLimit } from '../accounts/billing-limits';
+import { billingEnabled } from '../accounts/billing-switch';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -2029,12 +2031,17 @@ export class RunnerApiController {
       // there (RunnersService.approveDeviceEnrollment).
       ...(registerDir ? { registerDir } : {}),
     };
-    // Never a managed runner: its identity and credential belong to its mapping, not to a name.
-    const existing = await this.prisma.runner.findFirst({
-      where: { ownerId, name: runnerName, managedRunner: { is: null } },
-      orderBy: { enrolledAt: 'desc' },
-    });
     const runner = await withTransactionRetry(this.prisma, async (tx) => {
+      const now = new Date();
+      if (billingEnabled()) await lockRegisteredRunnerAccount(tx, ownerId);
+      // Never a managed runner: its identity and credential belong to its mapping, not to a name.
+      const existing = await tx.runner.findFirst({
+        where: { ownerId, name: runnerName, managedRunner: { is: null } },
+        orderBy: { enrolledAt: 'desc' },
+      });
+      const recordLimit = billingEnabled() && !existing
+        ? await checkRegisteredRunnerLimit(tx, ownerId, now)
+        : false;
       const registered = existing
         ? await tx.runner.update({
             where: { id: existing.id },
@@ -2043,9 +2050,10 @@ export class RunnerApiController {
         : await tx.runner.create({
             data: { ...runnerData, name: runnerName, ownerId },
           });
+      if (recordLimit) await recordRegisteredRunnerLimit(tx, ownerId, registered.id);
       await tx.enrollmentToken.update({
         where: { id: enrollment.id },
-        data: { usedAt: new Date() },
+        data: { usedAt: now },
       });
       await recordForTeam(tx, ownerId, () => enrollmentTokenMaker(tx, ownerId, enrollment.id), 'team.runner_registered', {
         runnerId: registered.id, name: registered.displayName || registered.name, replaced: !!existing,
@@ -11731,7 +11739,8 @@ export class RunnerApiController {
       return {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
-        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || modeRecorded,
+        restated, seqConflicts, door: link ? 'link' : 'https',
+        sessionUpdated: engineStarted || enginePhaseSince !== undefined || modeRecorded,
         lastBgJobEnded: session.runningBgJobs.length > 0 && jobs.length === 0,
       };
     };
