@@ -1,7 +1,13 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { SearchOutlined } from '@ant-design/icons';
-import type { AdminBillingAccountView, AdminBillingEntryPage, AdminBillingEntryView } from '@orbit/shared';
+import {
+  PLAN_CONCURRENT_CORES,
+  PLAN_CORE_HOURS,
+  type AdminBillingAccountView,
+  type AdminBillingEntryPage,
+  type AdminBillingEntryView,
+} from '@orbit/shared';
 import { ApiError, api } from '../api';
 import { SettingsCard, SettingsHeader } from '../components/settings';
 import { Alert } from '../components/ui/Alert';
@@ -32,10 +38,12 @@ export const adminBillingEntriesQuery = (accountId: string) =>
 
 type AmountPreset = '20' | '50' | '100' | 'OTHER';
 type Currency = 'USD' | 'CNY';
+type DialogState = { kind: 'grant' | 'start' | 'end'; accountId: string } | null;
 
 const PRESETS: AmountPreset[] = ['20', '50', '100', 'OTHER'];
 const MAX_GRANT_AMOUNT = 1_000_000;
 const MIN_GRANT_AMOUNT = 0.01;
+const MAX_PLAN_SEATS = 10_000;
 
 /** Validates a typed amount against GrantAmountDto: 0.01 to 1,000,000 with at most 2 decimals. */
 export function parseGrantAmount(raw: string): number | null {
@@ -43,6 +51,15 @@ export function parseGrantAmount(raw: string): number | null {
   if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
   const value = Number(trimmed);
   if (!Number.isFinite(value) || value < MIN_GRANT_AMOUNT || value > MAX_GRANT_AMOUNT) return null;
+  return value;
+}
+
+/** Validates a typed seat count against StartPlanDto: a whole number from 1 to 10,000. */
+export function parsePlanSeats(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_PLAN_SEATS) return null;
   return value;
 }
 
@@ -65,7 +82,7 @@ function planLabel(plan: AdminBillingAccountView['plan'], t: ReturnType<typeof u
 export function AdminBillingPage() {
   const { t, resolved: locale } = useLocale();
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<DialogState>(null);
   const accountsQ = useQuery(adminBillingAccountsQuery());
   const all = accountsQ.data ?? [];
   const wanted = query.trim().toLowerCase();
@@ -73,7 +90,10 @@ export function AdminBillingPage() {
     () => (wanted ? all.filter((a) => `${a.name}\n${a.email ?? ''}`.toLowerCase().includes(wanted)) : all),
     [all, wanted],
   );
-  const selected = useMemo(() => all.find((a) => a.id === selectedId) ?? null, [all, selectedId]);
+  const selected = useMemo(
+    () => (dialog ? all.find((a) => a.id === dialog.accountId) ?? null : null),
+    [all, dialog],
+  );
 
   if (accountsQ.isError && !accountsQ.data) {
     return (
@@ -143,9 +163,21 @@ export function AdminBillingPage() {
                     )}
                   </td>
                   <td className="admin-billing-col-actions">
-                    <Button size="small" onClick={() => setSelectedId(account.id)}>
-                      {t('admin.billingAddBalance')}
-                    </Button>
+                    <div className="admin-billing-actions">
+                      <Button size="small" onClick={() => setDialog({ kind: 'grant', accountId: account.id })}>
+                        {t('admin.billingAddBalance')}
+                      </Button>
+                      {((account.kind === 'PERSONAL' && account.plan === 'FREE') || (account.kind === 'TEAM' && account.plan === null)) && (
+                        <Button size="small" onClick={() => setDialog({ kind: 'start', accountId: account.id })}>
+                          {t('admin.billingStartPlan')}
+                        </Button>
+                      )}
+                      {(account.plan === 'PRO' || account.plan === 'TEAM') && (
+                        <Button size="small" onClick={() => setDialog({ kind: 'end', accountId: account.id })}>
+                          {t('admin.billingEndPlan')}
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -154,12 +186,28 @@ export function AdminBillingPage() {
         </table>
       </TableFrame>
 
-      {selected && (
+      {selected && dialog?.kind === 'grant' && (
         <AddBalanceDialog
-          key={selected.id}
+          key={`grant-${selected.id}`}
           account={selected}
           refetchAccounts={() => accountsQ.refetch()}
-          onClose={() => setSelectedId(null)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {selected && dialog?.kind === 'start' && (
+        <StartPlanDialog
+          key={`start-${selected.id}`}
+          account={selected}
+          refetchAccounts={() => accountsQ.refetch()}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {selected && dialog?.kind === 'end' && (
+        <EndPlanDialog
+          key={`end-${selected.id}`}
+          account={selected}
+          refetchAccounts={() => accountsQ.refetch()}
+          onClose={() => setDialog(null)}
         />
       )}
     </div>
@@ -451,5 +499,314 @@ function AdminEntryRow({ entry }: { entry: AdminBillingEntryView }) {
         {adds && '+'}{moneyText(entry.amount, entry.currency, locale)}
       </span>
     </div>
+  );
+}
+
+function invalidateBillingAfterPlanChange(qc: ReturnType<typeof useQueryClient>, accountId: string) {
+  void qc.invalidateQueries({ queryKey: adminBillingAccountsQuery().queryKey });
+  void qc.invalidateQueries({ queryKey: adminBillingEntriesQuery(accountId).queryKey });
+  void qc.invalidateQueries({ queryKey: ['account', 'billing'] });
+}
+
+function planErrorMessage(
+  error: ApiError,
+  fallbackKey: 'admin.billingStartErrorGeneric' | 'admin.billingEndErrorGeneric',
+  t: ReturnType<typeof useLocale>['t'],
+): string {
+  if (error.code === 'PLAN_ALREADY_STARTED') return t('admin.billingPlanErrorAlreadyStarted', { message: error.message });
+  if (error.code === 'TEAM_SEATS_IN_USE') return t('admin.billingPlanErrorSeatsInUse', { message: error.message });
+  if (error.code === 'BALANCE_NOT_EMPTY') return t('admin.billingPlanErrorBalanceNotEmpty', { message: error.message });
+  if (error.code === 'PLAN_NOT_FOR_ACCOUNT') return t('admin.billingPlanErrorNotForAccount', { message: error.message });
+  if (error.code === 'PLAN_SEATS_REQUIRED') return t('admin.billingPlanErrorSeatsRequired', { message: error.message });
+  if (error.status === 404 && error.code === 'BILLING_DISABLED') return t('admin.billingErrorDisabled');
+  if (error.status === 404) return t('admin.billingPlanErrorClosed');
+  return t(fallbackKey, { message: error.message });
+}
+
+function unknownPlanRefreshDescription(refreshState: RefreshState, t: ReturnType<typeof useLocale>['t']): string {
+  if (refreshState === 'refreshing') return t('admin.billingPlanUnknownRefreshing');
+  if (refreshState === 'failed') return t('admin.billingPlanUnknownRefreshFailed');
+  return t('admin.billingPlanUnknownRefreshed');
+}
+
+export function StartPlanDialog({
+  account,
+  refetchAccounts,
+  onClose,
+}: {
+  account: AdminBillingAccountView;
+  refetchAccounts: () => Promise<{ isError: boolean }>;
+  onClose: () => void;
+}) {
+  const { t } = useLocale();
+  const message = useToast();
+  const qc = useQueryClient();
+  const seatsFieldId = useId();
+
+  const plan: 'PRO' | 'TEAM' = account.kind === 'TEAM' ? 'TEAM' : 'PRO';
+  const planName = plan === 'PRO' ? t('admin.billingPlanPro') : t('admin.billingPlanTeam');
+  const accountLabel = account.email ? `${account.name} (${account.email})` : account.name;
+
+  const [seatsInput, setSeatsInput] = useState('');
+  const [chosenCurrency, setChosenCurrency] = useState<Currency>('USD');
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [unknownResult, setUnknownResult] = useState(false);
+  const [refreshState, setRefreshState] = useState<RefreshState>('idle');
+  const inFlightRef = useRef(false);
+
+  const currency: Currency = account.currency ?? chosenCurrency;
+  const seats = plan === 'TEAM' ? parsePlanSeats(seatsInput) : null;
+  const seatsInvalid = plan === 'TEAM' && (submitAttempted || seatsInput.trim() !== '') && seats === null;
+
+  const start = useMutation({
+    retry: false,
+    mutationFn: (body: { plan: 'PRO' | 'TEAM'; seats?: number; currency: Currency }) =>
+      api(`/admin/accounts/${encodeURIComponent(account.id)}/plan`, { method: 'POST', body }),
+    onSuccess: () => {
+      inFlightRef.current = false;
+      invalidateBillingAfterPlanChange(qc, account.id);
+      message.success(t('admin.billingStartedToast', { plan: planName, account: accountLabel }));
+      onClose();
+    },
+    onError: (error) => {
+      inFlightRef.current = false;
+      if (!(error instanceof ApiError) || isLostAnswerError(error)) {
+        setServerError(null);
+        setUnknownResult(true);
+        setRefreshState('refreshing');
+        void Promise.all([
+          refetchAccounts(),
+          qc.invalidateQueries({ queryKey: adminBillingEntriesQuery(account.id).queryKey }),
+        ]).then(([accRes]) => {
+          setRefreshState(!accRes.isError ? 'refreshed' : 'failed');
+        });
+        return;
+      }
+      setUnknownResult(false);
+      setRefreshState('idle');
+      setServerError(planErrorMessage(error, 'admin.billingStartErrorGeneric', t));
+    },
+  });
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (inFlightRef.current || start.isPending) return;
+    setSubmitAttempted(true);
+    if (plan === 'TEAM' && seats === null) return;
+    setServerError(null);
+    setUnknownResult(false);
+    setRefreshState('idle');
+    inFlightRef.current = true;
+    start.mutate(plan === 'TEAM' ? { plan, seats: seats!, currency } : { plan, currency });
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={() => { if (!start.isPending) onClose(); }}
+      title={t('admin.billingStartDialogTitle', { plan: planName })}
+      description={accountLabel}
+      width={520}
+      busy={start.isPending}
+      footer={
+        <div className="admin-billing-dialog-footer">
+          <Button onClick={onClose} disabled={start.isPending}>
+            {unknownResult ? t('admin.billingClose') : t('admin.billingCancel')}
+          </Button>
+          <Button
+            variant="primary"
+            type="submit"
+            form="admin-billing-start-plan-form"
+            disabled={start.isPending}
+            loading={start.isPending}
+          >
+            {t('admin.billingStartSubmit', { plan: planName })}
+          </Button>
+        </div>
+      }
+    >
+      <form id="admin-billing-start-plan-form" className="admin-billing-dialog-body" onSubmit={handleSubmit} noValidate>
+        {unknownResult && (
+          <Alert
+            type="warning"
+            title={t('admin.billingStartUnknownTitle')}
+            description={unknownPlanRefreshDescription(refreshState, t)}
+          />
+        )}
+        {serverError && <Alert type="error" title={serverError} />}
+
+        <div className="admin-billing-currency-row">
+          <span className="admin-billing-field-label">{t('admin.billingStartPlanLabel')}</span>
+          <span className="admin-billing-fixed-currency" data-testid="start-plan-name">{planName}</span>
+        </div>
+
+        {plan === 'TEAM' && (
+          <Field
+            id={seatsFieldId}
+            label={t('admin.billingStartSeatsLabel')}
+            errors={seatsInvalid ? [t('admin.billingStartSeatsInvalid')] : []}
+            required
+          >
+            {(control) => (
+              <Input
+                {...control}
+                type="text"
+                inputMode="numeric"
+                placeholder={t('admin.billingStartSeatsPlaceholder')}
+                value={seatsInput}
+                disabled={start.isPending}
+                onChange={(e) => setSeatsInput(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+
+        <div className="admin-billing-currency-row">
+          <span className="admin-billing-field-label">{t('admin.billingCurrencyLabel')}</span>
+          {account.currency ? (
+            <span className="admin-billing-fixed-currency" data-testid="fixed-currency">{account.currency}</span>
+          ) : (
+            <Segmented
+              aria-label={t('admin.billingCurrencyLabel')}
+              value={chosenCurrency}
+              onValueChange={(next) => setChosenCurrency(next)}
+              disabled={start.isPending}
+              options={[
+                { value: 'USD', label: t('admin.billingCurrencyUsd') },
+                { value: 'CNY', label: t('admin.billingCurrencyCny') },
+              ]}
+            />
+          )}
+        </div>
+
+        <div className="admin-billing-summary">
+          <p className="admin-billing-plan-note">
+            {plan === 'PRO'
+              ? t('admin.billingStartProIncludes', { coreHours: PLAN_CORE_HOURS.PRO, cores: PLAN_CONCURRENT_CORES.PRO })
+              : t('admin.billingStartTeamIncludes', { coreHours: PLAN_CORE_HOURS.TEAM })}
+          </p>
+          <p className="admin-billing-plan-note">{t('admin.billingStartTerms')}</p>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function EndPlanDialog({
+  account,
+  refetchAccounts,
+  onClose,
+}: {
+  account: AdminBillingAccountView;
+  refetchAccounts: () => Promise<{ isError: boolean }>;
+  onClose: () => void;
+}) {
+  const { t } = useLocale();
+  const message = useToast();
+  const qc = useQueryClient();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  const plan: 'PRO' | 'TEAM' = account.plan === 'TEAM' ? 'TEAM' : 'PRO';
+  const planName = plan === 'PRO' ? t('admin.billingPlanPro') : t('admin.billingPlanTeam');
+  const accountLabel = account.email ? `${account.name} (${account.email})` : account.name;
+
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [unknownResult, setUnknownResult] = useState(false);
+  const [refreshState, setRefreshState] = useState<RefreshState>('idle');
+  const inFlightRef = useRef(false);
+
+  const end = useMutation({
+    retry: false,
+    mutationFn: () => api(`/admin/accounts/${encodeURIComponent(account.id)}/plan`, { method: 'DELETE' }),
+    onSuccess: () => {
+      inFlightRef.current = false;
+      invalidateBillingAfterPlanChange(qc, account.id);
+      message.success(t('admin.billingEndedToast', { plan: planName, account: accountLabel }));
+      onClose();
+    },
+    onError: (error) => {
+      inFlightRef.current = false;
+      if (!(error instanceof ApiError) || isLostAnswerError(error)) {
+        setServerError(null);
+        setUnknownResult(true);
+        setRefreshState('refreshing');
+        void Promise.all([
+          refetchAccounts(),
+          qc.invalidateQueries({ queryKey: adminBillingEntriesQuery(account.id).queryKey }),
+        ]).then(([accRes]) => {
+          setRefreshState(!accRes.isError ? 'refreshed' : 'failed');
+        });
+        return;
+      }
+      setUnknownResult(false);
+      setRefreshState('idle');
+      setServerError(planErrorMessage(error, 'admin.billingEndErrorGeneric', t));
+    },
+  });
+
+  const handleConfirm = () => {
+    if (inFlightRef.current || end.isPending) return;
+    setServerError(null);
+    setUnknownResult(false);
+    setRefreshState('idle');
+    inFlightRef.current = true;
+    end.mutate();
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={() => { if (!end.isPending) onClose(); }}
+      title={t('admin.billingEndDialogTitle', { plan: planName })}
+      description={accountLabel}
+      width={500}
+      busy={end.isPending}
+      initialFocus={cancelRef}
+      footer={
+        <div className="admin-billing-dialog-footer">
+          <Button ref={cancelRef} onClick={onClose} disabled={end.isPending}>
+            {unknownResult ? t('admin.billingClose') : t('admin.billingCancel')}
+          </Button>
+          <Button
+            variant="primary"
+            danger
+            onClick={handleConfirm}
+            disabled={end.isPending}
+            loading={end.isPending}
+          >
+            {t('admin.billingEndSubmit', { plan: planName })}
+          </Button>
+        </div>
+      }
+    >
+      <div className="admin-billing-dialog-body">
+        {unknownResult && (
+          <Alert
+            type="warning"
+            title={t('admin.billingEndUnknownTitle')}
+            description={unknownPlanRefreshDescription(refreshState, t)}
+          />
+        )}
+        {serverError && <Alert type="error" title={serverError} />}
+
+        <Alert
+          type="warning"
+          title={
+            plan === 'PRO'
+              ? t('admin.billingEndProWarning', {
+                  plan: planName,
+                  account: accountLabel,
+                  coreHours: PLAN_CORE_HOURS.FREE,
+                  cores: PLAN_CONCURRENT_CORES.FREE,
+                })
+              : t('admin.billingEndTeamWarning', {
+                  plan: planName,
+                  account: accountLabel,
+                })
+          }
+        />
+      </div>
+    </Dialog>
   );
 }

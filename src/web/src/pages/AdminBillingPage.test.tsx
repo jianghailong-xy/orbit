@@ -23,6 +23,7 @@ const { AdminBillingPage } = await import('./AdminBillingPage');
 let accounts: AdminBillingAccountView[];
 let entriesByAccount: Record<string, AdminBillingEntryPage>;
 let posts: Array<{ path: string; body: unknown }>;
+let deletes: Array<{ path: string }>;
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -80,6 +81,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   for (const fn of Object.values(toast)) fn.mockReset();
   posts = [];
+  deletes = [];
   accounts = [
     { id: 'acc-free-new', kind: 'PERSONAL', name: 'Alice Free', email: 'alice@example.test', plan: 'FREE', currency: null, available: null },
     { id: 'acc-pro-usd', kind: 'PERSONAL', name: 'Bob Pro', email: 'bob@example.test', plan: 'PRO', currency: 'USD', available: 12.5 },
@@ -115,6 +117,30 @@ beforeEach(() => {
         row.available = (row.available ?? 0) + body.amount;
       }
       return { entryId: 'new-entry', currency: body.currency, balance: row?.available ?? body.amount, available: row?.available ?? body.amount };
+    }
+    const planMatch = /^\/admin\/accounts\/([^/]+)\/plan$/.exec(path);
+    if (planMatch && opts?.method === 'POST') {
+      const id = decodeURIComponent(planMatch[1]);
+      const body = opts.body as { plan: 'PRO' | 'TEAM'; seats?: number; currency: 'USD' | 'CNY' };
+      posts.push({ path, body });
+      const row = accounts.find((a) => a.id === id);
+      if (row) {
+        row.plan = body.plan;
+        if (row.currency === null) {
+          row.currency = body.currency;
+          row.available = 0;
+        }
+      }
+      return { plan: body.plan };
+    }
+    if (planMatch && opts?.method === 'DELETE') {
+      const id = decodeURIComponent(planMatch[1]);
+      deletes.push({ path });
+      const row = accounts.find((a) => a.id === id);
+      if (row) {
+        row.plan = row.kind === 'PERSONAL' ? 'FREE' : null;
+      }
+      return { plan: row?.plan ?? null };
     }
     throw new Error(`Unexpected api call: ${opts?.method ?? 'GET'} ${path}`);
   });
@@ -322,5 +348,218 @@ describe('AdminBillingPage', () => {
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(d.textContent).toContain('It is not known whether the amount was added');
     expect(d.textContent).toContain('refreshing the balance and latest entries failed');
+  });
+
+  it('offers Start plan only for Free people and unstarted teams, and End plan only for Pro and Team', async () => {
+    await open();
+    const buttonTexts = (accountId: string) =>
+      [...container!.querySelectorAll(`tr[data-account-id="${accountId}"] button`)].map((b) => b.textContent);
+
+    expect(buttonTexts('acc-free-new')).toEqual(['Add balance', 'Start plan…']);
+    expect(buttonTexts('acc-pro-usd')).toEqual(['Add balance', 'End plan…']);
+    expect(buttonTexts('acc-neg')).toEqual(['Add balance', 'Start plan…']);
+    expect(buttonTexts('acc-team-unstarted')).toEqual(['Add balance', 'Start plan…']);
+    expect(buttonTexts('acc-team-cny')).toEqual(['Add balance', 'End plan…']);
+  });
+
+  it('starts Pro for a person without seats, lets admin choose currency when none, and updates the row', async () => {
+    await open();
+    const startBtn = [...container!.querySelectorAll('tr[data-account-id="acc-free-new"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(startBtn);
+
+    const d = dialog();
+    expect(d.querySelector('[data-testid="start-plan-name"]')?.textContent).toBe('Pro');
+    expect(d.querySelector('input[inputmode="numeric"]')).toBeNull();
+    expect(d.textContent).toContain('100 core-hours a month');
+    expect(d.textContent).toContain('32 cores running at once');
+    expect(d.textContent).toContain('Starts now and renews each month until ended');
+    expect(d.textContent).toContain('No plan fee is taken from the balance');
+
+    const cnyRadio = [...d.querySelectorAll('[role="radio"]')].find((el) => el.textContent?.includes('CNY'))!;
+    await click(cnyRadio);
+    await click(d.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+
+    expect(posts).toEqual([{ path: '/admin/accounts/acc-free-new/plan', body: { plan: 'PRO', currency: 'CNY' } }]);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(container!.querySelector('tr[data-account-id="acc-free-new"]')!.textContent).toContain('Pro');
+  });
+
+  it('starts Team with typed seats, rejects invalid seats, and fixes currency when the account already has one', async () => {
+    await open();
+    const startBtn = [...container!.querySelectorAll('tr[data-account-id="acc-team-unstarted"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(startBtn);
+
+    const d = dialog();
+    expect(d.querySelector('[data-testid="start-plan-name"]')?.textContent).toBe('Team');
+    expect(d.textContent).toContain('200 core-hours a month per seat');
+    const seatsInput = () => d.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
+    expect(seatsInput().value).toBe('');
+
+    for (const bad of ['', '0', '-2', '2.5', '10001']) {
+      await setInput(seatsInput(), bad);
+      await click(d.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+      expect(d.textContent).toContain('Enter a whole number from 1 to 10,000.');
+      expect(posts).toHaveLength(0);
+    }
+
+    await setInput(seatsInput(), '5');
+    await click(d.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    expect(posts).toEqual([{ path: '/admin/accounts/acc-team-unstarted/plan', body: { plan: 'TEAM', seats: 5, currency: 'USD' } }]);
+    expect(container!.querySelector('tr[data-account-id="acc-team-unstarted"]')!.textContent).toContain('Team');
+
+    // Account with an existing currency fixes currency instead of offering a choice.
+    const negStartBtn = [...container!.querySelectorAll('tr[data-account-id="acc-neg"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(negStartBtn);
+    const d2 = dialog();
+    expect(d2.querySelector('[data-testid="fixed-currency"]')?.textContent).toBe('USD');
+    expect(d2.querySelectorAll('[role="radio"]')).toHaveLength(0);
+  });
+
+  it('prevents double press on Start and shows server refusals with dialog open', async () => {
+    await open();
+    const startBtn = [...container!.querySelectorAll('tr[data-account-id="acc-team-unstarted"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(startBtn);
+    const d = dialog();
+    await setInput(d.querySelector<HTMLInputElement>('input[inputmode="numeric"]'), '3');
+
+    let resolvePost!: (v: unknown) => void;
+    let postCalls = 0;
+    vi.mocked(api).mockImplementationOnce(async (_path, _opts) => {
+      postCalls += 1;
+      return new Promise((resolve) => {
+        resolvePost = resolve;
+      });
+    });
+
+    const submit = d.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    await act(async () => {
+      submit.click();
+      submit.click();
+    });
+    expect(postCalls).toBe(1);
+    expect(submit.disabled).toBe(true);
+
+    // Finish with a refusal on next attempts
+    await act(async () => {
+      resolvePost({ plan: 'TEAM' });
+    });
+    await settle();
+
+    // Reopen on acc-neg to verify PLAN_ALREADY_STARTED, TEAM_SEATS_IN_USE, BALANCE_NOT_EMPTY keep dialog open
+    const negStartBtn = [...container!.querySelectorAll('tr[data-account-id="acc-neg"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(negStartBtn);
+    const d2 = dialog();
+
+    const failWith = async (err: ApiError, expectedText: string) => {
+      vi.mocked(api).mockImplementationOnce(async () => { throw err; });
+      await click(d2.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+      expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+      expect(d2.textContent).toContain(expectedText);
+    };
+
+    await failWith(new ApiError("This account's plan has already started.", 409, 'PLAN_ALREADY_STARTED'), 'plan has already started');
+    await failWith(new ApiError('This team has 4 members taking seats.', 409, 'TEAM_SEATS_IN_USE'), 'Too few seats');
+    await failWith(new ApiError("This account's balance is 10 USD.", 409, 'BALANCE_NOT_EMPTY'), 'existing balance to 0');
+  });
+
+  it('ends Pro and Team plans, focuses Cancel first, prevents double press, and handles lost answers', async () => {
+    await open();
+    const endProBtn = [...container!.querySelectorAll('tr[data-account-id="acc-pro-usd"] button')]
+      .find((b) => b.textContent === 'End plan…')!;
+    await click(endProBtn);
+
+    const d = dialog();
+    expect(d.textContent).toContain('Bob Pro (bob@example.test)');
+    expect(d.textContent).toContain('end now, not at the end of the period');
+    expect(d.textContent).toContain('return to Free (10 core-hours a month, up to 2 cores at once)');
+    expect(d.textContent).toContain('keep its balance');
+
+    // Confirming button is not the one focused first.
+    const buttons = [...d.querySelectorAll<HTMLButtonElement>('.admin-billing-dialog-footer button')];
+    expect(buttons[0].textContent).toBe('Cancel');
+    expect(buttons[1].textContent).toBe('End Pro');
+    expect(document.activeElement).not.toBe(buttons[1]);
+
+    await click(buttons[1]);
+    expect(deletes).toEqual([{ path: '/admin/accounts/acc-pro-usd/plan' }]);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(container!.querySelector('tr[data-account-id="acc-pro-usd"]')!.textContent).toContain('Free');
+
+    // Team End dialog and lost answer handling
+    const endTeamBtn = [...container!.querySelectorAll('tr[data-account-id="acc-team-cny"] button')]
+      .find((b) => b.textContent === 'End plan…')!;
+    await click(endTeamBtn);
+    const dTeam = dialog();
+    expect(dTeam.textContent).toContain('CNY Team');
+    expect(dTeam.textContent).toContain('have no plan, nothing new will start');
+    expect(dTeam.textContent).toContain('running sandboxes, hosted services, and Cloud Machines may stop');
+
+    let rejectDelete!: (err: unknown) => void;
+    let deleteCalls = 0;
+    let listReadsAfter = 0;
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/billing' && !opts?.method) {
+        listReadsAfter += 1;
+        return structuredClone(accounts);
+      }
+      if (path === '/admin/accounts/acc-team-cny/plan' && opts?.method === 'DELETE') {
+        deleteCalls += 1;
+        return new Promise((_resolve, reject) => {
+          rejectDelete = reject;
+        });
+      }
+      throw new Error(`Unexpected: ${opts?.method ?? 'GET'} ${path}`);
+    });
+
+    const confirmTeam = [...dTeam.querySelectorAll<HTMLButtonElement>('.admin-billing-dialog-footer button')][1];
+    await act(async () => {
+      confirmTeam.click();
+      confirmTeam.click();
+    });
+    await settle();
+    expect(deleteCalls).toBe(1);
+    expect(confirmTeam.disabled).toBe(true);
+
+    await act(async () => {
+      rejectDelete(new TypeError('Failed to fetch'));
+    });
+    await settle();
+
+    expect(deleteCalls).toBe(1);
+    expect(dTeam.textContent).toContain('It is not known whether the plan was ended');
+    expect(listReadsAfter).toBeGreaterThanOrEqual(1);
+  });
+
+  it('on Start lost answer shows not known, re-reads the list, and never resends', async () => {
+    await open();
+    const startBtn = [...container!.querySelectorAll('tr[data-account-id="acc-free-new"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(startBtn);
+    const d = dialog();
+
+    let startCalls = 0;
+    let listReadsAfter = 0;
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/billing' && !opts?.method) {
+        listReadsAfter += 1;
+        return structuredClone(accounts);
+      }
+      if (path === '/admin/accounts/acc-free-new/plan' && opts?.method === 'POST') {
+        startCalls += 1;
+        throw new ApiError('Gateway Timeout', 504);
+      }
+      throw new Error(`Unexpected: ${opts?.method ?? 'GET'} ${path}`);
+    });
+
+    await click(d.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    expect(startCalls).toBe(1);
+    expect(d.textContent).toContain('It is not known whether the plan was started');
+    expect(d.textContent).toContain('account list has been refreshed');
+    expect(listReadsAfter).toBeGreaterThanOrEqual(1);
   });
 });

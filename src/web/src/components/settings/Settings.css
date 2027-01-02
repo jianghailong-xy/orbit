@@ -2290,6 +2290,18 @@ button.sandbox-chart-slot {
   text-align: right;
   white-space: nowrap;
 }
+.admin-billing-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.admin-billing-plan-note {
+  margin: 0;
+}
+.admin-billing-plan-note + .admin-billing-plan-note {
+  margin-top: 6px;
+}
 .admin-billing-balance[data-negative] {
   color: var(--danger);
 }
@@ -2360,15 +2372,15 @@ button.sandbox-chart-slot {
   gap: 8px;
 }
 @media (max-width: 600px) {
-  .admin-billing-page .admin-billing-frame {
-    overflow-x: auto;
-  }
   .admin-billing-table th,
   .admin-billing-table td {
     padding: 10px 6px;
     font-size: 13px;
   }
   .admin-billing-col-num {
+    white-space: normal;
+  }
+  .admin-billing-col-actions {
     white-space: normal;
   }
   .admin-billing-account-sub {
