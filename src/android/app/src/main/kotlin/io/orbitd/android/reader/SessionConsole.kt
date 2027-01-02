@@ -9,6 +9,7 @@ import io.orbitd.android.composer.CursorRuntime
 import io.orbitd.android.composer.DraftTarget
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.composer.ProviderOption
+import io.orbitd.android.composer.sendEndpoint
 import io.orbitd.android.composer.threeTries
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.ClaudeRegion
@@ -23,6 +24,7 @@ import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.accountSnapshotReported
 import io.orbitd.android.management.cursorUsageLimit
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.tasks.resolvedRunState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -483,6 +485,15 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
             reloadRetryState()
         }
     }
+
+    /** Whether an unsettled `antigravity-steps-incomplete` notice can offer Continue right now (web `stepsIncompleteContinue`,
+     * OrbitApp `canContinueIncompleteSteps`): the session is at rest and accepts a turn or resume. */
+    val canContinueIncompleteSteps: Boolean
+        get() {
+            val current = detail ?: return true
+            return resolvedRunState(current) !in setOf("RUNNING", "QUEUED") &&
+                runCatching { sendEndpoint(current) }.isSuccess
+        }
 }
 
 internal val LocalSessionConsole = staticCompositionLocalOf<SessionConsole?> { null }

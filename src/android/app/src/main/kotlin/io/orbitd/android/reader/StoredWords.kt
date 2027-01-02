@@ -9,9 +9,11 @@ import io.orbitd.android.core.i18n.generated.Sessions
  * here (OrbitKit `StoredWords`). An engine's or the server's own words are themselves.
  */
 internal object StoredWords {
+    const val STEPS_INCOMPLETE_NOTICE_KIND = "antigravity-steps-incomplete"
+    const val STEPS_INCOMPLETE_NOTICE = "Antigravity ended this turn with steps still in progress."
     private val en = OrbitL10n(UiLanguage.EN)
     private val lines = listOf(Sessions.transcriptTurnEndedWithoutReply, Sessions.transcriptRunnerUpdateResume, Sessions.messageNotAnswered,
-        Sessions.transcriptPositionFailed, Sessions.transcriptMessageNotHere).associateBy { en.t(it) }
+        Sessions.transcriptPositionFailed, Sessions.transcriptMessageNotHere, Sessions.transcriptStepsIncomplete).associateBy { en.t(it) }
 
     /** An error, a notice, or why a message was not sent. */
     fun line(text: String, l10n: OrbitL10n): String = lines[text]?.let { l10n.t(it) } ?: withheldDiffs(text, l10n) ?: text

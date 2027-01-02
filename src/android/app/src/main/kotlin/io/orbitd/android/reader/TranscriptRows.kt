@@ -354,15 +354,21 @@ internal class EngineReading(events: List<RunEvent>) {
                     // A deliberate heads-up wins over stderr; legacy temporary secret notices fold into one row.
                     val notice = e.fields.string("notice")?.ifEmpty { null }
                     if (notice != null) {
+                        val kind = e.fields.string("noticeKind")
+                        val stepsIncomplete = kind == StoredWords.STEPS_INCOMPLETE_NOTICE_KIND
+                        val shownNotice = if (stepsIncomplete) StoredWords.STEPS_INCOMPLETE_NOTICE else notice
                         if (legacy) {
                             val first = legacyWithheld ?: e.also { legacyWithheld = it }
                             legacyCount++
                             rows[first.seq] = first.row("notice") { put("text", if (legacyCount == 1) "Orbit held back the diff of 1 file while it checked this runner for a removed secret. No secret was found in it." else "Orbit held back the diffs of $legacyCount files while it checked this runner for a removed secret. No secret was found in them.") }
                             if (first.seq != e.seq) rows[e.seq] = null
                         } else {
-                            rows[e.seq] = e.row("notice") { put("text", notice) }
+                            rows[e.seq] = e.row("notice") {
+                                put("text", shownNotice)
+                                if (stepsIncomplete) put("stepsIncomplete", true)
+                            }
                         }
-                        if (e.fields.string("noticeKind") == "pool-member-switched") { switches += e to notice; openSwitches += e.seq }
+                        if (kind == "pool-member-switched" || stepsIncomplete) { switches += e to shownNotice; openSwitches += e.seq }
                         lastRow = e
                         return@forEach
                     }
@@ -431,6 +437,7 @@ internal class EngineReading(events: List<RunEvent>) {
         } }
         switches.filter { it.first.seq in settledSwitches }.forEach { (e, notice) -> rows[e.seq] = e.row("notice") {
             put("text", notice); put("settled", true)
+            if (e.fields.string("noticeKind") == StoredWords.STEPS_INCOMPLETE_NOTICE_KIND) put("stepsIncomplete", true)
         } }
         retries.forEach { r -> rows[r.event.seq] = r.event.row("auto_retry") {
             put("text", r.message); put("variant", if (r.quota) "quota" else "apiError")
