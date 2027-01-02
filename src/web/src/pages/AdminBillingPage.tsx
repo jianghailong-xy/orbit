@@ -683,8 +683,8 @@ export function StartPlanDialog({
         <div className="admin-billing-summary">
           <p className="admin-billing-plan-note">
             {plan === 'PRO'
-              ? t('admin.billingStartProIncludes', { coreHours: PLAN_CORE_HOURS.PRO, cores: PLAN_CONCURRENT_CORES.PRO })
-              : t('admin.billingStartTeamIncludes', { coreHours: PLAN_CORE_HOURS.TEAM })}
+              ? t('admin.billingStartProIncludes', { coreHours: String(PLAN_CORE_HOURS.PRO), cores: String(PLAN_CONCURRENT_CORES.PRO) })
+              : t('admin.billingStartTeamIncludes', { coreHours: String(PLAN_CORE_HOURS.TEAM) })}
           </p>
           <p className="admin-billing-plan-note">{t('admin.billingStartTerms')}</p>
         </div>
@@ -797,8 +797,8 @@ export function EndPlanDialog({
               ? t('admin.billingEndProWarning', {
                   plan: planName,
                   account: accountLabel,
-                  coreHours: PLAN_CORE_HOURS.FREE,
-                  cores: PLAN_CONCURRENT_CORES.FREE,
+                  coreHours: String(PLAN_CORE_HOURS.FREE),
+                  cores: String(PLAN_CONCURRENT_CORES.FREE),
                 })
               : t('admin.billingEndTeamWarning', {
                   plan: planName,
