@@ -1,0 +1,1391 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>Team / Personal 引导页与聊天交互方案对比（方案一 vs 方案二）</title>
+<style>
+:root {
+  --bg-base: #ffffff;
+  --bg-subtle: #fafbfc;
+  --bg-sunken: #f4f5f7;
+  --bg-hover: #f2f3f5;
+  --fill-muted: #f1f2f5;
+  --border: #dee0e3;
+  --border-subtle: #eceef1;
+  --text-1: #1f2329;
+  --text-2: #646a73;
+  --text-3: #8f959e;
+  --brand: #3370ff;
+  --brand-hover: #245bdb;
+  --brand-tint: #eaf1ff;
+  --brand-border: #adc6ff;
+  --sel: #e8effe;
+  --team: #7c3aed;
+  --team-tint: #f3eeff;
+  --guide: #7b61ff;
+  --guide-strong: #5b43d6;
+  --guide-tint: #f6f3ff;
+  --guide-border: #d9d0ff;
+  --success: #1a7f37;
+  --success-solid: #2ea121;
+  --success-bg: #e8f6ec;
+  --success-border: #bfe3c8;
+  --warning: #b86208;
+  --warning-bg: #fff6e8;
+  --warning-border: #f5d6a7;
+  --mark: #2b8a3e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #e7eaef;
+  color: var(--text-1);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei", "Droid Sans Fallback", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.board {
+  width: 1620px;
+  padding: 34px 42px 42px;
+  background: #e7eaef;
+  margin-bottom: 28px;
+}
+
+.board-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 18px;
+}
+
+.board-top h1 {
+  margin: 0 0 6px;
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.board-top .lede {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13.8px;
+  line-height: 1.62;
+  max-width: 1120px;
+}
+
+.board-badge {
+  flex: none;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--guide-strong);
+}
+
+/* Main split: Web frame + Right annotations */
+.split {
+  display: grid;
+  grid-template-columns: 1130px 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+/* Annotations panel */
+.side {
+  background: #fff;
+  border-radius: 12px;
+  padding: 18px 20px;
+  font-size: 12.8px;
+  line-height: 1.62;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+}
+.side-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-1);
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.side .it {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 9px;
+}
+.side .it + .it {
+  margin-top: 12px;
+}
+.n {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--mark);
+  color: #fff;
+  font-weight: 700;
+  font-size: 11px;
+  margin-top: 1px;
+}
+.side code {
+  font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+  font-size: 11.4px;
+  background: var(--fill-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* Callout pins */
+.m { position: relative; }
+.mk {
+  position: absolute;
+  z-index: 10;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--mark);
+  color: #fff;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
+  box-shadow: 0 0 0 2px #fff, 0 2px 5px rgba(0,0,0,0.18);
+}
+
+/* ================= ORBIT WEB APP SHELL ================= */
+.win {
+  display: flex;
+  width: 1130px;
+  min-height: 820px;
+  background: var(--bg-sunken);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08), 0 10px 28px rgba(0,0,0,0.08);
+  font-size: 13px;
+  border: 1px solid rgba(0,0,0,0.08);
+}
+
+.sidebar {
+  width: 220px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-subtle);
+  border-top: 2.5px solid var(--team);
+  padding: 10px;
+}
+.sb-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 12px;
+  font-weight: 700;
+  font-size: 14.5px;
+}
+.sb-logo {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #3370ff, #7b61ff);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 11px;
+}
+.sb-collapse {
+  margin-left: auto;
+  color: var(--text-3);
+  display: flex;
+}
+.sb-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6.5px 9px;
+  border-radius: 7px;
+  color: var(--text-1);
+  font-size: 13px;
+  margin-bottom: 1px;
+}
+.sb-item svg {
+  width: 15px;
+  height: 15px;
+  color: var(--text-2);
+  flex: none;
+}
+.sb-item.active {
+  background: var(--sel);
+  color: var(--brand);
+  font-weight: 600;
+}
+.sb-item.active svg {
+  color: var(--brand);
+}
+.sb-shortcut {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.sb-progress-pill {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(51, 112, 255, 0.12);
+  color: var(--brand);
+}
+.sb-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 10px 6px;
+}
+.sb-group-title {
+  padding: 2px 9px 5px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-weight: 500;
+}
+.sb-ws {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--text-1);
+  font-weight: 500;
+}
+.sb-spacer { flex: 1; }
+.sb-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.sb-account {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  min-width: 0;
+}
+.team-sq {
+  width: 24px;
+  height: 24px;
+  border-radius: 27%;
+  background: var(--team);
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.sb-account-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+.sb-account-role {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.sb-ask-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--guide-tint);
+  color: var(--guide);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  flex: none;
+}
+
+/* Main Panel */
+.panel-wrap {
+  flex: 1;
+  padding: 8px 8px 8px 0;
+  display: flex;
+  min-width: 0;
+}
+.guide-panel-page {
+  flex: 1;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.gp-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.guide-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #7b61ff, #3370ff);
+  color: #fff;
+  font-size: 12px;
+  flex: none;
+}
+.guide-mark.sm {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  font-size: 9.5px;
+}
+.team-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 5px;
+  border-radius: 6px;
+  background: var(--team-tint);
+  color: var(--team);
+  font-size: 12px;
+  font-weight: 600;
+}
+.team-chip .team-sq {
+  width: 15px;
+  height: 15px;
+  font-size: 9px;
+}
+.gp-skip {
+  font-size: 12.5px;
+  color: var(--brand);
+  font-weight: 500;
+}
+
+.gp-thread {
+  width: 730px;
+  margin: 0 auto;
+  padding: 16px 16px 16px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.gp-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 11px;
+}
+.gp-steps li {
+  border-top: 3px solid var(--border);
+  padding-top: 5px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.gp-steps li.current {
+  border-color: var(--guide);
+  color: var(--guide-strong);
+  font-weight: 600;
+}
+.gp-steps li.done {
+  border-color: var(--success-solid);
+  color: var(--success);
+  font-weight: 500;
+}
+
+/* Folded rows */
+.folded-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  margin-bottom: 7px;
+}
+.folded-row.done {
+  background: #f5fbf7;
+  border-color: #d6eedc;
+}
+.folded-check {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--success-solid);
+  color: #fff;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  flex: none;
+}
+.folded-num {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  color: var(--text-3);
+  display: inline-grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  flex: none;
+}
+.folded-title { font-weight: 600; color: var(--text-1); }
+.folded-sub { color: var(--text-2); font-size: 12px; }
+.folded-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+/* Step cards */
+.step-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  margin-bottom: 9px;
+}
+.step-card.active-card {
+  border-color: #c9cdd4;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.03);
+}
+.step-card.pulse-focus {
+  border-color: var(--guide);
+  box-shadow: 0 0 0 3px rgba(123, 97, 255, 0.16);
+}
+.sc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.sc-head h3 {
+  margin: 0;
+  font-size: 13.8px;
+  font-weight: 600;
+}
+.sc-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sc-step-meta {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.ask-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--guide-border);
+  background: var(--guide-tint);
+  color: var(--guide-strong);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.sc-body {
+  padding: 10px 14px 11px;
+  font-size: 12.5px;
+}
+
+.url-copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 6px;
+}
+.url-box {
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+  font-size: 11.6px;
+  color: var(--text-1);
+}
+.way-past {
+  margin-top: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.btn.primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.lnk {
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Assistant & Conversation Thread */
+.say {
+  margin: 4px 0 10px;
+  font-size: 12.8px;
+  line-height: 1.56;
+}
+.say-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.say p { margin: 0; }
+
+.chat-stream {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.exchange {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.user-bubble {
+  align-self: flex-end;
+  background: var(--bg-hover);
+  color: var(--text-1);
+  padding: 6px 11px;
+  border-radius: 11px 11px 3px 11px;
+  font-size: 12.8px;
+  max-width: 82%;
+}
+.ans-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.8px;
+  line-height: 1.58;
+}
+.cite {
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 10.5px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.source-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-size: 11.8px;
+  color: var(--text-2);
+  align-self: flex-start;
+}
+.route-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.route-btn {
+  padding: 3px 9px;
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Interactive Guide UI Action buttons (Option 2) */
+.ui-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+.ui-act-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 7px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ui-act-guide {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--guide-border);
+  background: var(--guide-tint);
+  color: var(--guide-strong);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ui-act-neutral {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text-1);
+  font-size: 12px;
+}
+.applied-receipt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #f5fbf7;
+  border: 1px solid #cce8d4;
+  color: var(--success);
+  font-size: 12px;
+  align-self: flex-start;
+}
+
+.verdict-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 11.8px;
+}
+.verdict-btn {
+  padding: 1px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--text-1);
+  font-size: 11.5px;
+}
+
+/* Bottom Composer with Step Context Pill */
+.gp-bottom {
+  margin-top: auto;
+  padding-top: 10px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 7px;
+}
+.chip {
+  padding: 3px 10px;
+  border: 1px solid var(--guide-border);
+  border-radius: 999px;
+  background: var(--guide-tint);
+  color: var(--guide-strong);
+  font-size: 11.6px;
+}
+.composer {
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 8px 12px 8px;
+  background: #fff;
+}
+.composer-ctx-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.ctx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--guide-tint);
+  border: 1px solid var(--guide-border);
+  color: var(--guide-strong);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.ctx-pill .x {
+  color: var(--text-3);
+  font-size: 11px;
+  margin-left: 2px;
+}
+.composer-ph {
+  color: var(--text-3);
+  font-size: 12.8px;
+  margin-bottom: 8px;
+}
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.send-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--fill-muted);
+  color: var(--text-3);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Sub-panels below */
+.sub-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-top: 20px;
+}
+.sub-panel {
+  background: #fff;
+  border-radius: 12px;
+  padding: 15px 18px;
+  border: 1px solid rgba(0,0,0,0.06);
+  font-size: 12.5px;
+  line-height: 1.56;
+}
+.sub-panel h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sub-panel p {
+  margin: 0 0 10px;
+  color: var(--text-2);
+}
+.cmp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.cmp-table th, .cmp-table td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cmp-table th {
+  color: var(--text-2);
+  font-weight: 600;
+  background: var(--bg-subtle);
+}
+</style>
+</head>
+<body>
+
+<!-- ===================================================================== -->
+<!-- OPTION 1: Context-Aware Q&A (Context Synced, Read-Only Cards)         -->
+<!-- ===================================================================== -->
+<section class="board" id="opt1">
+  <div class="board-top">
+    <div>
+      <h1>方案一 · 感知当前引导状态（上下文打通 · 只答不改卡片）</h1>
+      <p class="lede">
+        保持现有安全边界（引导卡片仅由用户点击卡片按钮操作，助手只读答疑），把<b>当前展开的步骤、各步真实完成度与团队引导规则</b>实时注入每次提问与追问，并去掉内嵌问答的重复标题栏，让问「这一步是否可以跳过」能直接针对当前步骤精准回答。
+      </p>
+    </div>
+    <span class="board-badge">设计图 1 / 2 · 上下文感知方案</span>
+  </div>
+
+  <div class="split">
+    <div class="win">
+      <aside class="sidebar">
+        <div class="sb-brand">
+          <span class="sb-logo">✦</span>
+          <span>Orbit</span>
+          <span class="sb-collapse">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+          </span>
+        </div>
+        <div class="sb-item active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21.5v-18M5 4h12.5l-2.4 4.3 2.4 4.2H5"/></svg>
+          <span>开始使用</span>
+          <span class="sb-progress-pill">1 / 4</span>
+        </div>
+        <div class="sb-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="2.5" width="7.5" height="7.5" rx="1.8"/><rect x="14" y="2.5" width="7.5" height="7.5" rx="1.8"/><rect x="2.5" y="14" width="7.5" height="7.5" rx="1.8"/><rect x="14" y="14" width="7.5" height="7.5" rx="1.8"/></svg>
+          <span>项目</span>
+          <span class="sb-shortcut">⌘P</span>
+        </div>
+        <div class="sb-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="5" cy="7" r="3"/><circle cx="5" cy="17" r="3"/><path d="M11.5 7h10M11.5 17h10"/></svg>
+          <span>任务</span>
+        </div>
+        <div class="sb-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
+          <span>定时任务</span>
+        </div>
+        <div class="sb-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 2.5h12a1.5 1.5 0 0 1 1.5 1.5v13.5H6a2 2 0 0 0 0 4h13.5M6 2.5a2 2 0 0 0-2 2v15"/></svg>
+          <span>知识库</span>
+        </div>
+        <div class="sb-divider"></div>
+        <div class="sb-group-title">工作区</div>
+        <div class="sb-ws">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2.5 6.5a2 2 0 0 1 2-2h4.6l2.2 2.4h8.2a2 2 0 0 1 2 2v9.6a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2V6.5Z"/></svg>
+          <span>orbit</span>
+          <span class="sb-shortcut">⌘1</span>
+        </div>
+        <div class="sb-spacer"></div>
+        <div class="sb-foot">
+          <div class="sb-account">
+            <span class="team-sq">O</span>
+            <span class="sb-account-name">Orbitd</span>
+            <span class="sb-account-role">所有者</span>
+          </div>
+          <span class="sb-ask-btn">✦</span>
+        </div>
+      </aside>
+
+      <div class="panel-wrap">
+        <section class="guide-panel-page">
+          <header class="gp-header">
+            <div class="gp-title">
+              <span class="guide-mark">✦</span>
+              <span>开始使用 Orbitd</span>
+              <span class="team-chip"><span class="team-sq">O</span>团队</span>
+            </div>
+            <span class="gp-skip">打开 #orbit →</span>
+          </header>
+
+          <div class="gp-thread">
+            <ol class="gp-steps">
+              <li>1 · 连接模型</li>
+              <li class="done">✓ 2 · 创建工作区</li>
+              <li class="current">3 · 邀请成员</li>
+              <li>4 · 分享首项工作</li>
+            </ol>
+
+            <div class="folded-row">
+              <span class="folded-num">1</span>
+              <span class="folded-title">为团队连接模型</span>
+              <span class="folded-sub">当前暂用免费试用模型</span>
+              <div class="folded-right"><span class="lnk">去连接</span></div>
+            </div>
+            <div class="folded-row done">
+              <span class="folded-check">✓</span>
+              <span class="folded-title">创建团队工作区</span>
+              <span class="folded-sub">#orbit · 运行于 Cloud Machine 1</span>
+              <div class="folded-right"><span class="lnk">进入工作区 ↗</span></div>
+            </div>
+
+            <div class="say">
+              <div class="say-who"><span class="guide-mark sm">✦</span> Orbit 助手</div>
+              <p>#orbit 已准备就绪！剩下的步骤可以现在完成，也可以稍后再来——在全部完成前，「开始使用」会一直留在侧边栏顶部。</p>
+            </div>
+
+            <!-- Step 3 -->
+            <div class="step-card active-card">
+              <div class="sc-head">
+                <h3>邀请成员加入 Orbitd</h3>
+                <span class="sc-step-meta">第 3 步，共 4 步</span>
+              </div>
+              <div class="sc-body">
+                <div style="color: var(--text-2);">把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。</div>
+                <div class="url-copy-row">
+                  <div class="url-box">https://orbit.example.com/join#p3lBjVuwCJDrRiOuJquGf-demo</div>
+                  <span class="btn primary">复制链接</span>
+                </div>
+                <div class="way-past">
+                  <span>需要给指定邮箱发专属链接（对方免审直接按所选角色加入）？</span>
+                  <span class="btn">通过邮件邀请</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 4 -->
+            <div class="step-card">
+              <div class="sc-head">
+                <h3>分享第一项工作</h3>
+                <span class="sc-step-meta">第 4 步，共 4 步 · 已解锁</span>
+              </div>
+              <div class="sc-body">
+                <div style="color: var(--text-2); margin-bottom: 8px;">
+                  团队内新建的内容默认仅自己可见。发起一个默认对全团队共享的会话（或分享项目、任务），让新加入的成员进来就有内容可看。
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <span class="btn primary">在 #orbit 新建共享会话</span>
+                  <span class="btn">去项目列表</span>
+                  <span class="lnk">或去任务列表分享已有工作</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Embedded Chat Stream (No duplicate title bar!) -->
+            <div class="chat-stream m">
+              <span class="mk" style="left: -26px; top: 10px;">1</span>
+              <div class="exchange">
+                <div class="user-bubble">这一步是否可以跳过</div>
+                <div class="ans-block m">
+                  <span class="mk" style="left: -26px; top: 2px;">2</span>
+                  <div class="say-who"><span class="guide-mark sm">✦</span> Orbit 助手</div>
+                  <div>
+                    <b>可以跳过，随时都能回来完成。</b>你当前正在看的<b>第 3 步（邀请成员）</b>以及下方已解锁的<b>第 4 步（分享第一项工作）</b>都不是阻塞步骤——因为团队工作区 <b>#orbit</b> 已经创建就绪，你现在就可以直接进入工作区开始使用 <span class="cite">1</span>。
+                  </div>
+                  <div>
+                    在全部 4 步完成前，「开始使用」会一直留在侧边栏顶部；之后你也可以随时在「设置 → 团队 → 成员」里复制入群链接或发送邮件邀请。
+                  </div>
+                  <div class="source-box">
+                    <span class="cite">1</span>
+                    <span>创建团队、邀请成员与共享工作</span>
+                  </div>
+                  <div class="route-btns m">
+                    <span class="route-btn">打开 #orbit 工作区 ›</span>
+                    <span class="route-btn">团队成员设置 ›</span>
+                    <span class="mk" style="right: -24px; top: 3px;">3</span>
+                  </div>
+                  <div class="verdict-row">
+                    <span>这回答了你的问题吗？</span>
+                    <span class="verdict-btn">有帮助</span>
+                    <span class="verdict-btn">没帮助</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Composer -->
+            <div class="gp-bottom">
+              <div class="composer m">
+                <span class="mk" style="left: -26px; top: 8px;">4</span>
+                <div class="composer-ctx-row">
+                  <span class="ctx-pill">
+                    <span>✦ 当前步骤：3 · 邀请成员（#orbit 已就绪）</span>
+                    <span class="x">×</span>
+                  </span>
+                </div>
+                <div class="composer-ph">继续追问…</div>
+                <div class="composer-bar">
+                  <span>只读 · 更改前会询问</span>
+                  <span class="send-btn">↑</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Right Annotations -->
+    <aside class="side">
+      <div class="side-title">方案一设计要点（最小改动打通上下文）</div>
+      <div class="it">
+        <span class="n">1</span>
+        <div><b>移除内嵌态重复标题栏</b>：现有 <code>AskConversation</code> 在引导页内把第一句提问又渲染成粗体 <code>.help-ask-head</code> 标题（截图中「这一步是否可以跳过」上下重复出现两次）。内嵌在引导线程时隐藏该标题头并补上 <code>✦ Orbit 助手</code> 标识，与上方引导语自然融合。</div>
+      </div>
+      <div class="it">
+        <span class="n">2</span>
+        <div><b>结构化注入引导步骤快照 + 团队引导文档</b>：把 <code>guideContext</code>（引导模式 <code>team</code>/<code>personal</code>、当前展开步骤 <code>invite</code>、4 步各自状态如「1 免费试用 / 2 #orbit 已完成 / 3 待邀请 / 4 已解锁」）随请求发给后端，并补齐团队 4 步帮助文档，彻底消除拿个人 3 步引导去瞎猜的问题。</div>
+      </div>
+      <div class="it">
+        <span class="n">3</span>
+        <div><b>沿用现有 <code>orbit:/…</code> 跳转按钮</b>：助手仍保持纯只读，不改动上方 React 卡片状态；需要去工作区或团队设置时，通过 <code>HelpAsk</code> 现成支持的 <code>orbit:/workspaces/:id</code> 等应用内路由按钮提供快捷跳转。</div>
+      </div>
+      <div class="it">
+        <span class="n">4</span>
+        <div><b>输入框当前步骤胶囊 + 追问实时同步</b>：输入框显示当前聚焦步骤胶囊（点 <code>×</code> 可移除以问全局问题）；当用户点击顶部进度条切换步骤再<b>继续追问</b>时，<code>POST /help/ask/:id/messages</code> 也会附带最新步骤快照，多轮追问不脱节。</div>
+      </div>
+      <div class="it">
+        <span class="n">5</span>
+        <div><b>局限说明</b>：如果用户在第 1 步问「帮我先跳过连接模型」或「帮我切到第 4 步」，方案一只能用文字告诉用户“请点击上方卡片的『暂时跳过』按钮”，不能从聊天里直接触发上方卡片切换。</div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="sub-grid">
+    <div class="sub-panel">
+      <h4>切换顶部步骤后继续追问（多轮上下文实时跟随）</h4>
+      <p>用户在上方点开 <code>1 · 连接模型</code> 后继续在同一个对话里追问「那这一步先不配正式 Key 会影响新成员吗？」，每次追问携带最新 <code>activeStep: "model"</code>：</p>
+      <div class="composer-ctx-row">
+        <span class="ctx-pill">✦ 当前步骤：1 · 连接模型（当前暂用免费试用模型） <span class="x">×</span></span>
+      </div>
+      <div style="background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 9px 11px;">
+        <div class="say-who"><span class="guide-mark sm">✦</span> Orbit 助手</div>
+        <div>你刚切到的<b>第 1 步（为团队连接模型）</b>目前选的是免费试用模型。新成员加入后如果团队还没有共享 API Key 或账号池，他们发起会话时也可使用试用额度或登录各自订阅，随时可回来补充团队 Key。</div>
+      </div>
+    </div>
+
+    <div class="sub-panel">
+      <h4>个人版首次引导页（<code>/guide</code>）共用同一机制</h4>
+      <p>个人账号首次进入的 <code>FirstRunGuide</code>（<code>1 · 连接模型 → 2 · 创建工作区</code>）同样传入当前步骤与免费试用/跳过状态，不再出现不知道用户在第几步的情况：</p>
+      <div class="composer-ctx-row">
+        <span class="ctx-pill">✦ 当前步骤：1 · 连接模型（第 1 步，共 2 步） <span class="x">×</span></span>
+      </div>
+      <div style="background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 9px 11px;">
+        <div class="say-who"><span class="guide-mark sm">✦</span> Orbit 助手</div>
+        <div>第 1 步可以先跳过：点击上方卡片底部的<b>「先用免费试用模型」</b>（或「暂时跳过」），即可先进入第 2 步创建工作区，在发送第一条会话消息前再连接正式模型即可。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<!-- OPTION 2: Two-Way Interactive Guide & Chat                            -->
+<!-- ===================================================================== -->
+<section class="board" id="opt2">
+  <div class="board-top">
+    <div>
+      <h1>方案二 · 聊天联动引导操作（上下文感知 + 引导卡片 ↔ 聊天双向交互）</h1>
+      <p class="lede">
+        在方案一「感知当前引导状态」的基础上，打通<b>引导卡片与底部聊天的双向交互</b>：每张卡片可一键针对该步发问；助手回答下方可给出<b>页内引导联动按钮</b>（跳过/选用免费模型、展开并高亮上方某一步卡片、复制入群链接、直达工作区），所有操作仍需用户点击按钮才执行。
+      </p>
+    </div>
+    <span class="board-badge">设计图 2 / 2 · 双向 UI 联动方案</span>
+  </div>
+
+  <div class="split">
+    <div class="win">
+      <aside class="sidebar">
+        <div class="sb-brand">
+          <span class="sb-logo">✦</span>
+          <span>Orbit</span>
+          <span class="sb-collapse">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+          </span>
+        </div>
+        <div class="sb-item active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21.5v-18M5 4h12.5l-2.4 4.3 2.4 4.2H5"/></svg>
+          <span>开始使用</span>
+          <span class="sb-progress-pill">1 / 4</span>
+        </div>
+        <div class="sb-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="2.5" width="7.5" height="7.5" rx="1.8"/><rect x="14" y="2.5" width="7.5" height="7.5" rx="1.8"/><rect x="2.5" y="14" width="7.5" height="7.5" rx="1.8"/><rect x="14" y="14" width="7.5" height="7.5" rx="1.8"/></svg>
+          <span>项目</span>
+          <span class="sb-shortcut">⌘P</span>
+        </div>
+        <div class="sb-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="5" cy="7" r="3"/><circle cx="5" cy="17" r="3"/><path d="M11.5 7h10M11.5 17h10"/></svg>
+          <span>任务</span>
+        </div>
+        <div class="sb-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
+          <span>定时任务</span>
+        </div>
+        <div class="sb-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 2.5h12a1.5 1.5 0 0 1 1.5 1.5v13.5H6a2 2 0 0 0 0 4h13.5M6 2.5a2 2 0 0 0-2 2v15"/></svg>
+          <span>知识库</span>
+        </div>
+        <div class="sb-divider"></div>
+        <div class="sb-group-title">工作区</div>
+        <div class="sb-ws">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2.5 6.5a2 2 0 0 1 2-2h4.6l2.2 2.4h8.2a2 2 0 0 1 2 2v9.6a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2V6.5Z"/></svg>
+          <span>orbit</span>
+          <span class="sb-shortcut">⌘1</span>
+        </div>
+        <div class="sb-spacer"></div>
+        <div class="sb-foot">
+          <div class="sb-account">
+            <span class="team-sq">O</span>
+            <span class="sb-account-name">Orbitd</span>
+            <span class="sb-account-role">所有者</span>
+          </div>
+          <span class="sb-ask-btn">✦</span>
+        </div>
+      </aside>
+
+      <div class="panel-wrap">
+        <section class="guide-panel-page">
+          <header class="gp-header">
+            <div class="gp-title">
+              <span class="guide-mark">✦</span>
+              <span>开始使用 Orbitd</span>
+              <span class="team-chip"><span class="team-sq">O</span>团队</span>
+            </div>
+            <span class="gp-skip">打开 #orbit →</span>
+          </header>
+
+          <div class="gp-thread">
+            <ol class="gp-steps">
+              <li>1 · 连接模型</li>
+              <li class="done">✓ 2 · 创建工作区</li>
+              <li class="current">3 · 邀请成员</li>
+              <li>4 · 分享首项工作</li>
+            </ol>
+
+            <div class="folded-row">
+              <span class="folded-num">1</span>
+              <span class="folded-title">为团队连接模型</span>
+              <span class="folded-sub">当前暂用免费试用模型</span>
+              <div class="folded-right"><span class="lnk">去连接</span></div>
+            </div>
+            <div class="folded-row done">
+              <span class="folded-check">✓</span>
+              <span class="folded-title">创建团队工作区</span>
+              <span class="folded-sub">#orbit · 运行于 Cloud Machine 1</span>
+              <div class="folded-right"><span class="lnk">进入工作区 ↗</span></div>
+            </div>
+
+            <!-- Step 3 with "Ask about this step" button -->
+            <div class="step-card active-card">
+              <div class="sc-head">
+                <h3>邀请成员加入 Orbitd</h3>
+                <div class="sc-head-right m">
+                  <span class="ask-step-btn">✦ 询问此步</span>
+                  <span class="sc-step-meta">第 3 步，共 4 步</span>
+                  <span class="mk" style="right: -24px; top: -2px;">1</span>
+                </div>
+              </div>
+              <div class="sc-body">
+                <div style="color: var(--text-2);">把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。</div>
+                <div class="url-copy-row">
+                  <div class="url-box">https://orbit.example.com/join#p3lBjVuwCJDrRiOuJquGf-demo</div>
+                  <span class="btn primary">复制链接</span>
+                </div>
+                <div class="way-past">
+                  <span>需要给指定邮箱发专属链接（对方免审直接按所选角色加入）？</span>
+                  <span class="btn">通过邮件邀请</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 4 -->
+            <div class="step-card">
+              <div class="sc-head">
+                <h3>分享第一项工作</h3>
+                <div class="sc-head-right">
+                  <span class="ask-step-btn">✦ 询问此步</span>
+                  <span class="sc-step-meta">第 4 步，共 4 步 · 已解锁</span>
+                </div>
+              </div>
+              <div class="sc-body">
+                <div style="color: var(--text-2); margin-bottom: 8px;">
+                  团队内新建的内容默认仅自己可见。发起一个默认对全团队共享的会话（或分享项目、任务），让新加入的成员进来就有内容可看。
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <span class="btn primary">在 #orbit 新建共享会话</span>
+                  <span class="btn">去项目列表</span>
+                  <span class="lnk">或去任务列表分享已有工作</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Two-turn Interactive Thread -->
+            <div class="chat-stream">
+              <!-- Earlier turn: skipped step 1 directly from chat -->
+              <div class="exchange">
+                <div class="user-bubble">暂时还没有团队 API Key，第 1 步能先跳过吗？</div>
+                <div class="ans-block">
+                  <div class="say-who"><span class="guide-mark sm">✦</span> Orbit 助手</div>
+                  <div>可以先跳过。你可以先用免费试用模型把团队工作区建起来，等正式使用时再配团队共享 API Key。</div>
+                  <div class="applied-receipt m">
+                    <span>✓ 已选定「免费试用模型」并折叠第 1 步</span>
+                    <span class="lnk" style="margin-left: 4px;">展开第 1 步</span>
+                    <span class="mk" style="right: -25px; top: 3px;">2</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Current turn: asking on Step 3 -->
+              <div class="exchange" style="margin-top: 4px;">
+                <div class="user-bubble">这一步是否可以跳过</div>
+                <div class="ans-block">
+                  <div class="say-who"><span class="guide-mark sm">✦</span> Orbit 助手</div>
+                  <div>
+                    <b>第 3 步（邀请成员）和第 4 步（分享第一项工作）都可以先跳过。</b><b>#orbit</b> 已创建完成，你可以现在直接进入工作区，或者点击下方操作直接在页内完成对应步骤 <span class="cite">1</span>：
+                  </div>
+                  <div class="ui-action-bar m">
+                    <span class="ui-act-primary">直接进入 #orbit 开始工作 →</span>
+                    <span class="ui-act-guide">✦ 在 #orbit 新建团队共享会话</span>
+                    <span class="ui-act-guide">✦ 一键复制入群链接</span>
+                    <span class="ui-act-neutral">展开第 1 步连接正式模型 ↑</span>
+                    <span class="mk" style="left: -26px; top: 3px;">3</span>
+                  </div>
+                  <div class="verdict-row">
+                    <span>这回答了你的问题吗？</span>
+                    <span class="verdict-btn">有帮助</span>
+                    <span class="verdict-btn">没帮助</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Composer with step-synced quick follow-ups -->
+            <div class="gp-bottom m">
+              <span class="mk" style="left: -26px; top: 12px;">4</span>
+              <div class="chips">
+                <span class="chip">成员（Member）和查看者（Viewer）有什么权限区别？</span>
+                <span class="chip">可以把团队新会话的默认可见性改成全员可见吗？</span>
+              </div>
+              <div class="composer">
+                <div class="composer-ctx-row">
+                  <span class="ctx-pill">
+                    <span>✦ 当前步骤：3 · 邀请成员</span>
+                    <span class="x">×</span>
+                  </span>
+                </div>
+                <div class="composer-ph">继续追问，或让助手帮你切换/跳过引导步骤…</div>
+                <div class="composer-bar">
+                  <span>只读问答 · 页面操作仅在你点击按钮时执行</span>
+                  <span class="send-btn">↑</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Right Annotations -->
+    <aside class="side">
+      <div class="side-title">方案二设计要点（卡片 ↔ 聊天双向闭环）</div>
+      <div class="it">
+        <span class="n">1</span>
+        <div><b>卡片 → 聊天一键带入（<code>✦ 询问此步</code>）</b>：每张展开的步骤卡片右上角提供轻量的「询问此步」入口；点击后自动将当前步骤绑定到底部输入框并聚焦（即使之前已开启对话也能直接针对该步追问）。</div>
+      </div>
+      <div class="it">
+        <span class="n">2</span>
+        <div><b>聊天 → 上方引导状态联动（含已执行回显）</b>：当用户在第 1 步询问能否跳过时，回答下方提供「先用免费试用模型」/「暂时跳过此步」引导按钮；用户点击后<b>直接更新上方 <code>GetStartedPage</code> / <code>FirstRunGuide</code> 状态</b>（折叠第 1 步、展开第 2 步），并在气泡下留下绿色已执行回显与撤销入口。</div>
+      </div>
+      <div class="it">
+        <span class="n">3</span>
+        <div><b>受控的白名单引导动作（<code>guide-step-action</code>）</b>：模型只从固定白名单中挑选动作标识（<code>use-free-model</code>、<code>skip-model-step</code>、<code>focus-step</code>、<code>copy-join-link</code>、<code>open-workspace</code>、<code>new-shared-session</code>），按钮文案与行为完全由前端按当前真实状态渲染——<b>模型绝不静默改状态，必须用户点击才执行</b>。</div>
+      </div>
+      <div class="it">
+        <span class="n">4</span>
+        <div><b>追问态保留动态问题胶囊</b>：即便已经进入多轮对话，只要用户点击上方步骤条切换到新步骤，输入框上方也会浮现该步骤专属的 2 个高频追问胶囊，点一下即可继续追问。</div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="sub-grid">
+    <div class="sub-panel">
+      <h4>页内卡片展开与高亮聚焦反馈（不跳页、不丢对话记录）</h4>
+      <p>点击聊天回答里的 <code>展开第 1 步连接正式模型 ↑</code> 后，上方折叠的第 1 步原地展开并平滑滚入视口，带 1.5 秒柔和紫色聚焦描边，底部对话完整保留：</p>
+      <div class="step-card pulse-focus" style="margin-bottom: 0;">
+        <div class="sc-head">
+          <h3>为团队连接模型 <span style="font-size: 11.5px; font-weight: 500; color: var(--guide-strong); background: var(--guide-tint); padding: 1px 7px; border-radius: 999px; margin-left: 6px;">✦ 已从对话定位到此步</span></h3>
+          <span class="sc-step-meta">第 1 步，共 4 步</span>
+        </div>
+        <div class="sc-body" style="display: flex; align-items: center; justify-content: space-between;">
+          <div>
+            <strong>添加团队 API Key ↗</strong>
+            <div style="color: var(--text-2); font-size: 12px;">支持 Anthropic、OpenAI、DeepSeek 等厂商，团队成员共享使用</div>
+          </div>
+          <span class="btn primary">添加团队 Key</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sub-panel">
+      <h4>方案一 vs 方案二 对比速览</h4>
+      <table class="cmp-table">
+        <thead>
+          <tr>
+            <th>能力维度</th>
+            <th>方案一（上下文打通）</th>
+            <th>方案二（双向 UI 联动）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>识别「这一步」指当前哪张卡片</td>
+            <td style="color: var(--success); font-weight: 600;">✓ 支持（首问 + 追问实时同步）</td>
+            <td style="color: var(--success); font-weight: 600;">✓ 支持（首问 + 追问实时同步）</td>
+          </tr>
+          <tr>
+            <td>移除内嵌态重复标题栏 + 补齐团队引导文档</td>
+            <td style="color: var(--success); font-weight: 600;">✓ 支持</td>
+            <td style="color: var(--success); font-weight: 600;">✓ 支持</td>
+          </tr>
+          <tr>
+            <td>聊天内一键跳过模型步骤 / 展开聚焦上方某步 / 复制入群链接</td>
+            <td style="color: var(--text-3);">— 仅文字指引 + 页面路由跳转</td>
+            <td style="color: var(--guide-strong); font-weight: 600;">✓ 原地联动上方卡片并回显状态</td>
+          </tr>
+          <tr>
+            <td>步骤卡片一键「✦ 询问此步」&amp; 切步刷新追问建议</td>
+            <td style="color: var(--text-3);">— 无</td>
+            <td style="color: var(--guide-strong); font-weight: 600;">✓ 双向触发</td>
+          </tr>
+          <tr>
+            <td>安全边界</td>
+            <td>纯只读</td>
+            <td>白名单动作，仅用户点击按钮时执行</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

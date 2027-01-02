@@ -18,6 +18,10 @@ JOBS = [
         ("#optA", "team-get-started-option-a.png"),
         ("#optB", "team-get-started-option-b.png"),
     ]),
+    ("compare-guide-chat.html", [
+        ("#opt1", "guide-chat-option-1-context.png"),
+        ("#opt2", "guide-chat-option-2-interactive.png"),
+    ]),
 ]
 
 with sync_playwright() as p:
