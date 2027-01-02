@@ -158,9 +158,14 @@ test('a team’s sandbox its own limits hold back, with billing off', { skip: !U
     const usual = inside.keptLimit;
     try {
       for (const hold of ['CORE_HOURS', 'MEMBER_CAP'] as const) {
-        const { accountId, ownerId } = await teamAt(hold);
+        const { accountId, ownerId } = await team();
         const old = await w.made(accountId);
         await w.stopped(accountId, old.id);
+        if (hold === 'CORE_HOURS') await uses(accountId, 200, ownerId);
+        else {
+          await db.accountMember.updateMany({ where: { accountId }, data: { sandboxCoreHoursCap: 1 } });
+          await uses(accountId, 1, ownerId);
+        }
         inside.keptLimit = 1;
         const waits = await ask(accountId, ownerId);
         assert.deepEqual([waits.state, waits.allowanceHold], ['QUEUED', hold]);
