@@ -13962,6 +13962,7 @@ model ManagedService {
   routes               ManagedSandboxRoute[]
   restores             ManagedServiceRestore[]
   databaseLogs         ManagedServiceDatabaseLog[]
+  domain               ManagedServiceDomain?
 
   @@unique([deploymentId, pvcName], map: "managed_service_pvc_key")
   @@index([accountId, state])
@@ -14166,4 +14167,63 @@ model ManagedServiceRestore {
 
   @@index([serviceId, startedAt])
   @@map("managed_service_restore")
+}
+
+/// How traffic for a custom app domain reaches the gateway (docs/app-domains-design.md §6.4; migration 2544).
+enum ManagedServiceDomainVia {
+  CLOUDFLARE @map("cloudflare")
+  ENTRY      @map("entry")
+
+  @@map("managed_service_domain_via")
+}
+
+/// Lifecycle state of an owner's custom domain on a hosted app (docs/app-domains-design.md §4.2, §6.4; migration 2544).
+enum ManagedServiceDomainState {
+  WAITING_DNS
+  PROVISIONING_CERT
+  LIVE
+  DNS_CHANGED
+  PAUSED
+  REMOVED
+
+  @@map("managed_service_domain_state")
+}
+
+/// One custom domain row per hosted app (docs/app-domains-design.md §6.4; migration 2544).
+/// At most one verified row holds a host (`managed_service_domain_host_verified_key` partial unique index
+/// WHERE `verified = true AND host IS NOT NULL`), while several apps may wait for the same host unverified.
+/// Removing a domain clears `host` and keeps `previous_host` so §4.4 still spots variables naming the old address.
+/// `cloudflare_id` (and any `retiring_cloudflare_ids`) stay until Cloudflare confirms deletion.
+model ManagedServiceDomain {
+  id                    String                    @id @default(uuid(7)) @db.Uuid
+  serviceId             String                    @unique @map("service_id") @db.Uuid
+  service               ManagedService            @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  host                  String?
+  via                   ManagedServiceDomainVia?
+  /// New path being proved while migrating between cloudflare and entry; until §4.2 passes, both paths are accepted.
+  pendingVia            ManagedServiceDomainVia?  @map("pending_via")
+  state                 ManagedServiceDomainState @default(WAITING_DNS)
+  verified              Boolean                   @default(false)
+  cloudflareId          String?                   @map("cloudflare_id")
+  retiringCloudflareIds String[]                  @default([]) @map("retiring_cloudflare_ids")
+  /// Structured summary of what the last DNS, certificate, or HTTPS probe check saw.
+  found                 Json?
+  checkedAt             DateTime?                 @map("checked_at") @db.Timestamptz(3)
+  nextCheckAt           DateTime?                 @map("next_check_at") @db.Timestamptz(3)
+  waitingSince          DateTime?                 @map("waiting_since") @db.Timestamptz(3)
+  liveAt                DateTime?                 @map("live_at") @db.Timestamptz(3)
+  changedAt             DateTime?                 @map("changed_at") @db.Timestamptz(3)
+  mismatchSince         DateTime?                 @map("mismatch_since") @db.Timestamptz(3)
+  notifiedLiveAt        DateTime?                 @map("notified_live_at") @db.Timestamptz(3)
+  notifiedChangedAt     DateTime?                 @map("notified_changed_at") @db.Timestamptz(3)
+  previousHost          String?                   @map("previous_host")
+  /// Saved variable values from the last §4.4 address update, so "Put the old values back" can undo it.
+  previousVariables     Json?                     @map("previous_variables")
+  createdBySessionId    String?                   @map("created_by_session_id") @db.Uuid
+  createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([host])
+  @@index([nextCheckAt])
+  @@map("managed_service_domain")
 }

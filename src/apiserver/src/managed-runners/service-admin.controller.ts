@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Logger, NotFoundException, Optional, Param, Post, Put, UseGuards } from '@nestjs/common';
-import type { AdminPublicServiceRouteView, ServiceAdminSettings } from '@orbit/shared';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Logger, NotFoundException, Optional, Param, Post, Put, UseGuards } from '@nestjs/common';
+import type { AdminPublicServiceRouteView, AdminServiceDomainView, ServiceAdminSettings } from '@orbit/shared';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
@@ -11,6 +11,7 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
 import { NOT_PUBLIC, publicRouteWhere } from './sandbox-preview';
 import { ServiceAdminSettingsService, SetServiceAdminDto } from './service-admin-setting';
 import { ServicesAvailableGuard } from './service-control';
+import { domainViaToString, SERVICE_DOMAINS, SERVICE_DOMAINS_OFF, type ServiceDomains } from './service-domains';
 import type { ServiceLifecycle } from './service-lifecycle';
 import { SERVICE_LIFECYCLE } from './service-sweep';
 
@@ -32,6 +33,7 @@ export class ServiceAdminController {
     private readonly settingsService: ServiceAdminSettingsService,
     private readonly prisma: PrismaService,
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly lifecycle: ServiceLifecycle | null = null,
+    @Optional() @Inject(SERVICE_DOMAINS) private readonly domains: ServiceDomains | null = null,
   ) {}
 
   @Get()
@@ -52,7 +54,16 @@ export class ServiceAdminController {
   async publicRoutes(): Promise<{ routes: AdminPublicServiceRouteView[] }> {
     const routes = await this.prisma.managedSandboxRoute.findMany({
       where: { serviceId: { not: null }, revokedAt: null, OR: [publicRouteWhere(new Date()), { publicBlockedAt: { not: null } }] },
-      include: { service: { select: { name: true, accountId: true, account: { select: { name: true, user: { select: { email: true } } } } } } },
+      include: {
+        service: {
+          select: {
+            name: true,
+            accountId: true,
+            account: { select: { name: true, user: { select: { email: true } } } },
+            domain: { select: { host: true, state: true, via: true } },
+          },
+        },
+      },
       orderBy: [{ publicUntil: 'asc' }, { id: 'asc' }],
     });
     const reports = await this.reports(routes.map(({ id }) => id));
@@ -69,10 +80,70 @@ export class ServiceAdminController {
         reportCount: reports.find(({ routeId }) => routeId === route.id)?.total ?? 0,
         latestReports: reports.filter(({ routeId }) => routeId === route.id)
           .map(({ at, reason, details }) => ({ at: at.toISOString(), reason, details })),
+        domain: route.service!.domain?.host
+          ? {
+            host: route.service!.domain.host,
+            state: route.service!.domain.state,
+            via: domainViaToString(route.service!.domain.via),
+          }
+          : null,
         userId: route.service!.accountId,
         ownerEmail: route.service!.account.user?.email ?? route.service!.account.name,
       })),
     };
+  }
+
+  /** Every active custom domain on this server, for Admin → Apps (§7). */
+  @Get('domains')
+  @ReadsNeither()
+  async listDomains(): Promise<{ domains: AdminServiceDomainView[] }> {
+    if (!this.domains) {
+      throw new NotFoundException({ code: SERVICE_DOMAINS_OFF, message: 'Custom app domains are not enabled on this Orbit server.' });
+    }
+    const rows = await this.prisma.managedServiceDomain.findMany({
+      where: {
+        host: { not: null },
+        state: { not: 'REMOVED' },
+        service: { deletedAt: null, state: { not: 'DELETED' } },
+      },
+      include: {
+        service: {
+          select: {
+            id: true,
+            name: true,
+            accountId: true,
+            account: { select: { name: true, user: { select: { email: true } } } },
+          },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return {
+      domains: rows.map((row) => ({
+        id: row.id,
+        serviceId: row.serviceId,
+        serviceName: row.service.name,
+        host: row.host!,
+        state: row.state,
+        via: domainViaToString(row.via),
+        liveAt: row.liveAt?.toISOString() ?? null,
+        createdAt: row.createdAt.toISOString(),
+        userId: row.service.accountId,
+        ownerEmail: row.service.account.user?.email ?? row.service.account.name,
+      })),
+    };
+  }
+
+  /** Removes a custom domain from any app on this server (§7). */
+  @Delete(':id/domain')
+  @Reads('actorId')
+  @HttpCode(HttpStatus.OK)
+  async removeDomain(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    if (!this.domains) {
+      throw new NotFoundException({ code: SERVICE_DOMAINS_OFF, message: 'Custom app domains are not enabled on this Orbit server.' });
+    }
+    await this.domains.remove(id, { byAdmin: true, adminId: admin.actorId });
+    return { serviceId: id, removed: true };
   }
 
   /** Holds until an administrator allows it again: the owner cannot make the app public meanwhile. */

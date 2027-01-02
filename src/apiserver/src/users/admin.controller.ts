@@ -42,6 +42,7 @@ import { WELCOME } from '../email/email-outbox';
 import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
 import { wakeAllowanceHeldSandboxes } from '../managed-runners/managed-sandbox-capacity';
 import { deleteAccountServiceRows, purgeAccountServices } from '../managed-runners/service-account-deletion';
+import { SERVICE_DOMAINS, type ServiceDomains } from '../managed-runners/service-domains';
 import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
 import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
@@ -108,6 +109,7 @@ export class AdminController {
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly services?: ServiceLifecycle | null,
     // AccountsModule provides it. Asked only while billing is on.
     @Optional() private readonly billing?: BillingService,
+    @Optional() @Inject(SERVICE_DOMAINS) private readonly serviceDomains?: ServiceDomains | null,
   ) {}
 
   /**
@@ -226,7 +228,7 @@ export class AdminController {
     ]);
     if (sandboxes || services) {
       if (!(await this.deletableWithoutSandboxes(id))) throw stillOwns();
-      await purgeAccountServices(this.prisma, this.services, id);
+      await purgeAccountServices(this.prisma, this.services, id, this.serviceDomains);
       await purgeAccountSandboxes(this.prisma, this.sandboxes, id);
     }
     try {

@@ -42,6 +42,7 @@ export const PREVIEW_PREFIX_EXCLUSIONS = [
   { path: '.orbit/stopped', method: RequestMethod.GET },
   { path: '.orbit/report', method: RequestMethod.GET },
   { path: '.orbit/report', method: RequestMethod.POST },
+  { path: '.orbit/domain-check', method: RequestMethod.GET },
 ];
 
 const AUTH_REQUEST_ACTIONS: Record<number, { status: number; action: string }> = {
@@ -60,6 +61,7 @@ export class PreviewController {
   async authorize(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string, @Query('authRequest') authRequest?: string): Promise<void> {
     previewResponseHeaders(res);
     let answer;
+    const via = headerValue(req.headers['x-orbit-preview-via']);
     try {
       answer = await this.previews.authorize({
         host: req.headers.host,
@@ -70,6 +72,7 @@ export class PreviewController {
         origin: req.headers.origin,
         rt: rt ?? headerValue(req.headers['x-orbit-original-uri']),
         ip: visitorAddress(req),
+        ...(via !== undefined ? { via } : {}),
       });
     } catch (err) {
       const mapped = err instanceof HttpException ? AUTH_REQUEST_ACTIONS[err.getStatus()] : undefined;
@@ -87,6 +90,7 @@ export class PreviewController {
     }
     if (answer.kind === 'ALLOW') {
       res.setHeader('X-Orbit-Preview-Target', answer.target);
+      res.setHeader('X-Orbit-Preview-Route', answer.routeId);
       res.setHeader('Cookie', answer.cookie);
       if (answer.public) res.setHeader('X-Orbit-Preview-Public', '1');
       if (answer.indexable) res.setHeader('X-Orbit-Preview-Indexable', '1');
@@ -142,10 +146,21 @@ export class PreviewController {
     res.redirect(302, answer.location);
   }
 
+  @Get('.orbit/domain-check')
+  @ReadsNeither()
+  async domainCheck(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const answer = await this.previews.domainCheck(req.headers.host, headerValue(req.headers['x-orbit-preview-via']));
+    previewResponseHeaders(res);
+    res.status(200).json(answer);
+  }
+
   @Get('.orbit/report')
   @ReadsNeither()
   async reportPage(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const answer = await this.previews.reportPage(req.headers.host);
+    const via = headerValue(req.headers['x-orbit-preview-via']);
+    const answer = via !== undefined
+      ? await this.previews.reportPage(req.headers.host, via)
+      : await this.previews.reportPage(req.headers.host);
     previewResponseHeaders(res);
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     res.status(200).type('html').send(answer.html);
@@ -155,7 +170,10 @@ export class PreviewController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ReadsNeither()
   async report(@Req() req: Request, @Res() res: Response, @Body() dto: PreviewReportDto): Promise<void> {
-    const answer = await this.previews.report(req.headers.host, dto.reason, dto.details, visitorAddress(req));
+    const via = headerValue(req.headers['x-orbit-preview-via']);
+    const answer = via !== undefined
+      ? await this.previews.report(req.headers.host, dto.reason, dto.details, visitorAddress(req), via)
+      : await this.previews.report(req.headers.host, dto.reason, dto.details, visitorAddress(req));
     previewResponseHeaders(res);
     if (typeof req.headers.accept === 'string' && req.headers.accept.includes('text/html')) {
       res.status(202).type('html').send(this.previews.reportReceivedPage().html);
@@ -167,8 +185,22 @@ export class PreviewController {
   @Get('.orbit/stopped')
   @ReadsNeither()
   async stopped(@Req() req: Request, @Res() res: Response, @Query('format') format?: string): Promise<void> {
-    const answer = await this.previews.stoppedPage(req.headers.host);
+    const via = headerValue(req.headers['x-orbit-preview-via']);
+    const answer = via !== undefined
+      ? await this.previews.stoppedPage(req.headers.host, via)
+      : await this.previews.stoppedPage(req.headers.host);
     previewResponseHeaders(res);
+    if (answer.neutral) {
+      if (format === 'json') {
+        res.status(503).json({
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'This site is not available right now. Please try again later.',
+        });
+        return;
+      }
+      res.status(503).type('html').send(answer.html);
+      return;
+    }
     const state = answer.state ?? 'STOPPED';
     if (state === 'STARTING') res.setHeader('Retry-After', '3');
     if (format === 'json') {

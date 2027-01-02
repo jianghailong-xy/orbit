@@ -1197,6 +1197,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'an administrator revoking any hosted service route is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; the id is written by primary key + serviceId not null and a member is refused before the handler (managed-runners/service-admin.controller.ts:18)',
   'POST /admin/services/routes/:id/allow':
     'an administrator revoking any hosted service route is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; the id is written by primary key + serviceId not null and a member is refused before the handler (managed-runners/service-admin.controller.ts:18)',
+  'DELETE /admin/services/:id/domain':
+    'an administrator removing any hosted service custom domain is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; a member is refused before the service is read (managed-runners/service-admin.controller.ts:138)',
   'POST /admin/sandboxes/accounts/:userId/previews/revoke':
     'an administrator revoking another account\'s routes is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; a member is refused before the named account is read (managed-runners/sandbox-admin.controller.ts:25)',
   'POST /sandboxes/:id/wake':
@@ -1246,6 +1248,16 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:420); service-control.pg.spec.ts sends another account's service",
   'DELETE /services/:id/secrets/:name':
     "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:431); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/domain':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned and guarded by @TeamRole('ADMIN'), so another account's id answers 404 before anything is written (managed-runners/service-domains.ts:199); service-domains.pg.spec.ts covers tenant isolation",
+  'DELETE /services/:id/domain':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned and guarded by @TeamRole('ADMIN'), so another account's id answers 404 before anything is written (managed-runners/service-domains.ts:261); service-domains.pg.spec.ts covers tenant isolation",
+  'POST /services/:id/domain/check':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned and guarded by @TeamRole('ADMIN'), so another account's id answers 404 before anything is checked (managed-runners/service-domains.ts:328); service-domains.pg.spec.ts covers tenant isolation",
+  'POST /services/:id/domain/retry':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned and guarded by @TeamRole('ADMIN'), so another account's id answers 404 before anything is written (managed-runners/service-domains.ts:310); service-domains.pg.spec.ts covers tenant isolation",
+  'POST /services/:id/domain/variables':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned and guarded by @TeamRole('ADMIN'), so another account's id answers 404 before anything is written (managed-runners/service-domains.ts:340); service-domains.pg.spec.ts covers tenant isolation",
   // ── Drive's /documents alias, where its case spends a spare (DRIVE_SPARE_SPENDING_ALIASES) ─────────────────────
   ...Object.fromEntries(Object.entries(DRIVE_SPARE_SPENDING_ALIASES).map(([route, scoped]) => [route,
     `the same handler as ${route.replace(' /documents/', ' /drive/')}, whose case above holds it across accounts: `

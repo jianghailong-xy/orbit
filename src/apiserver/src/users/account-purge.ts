@@ -11,6 +11,7 @@ import { deleteAccountMachineRows, purgeAccountMachines } from '../managed-runne
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
 import { deleteAccountServiceRows, purgeAccountServices } from '../managed-runners/service-account-deletion';
+import { SERVICE_DOMAINS, type ServiceDomains } from '../managed-runners/service-domains';
 import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
 import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
@@ -182,11 +183,14 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     @Optional() private readonly leader?: ControlPlaneLeader,
     /** Null or absent: this process has no sandbox runtime, and an account that still holds a sandbox's volume waits. */
     @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
+    /** Null or absent: this process has no hosted services runtime, and an account with unpurged services waits. */
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly services?: ServiceLifecycle | null,
     /** Null or absent: managed runners are off, and an account whose Cloud Machine still has its disk waits. */
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly machines?: ManagedRunnerRuntime | null,
     /** Stops what a deleted team still has running or due, until it is erased. */
     @Optional() private readonly closedTeams?: ClosedTeamWork,
+    /** Null or absent: custom app domains are off. */
+    @Optional() @Inject(SERVICE_DOMAINS) private readonly serviceDomains?: ServiceDomains | null,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -257,7 +261,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     // Asked before anything outside the database is deleted; a close is never taken back, and step 1 asks again.
     const [found] = await this.prisma.$queryRawUnsafe<Array<{ closed_at: Date | null }>>(CLOSED_AT, userId);
     if (!found?.closed_at || found.closed_at >= cutoff) return null;
-    await purgeAccountServices(this.prisma, this.services, userId);
+    await purgeAccountServices(this.prisma, this.services, userId, this.serviceDomains);
     await purgeAccountSandboxes(this.prisma, this.sandboxes, userId);
     await purgeAccountMachines(this.prisma, this.machines, userId);
     // The content the account's rows name, read before they go: after the commit, these are the bytes to

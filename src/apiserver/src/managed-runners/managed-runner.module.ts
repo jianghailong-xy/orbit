@@ -43,8 +43,11 @@ import { ServiceControl, ServicesAvailableGuard } from './service-control';
 import { OwnerServiceController, RunnerServiceController } from './service.controller';
 import { serviceBackupConfig } from './service-backup-bucket';
 import { SERVICE_BACKUPS } from './service-backups';
+import { serviceDomainConfig } from './service-domain-config';
+import { ServiceDomainEntryController, ServiceDomainEntryGuard } from './service-domain-entry.controller';
+import { SERVICE_DOMAINS } from './service-domains';
 import type { ServiceLifecycle } from './service-lifecycle';
-import { createServiceBackups, createServiceLifecycle, SERVICE_LIFECYCLE, ServiceSweepHost } from './service-sweep';
+import { createServiceBackups, createServiceDomains, createServiceLifecycle, SERVICE_LIFECYCLE, ServiceSweepHost } from './service-sweep';
 import type { SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -69,7 +72,7 @@ import type { SandboxRuntime } from './sandbox-worker';
  */
 @Global()
 @Module({
-  controllers: [ManagedRunnerController, RunnerManagedController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController, RunnerServiceController, OwnerServiceController, ServiceAdminController],
+  controllers: [ManagedRunnerController, RunnerManagedController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController, RunnerServiceController, OwnerServiceController, ServiceAdminController, ServiceDomainEntryController],
   providers: [
     ManagedRunnerEnabledGuard,
     ManagedRunnerAdmissionGuard,
@@ -144,6 +147,18 @@ import type { SandboxRuntime } from './sandbox-worker';
       useFactory: (lifecycle: ServiceLifecycle | null, config: ConfigService) =>
         createServiceBackups(lifecycle, serviceBackupConfig((name) => config.get<string>(name), (line) => new Logger('ServiceBackups').warn(line))),
     },
+    {
+      provide: SERVICE_DOMAINS,
+      inject: [SERVICE_LIFECYCLE, ConfigService, ModuleRef],
+      useFactory: (lifecycle: ServiceLifecycle | null, config: ConfigService, moduleRef: ModuleRef) =>
+        createServiceDomains(
+          lifecycle,
+          serviceDomainConfig((name) => config.get<string>(name), (line) => new Logger('ServiceDomains').warn(line)),
+          moduleRef,
+          config.get<string>('PUBLIC_ORIGIN'),
+        ),
+    },
+    ServiceDomainEntryGuard,
     ServiceSweepHost,
     ServiceControl,
     ServiceAdminSettingsService,
@@ -152,6 +167,6 @@ import type { SandboxRuntime } from './sandbox-worker';
     SandboxAdminSettingsService,
     SandboxesAvailableGuard,
   ],
-  exports: [MANAGED_RUNNER_SIGN_IN, TEAM_FIRST_MACHINE, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, SERVICE_LIFECYCLE, APISERVER_RUNNER_IMAGE, SandboxControl, ServiceControl],
+  exports: [MANAGED_RUNNER_SIGN_IN, TEAM_FIRST_MACHINE, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, SERVICE_LIFECYCLE, SERVICE_DOMAINS, APISERVER_RUNNER_IMAGE, SandboxControl, ServiceControl],
 })
 export class ManagedRunnerModule {}

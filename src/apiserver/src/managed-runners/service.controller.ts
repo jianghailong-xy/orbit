@@ -32,6 +32,8 @@ import {
   ServiceControl,
   ServiceCreateDto,
   ServiceDeployDto,
+  ServiceDomainAddDto,
+  ServiceDomainVariablesDto,
   ServiceEnvironmentDto,
   ServiceGrowDiskDto,
   ServicePutSecretDto,
@@ -203,6 +205,51 @@ export class RunnerServiceController {
   ): Promise<ServiceSecretRequestReceipt> {
     const ownerRequests = this.modules.get(OwnerRequestsService, { strict: false });
     return this.control.requestSecrets(this.serviceCaller(runner, session), id, dto, ownerRequests);
+  }
+
+  /** Records a custom domain on the app (always requires an owner confirmation card, §5). */
+  @Post(':id/domain')
+  @HttpCode(200)
+  addDomain(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ServiceDomainAddDto,
+  ): Promise<ServiceView> {
+    return this.control.addDomain(this.serviceCaller(runner, session), id, dto);
+  }
+
+  /** Removes the app's custom domain (always requires an owner confirmation card, §5). */
+  @Delete(':id/domain')
+  @HttpCode(200)
+  removeDomain(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Headers('x-orbit-approval-id') approvalHeader: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ServiceActionApprovalDto,
+  ): Promise<ServiceView> {
+    return this.control.removeDomain(this.serviceCaller(runner, session), id, dto?.approvalId ?? approvalHeader);
+  }
+
+  @Post(':id/domain/check')
+  @HttpCode(200)
+  checkDomain(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+  ): Promise<ServiceView> {
+    return this.control.checkDomain(this.serviceCaller(runner, session), id);
+  }
+
+  @Post(':id/domain/retry')
+  @HttpCode(200)
+  retryDomain(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+  ): Promise<ServiceView> {
+    return this.control.retryDomain(this.serviceCaller(runner, session), id);
   }
 }
 
@@ -428,5 +475,67 @@ export class OwnerServiceController {
       'Only the account owner, signed in without an acting session, can delete hosted service secrets.',
     );
     return this.control.deleteSecret(this.serviceCaller(user), id, component, name);
+  }
+
+  /** Adds a custom domain to this app (docs/app-domains-design.md §4.1, §7). */
+  @Post(':id/domain')
+  @TeamRole('ADMIN')
+  @HttpCode(200)
+  @Reads('actorId', 'ownerId')
+  addDomain(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ServiceDomainAddDto,
+  ): Promise<ServiceView> {
+    return this.control.addDomain(this.serviceCaller(user, user.actorId), id, dto);
+  }
+
+  /** Removes the custom domain from this app (§4.7). */
+  @Delete(':id/domain')
+  @TeamRole('ADMIN')
+  @HttpCode(200)
+  @Reads('actorId', 'ownerId')
+  removeDomain(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+  ): Promise<ServiceView> {
+    return this.control.removeDomain(this.serviceCaller(user, user.actorId), id);
+  }
+
+  /** Triggers an immediate DNS and certificate check ("Check now", §4.2). */
+  @Post(':id/domain/check')
+  @TeamRole('ADMIN')
+  @HttpCode(200)
+  @Reads('actorId', 'ownerId')
+  checkDomain(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+  ): Promise<ServiceView> {
+    return this.control.checkDomain(this.serviceCaller(user, user.actorId), id);
+  }
+
+  /** Resumes checking on a paused custom domain ("Try again", §4.2). */
+  @Post(':id/domain/retry')
+  @TeamRole('ADMIN')
+  @HttpCode(200)
+  @Reads('actorId', 'ownerId')
+  retryDomain(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+  ): Promise<ServiceView> {
+    return this.control.retryDomain(this.serviceCaller(user, user.actorId), id);
+  }
+
+  /** Updates variables holding another address of this app and restarts, or puts the old values back (§4.4). */
+  @Post(':id/domain/variables')
+  @TeamRole('ADMIN')
+  @HttpCode(200)
+  @Reads('actorId', 'ownerId')
+  updateDomainVariables(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ServiceDomainVariablesDto,
+  ): Promise<ServiceView> {
+    return this.control.updateDomainVariables(this.serviceCaller(user, user.actorId), id, dto);
   }
 }

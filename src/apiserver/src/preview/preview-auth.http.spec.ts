@@ -115,7 +115,8 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
   });
 
   await t.test('auth_request 200 carries the signed target and sanitized Cookie; a challenge is 401 with nonce cookie and redirect location', async () => {
-    authorization = { kind: 'ALLOW', target: 'signed.target', cookie: 'tenant=one; other=two', public: false, indexable: false, permanent: false };
+    const routeId = randomUUID();
+    authorization = { kind: 'ALLOW', target: 'signed.target', routeId, cookie: 'tenant=one; other=two', public: false, indexable: false, permanent: false };
     const allowed = await call('GET', '/api/preview/authorize', {
       headers: {
         accept: '*/*',
@@ -127,6 +128,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     });
     assert.equal(allowed.status, 200, allowed.text);
     assert.equal(allowed.headers.get('x-orbit-preview-target'), 'signed.target');
+    assert.equal(allowed.headers.get('x-orbit-preview-route'), routeId);
     assert.equal(allowed.headers.get('cookie'), 'tenant=one; other=two');
     assert.equal(allowed.headers.get('cache-control'), 'no-store');
     assert.equal(allowed.headers.get('x-orbit-preview-public'), null, 'without it the gateway lets no shared cache keep an answer');
