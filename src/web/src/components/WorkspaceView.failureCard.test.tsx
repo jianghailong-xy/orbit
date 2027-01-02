@@ -363,6 +363,26 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
       expect(codexRow()).toBeNull();
     });
 
+    it('leaves no Continue of an earlier Antigravity turn beside that card', async () => {
+      const stopped = ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_CREDIT_USED_UP;
+      await mount(
+        failed(stopped, {
+          ...reason('PROVIDER_LIMIT', 'ORBIT_MODELS_CREDIT_USED_UP'), canSwitchEngine: true, provider: 'orbit-models', engine: 'opencode',
+          model: 'deepseek-flash',
+        }),
+        [
+          asked,
+          event(2, 'system', { noticeKind: 'antigravity-steps-incomplete', notice: 'Antigravity ended this turn with steps still in progress.' }),
+          { ...event(3, 'user', { text: 'Go on here.' }), turnId: 't-0002' },
+          { ...event(9, 'error', { message: stopped, code: 'ORBIT_MODELS_CREDIT_USED_UP' }), turnId: 't-0002' },
+        ],
+        withCodex(29),
+      );
+      await waitFor(() => expect(page().textContent).toContain('Your free use is finished'));
+      expect(page().textContent).toContain('Antigravity ended this turn with steps still in progress.');
+      expect([...page().querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Continue')).toEqual([]);
+    });
+
     it('draws the switch as a plain line in the conversation', async () => {
       const line = event(3, 'system', {
         noticeKind: 'engine-switched', notice: 'server words', fromEngine: 'claude', toEngine: 'codex', model: 'gpt-x',
