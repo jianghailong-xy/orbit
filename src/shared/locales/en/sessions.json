@@ -3310,5 +3310,16 @@
   "teamMachinePrivateTitle": "Other members' agents share this machine",
   "teamMachinePrivateNotice": "Only you can see this session in Orbit, but other members' agents on this machine could read its files.",
   "noTeamKeyAdminHelp": "An admin can add one.",
-  "noTeamKeyFallback": "This session needs a team key for its engine before it can start."
+  "noTeamKeyFallback": "This session needs a team key for its engine before it can start.",
+  "engineSwitchFromRecord": "Continues from Orbit's record",
+  "engineSwitchLeft": "{percent}% left",
+  "engineSwitchTitle": "Continue on {target}?",
+  "engineSwitchRecord": "{engine} starts a new conversation from Orbit's record of this one. Long history is summarized.",
+  "engineSwitchFiles": "Your files, branch and uncommitted changes stay as they are.",
+  "engineSwitchSentTo": "This session's history will be sent to {vendor}.",
+  "engineSwitchMode": "Permission mode changes to {mode}.",
+  "engineSwitchEffort": "Effort changes to {effort}.",
+  "engineSwitchConfirm": "Continue",
+  "engineSwitchLine": "Continued on {to}. It ran on {from} before.",
+  "engineSwitchOn": "{engine} ({model})"
 }

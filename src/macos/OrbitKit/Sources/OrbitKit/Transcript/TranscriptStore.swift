@@ -17,7 +17,7 @@ public protocol TranscriptPersisting: Sendable {
 public struct FileTranscriptStore: TranscriptPersisting {
     public let directory: URL
     private let maxFiles: Int
-    private static let schemaVersion = 15
+    private static let schemaVersion = 16
 
     public init(directory: URL, maxFiles: Int = 200) {
         self.directory = directory
@@ -63,7 +63,9 @@ public struct FileTranscriptStore: TranscriptPersisting {
     /// so drop them once and rebuild from the tail page.
     /// v14: a SubAgent run's row in `background` carries its kind, which keeps it out of the Background
     /// processes list. Rows saved under v13 have none and would stay listed without a name.
-    /// v15: an `error` event with a stop code of Orbit's own models is its own card. Snapshots saved under v14
+    /// v15: a session's change of engine (`noticeKind` engine-switched) is an `.engineSwitch` line. Old
+    /// snapshots keep it as an orange notice, so re-fetch.
+    /// v16: an `error` event with a stop code of Orbit's own models is its own card. Snapshots saved under v15
     /// keep it as an `.error` row, so rebuild them.
     private struct Envelope: Codable { var version: Int; var reducer: TranscriptReducer }
 

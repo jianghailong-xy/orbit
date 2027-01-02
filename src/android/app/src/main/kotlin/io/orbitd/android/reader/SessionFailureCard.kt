@@ -2,8 +2,10 @@ package io.orbitd.android.reader
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.cards.failureReason
+import io.orbitd.android.composer.ComposerWords
 import io.orbitd.android.composer.OrbitModels
 import io.orbitd.android.composer.OrbitModelsStopCard
 import io.orbitd.android.composer.ProviderEngines
@@ -128,7 +131,9 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
     val runnerName = console.runnerName
     val providerLabel = console.providers.firstOrNull { it.string("slug") == console.provider }?.string("label")
     val undelivered = console.showsUndelivered
-    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel, balanceKey, undelivered, l10n) {
+    // A message lost before its echo is the last one, and nothing ran after it.
+    val workRan = !undelivered && SessionFailure.workRan(events, error, detail.text("engineStartedAt"))
+    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel, balanceKey, workRan, l10n) {
         SessionFailureCopy.card(SessionFailureCopy.Input(
             reason = reason, error = error,
             provider = SessionFailureCopy.providerName(console.provider, providerLabel, l10n),
@@ -138,8 +143,7 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
             apiKey = apiKey,
             keyBalance = apiKey && balanceKey != null,
             retrying = retrying,
-            // A message lost before its echo is the last one, and nothing ran after it.
-            workRan = !undelivered && SessionFailure.workRan(events, error, detail.text("engineStartedAt")),
+            workRan = workRan,
             limit = failureLimitName(error, l10n),
             resets = resetAtMs?.let { resetsWhen(it, now, l10n) },
             branch = detail.text("sourceRef") ?: detail.obj("sourceRefusalDetail")?.text("ref"),
@@ -180,6 +184,9 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
     var said by remember(detail.text("id")) { mutableStateOf<String?>(null) }
     var choosingProvider by remember(detail.text("id")) { mutableStateOf(false) }
     val otherProviders = console.otherProviders
+    // The other engines this session can continue on, and the one picked while its confirmation is up.
+    val engines = composer.catalog?.let { EngineSwitch.targets(detail, console.engine, it, now) }.orEmpty()
+    var switchingTo by remember(detail.text("id")) { mutableStateOf<EngineSwitchTarget?>(null) }
     val runnerId = console.runnerId
     var detailsOpen by rememberSaveable(detail.text("id")) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -190,7 +197,7 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
         SessionFailureCopy.Action.SHOW_DETAILS -> true
         SessionFailureCopy.Action.RETRY_ON_MODEL -> nextModel != null
         SessionFailureCopy.Action.EDIT_MESSAGE -> console.retryText.isNotEmpty()
-        SessionFailureCopy.Action.SWITCH_ACCOUNT_OR_MODEL -> otherProviders.isNotEmpty()
+        SessionFailureCopy.Action.SWITCH_ACCOUNT_OR_MODEL -> otherProviders.isNotEmpty() || engines.isNotEmpty()
         SessionFailureCopy.Action.OPEN_THE_RUNNER -> runnerId != null
         SessionFailureCopy.Action.START_IT_AGAIN -> fresh && taskId != null
         SessionFailureCopy.Action.VIEW_CHECK_OUTPUT -> checkTurn != null
@@ -304,14 +311,44 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
             }, Modifier.testTag("session-failure-card:copy")) { Text(SessionFailureCopy.Details.copy(l10n)) }
         }
     }
-    // Switch account or model's chooser: the credentials this session's engine can move to here (the region card's list).
+    // Switch account or model's chooser: the credentials this session's engine can move to here (the region card's list), then the
+    // other engines it can continue on from Orbit's record.
     if (choosingProvider) AlertDialog(onDismissRequest = { choosingProvider = false },
         title = { Text(SessionFailureCopy.Action.SWITCH_ACCOUNT_OR_MODEL.localizedLabel(l10n)) },
-        text = { Column(Modifier.testTag("session-failure-card:providers")) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()).testTag("session-failure-card:providers")) {
             otherProviders.forEach { choice ->
                 TextButton(onClick = { choosingProvider = false; console.switchTo(choice) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("session-failure-card:provider:${choice.id}")) { Text(choice.label) }
             }
+            if (engines.isNotEmpty()) {
+                if (otherProviders.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text(l10n.t(Sessions.engineSwitchFromRecord), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                engines.forEach { target ->
+                    TextButton(onClick = { choosingProvider = false; switchingTo = target },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("session-failure-card:engine:${target.engine}"),
+                        enabled = !target.spent && !console.retryInFlight) {
+                        Text(EngineSwitch.title(target, l10n), Modifier.weight(1f))
+                        EngineSwitch.value(target, now, l10n)?.let {
+                            Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         } },
         confirmButton = {}, dismissButton = { TextButton(onClick = { choosingProvider = false }) { Text(l10n.t(Common.cancel)) } })
+    switchingTo?.let { target ->
+        AlertDialog(onDismissRequest = { switchingTo = null },
+            title = { Text(l10n.t(Sessions.engineSwitchTitle, mapOf("target" to ComposerWords(l10n).model(target.modelLabel)))) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()).testTag("session-failure-card:engine-confirm"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                composer.catalog?.let { EngineSwitch.message(target, detail, console.engine, it, l10n) }.orEmpty().forEach { Text(it) }
+            } },
+            confirmButton = { TextButton(onClick = {
+                switchingTo = null
+                console.switchEngine(target, continues = workRan || console.serverNothingToResend)
+            }) { Text(l10n.t(Sessions.engineSwitchConfirm)) } },
+            dismissButton = { TextButton(onClick = { switchingTo = null }) { Text(l10n.t(Common.cancel)) } })
+    }
 }

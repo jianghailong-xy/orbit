@@ -1475,6 +1475,9 @@ export const resumeSession = (
     provider?: string;
     /** As updateSessionConfig's: the account of the engine `provider` moves the session onto. */
     account?: string;
+    /** Continue a stopped session on another engine than its own (docs/limit-engine-switch-design.md). */
+    engine?: string;
+    switchEngine?: true;
   },
   attachmentIds?: string[],
   kind?: 'message' | 'shell',
@@ -1862,7 +1865,7 @@ export const getSessionRetryMessage = (sessionId: string) =>
 // goes where the session is, which is what a Retry pressed with nothing chosen must do.
 export const resendSessionRetryMessage = (
   sessionId: string,
-  identity: { provider?: string; account?: string; model?: string } = {},
+  identity: { provider?: string; account?: string; model?: string; engine?: string; switchEngine?: true } = {},
 ) =>
   api<{ turnId: string; placement?: string }>(`/sessions/${sessionId}/retry-message`, {
     method: 'POST',
@@ -2777,6 +2780,8 @@ export interface SessionDetail extends WorkAccess {
   /** The engine the session runs on, fixed for its life; `provider` is the credential it spends,
    *  which can move to another one the engine runs (docs/provider-engine-contract.md §6.1). */
   engine?: string | null;
+  /** Whether a failure card may offer another engine (`switchEngine`). Absent from an older server, which has none. */
+  canSwitchEngine?: boolean;
   provider?: string | null;
   /** The owner's intent: the stored mode, which normalization never rewrites (SessionPermissionModeFacts). */
   permissionMode?: string | null;

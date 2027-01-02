@@ -41,6 +41,8 @@ public enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
     /// the main checkout during a worktree turn, or one action's result. Read from a `system` event's
     /// `noticeKind`, so it never falls back to the generic notice row.
     case mainCheckout(MainCheckoutNoticeItem)
+    /// The session went on from here on another engine: plain text, for nothing is wrong.
+    case engineSwitch(EngineSwitchLine)
 
     public var id: String {
         switch self {
@@ -56,6 +58,7 @@ public enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
         case .notice(let id, _, _, _): return id
         case .diagnostic(let d): return d.id
         case .mainCheckout(let m): return m.id
+        case .engineSwitch(let line): return line.id
         }
     }
 }

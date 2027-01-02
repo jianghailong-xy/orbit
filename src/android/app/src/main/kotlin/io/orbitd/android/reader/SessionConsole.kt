@@ -461,6 +461,28 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
             reloadRetryState()
         }
     }
+
+    /** The failure card's switch to another engine, once confirmed: the message that failed goes out again there, or the platform's
+     * continue when its turn had already done work ([continues]; web `switchEngine`). A refusal is said on the card. */
+    fun switchEngine(target: EngineSwitchTarget, continues: Boolean) {
+        if (retryInFlight) return
+        retryInFlight = true; retryError = null
+        scope.launch {
+            try {
+                val identity = EngineSwitch.identity(target)
+                if (continues) management.post("sessions/$sessionId/resume", JsonObject(identity + buildJsonObject {
+                    put("clientTurnId", java.util.UUID.randomUUID().toString()); put("content", AutoRetryLogic.continueMessage); put("kind", "message")
+                })) else management.post("sessions/$sessionId/retry-message", identity)
+                takenOver = null
+                composer.engineSwitched()
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (e: Exception) {
+                takenOver = io.orbitd.android.tasks.TaskRunHandoff.readConflict(e, l10n)
+                if (takenOver == null) retryError = directoryError(e, l10n)
+            } finally { retryInFlight = false }
+            reloadRetryState()
+        }
+    }
 }
 
 internal val LocalSessionConsole = staticCompositionLocalOf<SessionConsole?> { null }

@@ -399,6 +399,7 @@ import {
   type ChoiceSources,
   type ProviderChoice,
 } from '../lib/sessionProviderChoices';
+import { engineSwitchTargets, type EngineSwitchTarget } from '../lib/engineSwitch';
 import { withFeedbackReference, type FeedbackAttachment } from '../lib/feedbackReference';
 import { addUserFeedbackSession, USER_FEEDBACK_KEY } from '../lib/help/userFeedback';
 import { FeedbackDraftCard, SessionFeedbackCard } from './help/FeedbackCard';
@@ -504,7 +505,7 @@ import { FailureCardShownCtx, type FailureCardPresses } from './FailureCardFrame
 import { SessionFailureCard } from './SessionFailureCard';
 import { hasDeepSeekBalance } from '../lib/deepseekBalance';
 import { checkOutputTurnId, failureEventTs, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
-import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, StepsIncompleteContinueCtx, type StepsIncompleteContinueHandle, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
+import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, StepsIncompleteContinueCtx, formatClock, type StepsIncompleteContinueHandle, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, decliningPrefix } from './ApprovalPanel';
@@ -11844,6 +11845,26 @@ export function WorkspaceView({
     onError: (e: Error) => void message.error(t('sessions.consoleResendFailed'), e.message),
   });
   const resendFromSessionMutate = resendFromSession.mutate;
+  // The card's switch to another engine, once confirmed: the message that failed goes out again there, or the
+  // platform's continue when its turn had already done work. Its refusal is the confirmation's to show.
+  const switchEngine = useMutation({
+    mutationFn: ({ sessionId, target, continues }: { sessionId: string; target: EngineSwitchTarget; continues: boolean }) => {
+      const identity = {
+        engine: target.engine,
+        switchEngine: true as const,
+        provider: target.provider,
+        ...(target.account ? { account: target.account } : {}),
+        ...(target.model ? { model: target.model } : {}),
+      };
+      return continues ? resumeSession(sessionId, CONTINUE_MESSAGE, identity) : resendSessionRetryMessage(sessionId, identity);
+    },
+    onSuccess: (_answer, { sessionId }) => {
+      // A credential picked for the engine it has left.
+      setEndedProviderPick(null);
+      refreshSessionLists();
+      return qc.invalidateQueries({ queryKey: ['session', sessionId] });
+    },
+  });
   /**
    * "Start it again" on the refused-run card: a NEW run of the task, which is what the task panel's
    * Run now makes and the only recovery SR34 leaves for a refused SOURCE — the pin is terminal, so
@@ -11870,7 +11891,7 @@ export function WorkspaceView({
   // the owner's own message goes through the send door, where a second call would be a second turn,
   // and either way the button must not promise an attempt it is not making. Both cards draw it
   // disabled from this, and both handlers refuse a re-entry that reaches them anyway.
-  const retryInFlight = send.isPending || resendFromSession.isPending;
+  const retryInFlight = send.isPending || resendFromSession.isPending || switchEngine.isPending;
   // The key a Harness session runs on is the session's own provider — whichever DeepSeek key that
   // is — and its page is where the key is fixed.
   const dshProviderRow =
@@ -13412,6 +13433,49 @@ export function WorkspaceView({
         ? failedKeyRow ? `/settings/providers/keys/${encodeId(failedKeyRow.id)}` : '/settings/providers'
         : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
     );
+  const failedWorkRan = !!failed && failureWorkRan(shownTranscriptEvents, failed);
+  // The other engines this session can continue on, offered where its own can't answer (design D3).
+  const switchTargets =
+    failed && detailForSelected?.canSwitchEngine && (failedClass === 'PROVIDER_LIMIT' || failedClass === 'PROVIDER_UNAVAILABLE')
+      ? engineSwitchTargets(draftEngines, shownEngine, {
+          configured: configuredProviders,
+          modelCatalog: runner.modelCatalog,
+          runtimeDefaultModels: runner.runtimeDefaultModels,
+          engineHealth: runner.engines,
+          planUsage: runnerUsage,
+          automaticOn: (engine) => automaticOfferedOn(engine, workspacesForRunner.find((w) => w.id === shownWorkspaceId)),
+        })
+      : [];
+  const askToSwitchEngine = (target: EngineSwitchTarget): void => {
+    if (!selectedId || retryInFlight) return;
+    const permission = MODE_TO_PERMISSION[shownMode] ?? 'default';
+    const nextPermission = clampPermissionModeForEngine(permission, target.engine);
+    const nextEffort = normalizeEffortFor(
+      target.engine, target.provider, shownEffort, target.model, runner.modelCatalog, configuredProviders,
+    );
+    const nextEffortOption = effortOptionsFor(
+      target.engine, target.provider, target.model, runner.modelCatalog, configuredProviders,
+    ).find((option) => option.value === nextEffort);
+    void confirm({
+      title: t('sessions.engineSwitchTitle', { target: target.modelLabel }),
+      description: (
+        <>
+          <p>{t('sessions.engineSwitchRecord', { engine: ENGINE_CLI_NAMES[target.engine] })}</p>
+          <p>{t('sessions.engineSwitchFiles')}</p>
+          <p>{t('sessions.engineSwitchSentTo', { vendor: target.vendor })}</p>
+          {nextPermission !== permission && (
+            <p>{t('sessions.engineSwitchMode', { mode: permissionModeLabel(nextPermission, t) })}</p>
+          )}
+          {nextEffort !== shownEffort && nextEffortOption && (
+            <p>{t('sessions.engineSwitchEffort', { effort: effortName(nextEffortOption, t) })}</p>
+          )}
+        </>
+      ),
+      confirmText: t('sessions.engineSwitchConfirm'),
+      onConfirm: () =>
+        switchEngine.mutateAsync({ sessionId: selectedId, target, continues: nothingToResend || failedWorkRan }),
+    });
+  };
   const failurePresses: FailureCardPresses = {
     TRY_NOW: autoRetryHelp.onRetry,
     TURN_OFF_AUTO_RETRY: autoRetryHelp.onCancelAuto,
@@ -13424,7 +13488,7 @@ export function WorkspaceView({
     // Another Cursor CLI account is a new session's (cursorQuotaHelp); a model's own limit leaves the other models.
     SWITCH_ACCOUNT_OR_MODEL:
       cursorQuotaHelp?.elsewhere?.start
-      ?? (providerSwitchChoices.length > 1 && !quotaLimitModel(failed?.error) && configEditableForCard
+      ?? ((providerSwitchChoices.length > 1 || switchTargets.length > 0) && !quotaLimitModel(failed?.error) && configEditableForCard
         ? openProviderMenu
         : autoRetryHelp.onOtherModel),
     RETRY_ON_MODEL: autoRetryHelp.retryOnNextModel?.run,
@@ -13464,7 +13528,7 @@ export function WorkspaceView({
         apiKey: failureApiKey,
         keyBalance: failureApiKey && !!failedKeyRow && hasDeepSeekBalance(failedKeyRow),
       }}
-      workRan={failureWorkRan(shownTranscriptEvents, failed)}
+      workRan={failedWorkRan}
       failedAt={failed.lastTurnAt ?? null}
       signedIn={failureSignedIn ? { account: readyAccountLabel } : null}
       help={autoRetryHelp}
@@ -13980,12 +14044,43 @@ export function WorkspaceView({
           },
         ]
       : []),
+    ...(switchTargets.length > 0
+      ? [
+          { key: 'engine-switch-divider', type: 'separator' as const },
+          {
+            key: 'engine-switch',
+            type: 'group' as const,
+            label: t('sessions.engineSwitchFromRecord'),
+            children: switchTargets.map((target) => {
+              const resetsAt = target.spent?.resetsAt ? new Date(target.spent.resetsAt) : null;
+              const value = resetsAt
+                ? t('sessions.composerResetsAt', { time: formatClock(resetsAt, resolved) })
+                : target.spent
+                  ? t('settings.poolStatusSpent')
+                  : target.percentLeft !== undefined
+                    ? t('sessions.engineSwitchLeft', { percent: String(target.percentLeft) })
+                    : null;
+              return {
+                key: `engine-switch:${target.engine}`,
+                disabled: !!target.spent || retryInFlight,
+                label: (
+                  <span className="scope-menu-row">
+                    <span className="composer-provider-name">{`${ENGINE_CLI_NAMES[target.engine]} · ${target.modelLabel}`}</span>
+                    {value && menuValue(value)}
+                  </span>
+                ),
+                onSelect: () => askToSwitchEngine(target),
+              };
+            }),
+          },
+        ]
+      : []),
   ];
   const modelMenuItems = composerModelMenuItems({
     shownEngine,
     engineTitle,
     smartRoute,
-    providerRowShown: providerSwitchChoices.length > 1 || accountsOffered || providerSwitchChoices[0]?.kind === 'key',
+    providerRowShown: providerSwitchChoices.length > 1 || switchTargets.length > 0 || accountsOffered || providerSwitchChoices[0]?.kind === 'key',
     providerMenuOpen,
     setProviderMenuOpen,
     shownKeyGone,

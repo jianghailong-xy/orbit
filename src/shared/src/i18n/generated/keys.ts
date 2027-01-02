@@ -6916,6 +6916,17 @@ export interface MessageParams {
   "sessions.teamMachinePrivateNotice": undefined;
   "sessions.noTeamKeyAdminHelp": undefined;
   "sessions.noTeamKeyFallback": undefined;
+  "sessions.engineSwitchFromRecord": undefined;
+  "sessions.engineSwitchLeft": { percent: string };
+  "sessions.engineSwitchTitle": { target: string };
+  "sessions.engineSwitchRecord": { engine: string };
+  "sessions.engineSwitchFiles": undefined;
+  "sessions.engineSwitchSentTo": { vendor: string };
+  "sessions.engineSwitchMode": { mode: string };
+  "sessions.engineSwitchEffort": { effort: string };
+  "sessions.engineSwitchConfirm": undefined;
+  "sessions.engineSwitchLine": { to: string; from: string };
+  "sessions.engineSwitchOn": { engine: string; model: string };
   "projects.title": undefined;
   "projects.checkoutFiles": { count: number };
   "projects.checkoutUncommittedFiles": { count: number };

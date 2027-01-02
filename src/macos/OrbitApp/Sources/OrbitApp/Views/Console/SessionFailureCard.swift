@@ -17,6 +17,8 @@ struct SessionFailureCardView: View {
     let console: ConsoleModel
     /// Show details, opened from its action on a REQUEST card or by its own row on every other.
     @State private var detailsOpen: Bool
+    /// The engine picked in the switch menu, while its confirmation is up.
+    @State private var switchingTo: EngineSwitchTarget?
 
     init(console: ConsoleModel, detailsExpanded: Bool = false) {
         self.console = console
@@ -30,6 +32,14 @@ struct SessionFailureCardView: View {
             // auto-retry card does).
             .task { await console.refreshRetryState() }
             .task { await console.loadFailedBalanceKey() }
+            .alert(l10n.t(OrbitL10n.Sessions.engineSwitchTitle, ["target": .text(ComposerWords(l10n).model(switchingTo?.modelLabel ?? ""))]),
+                   isPresented: Binding(get: { switchingTo != nil }, set: { if !$0 { switchingTo = nil } }),
+                   presenting: switchingTo) { target in
+                Button(l10n.t(OrbitL10n.Sessions.engineSwitchConfirm)) { Task { await console.switchEngine(target) } }
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
+            } message: { target in
+                Text(console.engineSwitchMessage(target, l10n: l10n))
+            }
     }
 
     @ViewBuilder
@@ -59,7 +69,11 @@ struct SessionFailureCardView: View {
         let copy = SessionFailureCopy.card(input, l10n: l10n)
         // The switch stands in place of the AUTO_RETRY action; every other action with no press
         // behind it is not drawn — a press that goes nowhere is worse than none (web parity).
-        let actions = copy.actions.filter { $0 != .autoRetry && $0 != .showDetails && press(for: $0) != nil }
+        let engines = console.engineSwitchTargets
+        let actions = copy.actions.filter {
+            $0 != .autoRetry && $0 != .showDetails
+                && (press(for: $0) != nil || ($0 == .switchAccountOrModel && !engines.isEmpty))
+        }
         VStack(alignment: .leading, spacing: 8) {
             Label(copy.title, systemImage: toneIcon(for: copy.tone))
                 .foregroundStyle(color(for: copy.tone))
@@ -70,7 +84,7 @@ struct SessionFailureCardView: View {
             if !actions.isEmpty {
                 FlowLayout(spacing: 8) {
                     ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
-                        let button = Button(label(for: action)) { press(for: action)?() }
+                        let button = control(for: action, engines: engines, now: now)
                             .disabled(busy(for: action))
                         if index == 0 && !copy.actions.contains(.autoRetry) {
                             button.buttonStyle(.borderedProminent)
@@ -94,6 +108,32 @@ struct SessionFailureCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(color(for: copy.tone).opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
         .accessibilityIdentifier("session-failure-card")
+    }
+
+    /// One of the card's presses. Switch account or model is a menu where the session can go on with
+    /// another engine: what the press does without one, then an engine a row.
+    @ViewBuilder
+    private func control(for action: SessionFailureCopy.Action, engines: [EngineSwitchTarget], now: Date) -> some View {
+        if action == .switchAccountOrModel, !engines.isEmpty {
+            Menu(label(for: action)) {
+                if let press = press(for: action) {
+                    Button(console.nextRetryModel.map { AutoRetryLogic.retryOnModelTitle($0.name, continues: false, l10n: l10n) }
+                           ?? SessionFailureCopy.Action.openTheRunner.label(l10n), action: press)
+                }
+                Section(l10n.t(OrbitL10n.Sessions.engineSwitchFromRecord)) {
+                    ForEach(engines) { target in
+                        Button { switchingTo = target } label: {
+                            Text(EngineSwitch.title(target, l10n: l10n))
+                            if let value = EngineSwitch.value(target, now: now, l10n: l10n) { Text(value) }
+                        }
+                        .disabled(target.spent)
+                    }
+                }
+            }
+            .fixedSize()
+        } else {
+            Button(label(for: action)) { press(for: action)?() }
+        }
     }
 
     private func color(for tone: SessionFailureCopy.Tone) -> Color {

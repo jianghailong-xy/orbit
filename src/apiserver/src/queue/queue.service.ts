@@ -1437,16 +1437,21 @@ export class QueueService {
     // has settled a turn (an import settles none, and its own claim spawns no engine). The
     // durable provenance says so where numTurns=1 used to stand in for it: read there, that fake
     // turn was indistinguishable from a real one everywhere else numTurns is consulted.
-    let resume = session.numTurns > 0 || session.importedAt != null;
+    // Seeded from Orbit's record, Claude has no conversation of its own yet either, but one to resume: the runner
+    // rebuilds it natively from that record before --resume (runner transcript_rebuild.go).
+    const seeded = provider === AgentProvider.CLAUDE && session.seedFromRecord != null;
+    let resume = session.numTurns > 0 || session.importedAt != null || seeded;
     if (provider === AgentProvider.CLAUDE && !session.runtimeSessionId) {
       const id = randomUUID();
       await this.prisma.session.update({
         where: { id: session.id },
-        data: { runtimeSessionId: id, numTurns: 0 },
+        data: { runtimeSessionId: id, ...(seeded ? {} : { numTurns: 0 }) },
       });
       session.runtimeSessionId = id;
-      session.numTurns = 0;
-      resume = false;
+      if (!seeded) {
+        session.numTurns = 0;
+        resume = false;
+      }
     } else if (provider === AgentProvider.CLAUDE && !resume && session.runtimeSessionId) {
       // numTurns alone understates what Claude has already opened: it only advances when a
       // turn settles through turn-complete, and a turn still in flight when the session ends

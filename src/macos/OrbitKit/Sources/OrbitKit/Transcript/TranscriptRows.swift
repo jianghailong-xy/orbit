@@ -335,6 +335,7 @@ public extension TranscriptItem {
         case .notice(_, _, _, let ts):       return ts
         case .diagnostic(let notice):        return notice.ts
         case .mainCheckout(let item):        return item.ts
+        case .engineSwitch(let line):        return line.ts
         }
     }
 }

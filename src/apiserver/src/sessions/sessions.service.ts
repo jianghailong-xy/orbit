@@ -440,6 +440,7 @@ import { recordedEngine, sessionEngine, sessionEnginesOf, type SessionEngineFact
 import {
   credentialPairLabels,
   engineImmutable,
+  sessionEngineUnknown,
   requestedEngine,
   resolveEngineProvider,
   resolveSessionSwitch,
@@ -470,6 +471,9 @@ import {
   type TranscriptRecordKind,
 } from './transcript-around';
 import { announceSystemLine, writeSystemLine } from './session-system-line';
+import {
+  assertMaySwitchEngine, engineSwitchNotice, engineSwitchRefused, maySwitchEngine, seedAfterEngineSwitch,
+} from './engine-switch';
 import {
   collectSearchableTimelineMarkers,
   matchTimelineMarkers,
@@ -1121,6 +1125,17 @@ export type SessionReceiveBlockedReason =
  *  model it runs survives the move. */
 interface ResolvedProviderSwitch extends SessionSwitch {
   keepsModel: boolean;
+}
+
+/** A switch of engine ready to write (SessionsService.prepareEngineSwitch). */
+interface EngineSwitch {
+  from: AgentProvider;
+  /** The runner it was judged on. */
+  runnerId: string;
+  next: ResolvedProviderSwitch;
+  accounts: Partial<Pick<Session, `${AccountEngine}Account` | `${AccountEngine}AccountPinned`>>;
+  permissionMode: string | null;
+  effort: string | null;
 }
 
 /**
@@ -6607,6 +6622,8 @@ export class SessionsService implements OnModuleDestroy {
       // `chatPlace` and `answersTo`: the group or person of a chat-app session, for the badge and the composer's line.
       ...(await sessionChatPlaces(this.prisma, ownerId, { id: session.id, openedBy })),
       engine,
+      // Whether a failure card may offer to continue it on another engine (resume's `switchEngine`).
+      canSwitchEngine: !session.deletedAt && maySwitchEngine(session, !!coordinatorForProject, session.assignedRunner),
       // What its Trash note says when a file is keeping it there past the 30 days.
       trashHold: session.deletedAt ? await trashHoldOf(this.prisma, session.id) : null,
       workspace: session.workspace ? {
@@ -13726,7 +13743,9 @@ export class SessionsService implements OnModuleDestroy {
     }
     // A session's engine never changes (docs/provider-engine-contract.md §3.5): naming another one is
     // refused on the live path too, where the turn joins the process already running.
-    await this.assertSameEngine(this.prisma, session, dto.engine);
+    // The one exception is asked for by name, and only of a stopped session (docs/limit-engine-switch-design.md).
+    const engineSwitch = dto.switchEngine === true ? await this.prepareEngineSwitch(session, dto) : null;
+    if (!engineSwitch) await this.assertSameEngine(this.prisma, session, dto.engine);
     // §13.6 SU6, and it comes BEFORE the runtime repair below on purpose.
     //
     // A resume of a session whose task was replaced is refused — by 0130's revive guard if it gets
@@ -13777,7 +13796,9 @@ export class SessionsService implements OnModuleDestroy {
     // the record of what that run did. The repair now happens inside the revive transaction, on the
     // row re-read under `FOR UPDATE`, so a refusal takes it with it.
     const needsRuntimeRepair =
-      session.provider === 'claude' && session.numTurns > 0 && !session.runtimeSessionId;
+      session.provider === 'claude' && session.numTurns > 0 && !session.runtimeSessionId
+      // One waiting to be seeded from Orbit's record has a conversation: the claim names it.
+      && session.seedFromRecord == null;
     if (needsRuntimeRepair) {
       // The in-memory copy only, so the capability derivations below judge the world the
       // transaction is going to create. Nothing is persisted until that transaction commits.
@@ -14034,7 +14055,7 @@ export class SessionsService implements OnModuleDestroy {
         }
       }
       if (!isReleased(current)) {
-        if (existing) return { turn: existing, wasCompleted: false, wasRevived: false };
+        if (existing) return { turn: existing, wasCompleted: false, wasRevived: false, switchLine: null };
         throw SessionsService.resumeBlocked('NOT_TERMINAL', id);
       }
       if (
@@ -14044,7 +14065,7 @@ export class SessionsService implements OnModuleDestroy {
       ) {
         throw SessionsService.resumeBlocked(capabilities.resumeBlockedReason, id, current.assignedRunnerId);
       }
-      if (existing) return { turn: existing, wasCompleted: false, wasRevived: false };
+      if (existing) return { turn: existing, wasCompleted: false, wasRevived: false, switchLine: null };
       await this.assertRunnerTakesFrom(tx, current, opts);
       if (capabilities.resumeBlockedReason && !(capabilities.resumeBlockedReason === 'RUNNER_OFFLINE' && managedComingBack)) {
         throw SessionsService.resumeBlocked(capabilities.resumeBlockedReason, id, current.assignedRunnerId);
@@ -14077,7 +14098,8 @@ export class SessionsService implements OnModuleDestroy {
       );
       // A revive keeps its runtime and durable id. Resolve that boundary and the still-unverified
       // Harness permission policy before accepting the next turn.
-      const next = await this.resolveProviderSwitch(tx, current, {
+      if (engineSwitch) await this.assertEngineSwitchStands(tx, current, engineSwitch);
+      const next = engineSwitch ? engineSwitch.next : await this.resolveProviderSwitch(tx, current, {
         engine: dto.engine,
         provider: dto.provider,
         model: dto.model,
@@ -14098,7 +14120,8 @@ export class SessionsService implements OnModuleDestroy {
         }
         // D5, as on a live switch (updateConfig): revived on another key or sign-in, a conversation it
         // has would have to go with it.
-        const refusal = next.changed ? cursorMoveRefusal(current, current.assignedRunner) : null;
+        // Not on a switch of engine, which starts a new one.
+        const refusal = next.changed && !engineSwitch ? cursorMoveRefusal(current, current.assignedRunner) : null;
         if (refusal) throw new ConflictException(refusal);
         normalizeBuiltinPermissionMode(
           resumeRuntime,
@@ -14162,7 +14185,15 @@ export class SessionsService implements OnModuleDestroy {
       // …and onto one of the runner's accounts when it moves onto the built-in Codex or Claude engine,
       // as a live switch does (updateConfig). The claim that picks the revive up carries the
       // conversation there.
-      const accounts = await this.accountOnProviderSwitch(tx, id, next, dto.account);
+      const accounts = engineSwitch ? engineSwitch.accounts : await this.accountOnProviderSwitch(tx, id, next, dto.account);
+      // Written before the row is held again: a released session's line is numbered here (writeSystemLine).
+      const switchLine = engineSwitch && await writeSystemLine(tx, id, `engine-switch:${turn.id}`, {
+        noticeKind: 'engine-switched',
+        notice: engineSwitchNotice(engineSwitch.from, next.engine, next.model),
+        fromEngine: engineSwitch.from,
+        toEngine: next.engine,
+        model: next.model ?? null,
+      });
       // Normalized for the engine that will run it: a Codex, Kimi or Antigravity session on a key or a
       // pool has that engine's levels, not the Claude ones its slug used to be read as.
       const normalizedEffort =
@@ -14248,6 +14279,16 @@ export class SessionsService implements OnModuleDestroy {
             ? { provider: next.provider, providerBuiltin: next.providerBuiltin }
             : {}),
           ...accounts,
+          // The old engine's conversation stays behind, and the new one starts from Orbit's record of it. Its effort
+          // and mode are what that engine makes of the session's.
+          ...(engineSwitch
+            ? {
+                runtimeSessionId: null,
+                seedFromRecord: seedAfterEngineSwitch(current.seedFromRecord, engineSwitch.from) as Prisma.InputJsonValue,
+                effort: engineSwitch.effort,
+                permissionMode: engineSwitch.permissionMode,
+              }
+            : {}),
           ...(opts?.batch !== undefined
             ? {
                 batchId: opts.batch?.id ?? null,
@@ -14258,6 +14299,7 @@ export class SessionsService implements OnModuleDestroy {
       });
       return {
         turn,
+        switchLine,
         wasCompleted: (current.completedAt ?? current.archivedAt) != null,
         wasRevived: true,
       };
@@ -14293,6 +14335,7 @@ export class SessionsService implements OnModuleDestroy {
     // re-sending a quota-killed message left every open console still drawing the failure it was
     // armed on ("Retrying automatically."), over a transcript stream that was paused at that
     // failure and only re-opens once the client believes the session is live again.
+    if (revived.switchLine) announceSystemLine(this.realtime, revived.switchLine);
     if (revived.wasCompleted) this.realtime.publishSessionCreated(id);
     else if (revived.wasRevived) this.realtime.publishSessionUpdated(id);
     this.queue.notifySessionQueued(session.assignedRunnerId);
@@ -14522,6 +14565,76 @@ export class SessionsService implements OnModuleDestroy {
    */
   engineProviderDeps(db: Prisma.TransactionClient = this.prisma): EngineProviderDeps {
     return { db, poolRefusal: (ownerId, slug, client) => this.accountPoolRefusal(ownerId, slug, client) };
+  }
+
+  /**
+   * What continuing `session` on `dto.engine` would write, or null when that is the engine it runs on already (a replay
+   * of a switch that went through is one). The target passes what a new session on this runner passes, and one that
+   * could not start now is refused rather than queued: the person is leaving an engine that cannot run.
+   */
+  private async prepareEngineSwitch(
+    session: Session,
+    dto: Pick<SessionResumeDto, 'engine' | 'provider' | 'model' | 'account' | 'permissionMode' | 'effort'>,
+  ): Promise<EngineSwitch | null> {
+    const engine = requestedEngine(dto.engine);
+    if (!engine || !dto.provider) {
+      throw new BadRequestException('switchEngine needs the engine and the provider to continue on');
+    }
+    const from = await sessionEngine(this.prisma, session);
+    if (!from) throw sessionEngineUnknown();
+    if (from === engine) return null;
+    const runnerId = session.assignedRunnerId;
+    const runner = runnerId && await this.prisma.runner.findUnique({
+      where: { id: runnerId }, select: { name: true, displayName: true, capabilities: true },
+    });
+    assertMaySwitchEngine(session, await this.coordinatesProject(this.prisma, session.id), runner || null);
+    const workspace = session.workspaceId && await this.prisma.workspace.findUnique({
+      where: { id: session.workspaceId },
+      select: { env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true },
+    });
+    if (dto.account !== undefined && dto.account !== AUTOMATIC_ACCOUNT && !isAccountEngine(dto.provider)) {
+      throw new BadRequestException('an account goes with an engine signed in on the runner');
+    }
+    const account = dto.account !== undefined && dto.account !== AUTOMATIC_ACCOUNT && isAccountEngine(dto.provider)
+      ? { [ACCOUNT_CHOICE[dto.provider]]: dto.account } : {};
+    const start = await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), {
+      ownerId: session.ownerId,
+      requestedById: session.requestedById,
+      dto: {
+        engine, provider: dto.provider, model: dto.model, ...account,
+        permissionMode: dto.permissionMode ?? session.permissionMode ?? undefined,
+        effort: dto.effort ?? session.effort ?? undefined,
+      } as CreateSessionDto,
+      workspace: workspace || undefined,
+      freeTrial: null,
+    }, runnerId!);
+    if (start.pass !== 1) throw engineSwitchRefused('ENGINE_SWITCH_TARGET_UNAVAILABLE', start.reason);
+    const { engine: _engine, provider, providerBuiltin, model, permissionMode, effort, freeTrial: _trial, ...accounts } = start.columns;
+    return {
+      from, runnerId: runnerId!, accounts,
+      permissionMode: permissionMode ?? session.permissionMode, effort: effort || null,
+      next: {
+        engine, recordsEngine: true, provider, providerBuiltin, credential: null, customRow: null, changed: true,
+        model, keepsModel: false,
+      },
+    };
+  }
+
+  private async coordinatesProject(db: Prisma.TransactionClient, sessionId: string): Promise<boolean> {
+    return !!(await db.project.findFirst({ where: { coordinatorSessionId: sessionId }, select: { id: true } }));
+  }
+
+  /** prepareEngineSwitch's own conditions, asked again of the row the switch is about to write. */
+  private async assertEngineSwitchStands(
+    tx: Prisma.TransactionClient,
+    session: Session & { assignedRunner: { capabilities: string[] } | null },
+    prepared: EngineSwitch,
+  ): Promise<void> {
+    const runner = session.assignedRunner && { name: 'the runner', displayName: null, capabilities: session.assignedRunner.capabilities };
+    assertMaySwitchEngine(session, await this.coordinatesProject(tx, session.id), runner);
+    if (session.assignedRunnerId !== prepared.runnerId || await sessionEngine(tx, session) !== prepared.from) {
+      throw engineSwitchRefused('ENGINE_SWITCH_CHANGED', 'The session changed while it was being switched. Try again.');
+    }
   }
 
   /** ENGINE_IMMUTABLE for a request naming an engine other than the one `session` runs on. */
