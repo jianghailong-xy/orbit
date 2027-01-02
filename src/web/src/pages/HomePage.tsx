@@ -3319,7 +3319,10 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">{t('cloudMachine')}</span>
-                  <span className="home-row-right home-row-right--strong">{t('teamMachine')}</span>
+                  <span className="home-row-right home-row-right--strong home-row-right--stack">
+                    <span>{t('teamMachine')}</span>
+                    <span>{t('teamSharedMachine')}</span>
+                  </span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">{t('sandboxes')}</span>
