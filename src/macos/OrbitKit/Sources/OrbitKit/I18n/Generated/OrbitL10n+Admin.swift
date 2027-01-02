@@ -659,10 +659,40 @@ extension OrbitL10n {
         public static let billingEntryCharge = "admin.billingEntryCharge"
         public static let billingEntryCorrection = "admin.billingEntryCorrection"
         public static let billingEntryBy = "admin.billingEntryBy"
+        public static let billingStartPlan = "admin.billingStartPlan"
+        public static let billingEndPlan = "admin.billingEndPlan"
+        public static let billingStartDialogTitle = "admin.billingStartDialogTitle"
+        public static let billingStartPlanLabel = "admin.billingStartPlanLabel"
+        public static let billingStartSeatsLabel = "admin.billingStartSeatsLabel"
+        public static let billingStartSeatsPlaceholder = "admin.billingStartSeatsPlaceholder"
+        public static let billingStartSeatsInvalid = "admin.billingStartSeatsInvalid"
+        public static let billingStartProIncludes = "admin.billingStartProIncludes"
+        public static let billingStartTeamIncludes = "admin.billingStartTeamIncludes"
+        public static let billingStartTerms = "admin.billingStartTerms"
+        public static let billingStartSubmit = "admin.billingStartSubmit"
+        public static let billingStartedToast = "admin.billingStartedToast"
+        public static let billingStartUnknownTitle = "admin.billingStartUnknownTitle"
+        public static let billingStartErrorGeneric = "admin.billingStartErrorGeneric"
+        public static let billingEndDialogTitle = "admin.billingEndDialogTitle"
+        public static let billingEndProWarning = "admin.billingEndProWarning"
+        public static let billingEndTeamWarning = "admin.billingEndTeamWarning"
+        public static let billingEndSubmit = "admin.billingEndSubmit"
+        public static let billingEndedToast = "admin.billingEndedToast"
+        public static let billingEndUnknownTitle = "admin.billingEndUnknownTitle"
+        public static let billingEndErrorGeneric = "admin.billingEndErrorGeneric"
+        public static let billingPlanUnknownRefreshing = "admin.billingPlanUnknownRefreshing"
+        public static let billingPlanUnknownRefreshed = "admin.billingPlanUnknownRefreshed"
+        public static let billingPlanUnknownRefreshFailed = "admin.billingPlanUnknownRefreshFailed"
+        public static let billingPlanErrorClosed = "admin.billingPlanErrorClosed"
+        public static let billingPlanErrorAlreadyStarted = "admin.billingPlanErrorAlreadyStarted"
+        public static let billingPlanErrorSeatsInUse = "admin.billingPlanErrorSeatsInUse"
+        public static let billingPlanErrorBalanceNotEmpty = "admin.billingPlanErrorBalanceNotEmpty"
+        public static let billingPlanErrorNotForAccount = "admin.billingPlanErrorNotForAccount"
+        public static let billingPlanErrorSeatsRequired = "admin.billingPlanErrorSeatsRequired"
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 658)
+        var m = [String: [Node]](minimumCapacity: 688)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -1350,10 +1380,40 @@ extension OrbitL10n {
         m["admin.billingEntryCharge"] = [.text("Usage charge")]
         m["admin.billingEntryCorrection"] = [.text("Usage correction")]
         m["admin.billingEntryBy"] = [.text("by "), .arg("actor")]
+        m["admin.billingStartPlan"] = [.text("Start plan…")]
+        m["admin.billingEndPlan"] = [.text("End plan…")]
+        m["admin.billingStartDialogTitle"] = [.text("Start "), .arg("plan"), .text(" plan")]
+        m["admin.billingStartPlanLabel"] = [.text("Plan")]
+        m["admin.billingStartSeatsLabel"] = [.text("Seats")]
+        m["admin.billingStartSeatsPlaceholder"] = [.text("Whole number from 1 to 10,000")]
+        m["admin.billingStartSeatsInvalid"] = [.text("Enter a whole number from 1 to 10,000.")]
+        m["admin.billingStartProIncludes"] = [.text("Includes "), .arg("coreHours"), .text(" core-hours a month. Usage beyond them is paid from the balance.")]
+        m["admin.billingStartTeamIncludes"] = [.text("Includes "), .arg("coreHours"), .text(" core-hours a month per seat. Usage beyond them is paid from the balance.")]
+        m["admin.billingStartTerms"] = [.text("Starts now and renews each month until ended. No plan fee is taken from the balance.")]
+        m["admin.billingStartSubmit"] = [.text("Start "), .arg("plan")]
+        m["admin.billingStartedToast"] = [.text("Started "), .arg("plan"), .text(" for "), .arg("account")]
+        m["admin.billingStartUnknownTitle"] = [.text("It is not known whether the plan was started")]
+        m["admin.billingStartErrorGeneric"] = [.text("Couldn’t start plan: "), .arg("message")]
+        m["admin.billingEndDialogTitle"] = [.text("End "), .arg("plan"), .text(" plan")]
+        m["admin.billingEndProWarning"] = [.text("The "), .arg("plan"), .text(" plan for "), .arg("account"), .text(" will end now, not at the end of the period. The account will return to Free ("), .arg("coreHours"), .text(" core-hours a month), and its balance stays and goes on paying.")]
+        m["admin.billingEndTeamWarning"] = [.text("The "), .arg("plan"), .text(" plan for "), .arg("account"), .text(" will end now, not at the end of the period. The team will have no plan, nothing new will start, and running sandboxes, hosted services, and Cloud Machines may stop.")]
+        m["admin.billingEndSubmit"] = [.text("End "), .arg("plan")]
+        m["admin.billingEndedToast"] = [.text("Ended "), .arg("plan"), .text(" for "), .arg("account")]
+        m["admin.billingEndUnknownTitle"] = [.text("It is not known whether the plan was ended")]
+        m["admin.billingEndErrorGeneric"] = [.text("Couldn’t end plan: "), .arg("message")]
+        m["admin.billingPlanUnknownRefreshing"] = [.text("The connection was lost or timed out before the server answered. Refreshing the account list now so you can check the plan before trying again.")]
+        m["admin.billingPlanUnknownRefreshed"] = [.text("The connection was lost or timed out before the server answered. The account list has been refreshed so you can check the plan before trying again.")]
+        m["admin.billingPlanUnknownRefreshFailed"] = [.text("The connection was lost or timed out before the server answered, and refreshing the account list failed. Check the account before trying again.")]
+        m["admin.billingPlanErrorClosed"] = [.text("This account is closed and its plan cannot be changed.")]
+        m["admin.billingPlanErrorAlreadyStarted"] = [.text("This account’s plan has already started: "), .arg("message")]
+        m["admin.billingPlanErrorSeatsInUse"] = [.text("Too few seats for this team’s members: "), .arg("message")]
+        m["admin.billingPlanErrorBalanceNotEmpty"] = [.text("Adjust the existing balance to 0 before starting in another currency: "), .arg("message")]
+        m["admin.billingPlanErrorNotForAccount"] = [.text("This plan does not match the account type: "), .arg("message")]
+        m["admin.billingPlanErrorSeatsRequired"] = [.text("Seats are required for Team and not allowed for Pro: "), .arg("message")]
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 658)
+        var m = [String: [Node]](minimumCapacity: 688)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -2041,5 +2101,35 @@ extension OrbitL10n {
         m["admin.billingEntryCharge"] = [.text("用量扣费")]
         m["admin.billingEntryCorrection"] = [.text("用量更正")]
         m["admin.billingEntryBy"] = [.text("操作人："), .arg("actor")]
+        m["admin.billingStartPlan"] = [.text("开启方案…")]
+        m["admin.billingEndPlan"] = [.text("结束方案…")]
+        m["admin.billingStartDialogTitle"] = [.text("开启 "), .arg("plan"), .text(" 方案")]
+        m["admin.billingStartPlanLabel"] = [.text("方案")]
+        m["admin.billingStartSeatsLabel"] = [.text("席位数")]
+        m["admin.billingStartSeatsPlaceholder"] = [.text("1 到 10,000 的整数")]
+        m["admin.billingStartSeatsInvalid"] = [.text("请输入 1 到 10,000 之间的整数。")]
+        m["admin.billingStartProIncludes"] = [.text("每月包含 "), .arg("coreHours"), .text(" 核时。超出部分从余额中扣除。")]
+        m["admin.billingStartTeamIncludes"] = [.text("每个席位每月包含 "), .arg("coreHours"), .text(" 核时。超出部分从余额中扣除。")]
+        m["admin.billingStartTerms"] = [.text("从现在开始，每月自动续期直至结束。不会从余额中扣除方案费用。")]
+        m["admin.billingStartSubmit"] = [.text("开启 "), .arg("plan")]
+        m["admin.billingStartedToast"] = [.text("已为 "), .arg("account"), .text(" 开启 "), .arg("plan")]
+        m["admin.billingStartUnknownTitle"] = [.text("无法确认方案是否已开启")]
+        m["admin.billingStartErrorGeneric"] = [.text("无法开启方案："), .arg("message")]
+        m["admin.billingEndDialogTitle"] = [.text("结束 "), .arg("plan"), .text(" 方案")]
+        m["admin.billingEndProWarning"] = [.arg("account"), .text(" 的 "), .arg("plan"), .text(" 方案将立即结束，而不是等到周期末。该账号将恢复为 Free（每月 "), .arg("coreHours"), .text(" 核时），现有余额保留并继续用于支付。")]
+        m["admin.billingEndTeamWarning"] = [.arg("account"), .text(" 的 "), .arg("plan"), .text(" 方案将立即结束，而不是等到周期末。该团队将不再有方案，无法启动新资源，运行中的沙盒、托管服务和云机器可能会停止。")]
+        m["admin.billingEndSubmit"] = [.text("结束 "), .arg("plan")]
+        m["admin.billingEndedToast"] = [.text("已结束 "), .arg("account"), .text(" 的 "), .arg("plan")]
+        m["admin.billingEndUnknownTitle"] = [.text("无法确认方案是否已结束")]
+        m["admin.billingEndErrorGeneric"] = [.text("无法结束方案："), .arg("message")]
+        m["admin.billingPlanUnknownRefreshing"] = [.text("在服务器响应前连接已断开或超时。正在重新读取账号列表，请先核对当前方案再决定是否重试。")]
+        m["admin.billingPlanUnknownRefreshed"] = [.text("在服务器响应前连接已断开或超时。账号列表已重新读取，请先核对当前方案再决定是否重试。")]
+        m["admin.billingPlanUnknownRefreshFailed"] = [.text("在服务器响应前连接已断开或超时，且重新读取账号列表失败。请先核对账号状态再决定是否重试。")]
+        m["admin.billingPlanErrorClosed"] = [.text("此账号已关闭，无法更改方案。")]
+        m["admin.billingPlanErrorAlreadyStarted"] = [.text("此账号的方案已经开启："), .arg("message")]
+        m["admin.billingPlanErrorSeatsInUse"] = [.text("席位数少于团队当前占用席位的成员数："), .arg("message")]
+        m["admin.billingPlanErrorBalanceNotEmpty"] = [.text("更换币种开启方案前，请先将现有余额调整为 0："), .arg("message")]
+        m["admin.billingPlanErrorNotForAccount"] = [.text("该方案不适用于此账号类型："), .arg("message")]
+        m["admin.billingPlanErrorSeatsRequired"] = [.text("Team 方案需要填写席位数，Pro 方案不能填写席位数："), .arg("message")]
     }
 }

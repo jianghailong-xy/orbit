@@ -662,6 +662,36 @@ object Admin {
     const val billingEntryCharge = "admin.billingEntryCharge"
     const val billingEntryCorrection = "admin.billingEntryCorrection"
     const val billingEntryBy = "admin.billingEntryBy"
+    const val billingStartPlan = "admin.billingStartPlan"
+    const val billingEndPlan = "admin.billingEndPlan"
+    const val billingStartDialogTitle = "admin.billingStartDialogTitle"
+    const val billingStartPlanLabel = "admin.billingStartPlanLabel"
+    const val billingStartSeatsLabel = "admin.billingStartSeatsLabel"
+    const val billingStartSeatsPlaceholder = "admin.billingStartSeatsPlaceholder"
+    const val billingStartSeatsInvalid = "admin.billingStartSeatsInvalid"
+    const val billingStartProIncludes = "admin.billingStartProIncludes"
+    const val billingStartTeamIncludes = "admin.billingStartTeamIncludes"
+    const val billingStartTerms = "admin.billingStartTerms"
+    const val billingStartSubmit = "admin.billingStartSubmit"
+    const val billingStartedToast = "admin.billingStartedToast"
+    const val billingStartUnknownTitle = "admin.billingStartUnknownTitle"
+    const val billingStartErrorGeneric = "admin.billingStartErrorGeneric"
+    const val billingEndDialogTitle = "admin.billingEndDialogTitle"
+    const val billingEndProWarning = "admin.billingEndProWarning"
+    const val billingEndTeamWarning = "admin.billingEndTeamWarning"
+    const val billingEndSubmit = "admin.billingEndSubmit"
+    const val billingEndedToast = "admin.billingEndedToast"
+    const val billingEndUnknownTitle = "admin.billingEndUnknownTitle"
+    const val billingEndErrorGeneric = "admin.billingEndErrorGeneric"
+    const val billingPlanUnknownRefreshing = "admin.billingPlanUnknownRefreshing"
+    const val billingPlanUnknownRefreshed = "admin.billingPlanUnknownRefreshed"
+    const val billingPlanUnknownRefreshFailed = "admin.billingPlanUnknownRefreshFailed"
+    const val billingPlanErrorClosed = "admin.billingPlanErrorClosed"
+    const val billingPlanErrorAlreadyStarted = "admin.billingPlanErrorAlreadyStarted"
+    const val billingPlanErrorSeatsInUse = "admin.billingPlanErrorSeatsInUse"
+    const val billingPlanErrorBalanceNotEmpty = "admin.billingPlanErrorBalanceNotEmpty"
+    const val billingPlanErrorNotForAccount = "admin.billingPlanErrorNotForAccount"
+    const val billingPlanErrorSeatsRequired = "admin.billingPlanErrorSeatsRequired"
 }
 
 private fun putAdminEn0(m: MutableMap<String, List<Node>>) {
@@ -1341,9 +1371,39 @@ private fun putAdminEn6(m: MutableMap<String, List<Node>>) {
     m["admin.billingEntryCharge"] = listOf(Node.Text("Usage charge"))
     m["admin.billingEntryCorrection"] = listOf(Node.Text("Usage correction"))
     m["admin.billingEntryBy"] = listOf(Node.Text("by "), Node.Arg("actor"))
+    m["admin.billingStartPlan"] = listOf(Node.Text("Start plan…"))
+    m["admin.billingEndPlan"] = listOf(Node.Text("End plan…"))
+    m["admin.billingStartDialogTitle"] = listOf(Node.Text("Start "), Node.Arg("plan"), Node.Text(" plan"))
+    m["admin.billingStartPlanLabel"] = listOf(Node.Text("Plan"))
+    m["admin.billingStartSeatsLabel"] = listOf(Node.Text("Seats"))
+    m["admin.billingStartSeatsPlaceholder"] = listOf(Node.Text("Whole number from 1 to 10,000"))
+    m["admin.billingStartSeatsInvalid"] = listOf(Node.Text("Enter a whole number from 1 to 10,000."))
+    m["admin.billingStartProIncludes"] = listOf(Node.Text("Includes "), Node.Arg("coreHours"), Node.Text(" core-hours a month. Usage beyond them is paid from the balance."))
+    m["admin.billingStartTeamIncludes"] = listOf(Node.Text("Includes "), Node.Arg("coreHours"), Node.Text(" core-hours a month per seat. Usage beyond them is paid from the balance."))
+    m["admin.billingStartTerms"] = listOf(Node.Text("Starts now and renews each month until ended. No plan fee is taken from the balance."))
+    m["admin.billingStartSubmit"] = listOf(Node.Text("Start "), Node.Arg("plan"))
+    m["admin.billingStartedToast"] = listOf(Node.Text("Started "), Node.Arg("plan"), Node.Text(" for "), Node.Arg("account"))
+    m["admin.billingStartUnknownTitle"] = listOf(Node.Text("It is not known whether the plan was started"))
+    m["admin.billingStartErrorGeneric"] = listOf(Node.Text("Couldn’t start plan: "), Node.Arg("message"))
+    m["admin.billingEndDialogTitle"] = listOf(Node.Text("End "), Node.Arg("plan"), Node.Text(" plan"))
+    m["admin.billingEndProWarning"] = listOf(Node.Text("The "), Node.Arg("plan"), Node.Text(" plan for "), Node.Arg("account"), Node.Text(" will end now, not at the end of the period. The account will return to Free ("), Node.Arg("coreHours"), Node.Text(" core-hours a month), and its balance stays and goes on paying."))
+    m["admin.billingEndTeamWarning"] = listOf(Node.Text("The "), Node.Arg("plan"), Node.Text(" plan for "), Node.Arg("account"), Node.Text(" will end now, not at the end of the period. The team will have no plan, nothing new will start, and running sandboxes, hosted services, and Cloud Machines may stop."))
+    m["admin.billingEndSubmit"] = listOf(Node.Text("End "), Node.Arg("plan"))
+    m["admin.billingEndedToast"] = listOf(Node.Text("Ended "), Node.Arg("plan"), Node.Text(" for "), Node.Arg("account"))
+    m["admin.billingEndUnknownTitle"] = listOf(Node.Text("It is not known whether the plan was ended"))
+    m["admin.billingEndErrorGeneric"] = listOf(Node.Text("Couldn’t end plan: "), Node.Arg("message"))
+    m["admin.billingPlanUnknownRefreshing"] = listOf(Node.Text("The connection was lost or timed out before the server answered. Refreshing the account list now so you can check the plan before trying again."))
+    m["admin.billingPlanUnknownRefreshed"] = listOf(Node.Text("The connection was lost or timed out before the server answered. The account list has been refreshed so you can check the plan before trying again."))
+    m["admin.billingPlanUnknownRefreshFailed"] = listOf(Node.Text("The connection was lost or timed out before the server answered, and refreshing the account list failed. Check the account before trying again."))
+    m["admin.billingPlanErrorClosed"] = listOf(Node.Text("This account is closed and its plan cannot be changed."))
+    m["admin.billingPlanErrorAlreadyStarted"] = listOf(Node.Text("This account’s plan has already started: "), Node.Arg("message"))
+    m["admin.billingPlanErrorSeatsInUse"] = listOf(Node.Text("Too few seats for this team’s members: "), Node.Arg("message"))
+    m["admin.billingPlanErrorBalanceNotEmpty"] = listOf(Node.Text("Adjust the existing balance to 0 before starting in another currency: "), Node.Arg("message"))
+    m["admin.billingPlanErrorNotForAccount"] = listOf(Node.Text("This plan does not match the account type: "), Node.Arg("message"))
+    m["admin.billingPlanErrorSeatsRequired"] = listOf(Node.Text("Seats are required for Team and not allowed for Pro: "), Node.Arg("message"))
 }
 
-internal val adminEn: Map<String, List<Node>> = buildMap(658) {
+internal val adminEn: Map<String, List<Node>> = buildMap(688) {
     putAdminEn0(this)
     putAdminEn1(this)
     putAdminEn2(this)
@@ -2030,9 +2090,39 @@ private fun putAdminZhHans6(m: MutableMap<String, List<Node>>) {
     m["admin.billingEntryCharge"] = listOf(Node.Text("用量扣费"))
     m["admin.billingEntryCorrection"] = listOf(Node.Text("用量更正"))
     m["admin.billingEntryBy"] = listOf(Node.Text("操作人："), Node.Arg("actor"))
+    m["admin.billingStartPlan"] = listOf(Node.Text("开启方案…"))
+    m["admin.billingEndPlan"] = listOf(Node.Text("结束方案…"))
+    m["admin.billingStartDialogTitle"] = listOf(Node.Text("开启 "), Node.Arg("plan"), Node.Text(" 方案"))
+    m["admin.billingStartPlanLabel"] = listOf(Node.Text("方案"))
+    m["admin.billingStartSeatsLabel"] = listOf(Node.Text("席位数"))
+    m["admin.billingStartSeatsPlaceholder"] = listOf(Node.Text("1 到 10,000 的整数"))
+    m["admin.billingStartSeatsInvalid"] = listOf(Node.Text("请输入 1 到 10,000 之间的整数。"))
+    m["admin.billingStartProIncludes"] = listOf(Node.Text("每月包含 "), Node.Arg("coreHours"), Node.Text(" 核时。超出部分从余额中扣除。"))
+    m["admin.billingStartTeamIncludes"] = listOf(Node.Text("每个席位每月包含 "), Node.Arg("coreHours"), Node.Text(" 核时。超出部分从余额中扣除。"))
+    m["admin.billingStartTerms"] = listOf(Node.Text("从现在开始，每月自动续期直至结束。不会从余额中扣除方案费用。"))
+    m["admin.billingStartSubmit"] = listOf(Node.Text("开启 "), Node.Arg("plan"))
+    m["admin.billingStartedToast"] = listOf(Node.Text("已为 "), Node.Arg("account"), Node.Text(" 开启 "), Node.Arg("plan"))
+    m["admin.billingStartUnknownTitle"] = listOf(Node.Text("无法确认方案是否已开启"))
+    m["admin.billingStartErrorGeneric"] = listOf(Node.Text("无法开启方案："), Node.Arg("message"))
+    m["admin.billingEndDialogTitle"] = listOf(Node.Text("结束 "), Node.Arg("plan"), Node.Text(" 方案"))
+    m["admin.billingEndProWarning"] = listOf(Node.Arg("account"), Node.Text(" 的 "), Node.Arg("plan"), Node.Text(" 方案将立即结束，而不是等到周期末。该账号将恢复为 Free（每月 "), Node.Arg("coreHours"), Node.Text(" 核时），现有余额保留并继续用于支付。"))
+    m["admin.billingEndTeamWarning"] = listOf(Node.Arg("account"), Node.Text(" 的 "), Node.Arg("plan"), Node.Text(" 方案将立即结束，而不是等到周期末。该团队将不再有方案，无法启动新资源，运行中的沙盒、托管服务和云机器可能会停止。"))
+    m["admin.billingEndSubmit"] = listOf(Node.Text("结束 "), Node.Arg("plan"))
+    m["admin.billingEndedToast"] = listOf(Node.Text("已结束 "), Node.Arg("account"), Node.Text(" 的 "), Node.Arg("plan"))
+    m["admin.billingEndUnknownTitle"] = listOf(Node.Text("无法确认方案是否已结束"))
+    m["admin.billingEndErrorGeneric"] = listOf(Node.Text("无法结束方案："), Node.Arg("message"))
+    m["admin.billingPlanUnknownRefreshing"] = listOf(Node.Text("在服务器响应前连接已断开或超时。正在重新读取账号列表，请先核对当前方案再决定是否重试。"))
+    m["admin.billingPlanUnknownRefreshed"] = listOf(Node.Text("在服务器响应前连接已断开或超时。账号列表已重新读取，请先核对当前方案再决定是否重试。"))
+    m["admin.billingPlanUnknownRefreshFailed"] = listOf(Node.Text("在服务器响应前连接已断开或超时，且重新读取账号列表失败。请先核对账号状态再决定是否重试。"))
+    m["admin.billingPlanErrorClosed"] = listOf(Node.Text("此账号已关闭，无法更改方案。"))
+    m["admin.billingPlanErrorAlreadyStarted"] = listOf(Node.Text("此账号的方案已经开启："), Node.Arg("message"))
+    m["admin.billingPlanErrorSeatsInUse"] = listOf(Node.Text("席位数少于团队当前占用席位的成员数："), Node.Arg("message"))
+    m["admin.billingPlanErrorBalanceNotEmpty"] = listOf(Node.Text("更换币种开启方案前，请先将现有余额调整为 0："), Node.Arg("message"))
+    m["admin.billingPlanErrorNotForAccount"] = listOf(Node.Text("该方案不适用于此账号类型："), Node.Arg("message"))
+    m["admin.billingPlanErrorSeatsRequired"] = listOf(Node.Text("Team 方案需要填写席位数，Pro 方案不能填写席位数："), Node.Arg("message"))
 }
 
-internal val adminZhHans: Map<String, List<Node>> = buildMap(658) {
+internal val adminZhHans: Map<String, List<Node>> = buildMap(688) {
     putAdminZhHans0(this)
     putAdminZhHans1(this)
     putAdminZhHans2(this)
