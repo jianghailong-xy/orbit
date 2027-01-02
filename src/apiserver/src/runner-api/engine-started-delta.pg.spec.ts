@@ -128,4 +128,19 @@ test('a streamed delta stamps engineStartedAt and announces it; the runner\'s ow
     assert.ok(await engineStartedAt(s.id));
     assert.deepEqual(updated.filter((id) => id === s.id), [s.id]);
   });
+
+  /** Over the runner link, live deltas travel in LiveBatches and the runner sends one durable stream_start. */
+  await t.test('a runner-link stream_start boundary stamps engineStartedAt and announces it', async () => {
+    const s = await claimedSession();
+    await api.events({ id: runnerId }, s.id, {
+      events: [
+        { seq: 1, type: RunEventType.USER, ts: ts(), payload: { text: 'reply in Chinese' } },
+        { seq: 2, type: RunEventType.SYSTEM, ts: ts(), payload: { subtype: 'stream_start', provider: 'antigravity' } },
+      ],
+    });
+    assert.ok(await engineStartedAt(s.id));
+    assert.deepEqual(updated.filter((id) => id === s.id), [s.id]);
+    const stored = await sql.query(`SELECT count(*)::int AS n FROM run_event WHERE session_id = $1::uuid AND type = 'system'`, [s.id]);
+    assert.equal(stored.rows[0].n, 1, 'stream_start carries provider so it survives the noise filter');
+  });
 });

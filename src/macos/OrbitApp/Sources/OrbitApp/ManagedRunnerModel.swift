@@ -14,6 +14,8 @@ final class ManagedRunnerModel {
     /// The status as the server last answered, and its display (`ManagedRunnerLogic.display`).
     private(set) var status: ManagedRunnerStatus?
     private(set) var display: ManagedRunnerDisplay?
+    /// How the last load went: `display` is nil both when there is no managed runner and when the read failed.
+    private(set) var read = Welcome.Read.unread
     /// The build the last Update Now finished on, drawn as the Updated card for a day.
     private(set) var updated: ManagedRunnerUpdated?
     /// An Update Now the server took and the runner has not finished.
@@ -34,6 +36,7 @@ final class ManagedRunnerModel {
     private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
     private var offered: Bool?
     private var capabilityReadAt = Date.distantPast
+    private var capabilityFailed = false
     private var refreshNotBefore = Date.distantPast
 
     /// The switch changes only when the server restarts; read the capability again this rarely.
@@ -84,18 +87,41 @@ final class ManagedRunnerModel {
     func load(now: Date = Date()) async {
         if offered == nil || now.timeIntervalSince(capabilityReadAt) >= Self.capabilityInterval {
             // A failed read is no capability until the next one.
-            offered = ManagedRunnerLogic.offered(try? await api.serverCapabilities())
+            do {
+                offered = ManagedRunnerLogic.offered(try await api.serverCapabilities())
+                capabilityFailed = false
+            } catch {
+                offered = false
+                // A server from before the capability answers 404: it has no managed runners.
+                if case APIError.http(status: 404, _) = error { capabilityFailed = false } else { capabilityFailed = true }
+            }
             capabilityReadAt = now
         }
         guard offered == true else {
             adopt(nil)
+            read = capabilityFailed ? .failed : .answered
             return
         }
         do {
             adopt(try await api.managedRunnerStatus(team: teamRunnerID))
+            read = .answered
         } catch {
             adopt(nil)
+            read = .failed
         }
+    }
+
+    /// Try Again after a failed read: the capability too, which `load` otherwise keeps for five minutes.
+    func readAgain() async {
+        read = .unread
+        capabilityReadAt = .distantPast
+        await load()
+    }
+
+    /// Wake a managed runner that is asleep, so that its engines can be signed in.
+    func wakeForSignIn() async {
+        guard let status, status.actions.canWake, status.desiredState == "SLEEPING", !acting else { return }
+        await act { try await self.api.wakeManagedRunner() }
     }
 
     /// Retry a failure the server allows it for, with the revision it was read at.
@@ -176,6 +202,7 @@ final class ManagedRunnerModel {
         pending = nil
         errorText = nil
         offered = nil
+        read = .unread
         refreshNotBefore = .distantPast
     }
 

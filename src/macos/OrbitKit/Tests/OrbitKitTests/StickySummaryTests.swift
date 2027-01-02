@@ -96,4 +96,38 @@ final class StickySummaryTests: XCTestCase {
             XCTAssertFalse(StickySummary.isOrbits(UserBubble(id: "u", text: text, ts: nil, pending: false, queued: false)), text)
         }
     }
+
+    // MARK: single-line capsule preview truncation
+
+    func testCapsuleTextCollapsesWhitespaceAndCapsLengthInConstantPrefixTime() {
+        XCTAssertEqual(StickySummary.capsuleText(""), "")
+        XCTAssertEqual(StickySummary.capsuleText("   \n\t  \n "), "")
+        XCTAssertEqual(StickySummary.capsuleText("  \n\t  fix   the\n\nheader   \n "), "fix the header")
+
+        // Exact boundary (ASCII and CJK): no ellipsis at maxCharacters, ellipsis past maxCharacters.
+        let exactASCII = String(repeating: "a", count: StickySummary.maxCapsuleCharacters)
+        XCTAssertEqual(StickySummary.capsuleText(exactASCII), exactASCII)
+        XCTAssertEqual(StickySummary.capsuleText(exactASCII + "   \n"), exactASCII,
+                       "trailing whitespace after exact budget adds no ellipsis")
+        XCTAssertEqual(StickySummary.capsuleText(exactASCII + "b"), exactASCII + "…")
+
+        let exactCJK = String(repeating: "测", count: StickySummary.maxCapsuleCharacters)
+        XCTAssertEqual(StickySummary.capsuleText(exactCJK), exactCJK)
+        XCTAssertEqual(StickySummary.capsuleText(exactCJK + "试"), exactCJK + "…")
+
+        // Whitespace landing right at the budget emits no dangling space before the ellipsis.
+        XCTAssertEqual(StickySummary.capsuleText("hi world", maxCharacters: 3), "hi…")
+        XCTAssertEqual(StickySummary.capsuleText("hi world", maxCharacters: 4), "hi w…")
+
+        // Multi-hundred-KB pastes and pathological whitespace runs remain bounded in O(1) prefix work.
+        let hugePaste = "check crash log:\n" + String(repeating: "frame 0x1000 SwiftUICore\n", count: 16_384)
+        let preview = StickySummary.capsuleText(hugePaste)
+        XCTAssertTrue(preview.hasPrefix("check crash log: frame 0x1000 SwiftUICore "))
+        XCTAssertTrue(preview.hasSuffix("…"))
+        XCTAssertEqual(preview.count, StickySummary.maxCapsuleCharacters + 1)
+
+        XCTAssertEqual(StickySummary.capsuleText(String(repeating: " ", count: 200_000)), "")
+        XCTAssertEqual(StickySummary.capsuleText("hello" + String(repeating: " ", count: 100_000) + "world"),
+                       "hello…")
+    }
 }

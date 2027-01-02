@@ -49,8 +49,13 @@ struct AddRunnerSheet: View {
     /// machine's approval — the web's /enroll page — and none of the ways to set up a new one.
     private let enrollCode: String?
 
-    init(enrollCode: String? = nil) {
+    /// An iPhone's welcome opens the sheet for the ways its page does not draw: the command, the code and the help
+    /// article. The page behind it does the waiting.
+    private let otherWays: Bool
+
+    init(enrollCode: String? = nil, otherWays: Bool = false) {
         self.enrollCode = enrollCode
+        self.otherWays = otherWays
         _code = State(initialValue: enrollCode ?? "")
     }
 
@@ -61,17 +66,18 @@ struct AddRunnerSheet: View {
                     linkPage
                 } else {
                     Form {
-                        agentSection
+                        if !otherWays { agentSection }
                         commandSection
-                        waitSection
+                        if !otherWays { waitSection }
                         deviceSection
+                        if otherWays { helpSection }
                     }
                     .formStyle(.grouped)
                     .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
                 }
             }
             // A link's page carries its own title, large, under the mark (the web /enroll page).
-            .navigationTitle(enrollCode == nil ? RunnerPageCopy.add(l10n) : "")
+            .navigationTitle(otherWays ? l10n.t(OrbitL10n.Sessions.phoneWelcomeOtherWays) : enrollCode == nil ? RunnerPageCopy.add(l10n) : "")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -87,7 +93,7 @@ struct AddRunnerSheet: View {
         #endif
         .task {
             // A link's code is whole already: read it at once, as typing the last character would.
-            if let enrollCode { lookUp(enrollCode) } else { await wait() }
+            if let enrollCode { lookUp(enrollCode) } else if !otherWays { await wait() }
         }
         .onChange(of: code) { _, typed in
             // The whole code is in: read it, once — lookups are rate-limited per account.
@@ -129,7 +135,7 @@ struct AddRunnerSheet: View {
         Section {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(RunnerPageCopy.runYourself(l10n))
+                    Text(otherWays ? l10n.t(OrbitL10n.Sessions.phoneWelcomeCommand) : RunnerPageCopy.runYourself(l10n))
                         .fontWeight(.semibold)
                     // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
                     Text(RunnerPageCopy.addLead(l10n))
@@ -223,6 +229,16 @@ struct AddRunnerSheet: View {
             RunnerSectionHeader(RunnerPageCopy.noBrowser(l10n))
         } footer: {
             Text(runnerStyledText(RunnerPageCopy.deviceCodeFooter(l10n), code: ["orbit register"]))
+        }
+    }
+
+    @ViewBuilder private var helpSection: some View {
+        if let base = model.baseURL, let url = URL(string: RunnerPageFormat.origin(base) + "/help/add-your-first-machine") {
+            Section {
+                Link(l10n.t(OrbitL10n.Sessions.phoneWelcomeHelp), destination: url)
+            } header: {
+                RunnerSectionHeader(WelcomeCopy.Words(l10n).havingTrouble)
+            }
         }
     }
 

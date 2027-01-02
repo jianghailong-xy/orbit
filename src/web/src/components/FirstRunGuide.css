@@ -36,11 +36,21 @@
 .first-run-model { padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); }
 .first-run-model > strong { color: var(--text-2); }
 /* The chat: box and chips as wide as the cards above them (board 05 ①), the chips small purple pills
-   in a wrapping row rather than the drawer's full-width bars. */
+   in a wrapping row rather than the drawer's full-width bars. Once an embedded Ask conversation begins,
+   exchanges hug the cards above while only the composer docks to the bottom on tall screens. */
 .first-run-thread .help-ask-pane { height: auto; margin-top: auto; padding-top: 16px; }
+.first-run-thread .help-ask-pane[data-help-embedded] { flex: 1; margin-top: 0; }
+.first-run-thread .help-ask-pane[data-help-embedded] > .help-ask-scroll { flex: none; }
+.first-run-thread .help-ask-pane[data-help-embedded] > .composer-box { margin-top: auto; }
 .first-run-thread .help-ask-scroll { padding: 0; overflow: visible; }
 .first-run-thread .help-ask-head { padding-left: 0; padding-right: 0; }
 .first-run-thread .help-ask-pane > .composer-box { margin-left: 0; margin-right: 0; }
+.first-run-workspace[data-highlighted],
+.first-run-model[data-highlighted] {
+  border-color: var(--guide);
+  box-shadow: 0 0 0 3px rgba(123, 97, 255, 0.16);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
 .first-run-thread .help-ask-suggestions { flex-direction: row; flex-wrap: wrap; gap: 6px; }
 .first-run-thread .help-ask-suggestion {
   padding: 3px 10px; border: 1px solid var(--guide-border); border-radius: 14px;

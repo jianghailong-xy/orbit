@@ -896,7 +896,7 @@ model BillingEntry {
 model BillingLimitRecord {
   id                String   @id @default(uuid(7)) @db.Uuid
   accountId         String   @map("account_id") @db.Uuid
-  // 'SANDBOX' | 'MORE_TIME' | 'SERVICE' | 'CLOUD_MACHINE'.
+  // 'SANDBOX' | 'MORE_TIME' | 'SERVICE' | 'CLOUD_MACHINE' | 'REGISTERED_RUNNER'.
   asked             String
   // The sandbox, hosted service or Cloud Machine runner (history, no foreign key).
   sandboxId         String?  @map("sandbox_id") @db.Uuid
@@ -3263,7 +3263,7 @@ model Session {
   /// that cannot be written down becomes a run that started from somewhere nobody chose.
   sourceRefusalCode        String?   @map("source_refusal_code")
   sourceRefusalDetail      Json?     @map("source_refusal_detail")
-  /// Why this task's run starts where it does, or from no commit (SR18, migration 2548): one sentence, written in the
+  /// Why this task's run starts where it does, or from no commit (SR18, migration 2549): one sentence, written in the
   /// row's own INSERT and read by people only. NULL on a session that executes no task, and on every older one.
   sourceReason             String?   @map("source_reason")
   /// The wiki space this session is a chat of (migration 0476, wiki contract `chat.binding`): a session

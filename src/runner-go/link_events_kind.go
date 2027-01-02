@@ -129,7 +129,7 @@ func linkBoundaryEvent(eventType string, payload map[string]interface{}) bool {
 		return true
 	case evSystem:
 		subtype, _ := payload["subtype"].(string)
-		return linkMeaningfulSystemSubtypes[subtype]
+		return linkMeaningfulSystemSubtypes[subtype] || subtype == evSubtypeStreamStart
 	}
 	return false
 }

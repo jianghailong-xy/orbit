@@ -749,6 +749,120 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
     await cancel(c.candidateId, 'cleanup after subtest 5c');
   });
 
+  // ── (6) §7.2: a turn that ends on a wait is not a turn that ended without a report ─────────────────
+  await t.test('(6) a verifier that ends its turn while a background job runs keeps its step, until nothing will wake it or its 40 minutes are up', async () => {
+    const MINUTE = 60_000;
+    let commit = 10;
+    async function oneCheck(): Promise<{ candidateId: string; stepId: string; sessionId: string; startedAt: Date }> {
+      commit += 1;
+      const cand = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
+      const prep = await candidates.onPrepareCompleted({
+        ownerId, candidateId: cand.candidateId, outcome: 'READY',
+        baseSha: SHA('a'), candidateCommitSha: SHA(commit.toString(16)), candidateTreeSha: SHA(commit.toString(16)),
+      });
+      await policyGate.submitPlan({
+        ownerId, projectId, candidateId: cand.candidateId, actingSessionId: prep.policySessionId!,
+        rawPlan: {
+          riskLevel: 'MEDIUM', rationale: 'Run the suite.', staticDiffFindings: [], wikiSourcesUsed: [],
+          stages: [{
+            stageIndex: 0,
+            steps: [{
+              kind: 'AGENT_CHECK', id: 'suite-0', name: 'Whole suite', mode: 'SANDBOX_SMOKE',
+              instructions: 'Run the whole suite in a sandbox.', expectedEvidence: 'The log', why: 'The change is wide',
+            }],
+          }],
+          explicitlySkipped: [],
+        },
+      });
+      const step = await prisma.projectLandingPlanStep.findFirstOrThrow({ where: { candidateId: cand.candidateId } });
+      const startedAt = new Date();
+      // Between turns, with the suite it started still running.
+      await prisma.session.update({
+        where: { id: step.verifierSessionId! },
+        data: { startedAt, turnState: null, runningBgJobs: ['bgj_suite'], runningBgShells: ['bgj_suite'] },
+      });
+      return { candidateId: cand.candidateId, stepId: step.id, sessionId: step.verifierSessionId!, startedAt };
+    }
+    const stepOf = (c: { stepId: string }) => prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: c.stepId } });
+    const jobEnds = (c: { sessionId: string }) => prisma.session.update({
+      where: { id: c.sessionId }, data: { runningBgJobs: [], runningBgShells: [] },
+    });
+    const keeps = async (c: { stepId: string; sessionId: string }, why: string) => {
+      const step = await stepOf(c);
+      assert.deepEqual([step.status, step.verifierSessionId, step.verifierRetryCount], ['RUNNING', c.sessionId, 0], why);
+    };
+    const replaced = async (c: { stepId: string }, why: string) => {
+      const step = await stepOf(c);
+      assert.deepEqual(
+        [step.verifierSessionId, step.verifierRetryCount],
+        [deterministicLandingSessionId('LANDING_VERIFIER', c.stepId, 1), 1], why,
+      );
+    };
+    const after = (c: { startedAt: Date }, minutes: number) => new Date(c.startedAt.getTime() + minutes * MINUTE);
+    const cancel = (c: { candidateId: string }) => candidates.cancelCandidateForOwner({
+      ownerId, projectId, candidateId: c.candidateId, actingSessionId: undefined, reason: 'cleanup after subtest 6',
+    });
+
+    // A: the job is running, then its wake is queued, and the verifier reports in the turn it opens.
+    const a = await oneCheck();
+    const prompt = double.created.find((s) => s.id === a.sessionId)!.prompt;
+    assert.match(prompt, /maxWallClockMs=2400000\b/, 'the verifier is told it has 40 minutes');
+    const box = await sandboxControl.create(
+      { accountId: ownerId, runnerId: runner.id, sessionHeader: uuidToBase62(a.sessionId) },
+      { purpose: 'Whole suite' },
+    );
+    await world.drive(box.id, 'UNPACKING');
+    await world.lifecycle.advance(box.id);
+    world.cluster.stopPod(sandboxUnpackPodName(box.id), 0);
+    await world.drive(box.id, 'RUNNING');
+    await candidates.handleSessionEnded(a.sessionId, 'NO_TOOL_CALL');
+    await keeps(a, 'a turn that ends on a running job is a wait');
+    assert.equal((await world.row(box.id)).state, 'RUNNING', 'its sandbox goes on running the job');
+    await candidates.endStalledVerifierWaits(after(a, 39));
+    await keeps(a, 'the minute pass leaves a wait inside the budget alone');
+    await jobEnds(a);
+    await prisma.conversationTurn.create({
+      data: { sessionId: a.sessionId, seq: 2, clientTurnId: 'bg-wake:bgj_suite:exit', kind: 'message', content: '', status: 'PENDING' },
+    });
+    await candidates.handleSessionEnded(a.sessionId, 'NO_TOOL_CALL');
+    await keeps(a, 'a wake already queued is a turn to come');
+    const reported = await candidates.reportVerifierStepResult({
+      ownerId, projectId, candidateId: a.candidateId, stepId: a.stepId, actingSessionId: a.sessionId,
+      rawReport: { result: 'PASS', summary: 'All green.', evidenceFileIds: [randomUUID()] },
+    });
+    assert.equal(reported.accepted, true);
+    assert.equal((await stepOf(a)).status, 'PASSED');
+    await cancel(a);
+
+    // B: the job ended and woke nobody. The pass waits a minute for a late wake, then retries the check.
+    const b = await oneCheck();
+    await candidates.handleSessionEnded(b.sessionId, 'NO_TOOL_CALL');
+    await jobEnds(b);
+    await candidates.endStalledVerifierWaits();
+    await keeps(b, 'a job that has just ended may still wake it');
+    await candidates.endStalledVerifierWaits(after(b, 2));
+    await replaced(b, 'nothing will wake it: the check is retried');
+    await cancel(b);
+
+    // C: the job never ends. At 40 minutes the check is retried.
+    const c = await oneCheck();
+    await candidates.handleSessionEnded(c.sessionId, 'NO_TOOL_CALL');
+    await candidates.endStalledVerifierWaits(after(c, 41));
+    await replaced(c, 'a job that never ends holds the check for its budget and no longer');
+    await cancel(c);
+
+    // D: nothing is running, and E: the session crashed with its job running. Both end at once, as before.
+    const d = await oneCheck();
+    await jobEnds(d);
+    await candidates.handleSessionEnded(d.sessionId, 'NO_TOOL_CALL');
+    await replaced(d, 'a turn that ends on nothing is a check without a report');
+    await cancel(d);
+    const e = await oneCheck();
+    await candidates.handleSessionEnded(e.sessionId, 'CRASH');
+    await replaced(e, 'a crash is an end whatever was running');
+    await cancel(e);
+  });
+
   // ── (4) Cancellation / Supersession (J-T8, M-T6, M-T10) teardown + post-PUSH refusal ──────────────
   await t.test('(4) Cancellation/supersession from pre-PUSH state tears down sessions, jobs, sandboxes, and holding refs; post-PUSH refused', async () => {
     const cCancel = await candidates.createCandidate({

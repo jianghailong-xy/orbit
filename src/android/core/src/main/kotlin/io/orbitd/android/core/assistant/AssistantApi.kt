@@ -103,6 +103,17 @@ class AssistantApi(private val api: OrbitApi, private val handle: SessionHandle)
             attachments(attachmentIds)
         }))
 
+    /** The person's reply to the admins, on the card of a report they sent. */
+    suspend fun replyToFeedback(askId: String, feedbackId: String, note: String): AssistantConversation =
+        conversation(post("help", "ask", askId, "feedback", feedbackId, "replies", body = buildJsonObject { put("note", note) }))
+
+    /** Send on a reply the assistant drafted, as the person edited it, to the report it is about. */
+    suspend fun sendReply(askId: String, replyId: String, note: String, feedbackId: String): AssistantConversation =
+        conversation(post("help", "ask", askId, "replies", replyId, body = buildJsonObject {
+            put("note", note)
+            put("feedbackId", feedbackId)
+        }))
+
     /** The person has read a report's updates, up to this one. */
     suspend fun readFeedbackUpdates(askId: String, feedbackId: String, updateId: String) {
         post("help", "ask", askId, "feedback", feedbackId, "updates", updateId, "read")

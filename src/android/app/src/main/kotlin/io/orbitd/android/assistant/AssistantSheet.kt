@@ -105,10 +105,10 @@ fun AssistantMark(size: Dp, modifier: Modifier = Modifier) {
 }
 
 /** The sheet's tones on the board: white and its greys, and in dark a step above the app's black page. */
-internal class AssistantTones(val sheet: Color, val bubble: Color, val line: Color)
+internal class AssistantTones(val sheet: Color, val bubble: Color, val line: Color, val hint: Color)
 @Composable
 internal fun assistantTones(): AssistantTones = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f)
-    AssistantTones(Color.White, Color(0xFFF1F1F4), Color(0xFFE4E5EA)) else AssistantTones(Color(0xFF2B2B2E), Color(0xFF38383C), Color(0xFF434347))
+    AssistantTones(Color.White, Color(0xFFF1F1F4), Color(0xFFE4E5EA), Color(0x4D3C3C43)) else AssistantTones(Color(0xFF2B2B2E), Color(0xFF38383C), Color(0xFF434347), Color(0x4DEBEBF5))
 
 /** Where the links of an answer go: the web's help center in the browser, one of the app's own pages, or the browser for the rest. */
 internal class AssistantLinks(private val server: String, val account: AssistantAccount, private val browse: (String) -> Unit, private val page: (OrbitRoute) -> Unit) {
@@ -320,7 +320,7 @@ private fun AssistantComposer(store: AssistantStore, view: (List<ImageViewerPage
                 textStyle = style, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 6,
                 decorationBox = { inner ->
                     Box {
-                        if (field.text.isEmpty()) Text(placeholder, style = style, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (field.text.isEmpty()) Text(placeholder, style = style, color = assistantTones().hint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         inner()
                     }
                 })

@@ -1630,6 +1630,11 @@ export interface DirProbe {
   /** Free bytes on its filesystem, as available to the runner's user. Null when unknown — a missing
    *  path, a platform with no answer — which never means "full". */
   freeBytes: number | null;
+  /** The checkout's `origin` remote URL (credentials omitted) when `path` is the top of a git repository;
+   *  null when it has none or is not a checkout root; absent from older runners unless server-enriched. */
+  repoUrl?: string | null;
+  /** True when an active workspace on this machine already uses `path` (`GET /runners/:id/dir-probe`). */
+  inUse?: boolean;
   /** Why the runner could not look. Absent on success, including the ordinary success of finding
    *  nothing there (`exists: false`). */
   error?: string;

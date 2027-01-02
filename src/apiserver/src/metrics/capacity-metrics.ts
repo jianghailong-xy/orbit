@@ -1,9 +1,10 @@
 import { Logger } from '@nestjs/common';
+import { PLAN_DRIVE_BYTES } from '@orbit/shared';
 import { ManagedSandboxState, Prisma, type PrismaClient } from '@prisma/client';
 
 import { billingEnabled } from '../accounts/billing-switch';
 import type { FilesConfig } from '../files/file-store';
-import { NO_STORAGE_LIMIT_BYTES } from '../managed-runners/managed-runner-capacity';
+import { NO_LIMIT_AMOUNT, NO_LIMIT_COUNT } from '../managed-runners/managed-runner-capacity';
 import type { ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import type { ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import { SANDBOX_KEPT_CAP } from '../managed-runners/managed-sandbox-capacity';
@@ -17,6 +18,7 @@ import { SANDBOX_KEPT_CAP } from '../managed-runners/managed-sandbox-capacity';
  *   the `managed_runner_capacity` rows of the pools this process's profile names. `cpu` is in cores, `memory` and
  *   `ephemeral_storage` in bytes, `pods`, `attachments` and `active_users` are counts. With several Docker channel
  *   hosts each host is a pool of its own, and these are their sums; `orbit_managed_runner_pools` says how many rows.
+ *   A resource the profile sets no limit on has no limit sample and no ratio below.
  * - `orbit_managed_runner_pool_fullest_ratio{resource}`: reserved over limit in the fullest single pool, for each
  *   compute resource and for `storage` (reserved bytes over usable less headroom). With one pool it is the ratio of
  *   the two gauges above. It is what the alerts read: a sum over hosts would hide the one host that is full.
@@ -89,6 +91,16 @@ export const DRIVE_QUOTA_PERCENTS = ['80', '100'] as const;
 
 type PoolResource = (typeof POOL_RESOURCES)[number];
 type PoolRatioResource = (typeof POOL_RATIO_RESOURCES)[number];
+
+/** What `limit` reads for a resource the profile sets no limit on, in that gauge's units. */
+const POOL_NO_LIMIT: Record<PoolResource, number> = {
+  cpu: NO_LIMIT_AMOUNT / 1000,
+  memory: NO_LIMIT_AMOUNT,
+  ephemeral_storage: NO_LIMIT_AMOUNT,
+  pods: NO_LIMIT_COUNT,
+  attachments: NO_LIMIT_COUNT,
+  active_users: NO_LIMIT_COUNT,
+};
 type SandboxQueueKind = (typeof SANDBOX_QUEUE_KINDS)[number];
 type SandboxQueueCause = (typeof SANDBOX_QUEUE_CAUSES)[number];
 type SandboxQueueResource = (typeof SANDBOX_QUEUE_RESOURCES)[number];
@@ -387,6 +399,11 @@ const PAID_SEATS = Prisma.sql`COALESCE((
    ORDER BY p.starts_at DESC LIMIT 1
 ), 0)`;
 
+const PERSONAL_BILLING_QUOTA = Prisma.sql`CASE WHEN EXISTS (
+  SELECT 1 FROM billing_account b JOIN billing_period p ON p.billing_account_id = b.id
+   WHERE b.account_id = ac.id AND p.plan = 'PRO' AND (p.renews OR p.ends_at > now())
+) THEN ${PLAN_DRIVE_BYTES.PRO}::bigint ELSE ${PLAN_DRIVE_BYTES.FREE}::bigint END`;
+
 /** Open accounts against the quota that applies to each (DriveQuotaService.quotaOf), from the stored Drive figure. */
 async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | undefined): Promise<CapacityGauges['drive']> {
   const [row] = await db.$queryRaw<Array<{ at_80: number; at_100: number; max_ratio: number }>>(Prisma.sql`
@@ -402,7 +419,7 @@ async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | un
            SELECT CASE WHEN ac.drive_quota_unlimited THEN NULL
                        WHEN ac.drive_quota_bytes IS NOT NULL THEN ac.drive_quota_bytes
                        WHEN ac.kind = 'TEAM' THEN ${billingEnabled() ? PAID_SEATS : SET_SEATS}::bigint * (1024::bigint * 1024 * 1024 * 1024)
-                       ELSE ${defaultQuotaBytes ?? null}::bigint END AS quota) q
+                       ELSE ${billingEnabled() ? PERSONAL_BILLING_QUOTA : Prisma.sql`${defaultQuotaBytes ?? null}::bigint`} END AS quota) q
          WHERE u.closed_at IS NULL AND ac.closed_at IS NULL AND q.quota > 0
       ) a`);
   return { accountsAt80: Number(row?.at_80 ?? 0), accountsAt100: Number(row?.at_100 ?? 0), maxUsageRatio: Number(row?.max_ratio ?? 0) };
@@ -507,12 +524,13 @@ export async function renderCapacityMetrics(db?: GaugeReader, sources: CapacityS
   gauge(lines, 'orbit_capacity_gauges_up', up, [['', 1]]);
   const { pool, sandboxes, store, drive } = gauges;
   if (pool) {
+    const hasLimit = (resource: PoolResource) => pool.limit[resource] < POOL_NO_LIMIT[resource];
     gauge(lines, 'orbit_managed_runner_pools', 'Managed runner capacity pools read: one, or one for each Docker channel host.', [['', pool.pools]]);
     gauge(
       lines,
       'orbit_managed_runner_pool_limit',
       'The managed runner compute budget, summed over the pools: cpu in cores, memory and ephemeral_storage in bytes, the rest counts.',
-      POOL_RESOURCES.map((resource) => [`{resource="${resource}"}`, pool.limit[resource]]),
+      POOL_RESOURCES.filter(hasLimit).map((resource) => [`{resource="${resource}"}`, pool.limit[resource]]),
     );
     gauge(
       lines,
@@ -520,15 +538,15 @@ export async function renderCapacityMetrics(db?: GaugeReader, sources: CapacityS
       'What managed runners have reserved of the compute budget, in the units of orbit_managed_runner_pool_limit.',
       POOL_RESOURCES.map((resource) => [`{resource="${resource}"}`, pool.reserved[resource]]),
     );
-    const limited = pool.storage.usableBytes < NO_STORAGE_LIMIT_BYTES;
+    const storageLimited = pool.storage.usableBytes < NO_LIMIT_AMOUNT;
     gauge(
       lines,
       'orbit_managed_runner_pool_fullest_ratio',
       'Reserved over limit in the fullest single pool; storage is reserved bytes over usable less headroom.',
-      POOL_RATIO_RESOURCES.filter((resource) => limited || resource !== 'storage').map((resource) => [`{resource="${resource}"}`, pool.fullestRatio[resource]]),
+      POOL_RATIO_RESOURCES.filter((resource) => (resource === 'storage' ? storageLimited : hasLimit(resource))).map((resource) => [`{resource="${resource}"}`, pool.fullestRatio[resource]]),
     );
-    gauge(lines, 'orbit_managed_runner_storage_usable_bytes', "The runner storage pool's safe usable bytes, summed over the pools.", limited ? [['', pool.storage.usableBytes]] : []);
-    gauge(lines, 'orbit_managed_runner_storage_headroom_bytes', 'Bytes of the runner storage pool kept free: admission stops at usable less headroom.', limited ? [['', pool.storage.headroomBytes]] : []);
+    gauge(lines, 'orbit_managed_runner_storage_usable_bytes', "The runner storage pool's safe usable bytes, summed over the pools.", storageLimited ? [['', pool.storage.usableBytes]] : []);
+    gauge(lines, 'orbit_managed_runner_storage_headroom_bytes', 'Bytes of the runner storage pool kept free: admission stops at usable less headroom.', storageLimited ? [['', pool.storage.headroomBytes]] : []);
     gauge(lines, 'orbit_managed_runner_storage_reserved_bytes', "Bytes reserved for managed runners' data volumes, asleep or not.", [['', pool.storage.reservedBytes]]);
     gauge(lines, 'orbit_managed_runner_storage_volumes', 'Managed runner data volumes holding a share of the storage pool.', [['', pool.storage.volumes]]);
   }

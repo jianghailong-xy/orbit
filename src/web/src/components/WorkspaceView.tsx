@@ -256,7 +256,11 @@ import {
   sessionsInFolder,
   type SessionFolderRow,
 } from '../lib/sessionFolders';
-import { rememberListFolder } from '../lib/workspaceListFolder';
+import {
+  keptConversationFolderEntry,
+  rememberConversationFolderPage,
+  rememberListFolder,
+} from '../lib/workspaceListFolder';
 import { conversationListPage, folderPreview, folderPreviewOrder, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   sessionProjectCopy,
@@ -4424,14 +4428,22 @@ export function WorkspaceView({
   // does not list takes the list to where it is filed (the effect after `listedSessions`).
   const pageInUrl = !conversationRoute;
   const urlFolder = searchParams.get('folder');
-  // A conversation opened with its row already read (a reload, which the splash read it for) starts on the page it
-  // is filed on, where the effect after `listedSessions` would take it a moment later: the list reads that page
-  // once, the read the splash warmed, instead of the workspace's own list and then the page. A folder open in place
-  // on the workspace's list keeps the list, where its rows show the session (conversationListPage).
+  // A conversation opened with its row already read (a reload, which the splash read it for) starts on the page
+  // this tab kept for it (lib/workspaceListFolder), or else the page it is filed on, where the effect after
+  // `listedSessions` would take it a moment later: the list reads that page once, the read the splash warmed,
+  // instead of the workspace's own list and then the page. Without a page kept for this tab, a folder open in
+  // place on the workspace's list keeps the list, where its rows show the session (conversationListPage).
+  const openedForPage = !urlFolder && !pageInUrl ? qc.getQueryData(sessionQuery(selectedId).queryKey) : undefined;
+  const openedWorkspaceForPage = openedForPage?.workspace?.id ?? scopeWorkspaceId;
+  const keptFolderEntry = !urlFolder && !pageInUrl
+    ? keptConversationFolderEntry(selectedId, openedWorkspaceForPage)
+    : null;
   const [conversationPage, setConversationPage] = useState<string | null>(() => {
     if (urlFolder || pageInUrl) return urlFolder;
-    const opened = qc.getQueryData(sessionQuery(selectedId).queryKey);
-    return opened && placedByOwnFiling(opened) ? conversationListPage(opened, opened.workspace?.id ?? scopeWorkspaceId) : null;
+    if (keptFolderEntry) return keptFolderEntry.folder;
+    return openedForPage && placedByOwnFiling(openedForPage)
+      ? conversationListPage(openedForPage, openedWorkspaceForPage)
+      : null;
   });
   if (pageInUrl && conversationPage !== urlFolder) setConversationPage(urlFolder);
   const folderParam = pageInUrl ? urlFolder : conversationPage;
@@ -5315,7 +5327,8 @@ export function WorkspaceView({
   // workspace's own list. One opened from the page leaves the page as it is, and so does a member of a
   // project whose row the page shows: that row is the one selected for it. Decided once a conversation,
   // when its row and this workspace's list and folders are in.
-  const placedSessionId = useRef<string | null>(null);
+  const placedSessionId = useRef<string | null>(keptFolderEntry ? selectedId : null);
+  const placedWorkspaceId = useRef<string | null>(keptFolderEntry ? keptFolderEntry.workspaceId : null);
   // Its folder open in place on this list: the folder's rows, the read its open row makes (FolderPreviewRows), say
   // whether they show it, so the placing below waits for them — on a reload they are not in yet.
   const openHere = !folderParam && selectedSession?.folderId && openFolders.ids.has(selectedSession.folderId)
@@ -5325,6 +5338,11 @@ export function WorkspaceView({
     enabled: !!openHere && !!scopeWorkspaceId,
   });
   useEffect(() => {
+    if (placedSessionId.current === selectedId && placedWorkspaceId.current &&
+        resolvedWorkspaceId && placedWorkspaceId.current !== routeId(resolvedWorkspaceId)) {
+      placedSessionId.current = null;
+      placedWorkspaceId.current = null;
+    }
     if (!selectedId || placedSessionId.current === selectedId || !selectedSession) return;
     if (!scopeWorkspaceId || scopeWorkspaceId !== resolvedWorkspaceId) return;
     if (!sessionsQ.isSuccess || sessionsQ.isPlaceholderData || !foldersQ.isSuccess) return;
@@ -5332,21 +5350,41 @@ export function WorkspaceView({
     if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
     if (openHere && !listProjectId && !openHereQ.isFetched) return;
     placedSessionId.current = selectedId;
-    if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
+    placedWorkspaceId.current = routeId(resolvedWorkspaceId);
+    const keepHere = (page: string | null): void => {
+      if (!listProjectId) rememberConversationFolderPage(selectedId, resolvedWorkspaceId, page);
+    };
+    if (listProjectId || listedSessions.some((s) => s.id === selectedId)) {
+      keepHere(folderParam);
+      return;
+    }
     // Its folder is open in place on this list and has it read: the folder's rows show it (folderPreview keeps the
     // open one). One the folder's read doesn't hold is placed on the folder's page, as before.
-    if (openHere && listingRows(openHereQ.data).some((s) => s.id === selectedId)) return;
+    if (openHere && listingRows(openHereQ.data).some((s) => s.id === selectedId)) {
+      keepHere(folderParam);
+      return;
+    }
     const memberOf = selectedSession.projectMembership?.projectId;
-    if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
+    if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) {
+      keepHere(folderParam);
+      return;
+    }
     // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
     // task's runs) takes the list to the coordinator's page, where that row is selected for it. A coordinator in
     // another workspace has no row in this list: the member is placed where it is filed itself.
     const filed = headerCoordinator && headerCoordinator.workspaceId === scopeWorkspaceId ? headerCoordinator : selectedSession;
     const place = filedListPage(filed);
+    keepHere(place);
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
     selectedRole, headerCoordinator, headerCoordinatorRead, openHere, openHereQ.isFetched, openHereQ.data]);
+  useEffect(() => {
+    if (selectedId && resolvedWorkspaceId && !listProjectId &&
+        placedSessionId.current === selectedId && placedWorkspaceId.current === routeId(resolvedWorkspaceId)) {
+      rememberConversationFolderPage(selectedId, resolvedWorkspaceId, folderParam);
+    }
+  }, [selectedId, resolvedWorkspaceId, listProjectId, folderParam]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder ? `?folder=${encodeId(openFolder.id)}` : '';
   // The project's page on a list's own address (a phone's list): beside a conversation the console
@@ -5759,7 +5797,11 @@ export function WorkspaceView({
     if (!target) return;
     // The address brought the list back on the page it was left on, so a session that page does not list
     // leaves it there (the placing effect after `listedSessions`).
-    if (target === rememberedDetail) placedSessionId.current = target.id;
+    if (target === rememberedDetail) {
+      placedSessionId.current = target.id;
+      placedWorkspaceId.current = routeId(resolvedWorkspaceId);
+      if (resolvedWorkspaceId) rememberConversationFolderPage(target.id, resolvedWorkspaceId, folderParam);
+    }
     // The column it had beside it comes back with it; a project row's coordinator opens its column, as the
     // row's click and the arrow keys onto it do (owner 2026-11-14).
     const columnProject = (target.id === remembered?.sessionId ? remembered.projectId : null)
@@ -9033,10 +9075,14 @@ export function WorkspaceView({
       // highlight blips to that workspace until this session's fetch lands. Mirrors
       // getSession's shape; the background refetch fills in the rest.
       if (created) {
+        if (workspaceId && openFolder && openFolder.workspaceId === workspaceId) {
+          rememberConversationFolderPage(id, workspaceId, encodeId(openFolder.id));
+        }
         qc.setQueryData(sessionQuery(id).queryKey, {
           id,
           assignedRunnerId: assignedRunnerId ?? null,
           workspace: workspaceId ? { id: workspaceId } : null,
+          ...(openFolder && openFolder.workspaceId === workspaceId ? { folderId: openFolder.id } : {}),
           ...(vars.freeTrial
             ? {
                 engine: AgentProvider.OPENCODE,

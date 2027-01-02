@@ -109,6 +109,10 @@ enum Board {
         if let bundle = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: bundle)
         }
+        // The Keychain is not in that home: an earlier launch's token is still there, and AppModel would start signed in
+        // with it. MainView then does its first reads on stores that `walk`'s own sign-in replaces, and the sidebar stays
+        // without Drive (and Settings without Storage) on every launch but the first. Start signed out (AppModel's `signedInKey`).
+        UserDefaults.standard.set(false, forKey: "orbit.wasSignedIn")
     }
 
     struct Seed {
@@ -132,7 +136,7 @@ enum Board {
         return Seed(email: email, password: password, pub: json["pub"] as? [String: Any] ?? [:])
     }
 
-    static let allPages = ["shell", "session", "projects", "project", "tasks", "tasks-open", "tasks-batches", "wiki", "drive", "scheduled",
+    static let allPages = ["shell", "session", "projects", "project", "tasks", "tasks-open", "wiki", "drive", "scheduled",
                            "settings", "machines"]
 
     @MainActor
@@ -359,15 +363,9 @@ enum Board {
         case "tasks":
             model.selectedSection = .tasks
             model.selectedTaskID = nil
-            model.tasks?.viewMode = .tasks
         case "tasks-open":
             model.selectedSection = .tasks
-            model.tasks?.viewMode = .tasks
             model.selectedTaskID = seed.id("loose.open")
-        case "tasks-batches":
-            model.selectedSection = .tasks
-            model.selectedTaskID = nil
-            model.tasks?.viewMode = .batches
         case "wiki": model.selectedSection = .wiki
         case "drive", "drive-full": model.selectedSection = .drive
         case "scheduled": model.selectedSection = .scheduled
@@ -447,7 +445,8 @@ enum Board {
 
     /// Opens the Settings page whose sidebar row is titled `title`, as a person would: types the title into "Search
     /// settings" (which leaves that row alone, first under its group's head), clicks the row, and clears the search.
-    /// False when the search shows no row (the Mac has no such page); the sidebar's picture then goes to `dumpTo`.
+    /// False when the search shows no row within 10 s (the Mac has no such page); the sidebar's picture then goes to
+    /// `dumpTo`. The wait is for Storage, whose row is drawn only once the app has read that the server has a Drive.
     /// In-process accessibility answers nothing for SwiftUI's rows on a CI Mac (run 46779490674), hence the pixels.
     @MainActor
     static func pressSidebarRow(_ title: String, dumpTo path: String) async -> Bool {

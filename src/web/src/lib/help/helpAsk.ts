@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type {
-  FeedbackReplyBody, FeedbackUnreadList, GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideReplyCard, GuideReplySendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  FeedbackReplyBody, FeedbackUnreadList, GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideReplyCard, GuideReplySendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskGuideContext, HelpAskList, HelpAskMessage,
   HelpAskPage,
 } from '@orbit/shared';
 import { api } from '../../api';
@@ -62,8 +62,20 @@ export const createHelpAsk = (body: HelpAskCreateBody) =>
   api<{ id: string }>('/help/ask', { method: 'POST', body });
 
 /** POST /api/help/ask/:id/messages: a follow-up; answers with the Ask, working. */
-export const followUpHelpAsk = (id: string, content: string, attachmentIds: string[] = []) =>
-  api<HelpAskConversation>(`/help/ask/${id}/messages`, { method: 'POST', body: { content, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) } });
+export const followUpHelpAsk = (
+  id: string,
+  content: string,
+  attachmentIds: string[] = [],
+  guide?: HelpAskGuideContext | null,
+) =>
+  api<HelpAskConversation>(`/help/ask/${id}/messages`, {
+    method: 'POST',
+    body: {
+      content,
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+      ...(guide ? { guide } : {}),
+    },
+  });
 
 // ── machine checks (docs/mocks/guide-in-ask board 02 ③) ─────────────────────────────────────────────────────────
 

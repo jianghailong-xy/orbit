@@ -78,6 +78,10 @@ describe('homepage language and pricing', () => {
       expect(pricing).toContain('每月 ¥99 自动续订');
       expect(pricing).toContain('¥149/ 席位 / 月');
       expect(pricing).toContain('每核时 ¥0.2');
+      expect(pricing).toContain('每席位 4 核 · 8 GiB · 512 GiB 磁盘');
+      expect(pricing).toContain('+ 团队共享 8 核 · 16 GiB · 1 TiB 磁盘');
+      expect(pricing).not.toContain('保留 7 天');
+      expect(pricing).not.toContain('保留 30 天');
       expect(pricing).toContain('新的云端任务会暂停等待');
       expect(pricing).toContain('运行时按分钟计费');
       expect(pricing).toContain('设置每月支出上限后才会开启');
@@ -122,7 +126,13 @@ describe('homepage language and pricing', () => {
       'new cloud runs wait for you and existing files stay readable',
       'billed per minute while running',
       'off by default until you set a monthly spend cap',
+      '4 cores · 8 GiB · 512 GiB disk / seat',
+      '+ 8 cores · 16 GiB · 1 TiB shared',
+      'Up to 2 cores',
+      'Up to 16 cores',
     ]) expect(pricing).toContain(text);
+    expect(pricing).not.toContain('kept 7d');
+    expect(pricing).not.toContain('kept 30d');
   });
 
   it.each([

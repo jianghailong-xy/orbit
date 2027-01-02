@@ -890,6 +890,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// Kept apart from job, which the outer loop swaps on a cold resume while the emitters run.
 	var engineProvider atomic.Value
 	engineProvider.Store(runtimeProvider(job))
+	streamStart := newTurnStreamStart(linkStream != nil, func() string { return engineProvider.Load().(string) })
 
 	// turnId of the message currently being processed; stamped onto every emitted
 	// event so output is attributable to the conversation_turn that produced it.
@@ -899,8 +900,12 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	curTurn := ""
 	setTurn := func(id string) {
 		curTurnMu.Lock()
+		changed := id != "" && id != curTurn
 		curTurn = id
 		curTurnMu.Unlock()
+		if changed {
+			streamStart.reset()
+		}
 	}
 
 	// What of the buffer, and of a batch being posted, the control plane has not acknowledged yet:
@@ -1178,6 +1183,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		if summary := contractTelemetry.observe(turnID, eventType, payload); summary != nil {
 			emitOne(gate, turnID, evSystem, summary)
 		}
+		if start := streamStart.observe(eventType, payload); start != nil {
+			emitOne(gate, turnID, evSystem, start)
+		}
 		emitOne(gate, turnID, eventType, payload)
 	}
 	// emitFor files one event against a turn the caller names, instead of against whatever
@@ -1426,6 +1434,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// a queued follow-up is immediately ready; every other authoritative status
 	// releases this generation's permit (AWAITING_INPUT also starts the warm TTL).
 	completeTurn := func(req TurnCompleteRequest, providerContexts ...context.Context) error {
+		streamStart.reset()
 		// An acceptance command the runner's own stop killed (an update's drain, a shutdown) has no verdict to
 		// deliver. Leave it in flight without sending or journaling it. The next process runs it again.
 		if req.AcceptanceCutShort && shutdownCtx.Err() != nil {

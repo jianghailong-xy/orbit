@@ -462,7 +462,6 @@ extension OrbitL10n {
         public static let feedbackShowSent = "common.feedbackShowSent"
         public static let feedbackHideSent = "common.feedbackHideSent"
         public static let feedbackByAgent = "common.feedbackByAgent"
-        public static let feedbackMarked = "common.feedbackMarked"
         public static let feedbackNew = "common.feedbackNew"
         public static let feedbackUnreadStatus = "common.feedbackUnreadStatus"
         public static let feedbackUnreadUpdate = "common.feedbackUnreadUpdate"
@@ -485,7 +484,7 @@ extension OrbitL10n {
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 481)
+        var m = [String: [Node]](minimumCapacity: 480)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -968,7 +967,6 @@ extension OrbitL10n {
         m["common.feedbackShowSent"] = [.text("Show what was sent")]
         m["common.feedbackHideSent"] = [.text("Hide what was sent")]
         m["common.feedbackByAgent"] = [.arg("name"), .text("'s agent")]
-        m["common.feedbackMarked"] = [.text("marked "), .arg("status")]
         m["common.feedbackNew"] = [.text("New")]
         m["common.feedbackUnreadStatus"] = [.arg("status"), .text(": "), .arg("title")]
         m["common.feedbackUnreadUpdate"] = [.text("Update: "), .arg("title")]
@@ -991,7 +989,7 @@ extension OrbitL10n {
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 481)
+        var m = [String: [Node]](minimumCapacity: 480)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1474,7 +1472,6 @@ extension OrbitL10n {
         m["common.feedbackShowSent"] = [.text("查看发送的内容")]
         m["common.feedbackHideSent"] = [.text("收起发送的内容")]
         m["common.feedbackByAgent"] = [.arg("name"), .text(" 的智能体")]
-        m["common.feedbackMarked"] = [.text("标记为"), .arg("status")]
         m["common.feedbackNew"] = [.text("新消息")]
         m["common.feedbackUnreadStatus"] = [.arg("status"), .text("："), .arg("title")]
         m["common.feedbackUnreadUpdate"] = [.text("有进展："), .arg("title")]

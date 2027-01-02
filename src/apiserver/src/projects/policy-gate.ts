@@ -64,7 +64,7 @@ export const POLICY_GATE_ATTEMPT_BUDGET: Readonly<AttemptBudget> = {
 /** Hard AttemptBudget for every `LANDING_VERIFIER` session (§6.4, §9.4). */
 export const LANDING_VERIFIER_ATTEMPT_BUDGET: Readonly<AttemptBudget> = {
   maxTurns: 8,
-  maxWallClockMs: 25 * 60_000,
+  maxWallClockMs: 40 * 60_000,
   maxToolCalls: 80,
   maxCostMicros: 3_000_000,
   maxContextPercent: 85,

@@ -17,14 +17,19 @@ public struct DirProbe: Codable, Equatable, Sendable {
     /// It is the runner user's home directory.
     public let isHome: Bool
     public let freeBytes: Int64?
+    /// The checkout's `origin` remote URL (credentials omitted) when `path` is the top of a git repository.
+    public let repoUrl: String?
+    /// True when an active workspace on this machine already uses `path`.
+    public let inUse: Bool?
     public let error: String?
 
     private enum CodingKeys: String, CodingKey {
-        case path, exists, isDir, isGit, branch, isHome, freeBytes, error
+        case path, exists, isDir, isGit, branch, isHome, freeBytes, repoUrl, inUse, error
     }
 
     public init(path: String, exists: Bool, isDir: Bool, isGit: Bool = false, branch: String? = nil,
-                isHome: Bool = false, freeBytes: Int64? = nil, error: String? = nil) {
+                isHome: Bool = false, freeBytes: Int64? = nil, repoUrl: String? = nil, inUse: Bool? = nil,
+                error: String? = nil) {
         self.path = path
         self.exists = exists
         self.isDir = isDir
@@ -32,6 +37,8 @@ public struct DirProbe: Codable, Equatable, Sendable {
         self.branch = branch
         self.isHome = isHome
         self.freeBytes = freeBytes
+        self.repoUrl = repoUrl
+        self.inUse = inUse
         self.error = error
     }
 
@@ -44,6 +51,8 @@ public struct DirProbe: Codable, Equatable, Sendable {
         branch = try c.decodeIfPresent(String.self, forKey: .branch)
         isHome = try c.decode(Bool.self, forKey: .isHome)
         freeBytes = c.flexibleInt64(forKey: .freeBytes)
+        repoUrl = try c.decodeIfPresent(String.self, forKey: .repoUrl)
+        inUse = try c.decodeIfPresent(Bool.self, forKey: .inUse)
         error = try c.decodeIfPresent(String.self, forKey: .error)
     }
 }

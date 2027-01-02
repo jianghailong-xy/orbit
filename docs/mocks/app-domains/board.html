@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Your own domain on an app</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/foundation.css">
+<link rel="stylesheet" href="../../../src/web/src/pages/settings/Apps.css">
+<style>
+body{margin:0;background:#eef0f3;font:14px/21px "Helvetica Neue",Arial,"Liberation Sans",sans-serif;color:#1f2329;height:auto;overflow:auto}
+.board{width:1500px;box-sizing:border-box;background:#fff;padding:34px 40px 38px;margin:0 0 24px}
+h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0 22px;max-width:1200px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px 24px;align-items:start}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 10px;border-radius:99px;background:#e7f0ff;color:#1f5fd1;margin-bottom:10px}
+.cap{font-size:13.5px;color:#5b6270;margin:10px 0 0}
+.panel{border:1px solid var(--border);border-radius:14px;background:var(--bg-raised);padding:18px 20px;color:var(--text-1);display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 24px rgba(0,0,0,.05)}
+.panel .t{font-size:17px;font-weight:600;display:flex;gap:8px;align-items:center}
+.sec{font-size:12px;font-weight:600;letter-spacing:.05em;color:var(--text-2)}
+.r{display:flex;align-items:center;gap:10px;justify-content:space-between}.r>.g{flex:1;min-width:0}
+.u{color:var(--orbit-control-primary,#2e62dc);overflow-wrap:anywhere}.m{color:var(--text-2);font-size:12.5px;line-height:18px}
+.b{display:inline-block;box-sizing:border-box;font-size:13px;line-height:18px;padding:3px 10px;border:1px solid var(--border);border-radius:7px;background:var(--bg-raised);white-space:nowrap}
+.b.p{background:#2e62dc;border-color:#2e62dc;color:#fff}.b.d{color:var(--error)}.b.q{border-color:transparent;color:var(--text-2)}
+.bg{font-size:12px;line-height:18px;border-radius:99px;padding:0 8px;background:var(--fill-muted);color:var(--text-2);white-space:nowrap}
+.bg.ok{background:#dcfce7;color:#15803d}.bg.w{background:#fff3d6;color:#a15c00}.bg.i{background:#e7f0ff;color:#1f5fd1}
+.sw{width:34px;height:20px;border-radius:99px;background:#c9cdd3;position:relative;flex:none}.sw::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:2px;left:2px}.sw.on{background:#2e62dc}.sw.on::after{left:16px}
+.inp{border:1px solid #2e62dc;box-shadow:0 0 0 2px #e7f0ff;border-radius:8px;padding:6px 11px}
+.box{border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.box.w{background:#fffaf0;border-color:#f3d9a4}.box.ok{background:#f3fcf6;border-color:#b8e6c8}.box b{font-weight:600}
+.rec{border:1px solid var(--border);border-radius:10px}.rec>div{display:flex;gap:10px;align-items:center;padding:8px 12px}.rec>div+div{border-top:1px solid var(--border)}
+.rec span:first-child{width:46px;color:var(--text-2);font-size:12.5px}.rec code,.ck code{font-size:12.5px;flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text-1);background:none}
+.st{display:flex;gap:10px;align-items:flex-start}.st i{font:600 12px/20px sans-serif;width:20px;height:20px;border-radius:50%;background:var(--fill-muted);text-align:center;flex:none}
+.ck{display:flex;gap:9px;align-items:flex-start}.ck i{width:16px;height:16px;flex:none;border-radius:4px;background:#2e62dc;color:#fff;font:700 11px/16px sans-serif;text-align:center;margin-top:2px}
+.br{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#fff}.br .bar{background:#f1f2f4;padding:8px 12px;font-size:12.5px;color:#4a5160}.br .pg{height:150px;display:grid;place-content:center;text-align:center;gap:6px;padding:0 24px}.br .pg b{font-size:17px}
+</style></head><body>
+
+<section class="board" id="b1">
+<h1>One record, and Orbit says when it works</h1>
+<p class="lead">Settings → Apps → the app → Address &amp; access. The owner types a name, adds one DNS record, and is told when it is live. No verification record, no certificate to manage.</p>
+<div class="grid">
+<div><span class="tag">1 Start</span><div class="panel"><div class="t">wikids <span class="bg ok">Healthy</span></div><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://p-3000-99bb83f9922e4bc787aa11171b8bf594.orbitd.app ↗</span><span class="b">Copy</span></div>
+<div class="r"><span>Only you, signed in to Orbit</span><span class="sw"></span></div>
+<div class="r"><span class="g m">Use a name you own, such as app.example.com.</span><span class="b">Add your domain</span></div></div>
+<p class="cap">One new line in a section that exists.</p></div>
+
+<div><span class="tag">2 The name</span><div class="panel"><div class="t">Add your domain</div><div class="inp">app.example.com</div>
+<div class="m">A bare example.com works too, with one more record.</div><div class="r" style="justify-content:flex-end"><span class="b">Cancel</span><span class="b p">Continue</span></div></div>
+<p class="cap">A pasted URL is cut down to its name.</p></div>
+
+<div><span class="tag">3 The record, in the provider’s own form</span><div class="panel"><div class="t">Add one record at Cloudflare</div>
+<div class="r"><span class="g m">example.com’s DNS is at Cloudflare.</span><span class="u" style="font-size:13px">Not right?</span></div>
+<div class="st"><i>1</i><div><span class="b p">Open Cloudflare DNS ↗</span></div></div>
+<div class="st"><i>2</i><div>Choose <b>Add record</b> and fill in:</div></div>
+<div class="rec"><div><span>Type</span><code>CNAME</code></div><div><span>Name</span><code>app</code><span class="b">Copy</span></div><div><span>Target</span><code>p-3000-99bb83f9922e4bc787aa11171b8bf594.orbitd.app</code><span class="b">Copy</span></div><div><span>Proxy</span><code>DNS only (grey cloud)</code></div><div><span>TTL</span><code>Leave as it is</code></div></div>
+<div class="st"><i>3</i><div>Save, then come back here.</div></div>
+<div class="r"><span class="b p">I’ve added it</span><span class="b">Copy instructions</span></div>
+<div class="m">If app.example.com already opens a site, that site stops when you change the record. You can close this page: we will tell you when it is live.</div></div>
+<p class="cap">The field names are the provider’s, in its order. The value is the app’s own address, so it also proves which app was meant.</p></div>
+</div></section>
+
+<section class="board" id="b2">
+<h1>Every state says what Orbit sees and what to do</h1>
+<p class="lead">The Orbit address stays in the list throughout, and works throughout. It never redirects.</p>
+<div class="grid">
+<div><span class="tag">4 Waiting, and something is wrong</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">Waiting for DNS</span></div><div>It points to <code>104.21.8.14</code>, a Cloudflare proxy address. Set the record to <b>DNS only</b> (grey cloud).</div><div class="r"><span class="m">Checked 20 seconds ago</span><span><span class="b">Show record</span> <span class="b">Check now</span></span></div></div>
+<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div></div>
+<p class="cap">Each known mistake has its own fix: no record, an A record in the way, the name entered twice, a CAA record.</p></div>
+
+<div><span class="tag">5 Live, and the app still has the old address</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://app.example.com ↗</span><span class="bg ok">Live</span><span class="b">Copy</span></div>
+<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="m">Still works</span></div>
+<div class="r"><span>Public until you turn it off</span><span class="sw on"></span></div>
+<div class="box w"><b>AUTH_URL still uses the old address</b><div class="m">web · https://p-3000-99bb…f594.orbitd.app<br>→ https://app.example.com</div>
+<div>Sign-in may fail at app.example.com until this changes. The app restarts and is offline for about a minute.</div>
+<div class="m">If people sign in with Google or GitHub, add the new address there first. Orbit cannot see inside secrets or addresses built into the app’s files.</div><div><span class="b p">Update and restart</span></div></div></div>
+<p class="cap">wikids holds its own address in AUTH_URL today. The notice follows the variables, so it also appears after going back to an earlier version.</p></div>
+
+<div><span class="tag">6 Later: the record broke</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div>
+<div class="r"><span>Public until you turn it off</span><span class="sw on"></span></div>
+<div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">DNS changed</span></div><div>It stopped pointing to this app on 4 Jan. No record was found.</div><div><span class="b">Show record</span> <span class="b">Check now</span> <span class="b d">Remove</span></div></div></div>
+<p class="cap">The owner is told once, and the Orbit address still opens the app. If the record comes back, so does the domain.</p></div>
+</div></section>
+
+<section class="board" id="b3">
+<h1>What an agent asks, and what a visitor sees</h1>
+<p class="lead">Most owners will say “put this app on app.example.com”.</p>
+<div class="grid">
+<div><span class="tag">The card in a conversation</span><div class="panel"><div class="t" style="font-size:15px">Add app.example.com to wikids?</div><div>The app also opens at this name once its DNS points here. The app is private now, and the name opens it only once you make it public.</div><div class="r" style="justify-content:flex-end"><span class="b">Decline</span><span class="b p">Add domain</span></div></div>
+<p class="cap">The agent gets the record back, and adds it itself if it can edit the owner’s DNS.</p></div>
+<div><span class="tag">Visitor: the app is stopped or private</span><div class="br"><div class="bar">https://app.example.com</div><div class="pg"><b>This site is not available right now</b><span class="m">Please try again later.</span></div></div><p class="cap">No Orbit words or links on somebody else’s domain.</p></div>
+<div><span class="tag">Owner: the app is private</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div>
+<div class="r"><span>Only you, signed in to Orbit</span><span class="sw"></span></div>
+<div class="box"><div class="r"><b>app.example.com</b><span class="bg i">Ready</span></div><div>The app is private, so app.example.com shows that it is not available. Open it at the Orbit address.</div><div><span class="b p">Make it public</span></div></div></div>
+<p class="cap">Orbit’s sign-in never runs on a custom name: whoever controls its DNS could take the sign-in.</p></div>
+</div></section>
+
+<section class="board" id="b4">
+<h1>A bare example.com works at any DNS provider, with two records</h1>
+<p class="lead">Orbit reads where the DNS is and shows the records that work there. The owner does not have to know why they differ.</p>
+<div class="grid">
+<div><span class="tag">DNS at Cloudflare</span><div class="panel"><div class="t">Add two records at Cloudflare</div>
+<div class="st"><i>1</i><div><span class="b p">Open Cloudflare DNS ↗</span></div></div>
+<div class="st"><i>2</i><div>Delete the record that is there now: <b>A</b>, name <code>@</code>, 203.0.113.5. Leave the mail records (MX).</div></div>
+<div class="st"><i>3</i><div>Choose <b>Add record</b>, twice:</div></div>
+<div class="rec"><div><span>Type</span><code>CNAME</code></div><div><span>Name</span><code>@</code><span class="b">Copy</span></div><div><span>Target</span><code>p-3000-99bb83f9922e4bc787aa11171b8bf594.orbitd.app</code><span class="b">Copy</span></div><div><span>Proxy</span><code>DNS only (grey cloud)</code></div></div>
+<div class="rec"><div><span>Type</span><code>TXT</code></div><div><span>Name</span><code>_orbit</code><span class="b">Copy</span></div><div><span>Content</span><code>orbit-app=99bb83f9922e4bc787aa11171b8bf594</code><span class="b">Copy</span></div></div>
+<div class="r"><span class="b p">I’ve added them</span><span class="b">Copy instructions</span></div></div>
+<p class="cap">The second record proves which app was meant: the first one cannot tell, for a bare domain.</p></div>
+<div><span class="tag">DNS anywhere else: GoDaddy</span><div class="panel"><div class="t">Add two records at GoDaddy</div>
+<div class="r"><span class="g m">example.com’s DNS is at GoDaddy.</span><span class="u" style="font-size:13px">Not right?</span></div>
+<div class="st"><i>1</i><div><span class="b p">Open GoDaddy DNS ↗</span></div></div>
+<div class="st"><i>2</i><div>Delete the record that is there now: <b>A</b>, name <code>@</code>, 198.51.100.7. Leave the mail records (MX).</div></div>
+<div class="st"><i>3</i><div>Choose <b>Add New Record</b>, twice:</div></div>
+<div class="rec"><div><span>Type</span><code>A</code></div><div><span>Name</span><code>@</code><span class="b">Copy</span></div><div><span>Value</span><code>203.0.113.80</code><span class="b">Copy</span></div></div>
+<div class="rec"><div><span>Type</span><code>TXT</code></div><div><span>Name</span><code>_orbit</code><span class="b">Copy</span></div><div><span>Value</span><code>orbit-app=99bb83f9922e4bc787aa11171b8bf594</code><span class="b">Copy</span></div></div>
+<div class="m">For a site that must withstand attacks, use www.example.com instead: it is behind Cloudflare’s protection.</div>
+<div class="r"><span class="b p">I’ve added them</span><span class="b">Copy instructions</span></div></div>
+<p class="cap">An address in place of the CNAME, which most providers do not allow on a bare name. The address is Orbit’s own entry.</p></div>
+<div><span class="tag">One of two found</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div><div class="box w"><div class="r"><b>example.com</b><span class="bg w">Waiting for DNS</span></div>
+<div class="r"><span>A <code>@</code></span><span class="bg ok">Found</span></div><div class="r"><span>TXT <code>_orbit</code></span><span class="bg w">Not found yet</span></div>
+<div class="m">A new record can take some minutes to appear. Keep both records: the site stops without them.</div><div class="r"><span class="m">Checked 20 seconds ago</span><span><span class="b">Show records</span> <span class="b">Check now</span></span></div></div>
+<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div></div>
+<p class="cap">A tick for each record.</p>
+<div style="margin-top:28px"><span class="tag">An old record is still there</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div><div class="box w"><div class="r"><b>example.com</b><span class="bg w">Waiting for DNS</span></div>
+<div>There is also an AAAA record, <code>2001:db8::5</code>. Delete it: some visitors still reach the old site.</div></div></div>
+<p class="cap">The A record gets its tick only when the old ones are gone.</p></div>
+<div style="margin-top:28px"><span class="tag">The DNS moved</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div><div class="box w"><div class="r"><b>example.com</b><span class="bg w">DNS changed</span></div>
+<div>example.com’s DNS moved to GoDaddy. Replace the CNAME with an A record.</div><div><span class="b">Show records</span></div></div></div></div></div>
+</div></section>
+</body></html>

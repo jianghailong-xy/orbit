@@ -25,6 +25,11 @@ public struct TranscriptLanding: Equatable, Sendable {
     /// a reader who never touches the scroller is not held against a conversation that keeps changing.
     public static let quiet: TimeInterval = 5
 
+    /// Hard upper bound on a landing hold from when it was created, so self-sizing cells or
+    /// programmatic scrolls that keep nudging the offset past `moveSlop` cannot hold the scroller
+    /// indefinitely.
+    public static let maxHold: TimeInterval = 15
+
     /// How long a request to open at a waiting card stands with no such card drawn (web
     /// `WAITING_REVEAL_EXPIRES_MS`). A card answered elsewhere before the open is never drawn, and a
     /// request left standing fired on whatever waiting card appeared later. That moved a reader who
@@ -39,6 +44,8 @@ public struct TranscriptLanding: Equatable, Sendable {
     public let rowID: String
     public let sessionID: String
     public let place: Place
+    /// When the landing hold was originally started.
+    public let startedAt: Date
     /// When the row was placed, or last had to be put back because the content had moved it.
     public private(set) var movedAt: Date
     /// The list's content offset when the last put-back was made, until a reading says whether it
@@ -53,12 +60,14 @@ public struct TranscriptLanding: Equatable, Sendable {
         self.rowID = rowID
         self.sessionID = sessionID
         self.place = place
+        self.startedAt = now
         self.movedAt = now
     }
 
     /// The conversation changed under the held row: a publish, or a geometry reading. Answers
     /// whether the row is still held, and so is to be put back. False for another session's
-    /// transcript, and once nothing has moved the row for `quiet`. The transcript drops the hold then.
+    /// transcript, and once nothing has moved the row for `quiet` (or `maxHold` has elapsed). The
+    /// transcript drops the hold then.
     ///
     /// `contentHeight` is the content's height when the reading says it changed, and nil when nothing
     /// resized (a publish, or a scroll frame). A new height is why a put-back is made, but it is not
@@ -67,7 +76,9 @@ public struct TranscriptLanding: Equatable, Sendable {
     /// that moved the list does (`puttingBack`, `read`). A conversation that keeps streaming under a
     /// row already in place lets the row go on time, and the tail pin with it.
     public func keep(in sessionID: String, contentHeight: Double?, at now: Date) -> Bool {
-        sessionID == self.sessionID && now.timeIntervalSince(movedAt) < Self.quiet
+        sessionID == self.sessionID
+            && now.timeIntervalSince(movedAt) < Self.quiet
+            && now.timeIntervalSince(startedAt) < Self.maxHold
     }
 
     /// A put-back of the row is being made, with the list's content at `offset`.

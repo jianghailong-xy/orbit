@@ -465,7 +465,6 @@ object Common {
     const val feedbackShowSent = "common.feedbackShowSent"
     const val feedbackHideSent = "common.feedbackHideSent"
     const val feedbackByAgent = "common.feedbackByAgent"
-    const val feedbackMarked = "common.feedbackMarked"
     const val feedbackNew = "common.feedbackNew"
     const val feedbackUnreadStatus = "common.feedbackUnreadStatus"
     const val feedbackUnreadUpdate = "common.feedbackUnreadUpdate"
@@ -961,7 +960,6 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackShowSent"] = listOf(Node.Text("Show what was sent"))
     m["common.feedbackHideSent"] = listOf(Node.Text("Hide what was sent"))
     m["common.feedbackByAgent"] = listOf(Node.Arg("name"), Node.Text("'s agent"))
-    m["common.feedbackMarked"] = listOf(Node.Text("marked "), Node.Arg("status"))
     m["common.feedbackNew"] = listOf(Node.Text("New"))
     m["common.feedbackUnreadStatus"] = listOf(Node.Arg("status"), Node.Text(": "), Node.Arg("title"))
     m["common.feedbackUnreadUpdate"] = listOf(Node.Text("Update: "), Node.Arg("title"))
@@ -983,7 +981,7 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackReplyOpen"] = listOf(Node.Text("Open the discussion"))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(481) {
+internal val commonEn: Map<String, List<Node>> = buildMap(480) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
@@ -1465,7 +1463,6 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackShowSent"] = listOf(Node.Text("查看发送的内容"))
     m["common.feedbackHideSent"] = listOf(Node.Text("收起发送的内容"))
     m["common.feedbackByAgent"] = listOf(Node.Arg("name"), Node.Text(" 的智能体"))
-    m["common.feedbackMarked"] = listOf(Node.Text("标记为"), Node.Arg("status"))
     m["common.feedbackNew"] = listOf(Node.Text("新消息"))
     m["common.feedbackUnreadStatus"] = listOf(Node.Arg("status"), Node.Text("："), Node.Arg("title"))
     m["common.feedbackUnreadUpdate"] = listOf(Node.Text("有进展："), Node.Arg("title"))
@@ -1487,7 +1484,7 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackReplyOpen"] = listOf(Node.Text("查看讨论"))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(481) {
+internal val commonZhHans: Map<String, List<Node>> = buildMap(480) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)

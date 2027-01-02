@@ -2777,6 +2777,16 @@ public final class APIClient: @unchecked Sendable {
         try await post("help/ask/\(askID)/feedback/\(feedbackID)", body: body)
     }
 
+    /// The person's reply to the admins, on the card of a report they sent.
+    public func replyToFeedback(askID: String, feedbackID: String, note: String) async throws -> HelpAskConversation {
+        try await post("help/ask/\(askID)/feedback/\(feedbackID)/replies", body: FeedbackReplyBody(note: note))
+    }
+
+    /// Send a reply the assistant drafted, as the person edited it, to the report it is about.
+    public func sendGuideReply(askID: String, replyID: String, _ body: GuideReplySendBody) async throws -> HelpAskConversation {
+        try await post("help/ask/\(askID)/replies/\(replyID)", body: body)
+    }
+
     /// The person's reports with updates they have not read.
     public func unreadFeedbackUpdates() async throws -> FeedbackUnreadList { try await get("help/ask/updates") }
 
@@ -2831,6 +2841,10 @@ public final class APIClient: @unchecked Sendable {
     /// `GET /api/managed-runner`: the owner's mapping as stored and derived, allocating nothing.
     public func managedRunnerStatus(team teamRunnerID: String? = nil) async throws -> ManagedRunnerStatus {
         try await get(Self.managedPath(teamRunnerID))
+    }
+    /// `GET /api/free-model-trial`: whether the account has a model of its own, asked of one of its machines.
+    public func freeModelTrial(runnerID: String) async throws -> FreeModelTrial {
+        try await get("free-model-trial", query: [URLQueryItem(name: "runnerId", value: runnerID)])
     }
     /// Retry a FAILED managed runner the server allows it for: the revision it was read at, and one
     /// key per press, so a resent request is the same request. Answers 202 with the status.

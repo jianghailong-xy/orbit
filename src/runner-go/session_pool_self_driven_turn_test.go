@@ -618,6 +618,7 @@ func TestEngineTurnSignalReadsTheStreamLikeTheControlPlane(t *testing.T) {
 		{"turn_end", evTurnEnd, map[string]interface{}{}, signal{ended: true}},
 		{"init handshake", evSystem, map[string]interface{}{"subtype": "init"}, signal{ended: true}},
 		{"resumed handshake", evSystem, map[string]interface{}{"subtype": "resumed"}, signal{ended: true}},
+		{"stream start", evSystem, map[string]interface{}{"subtype": "stream_start", "provider": "antigravity"}, signal{generating: true}},
 		{"engine phase ping", evSystem, map[string]interface{}{"subtype": "status", "enginePhase": "compacting"}, signal{}},
 		{"text delta", evTextDelta, map[string]interface{}{"text": "x"}, signal{}},
 		{"background task report", evBackgroundTask, map[string]interface{}{"status": "completed"}, signal{}},

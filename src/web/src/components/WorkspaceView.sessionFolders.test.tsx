@@ -50,7 +50,7 @@ const { ApiError } = apiModule;
 const { WorkspaceView } = await import('./WorkspaceView');
 const { TasksSidePanel } = await import('./TasksSidePanel');
 const { ThemeProvider } = await import('../lib/theme');
-const { rememberListFolder } = await import('../lib/workspaceListFolder');
+const { clearConversationFolderPage, rememberListFolder } = await import('../lib/workspaceListFolder');
 const { encodeId } = await import('../lib/idCodec');
 const { MOBILE_QUERY } = await import('../lib/useMediaQuery');
 
@@ -412,7 +412,7 @@ afterEach(async () => {
   client = null;
   container = null;
   try {
-    await act(async () => { clearToasts(); setConversationProjectPage(null); });
+    await act(async () => { clearToasts(); setConversationProjectPage(null); clearConversationFolderPage(); });
     if (mountedRoot) await act(async () => mountedRoot.unmount());
   } finally {
     if (mountedClient) {
@@ -660,6 +660,76 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     expect(folderNames()).toEqual(['Release', 'Wiki']);
     expect(mounted().querySelector('.session-folder-preview .session-row.active .session-title')?.textContent).toBe('Wiki cursor');
     expect(location).toBe(`/sessions/${CURSOR.id}`);
+  });
+
+  it('stays on a folder’s page across a reload even when that folder is also expanded on the root list', async () => {
+    const openStorage = new Map<string, string>([
+      [`orbit.sessionFolders.open.${WORKSPACE_ID}`, JSON.stringify([WIKI.id])],
+    ]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => openStorage.get(key) ?? null,
+      setItem: (key: string, val: string) => { openStorage.set(key, val); },
+      removeItem: (key: string) => { openStorage.delete(key); },
+    });
+    // Start on the root list with Wiki expanded in place, enter Wiki's own folder page, and open Wiki cursor.
+    await mount(`/sessions/${CURSOR.id}`, () => expect(childTitles()).toEqual(['Wiki cursor']));
+    await click(folderRow('Wiki'), 'the Wiki folder row');
+    await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Wiki'));
+    expect(location).toBe(`/sessions/${CURSOR.id}`);
+
+    // Unmount and remount in the same tab (a browser refresh, with BootGate having pre-read the session detail).
+    await act(async () => root!.unmount());
+    root = null;
+    container!.remove();
+    container = null;
+    client!.clear();
+    client = null;
+
+    const reloadClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
+    reloadClient.setQueryData(['session', CURSOR.id], { ...CURSOR });
+    const reloadContainer = document.createElement('div');
+    const reloadRoot = createRoot(reloadContainer);
+    client = reloadClient;
+    container = reloadContainer;
+    root = reloadRoot;
+    document.body.appendChild(reloadContainer);
+    await act(async () => {
+      reloadRoot.render(
+        <QueryClientProvider client={reloadClient}>
+          <MemoryRouter initialEntries={[`/sessions/${CURSOR.id}`]}>
+            <WorkspaceView runner={RUNNER} />
+            <LocationProbe />
+            <ToastViewport />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Wiki'));
+    await settle();
+    expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Wiki');
+    expect(folderRows()).toHaveLength(0);
+    expect(sessionTitles()).toEqual(['Wiki cursor']);
+  });
+
+  it('stays on a folder’s page across a reload when browsing it beside a conversation outside the folder', async () => {
+    await mountOnLoose();
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
+    expect(location).toBe(`/sessions/${LOOSE.id}`);
+
+    // Refreshing `/sessions/${LOOSE.id}` keeps the Release folder page open on the left.
+    await act(async () => root!.unmount());
+    root = null;
+    container!.remove();
+    container = null;
+    client!.clear();
+    client = null;
+
+    await mount(`/sessions/${LOOSE.id}`, () =>
+      expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
+    await settle();
+    expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release');
+    expect(sessionTitles()).toEqual(['Release notes', 'Tag the build']);
   });
 
   it('steps ↑ / ↓ line by line through folder rows and an open folder’s rows, and ← / → close and open', async () => {

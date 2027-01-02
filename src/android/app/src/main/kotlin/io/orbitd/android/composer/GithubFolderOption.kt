@@ -376,8 +376,9 @@ internal fun GithubFolderOption(
                 when {
                     name.isEmpty() -> Unit
                     !MachineSetup.isValidNewFolder(name) -> VerdictText(MachineSetupCopy.newFolderInvalid(l10n), FolderVerdict.Tone.BAD)
-                    found?.exists == true -> VerdictText(MachineSetupCopy.setupGithubFolderExists(machine, l10n), FolderVerdict.Tone.BAD)
                     !found?.error.isNullOrEmpty() -> VerdictText(found?.error.orEmpty(), FolderVerdict.Tone.BAD)
+                    found != null && !MachineSetup.githubFolderUsable(found, picked.fullName) ->
+                        VerdictText(MachineSetupCopy.setupGithubFolderExists(machine, l10n), FolderVerdict.Tone.BAD)
                     settled && found == null -> NoAnswerRow(machine) { attempt++ }
                     found == null -> CheckingText(machine)
                 }

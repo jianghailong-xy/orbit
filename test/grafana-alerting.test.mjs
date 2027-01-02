@@ -23,9 +23,9 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-disk-k3s-datastore', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
     'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-gateway-internal-tls-expiring', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k3s-backup-old', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
-    'orbit-machine-unreachable', 'orbit-mirror-failing',
+    'orbit-machine-unreachable', 'orbit-memory-10', 'orbit-memory-5', 'orbit-mirror-failing',
     'orbit-nats-client-disconnected', 'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
-    'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95',
+    'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95', 'orbit-runner-queued-10m',
     'orbit-sandbox-queue-length-10', 'orbit-sandbox-queued-10m', 'orbit-sandbox-queued-60m', 'orbit-sandbox-recycled-3d', 'orbit-sandbox-recycled-7d', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
@@ -226,6 +226,19 @@ test('the Ceph rules wait as long as they say, and stay quiet on a deployment wi
   assert.match(block('orbit-ceph-health-warn'), /summary: 'Ceph is in HEALTH_WARN\{\{ if \.Labels\.name \}\}: \{\{ \.Labels\.name \}\}\{\{ end \}\}'/);
 });
 
+test('a machine short of memory alerts at 10% and 5% free, and names itself', () => {
+  const rules = read(`${dir}/rules.yml`);
+  for (const [uid, wait, severity, value] of [['orbit-memory-10', '15m', 'warning', '0.1'], ['orbit-memory-5', '5m', 'critical', '0.05']]) {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    const rule = rules.slice(start, rules.indexOf('\n  - orgId:', start));
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
+    assert.ok(rule.includes("expr: 'min by (instance, host) (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)', instant: true"), uid);
+    assert.ok(rule.includes(`evaluator: {type: lt, params: [${value}]}`), uid);
+    assert.match(rule, /summary: '.*\{\{ \.Labels\.host \}\} \{\{ \.Labels\.instance \}\}'/, uid);
+  }
+});
+
 // Ceph-CSI's node plugin (deploy/monitoring/ceph-csi), on k3s nodes alone: no data must never alert. On 2026-12-31 a node lost
 // all 13 of its volumes and nobody was told within the 300 seconds the kernel holds their I/O.
 test('the Ceph-CSI rules name the node and the first step, and a lost volume is told of well inside 300 seconds', () => {
@@ -366,7 +379,8 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
     ['orbit-k8s-pod-restarting', '5m', 'warning', `max by (namespace, pod) (((kube_pod_container_status_restarts_total{${orbit}} - kube_pod_container_status_restarts_total{${orbit}} offset 15m) > bool 3) or max_over_time(kube_pod_container_status_waiting_reason{${orbit}, reason="CrashLoopBackOff"}[2m]) or (max_over_time(kube_pod_container_status_terminated_reason{${orbit}, reason!="Completed"}[2m]) and on (namespace, pod, container) kube_pod_container_status_restarts_total{${orbit}} > 0))`, 'gt', '0'],
     // A Pod that is deleted keeps its last value for the window, so the window is well under the wait: a Pod that was
     // Pending or Failed at its last scrape and then removed does not fire.
-    ['orbit-k8s-pod-pending', '10m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[2m]))', 'gt', '0'],
+    ['orbit-k8s-pod-pending', '10m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[2m])) unless on (namespace, pod) last_over_time(kube_pod_status_unschedulable{pod=~"mr-.*"}[2m])', 'gt', '0'],
+    ['orbit-runner-queued-10m', '10m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_unschedulable{pod=~"mr-.*"}[2m]))', 'gt', '0'],
     ['orbit-k8s-pod-failed', '5m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Failed"}[2m]))', 'gt', '0'],
     // Over 85% only with less than 10 GiB free, as the disk rule: a large volume with room to spare does not alert.
     ['orbit-k8s-pvc-85', '5m', 'warning', 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes[3m])) and last_over_time(kubelet_volume_stats_available_bytes[3m]) < 10 * 1024 * 1024 * 1024)', 'gt', '0.85'],

@@ -18,6 +18,7 @@ private actor FakeHelpAsk: HelpAskAPI {
     private(set) var calls: [String] = []
     private var reads: [Result<HelpAskConversation, Error>]
     private var refusal: Error?
+    private var written: HelpAskConversation?
     private var held: CheckedContinuation<Void, Never>?
     private var holdNextRead = false
 
@@ -25,6 +26,8 @@ private actor FakeHelpAsk: HelpAskAPI {
 
     func answer(_ reads: [Result<HelpAskConversation, Error>]) { self.reads = reads }
     func refuse(_ error: Error?) { refusal = error }
+    /// What a reply is answered with, and every read after it.
+    func answerWrites(_ conversation: HelpAskConversation) { written = conversation }
     /// The next read is answered with what the server holds now, but only once `release` is called.
     func hold() { holdNextRead = true }
     func release() { held?.resume(); held = nil }
@@ -79,6 +82,19 @@ private actor FakeHelpAsk: HelpAskAPI {
     func sendGuideFeedback(askID: String, feedbackID: String, _ body: GuideFeedbackSendBody) async throws -> HelpAskConversation {
         try write("feedback \(feedbackID) \(body.title)")
         return conversation("answered")
+    }
+    func replyToFeedback(askID: String, feedbackID: String, note: String) async throws -> HelpAskConversation {
+        try write("reply \(feedbackID) \(note)")
+        return replied()
+    }
+    func sendGuideReply(askID: String, replyID: String, _ body: GuideReplySendBody) async throws -> HelpAskConversation {
+        try write("send-reply \(replyID) \(body.feedbackId) \(body.note)")
+        return replied()
+    }
+    private func replied() -> HelpAskConversation {
+        let now = written ?? conversation("answered")
+        reads = [.success(now)]
+        return now
     }
     func helpAskStuck(_ id: String) async throws -> HelpAskStuck { HelpAskStuck(admin: .init(name: "Alex Li"), sentToAdmin: nil) }
     func recordHelpAskRetry(_ id: String) async throws { try write("retry") }
@@ -393,16 +409,16 @@ final class HelpAskPanelModelTests: XCTestCase {
         await model.pick("s1")
         await model.vote(model.exchanges[0], helpful: false)
         XCTAssertTrue(model.showsStillStuck)
-        XCTAssertTrue(HelpAskLogic.asksVerdict(under: model.exchanges[0], in: model.conversation?.feedback ?? []))
+        XCTAssertTrue(HelpAskLogic.asksVerdict(under: model.exchanges[0], in: model.conversation!))
         await api.answer([.success(reported("sent"))])
         await model.reload()
         XCTAssertFalse(model.showsStillStuck)
-        XCTAssertFalse(HelpAskLogic.asksVerdict(under: model.exchanges[0], in: model.conversation?.feedback ?? []))
+        XCTAssertFalse(HelpAskLogic.asksVerdict(under: model.exchanges[0], in: model.conversation!))
     }
 
     func testAReportIsSentAndItsUpdatesAreRead() async {
         let api = FakeHelpAsk([conversation("answered", more: """
-        ,"feedback":[{"id":"f0","state":"offered","receivable":true},{"id":"f1","state":"sent","updates":[{"id":"u1","read":true},{"id":"u2","read":false}]}]
+        ,"feedback":[{"id":"f0","state":"offered","receivable":true},{"id":"f1","state":"sent","updates":[{"id":"u1","read":true},{"id":"u2","read":false},{"id":"u3","sender":true,"read":false}]}]
         """)])
         let model = model(api)
         await model.open()
@@ -418,5 +434,71 @@ final class HelpAskPanelModelTests: XCTestCase {
         XCTAssertFalse(again)
         let calls = await api.calls
         XCTAssertEqual(calls.filter { !$0.hasPrefix("read s1") }, ["read-updates u2", "feedback f0 T"])
+    }
+
+    /// A report with the discussion `said`, and a reply the assistant drafted.
+    private static func discussed(_ said: String, reply: String = "offered") -> HelpAskConversation {
+        conversation("answered", more: #"""
+        ,"feedback":[{"id":"f1","state":"sent","receivable":true,"updates":[{"id":"u1","note":"Fixed.","sender":false,"read":true}\#(said)]}]
+        ,"replies":[{"id":"p1","state":"\#(reply)","note":"It works.","report":{"askId":"s1","feedbackId":"f1","title":"T","status":"planned"}}]
+        """#)
+    }
+
+    func testAReplyIsSentOnceAndAppearsInTheList() async {
+        let api = FakeHelpAsk([Self.discussed("")])
+        let model = model(api)
+        await model.open()
+        await model.pick("s1")
+        guard let card = model.conversation?.feedback.first else { return XCTFail("no card") }
+        let blank = await model.reply(" \n", to: card)
+        XCTAssertFalse(blank)
+
+        // Refused: nothing is added, and why is said.
+        await api.refuse(APIError.http(status: 429, body: #"{"message":"Try again tomorrow."}"#))
+        let refused = await model.reply("Still fails.", to: card)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(model.pressProblem?.message, "Try again tomorrow.")
+        XCTAssertEqual(model.pressProblem?.fallback, OrbitL10n.Common.feedbackReplyError)
+        XCTAssertEqual(model.conversation?.feedback[0].updates.count, 1)
+        await api.refuse(nil)
+
+        // Two presses at once are one reply.
+        await api.answerWrites(Self.discussed(#",{"id":"r1","note":"Still fails.","sender":true,"read":false}"#))
+        async let first = model.reply("Still fails.", to: card)
+        async let second = model.reply("Still fails.", to: card)
+        let sent = await [first, second]
+        XCTAssertEqual(sent.filter { $0 }.count, 1)
+        let calls = await api.calls
+        XCTAssertEqual(calls.filter { $0.hasPrefix("reply ") }, ["reply f1 Still fails.", "reply f1 Still fails."], "the refused one and the sent one")
+        XCTAssertEqual(model.conversation?.feedback[0].updates.map(\.note), ["Fixed.", "Still fails."])
+        XCTAssertNil(model.pressProblem)
+
+        // It is not news to the person who wrote it: nothing is marked read.
+        await model.markUpdatesRead(model.conversation!.feedback[0])
+        let reads = await api.calls.filter { $0.hasPrefix("read-updates") }
+        XCTAssertEqual(reads, [])
+    }
+
+    func testADraftedReplyIsSentOnlyByAPress() async {
+        let api = FakeHelpAsk([Self.discussed("")])
+        let model = model(api)
+        await model.open()
+        await model.pick("s1")
+        await model.reload()
+        model.close()
+        await model.open()
+        await settled()
+        var calls = await api.calls
+        XCTAssertEqual(calls.filter { !$0.hasPrefix("read ") }, [], "sent without a press")
+
+        guard let card = model.conversation?.replies.first, let report = card.report else { return XCTFail("no card") }
+        await api.answerWrites(Self.discussed("", reply: "sent"))
+        let sent = await model.sendReply(card, note: "It works now.", to: report)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(model.conversation?.replies.first?.state, .sent)
+        let again = await model.sendReply(model.conversation!.replies[0], note: "It works now.", to: report)
+        XCTAssertFalse(again)
+        calls = await api.calls
+        XCTAssertEqual(calls.filter { !$0.hasPrefix("read ") }, ["send-reply p1 f1 It works now."])
     }
 }

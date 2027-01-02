@@ -54,6 +54,8 @@ export interface ImagePreviewProps {
   origin?: { x: number; y: number } | null;
   /** How a group states its position, given the shown picture's number and the total. `n / total` by default. */
   position?: (shown: number, total: number) => string;
+  /** The position in words, for a screen reader, when the drawn one is only numbers. */
+  positionLabel?: (shown: number, total: number) => string;
   /** What the picture is, under the position. It gets a line of its own, and the picture moves up to leave it room. */
   caption?: ReactNode;
   /** A longer text about the picture, under the caption: one line of it, and the rest in a panel that Show more opens. */
@@ -105,7 +107,7 @@ function CaptionReport({ caption, report, current, panel }: { caption: ReactNode
   }, [report]);
   return (
     <div className="orbit-image-preview-caption">
-      <div className="orbit-image-preview-name">{caption}</div>
+      {caption && <div className="orbit-image-preview-name">{caption}</div>}
       <div ref={row} className="orbit-image-preview-report">
         <span ref={line} className="orbit-image-preview-report-line">{report}</span>
         {cut && (
@@ -225,7 +227,7 @@ function useImageTransform(
  * moves it; ←/→ page a group. Esc, the close button or a press on the mask
  * closes it, and focus goes back where it was.
  */
-export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, report, actions: moreActions = [], whole = false, stage, allowFullscreen = false }: ImagePreviewProps) {
+export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, positionLabel, caption, report, actions: moreActions = [], whole = false, stage, allowFullscreen = false }: ImagePreviewProps) {
   const layer = useOverlayChild(open, onClose);
   const popupNode = useRef<HTMLDivElement | null>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -698,13 +700,14 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
           {!fullscreen && (
             <div ref={footer} className="orbit-image-preview-footer">
               {group && (
-                <div className="orbit-image-preview-progress">
+                <div className="orbit-image-preview-progress" role={positionLabel && 'img'} aria-label={positionLabel?.(current + 1, count)}>
                   <bdi>{position ? position(current + 1, count) : `${current + 1} / ${count}`}</bdi>
                 </div>
               )}
               {caption != null && (report
                 ? <CaptionReport caption={caption} report={report} current={current} panel={reportPanel} />
                 : <div className="orbit-image-preview-caption">{caption}</div>)}
+              {actions.length > 0 && (
               <OverlayScope>
                 <div className="orbit-image-preview-actions">
                   {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}
@@ -724,6 +727,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
                   ))}
                 </div>
               </OverlayScope>
+              )}
             </div>
           )}
         </BaseDialog.Popup>

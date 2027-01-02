@@ -119,8 +119,17 @@ struct SessionReplyCardView: View {
     @State private var expanded = false
     /// The reply's full height and one line of its font, measured as drawn: a long reply folds as a
     /// long message does (`FoldedProse`, `SessionMessageCard.folds`) — web parity: `SessionReplyCard.tsx`.
-    @State private var bodyHeight: CGFloat = 0
-    @State private var lineHeight: CGFloat = 0
+    @State private var bodyHeight: CGFloat
+    @State private var lineHeight: CGFloat
+
+    init(reply: SessionReply, ts: String? = nil, revealed: Bool = false) {
+        self.reply = reply
+        self.ts = ts
+        self.revealed = revealed
+        let cached = reply.replyText.flatMap(FoldedProseHeightCache.lookup)
+        _bodyHeight = State(initialValue: cached?.bodyHeight ?? 0)
+        _lineHeight = State(initialValue: cached?.lineHeight ?? 0)
+    }
 
     private var words: SessionRequestCopy.Words { SessionRequestCopy.Words(l10n) }
     private var tall: Bool { SessionMessageCard.folds(height: bodyHeight, lineHeight: lineHeight) }
@@ -144,6 +153,7 @@ struct SessionReplyCardView: View {
                         .font(.orbitProse)
                         .textSelection(.enabled)
                 }
+                .environment(\.foldedProseCacheKey, FoldedProseCacheKey(text))
                 if tall && !revealed {
                     Button(expanded ? SessionMessageCard.Words(l10n).showLess : SessionMessageCard.Words(l10n).showMore) { expanded.toggle() }
                         .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)

@@ -14,6 +14,7 @@ import {
   type HelpAskStuck,
   type UiLanguage,
 } from '@orbit/shared';
+import { roleCovers } from '../auth/team-role';
 import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { humanErrorBody, withErrorKey } from '../common/human-error';
 import { resolveUserUiLanguage, uiTranslator } from '../common/ui-language';
@@ -35,9 +36,9 @@ import { HelpAskActions } from './help-ask-actions';
 import { HelpAskFeedbacks, helpAdminFor } from './help-ask-feedback';
 import { HelpAskProbes } from './help-ask-probes';
 import { draftText, feedbackTooEarly, proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
-import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
+import { readAccountOverview, readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
 import { questionImages, readConversationImages } from './help-ask-images';
-import { helpAskTitle, readHelpAskPage, readPageOrNull } from './help-ask-marker';
+import { helpAskTitle, readGuideOrNull, readHelpAskGuide, readHelpAskPage, readPageOrNull } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
 
@@ -197,7 +198,7 @@ export class HelpAsk {
    * question asked with an access token or on a session's behalf: its answer proposes nothing.
    */
   async create(ownerId: string, body: unknown, account: WorkReader = ownerId, cards = true, locale?: UiLanguage): Promise<{ id: string }> {
-    const input = body as { surface?: unknown; failure?: unknown; page?: unknown } | null;
+    const input = body as { surface?: unknown; failure?: unknown; page?: unknown; guide?: unknown } | null;
     const failure = input?.surface === 'failure-card' ? readGuideFailure(input.failure) : null;
     let retryAt: Date | null = null;
     if (failure?.objectKind === 'session' && failure.objectId && !failure.failureKind) {
@@ -213,11 +214,12 @@ export class HelpAsk {
     const language = failure ? locale ?? await resolveUserUiLanguage(this.prisma, ownerId) : locale;
     const content = failure ? uiTranslator(language ?? 'en').t('server.helpAskFailureQuestion', { kind: language === 'zh-Hans' ? guideObjectLabel({ ...failure, objectId: null }, uiTranslator(language).t) : failure.objectKind }) : readQuestion(body);
     const page = failure ? null : readHelpAskPage(input?.page);
+    const guide = failure ? null : readHelpAskGuide(input?.guide);
     const origin = failure ? { surface: 'failure-card', ...failure } : askOrigin(input?.surface, page);
     const attachmentIds = failure ? [] : await questionImages(this.prisma, ownerId, body);
     const at = new Date().toISOString();
     const messages: (HelpAskMessage & { fixed?: true })[] = [
-      { role: 'user', text: content, at, ...(attachmentIds.length > 0 ? { attachmentIds } : {}), ...(failure ? { fixed: true } : {}), ...(cards ? {} : { noCards: true }) },
+      { role: 'user', text: content, at, ...(attachmentIds.length > 0 ? { attachmentIds } : {}), ...(guide ? { guide } : {}), ...(failure ? { fixed: true } : {}), ...(cards ? {} : { noCards: true }) },
     ];
     if (failure) {
       const text = fixedFailureAnswer(this.library, failure.failureKind, retryAt, language);
@@ -249,9 +251,10 @@ export class HelpAsk {
    */
   async followUp(ownerId: string, id: string, body: unknown, account: WorkReader = ownerId, cards = true, locale?: UiLanguage): Promise<HelpAskConversation> {
     const content = readQuestion(body);
+    const guide = readHelpAskGuide((body as { guide?: unknown } | null)?.guide);
     if (!helpAskCanAnswer()) throw noKey();
     const attachmentIds = await questionImages(this.prisma, ownerId, body);
-    const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString(), ...(attachmentIds.length > 0 ? { attachmentIds } : {}), ...(cards ? {} : { noCards: true }) };
+    const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString(), ...(attachmentIds.length > 0 ? { attachmentIds } : {}), ...(guide ? { guide } : {}), ...(cards ? {} : { noCards: true }) };
     const written = await withTransactionRetry(this.prisma, async (tx) => {
       await this.checkLimit(tx, ownerId);
       return this.appendQuestion(tx, ownerId, id, message);
@@ -404,6 +407,17 @@ export class HelpAsk {
         // Not for an access token or a session: one that may only ask may not read these cards.
         cards ? this.feedback?.reported(ownerId) : undefined,
       ]);
+      const overview = await readAccountOverview(this.prisma, ask, machines.machines);
+      const rawGuide = readGuideOrNull(asked?.guide);
+      const activeGuide = rawGuide?.flow === 'team'
+        ? overview.account.kind === 'TEAM' && overview.account.role && roleCovers(overview.account.role, 'ADMIN')
+          ? rawGuide
+          : null
+        : rawGuide?.flow === 'personal'
+          ? overview.account.kind === 'PERSONAL'
+            ? rawGuide
+            : null
+          : null;
       // The settings are the person's own account's: asked in a team, there is none a card could change.
       const settings = ask.ownerId === ownerId
         ? settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }))
@@ -415,8 +429,18 @@ export class HelpAsk {
       const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles, language),
         context: helpAskContextPrompt({
-          account: { ...(isFailureOrigin(row.origin) ? { failedObject: readGuideFailure(row.origin) } : {}), machines: machines.machines, sessions: sessions.sessions, tasks: tasks.tasks, quota: quota.machines },
+          account: {
+            ...(isFailureOrigin(row.origin) ? { failedObject: readGuideFailure(row.origin) } : {}),
+            account: overview.account,
+            modelConnected: overview.modelConnected,
+            workspaces: overview.workspaces,
+            machines: machines.machines,
+            sessions: sessions.sessions,
+            tasks: tasks.tasks,
+            quota: quota.machines,
+          },
           page: readPageOrNull(row.page),
+          guide: activeGuide,
           now: new Date(),
           checks,
           feedback,

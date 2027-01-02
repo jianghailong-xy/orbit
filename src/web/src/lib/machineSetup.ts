@@ -10,6 +10,7 @@ import {
   newFolderPath,
 } from '@orbit/shared';
 import { encodeId, routeId } from './idCodec';
+import { githubRepositoryOf } from './workspaceClone';
 import {
   setupCouldNotCheck,
   setupGit,
@@ -75,6 +76,17 @@ export function homeShortPath(path: string): string {
 export function repositoryFolder(fullName: string): string {
   const name = fullName.split('/').pop() ?? '';
   return isValidNewFolder(name) ? name : '';
+}
+
+/** Whether a probed folder can be used for a GitHub clone of `fullName`: either nothing is there yet, or it is
+ *  already a top-level HTTPS GitHub checkout of that same repository that no live workspace on this machine uses
+ *  (matching runner `clone_workdir.go`'s `cloneOfSameRepository` fast path). */
+export function githubFolderUsable(probe: DirProbe | null | undefined, fullName: string): boolean {
+  if (!probe || probe.error) return false;
+  if (!probe.exists) return true;
+  if (!probe.isDir || !probe.isGit || probe.inUse) return false;
+  const existing = githubRepositoryOf(probe.repoUrl);
+  return !!existing && existing.toLowerCase() === fullName.toLowerCase();
 }
 
 /** Whether a machine too old to answer gets there by itself: not one that reports its updater off, or

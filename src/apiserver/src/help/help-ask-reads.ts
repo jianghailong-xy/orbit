@@ -10,11 +10,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Prisma, type Runner } from '@prisma/client';
-import { HELP_ASK_READS, RUN_FAILURE_SCOPES, runFailureKind, type HelpAskRead } from '@orbit/shared';
+import { HELP_ASK_READS, RUN_FAILURE_SCOPES, runFailureKind, uuidToBase62, type HelpAskRead } from '@orbit/shared';
 import type { NextFunction, Request, Response } from 'express';
+import { roleCovers } from '../auth/team-role';
 import { usedRunnerEngines } from '../common/runner-engines';
 import { PrismaService } from '../prisma/prisma.service';
+import { usableProviderScope } from '../providers/custom-provider';
+import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import { loginsFor, type LoginWork, RUNNER_LOGINS } from '../providers/runner-logins';
+import { usablePoolScope } from '../providers/usable-pools';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RUNNER_CALLER_HEADER } from '../runner-api/runner-link-required';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
@@ -23,7 +27,8 @@ import { legacySessionStatus, LEGACY_STATUS_SELECT, readLandingSettlements } fro
 import { turnStateOf } from '../sessions/session-turn-state';
 import { AgentViewer } from '../auth/agent-viewer';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
-import { seenWhere, type WorkReader } from '../auth/work-visibility';
+import { NOBODY, seenWhere, type WorkReader } from '../auth/work-visibility';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * What an Ask may read of the account (docs/mocks/help-center board 02 ②: "machine status and heartbeat, session
@@ -234,6 +239,82 @@ export async function readQuota(prisma: PrismaService, ask: LoginWork) {
       planUsage: quotaFacts(runner.planUsage),
       accountPauses: runner.accountPauses ?? null,
     })),
+  };
+}
+
+/** Account kind, visible workspaces, model readiness, and (for a team) role and Get started progress. */
+export async function readAccountOverview(
+  prisma: PrismaService,
+  ask: LoginWork,
+  machines: ReadonlyArray<{ engines: ReadonlyArray<{ signedIn: unknown }> }>,
+  now = Date.now(),
+) {
+  const [account, workspaces, key, pool] = await Promise.all([
+    prisma.account.findUnique({ where: { id: ask.ownerId }, select: { kind: true, name: true } }),
+    prisma.workspace.findMany({
+      where: { ownerId: ask.ownerId, ...VISIBLE_WORKSPACE },
+      orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
+      take: READ_ROWS,
+      select: { id: true, name: true },
+    }),
+    prisma.modelProvider.findFirst({
+      where: { AND: [await usableProviderScope(prisma, ask.ownerId), { enabled: true, slug: { notIn: COMPATIBILITY_GUARD_SLUGS } }] },
+      select: { id: true },
+    }),
+    prisma.providerPool.findFirst({ where: usablePoolScope(ask.ownerId), select: { id: true } }),
+  ]);
+  const hasSignedInEngine = machines.some((m) => m.engines.some((e) => e.signedIn === 'yes'));
+  const sharedModelConnected = Boolean(key || pool);
+  const modelConnected = sharedModelConnected || hasSignedInEngine;
+  const workspaceRows = workspaces.map((w) => ({ id: uuidToBase62(w.id), name: w.name }));
+  if (account?.kind !== 'TEAM') {
+    return {
+      account: { kind: 'PERSONAL' as const },
+      modelConnected,
+      workspaces: workspaceRows,
+    };
+  }
+  const teamViewer = { ownerId: ask.ownerId, people: [NOBODY] };
+  const [member, memberCount, sharedSession, sharedTask, sharedProject] = await Promise.all([
+    ask.requestedById
+      ? prisma.accountMember.findFirst({
+          where: { accountId: ask.ownerId, userId: ask.requestedById, removedAt: null },
+          select: { role: true },
+        })
+      : Promise.resolve(null),
+    prisma.accountMember.count({ where: { accountId: ask.ownerId, removedAt: null } }),
+    prisma.session.findFirst({
+      where: { ...seenWhere(teamViewer, 'session'), deletedAt: null, helpAsk: { equals: Prisma.DbNull } },
+      select: { id: true },
+    }),
+    prisma.task.findFirst({ where: seenWhere(teamViewer, 'task'), select: { id: true } }),
+    prisma.project.findFirst({ where: seenWhere(teamViewer, 'project'), select: { id: true } }),
+  ]);
+  const role = member?.role ?? null;
+  const isAdminRole = Boolean(role && roleCovers(role, 'ADMIN'));
+  const [pendingInvites, pendingJoinRequests] = isAdminRole
+    ? await Promise.all([
+        prisma.accountInvite.count({
+          where: { accountId: ask.ownerId, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date(now) } },
+        }),
+        prisma.accountJoinRequest.count({ where: { accountId: ask.ownerId, state: 'PENDING' } }),
+      ])
+    : [0, 0];
+  return {
+    account: {
+      kind: 'TEAM' as const,
+      name: account.name,
+      role,
+      setup: {
+        sharedModelConnected,
+        hasWorkspace: workspaceRows.length > 0,
+        memberCount,
+        ...(isAdminRole ? { pendingInvites, pendingJoinRequests } : {}),
+        hasSharedWork: Boolean(sharedSession || sharedTask || sharedProject),
+      },
+    },
+    modelConnected,
+    workspaces: workspaceRows,
   };
 }
 

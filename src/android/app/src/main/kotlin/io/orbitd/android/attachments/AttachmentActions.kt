@@ -114,11 +114,11 @@ fun AttachmentActions(
 ) {
     var detectedImage by remember(contentKey) { mutableStateOf<Triple<String, String, ByteArray>?>(null) }
     if (mime.startsWith("image/") && mime != "image/svg+xml") {
-        ImageViewer(listOf(ImageViewerPage(contentKey, name, mime, bytes)), startIndex = 0, close = close)
+        ImageViewer(listOf(ImageViewerPage(contentKey, name, mime, bytes = bytes)), startIndex = 0, close = close)
         return
     }
     detectedImage?.let { (imgName, imgMime, imgBytes) ->
-        ImageViewer(listOf(ImageViewerPage(contentKey, imgName, imgMime, { imgBytes })), startIndex = 0, close = close)
+        ImageViewer(listOf(ImageViewerPage(contentKey, imgName, imgMime) { imgBytes }), startIndex = 0, close = close)
         return
     }
     Dialog(

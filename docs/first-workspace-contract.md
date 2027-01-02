@@ -134,6 +134,8 @@ interface DirProbe {
   branch: string | null;     // the checked-out branch when isGit; null otherwise, and on a detached HEAD
   isHome: boolean;           // it is the runner user's home directory
   freeBytes: number | null;  // free bytes on its filesystem for the runner user; null when unknown
+  repoUrl?: string | null;   // top-level checkout's origin remote URL (credentials omitted); null without one
+  inUse?: true;              // set on GET /runners/:id/dir-probe when a live workspace already uses this path on this runner
   error?: string;            // why the runner could not look; absent on success, "does not exist" included
 }
 ```

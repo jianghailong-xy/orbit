@@ -1,9 +1,7 @@
 package io.orbitd.android.cards
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,39 +13,30 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
-import io.orbitd.android.attachments.ImageViewer
-import io.orbitd.android.attachments.ImageViewerPage
-import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.generated.Projects
-import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.reader.AgentTone
+import io.orbitd.android.reader.LandingEvidencePicture
+import io.orbitd.android.reader.LandingEvidenceRows
 import io.orbitd.android.reader.LandingFix
 import io.orbitd.android.reader.LandingSessionModel
+import io.orbitd.android.reader.readLandingEvidence
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
-import java.io.ByteArrayInputStream
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -57,7 +46,11 @@ import kotlinx.serialization.json.JsonObject
  * session's fix has been queued to land again, the line that says so (② b ③), read from the landing's own record.
  */
 @Composable
-internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?) {
+internal fun LandingFixCardView(
+    card: InteractionCard,
+    event: RunEvent?,
+    loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = rememberEvidenceReader(),
+) {
     val turn = remember(card.key) { LandingFixTurns.parse(card.source.text("text")) } ?: return
     val l10n = LocalOrbitL10n.current
     val words = remember(l10n.language) { LandingFixWords(l10n) }
@@ -126,9 +119,7 @@ internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?) {
                     }
                 }
             }
-            if (turn.evidenceFiles.isNotEmpty()) {
-                LandingFixEvidenceStrip(turn.evidenceFiles, key)
-            }
+            LandingEvidenceRows(remember(turn) { LandingFixTurns.evidence(turn) }, loadEvidence, "$key:evidence")
             if (turn.quoted.isNotEmpty()) SelectionContainer {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
                     .testTag("$key:quoted"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -185,72 +176,9 @@ private fun LandingAgainLine(landingId: String, event: RunEvent?, key: String) {
     }
 }
 
-/** Failing `AGENT_CHECK` evidence screenshots attached to the author's landing-fix turn (§11.3, mockup 04). */
+/** Reads a turn's evidence file as a stored picture, over the conversation's own sign-in. */
 @Composable
-private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: String) {
-    val resources = LocalReaderResources.current
-    val danger = MaterialTheme.colorScheme.error
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val l10n = LocalOrbitL10n.current
-    Column(
-        Modifier.fillMaxWidth().testTag("$key:evidence"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        files.forEachIndexed { idx, file ->
-            var bitmap by remember(file.fileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
-            var stored by remember(file.fileId) { mutableStateOf<ByteArray?>(null) }
-            var viewing by remember(file.fileId) { mutableStateOf(false) }
-            LaunchedEffect(resources, file.fileId) {
-                if (resources == null || !file.mimeType.startsWith("image/")) return@LaunchedEffect
-                bitmap = try {
-                    val bytes = resources.auth.request(
-                        resources.handle,
-                        ApiRequest(listOf("attachments", file.fileId), maxResponseBytes = 10L * 1024 * 1024),
-                    ).body
-                    stored = bytes
-                    withContext(Dispatchers.Default) { decodeAttachmentImage({ ByteArrayInputStream(bytes) }, maxDimension = 1024) }
-                } catch (cancel: CancellationException) { throw cancel }
-                catch (_: Exception) { null }
-            }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(danger.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
-                    .border(1.dp, danger.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-                    .padding(10.dp)
-                    .testTag("$key:evidence:$idx"),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                bitmap?.let { img ->
-                    Image(
-                        bitmap = img.asImageBitmap(),
-                        contentDescription = file.label ?: file.name,
-                        alignment = Alignment.TopCenter,
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(6.dp))
-                            .clickable(role = Role.Button) { viewing = true }
-                            .testTag("$key:evidence:$idx:image"),
-                    )
-                }
-                Text(
-                    file.name,
-                    Modifier.testTag("$key:evidence:$idx:name"),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = danger,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    listOfNotNull(file.label, l10n.t(Projects.landingFixAttachedToFixTurn, mapOf("step" to file.stepName))).joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            stored?.takeIf { viewing }?.let { bytes ->
-                ImageViewer(listOf(ImageViewerPage(file.fileId, file.name, file.mimeType) { bytes })) { viewing = false }
-            }
-        }
-    }
+private fun rememberEvidenceReader(): (suspend (String) -> LandingEvidencePicture?)? {
+    val resources = LocalReaderResources.current ?: return null
+    return remember(resources) { { id -> readLandingEvidence(resources.auth, resources.handle, id) } }
 }
