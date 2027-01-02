@@ -269,6 +269,77 @@ object Server {
     const val emailSessionInviteCtaText = "server.emailSessionInviteCtaText"
     const val emailSessionInviteOrOpen = "server.emailSessionInviteOrOpen"
     const val emailSessionInviteSignIn = "server.emailSessionInviteSignIn"
+    const val emailBillingWarnSubjectPersonal = "server.emailBillingWarnSubjectPersonal"
+    const val emailBillingWarnSubjectTeam = "server.emailBillingWarnSubjectTeam"
+    const val emailBillingStopSubjectPersonal = "server.emailBillingStopSubjectPersonal"
+    const val emailBillingStopSubjectTeam = "server.emailBillingStopSubjectTeam"
+    const val emailBillingSpanDays = "server.emailBillingSpanDays"
+    const val emailBillingSpanHours = "server.emailBillingSpanHours"
+    const val emailBillingWarnBadge = "server.emailBillingWarnBadge"
+    const val emailBillingStopBadge = "server.emailBillingStopBadge"
+    const val emailBillingWarnHeadingPersonal = "server.emailBillingWarnHeadingPersonal"
+    const val emailBillingWarnHeadingTeam = "server.emailBillingWarnHeadingTeam"
+    const val emailBillingStopHeadingPersonal = "server.emailBillingStopHeadingPersonal"
+    const val emailBillingStopHeadingTeam = "server.emailBillingStopHeadingTeam"
+    const val emailBillingWarnIntroPersonal = "server.emailBillingWarnIntroPersonal"
+    const val emailBillingWarnIntroTeam = "server.emailBillingWarnIntroTeam"
+    const val emailBillingStopIntroPersonal = "server.emailBillingStopIntroPersonal"
+    const val emailBillingStopIntroTeam = "server.emailBillingStopIntroTeam"
+    const val emailBillingWarnReasonCoreHours = "server.emailBillingWarnReasonCoreHours"
+    const val emailBillingWarnReasonBalanceEmpty = "server.emailBillingWarnReasonBalanceEmpty"
+    const val emailBillingWarnReasonSpendCap = "server.emailBillingWarnReasonSpendCap"
+    const val emailBillingStopReasonCoreHours = "server.emailBillingStopReasonCoreHours"
+    const val emailBillingStopReasonBalanceEmpty = "server.emailBillingStopReasonBalanceEmpty"
+    const val emailBillingStopReasonSpendCap = "server.emailBillingStopReasonSpendCap"
+    const val emailBillingStopReasonPlanNotStarted = "server.emailBillingStopReasonPlanNotStarted"
+    const val emailBillingStopReasonPlanEnded = "server.emailBillingStopReasonPlanEnded"
+    const val emailBillingCardPeriodTitle = "server.emailBillingCardPeriodTitle"
+    const val emailBillingCardPeriodNoDatesTitle = "server.emailBillingCardPeriodNoDatesTitle"
+    const val emailBillingPlanFree = "server.emailBillingPlanFree"
+    const val emailBillingPlanPro = "server.emailBillingPlanPro"
+    const val emailBillingPlanTeam = "server.emailBillingPlanTeam"
+    const val emailBillingPlanNone = "server.emailBillingPlanNone"
+    const val emailBillingLabelUsage = "server.emailBillingLabelUsage"
+    const val emailBillingValueUsage = "server.emailBillingValueUsage"
+    const val emailBillingLabelBalance = "server.emailBillingLabelBalance"
+    const val emailBillingValueBalanceWithHours = "server.emailBillingValueBalanceWithHours"
+    const val emailBillingLabelCap = "server.emailBillingLabelCap"
+    const val emailBillingValueCapNone = "server.emailBillingValueCapNone"
+    const val emailBillingValueCapAmount = "server.emailBillingValueCapAmount"
+    const val emailBillingCardServicesWarnTitle = "server.emailBillingCardServicesWarnTitle"
+    const val emailBillingCardServicesStopTitle = "server.emailBillingCardServicesStopTitle"
+    const val emailBillingServicesLabel = "server.emailBillingServicesLabel"
+    const val emailBillingServicesRunningCount = "server.emailBillingServicesRunningCount"
+    const val emailBillingServicesKeptBadge = "server.emailBillingServicesKeptBadge"
+    const val emailBillingServicesWarnDesc = "server.emailBillingServicesWarnDesc"
+    const val emailBillingServicesStopDesc = "server.emailBillingServicesStopDesc"
+    const val emailBillingLinuxLabel = "server.emailBillingLinuxLabel"
+    const val emailBillingLinuxCountLabel = "server.emailBillingLinuxCountLabel"
+    const val emailBillingLinuxRunningCount = "server.emailBillingLinuxRunningCount"
+    const val emailBillingLinuxKeptBadge = "server.emailBillingLinuxKeptBadge"
+    const val emailBillingLinuxWarnDesc = "server.emailBillingLinuxWarnDesc"
+    const val emailBillingLinuxStopDesc = "server.emailBillingLinuxStopDesc"
+    const val emailBillingNoActiveServicesDesc = "server.emailBillingNoActiveServicesDesc"
+    const val emailBillingOsMacos = "server.emailBillingOsMacos"
+    const val emailBillingOsWindows = "server.emailBillingOsWindows"
+    const val emailBillingOsAndroid = "server.emailBillingOsAndroid"
+    const val emailBillingEphemeralWarnHead = "server.emailBillingEphemeralWarnHead"
+    const val emailBillingEphemeralWarnBody = "server.emailBillingEphemeralWarnBody"
+    const val emailBillingEphemeralStopHead = "server.emailBillingEphemeralStopHead"
+    const val emailBillingEphemeralStopBody = "server.emailBillingEphemeralStopBody"
+    const val emailBillingCta = "server.emailBillingCta"
+    const val emailBillingCtaText = "server.emailBillingCtaText"
+    const val emailBillingRemedyBalance = "server.emailBillingRemedyBalance"
+    const val emailBillingRemedyCoreHours = "server.emailBillingRemedyCoreHours"
+    const val emailBillingRemedySpendCap = "server.emailBillingRemedySpendCap"
+    const val emailBillingRemedyPlanNotStarted = "server.emailBillingRemedyPlanNotStarted"
+    const val emailBillingRemedyPlanEnded = "server.emailBillingRemedyPlanEnded"
+    const val emailBillingHoursBack = "server.emailBillingHoursBack"
+    const val emailBillingOrOpen = "server.emailBillingOrOpen"
+    const val emailBillingWarnFooterPersonal = "server.emailBillingWarnFooterPersonal"
+    const val emailBillingWarnFooterTeam = "server.emailBillingWarnFooterTeam"
+    const val emailBillingStopFooterPersonal = "server.emailBillingStopFooterPersonal"
+    const val emailBillingStopFooterTeam = "server.emailBillingStopFooterTeam"
     const val ownerRequestTitleSettingsChange = "server.ownerRequestTitleSettingsChange"
     const val ownerRequestTitleBrowserSignIn = "server.ownerRequestTitleBrowserSignIn"
     const val ownerRequestTitleWikiCreate = "server.ownerRequestTitleWikiCreate"
@@ -824,6 +895,80 @@ private fun putServerEn2(m: MutableMap<String, List<Node>>) {
     m["server.emailSessionInviteCtaText"] = listOf(Node.Text("Open conversation: "), Node.Arg("link"))
     m["server.emailSessionInviteOrOpen"] = listOf(Node.Text("Or open "), Node.Tag(0, listOf(Node.Arg("displayLink"))))
     m["server.emailSessionInviteSignIn"] = listOf(Node.Text("Sign in as "), Node.Arg("email"), Node.Text(" to open it."))
+    m["server.emailBillingWarnSubjectPersonal"] = listOf(Node.Text("Orbit: core-hours and balance run out in about "), Node.Arg("span"))
+    m["server.emailBillingWarnSubjectTeam"] = listOf(Node.Text("Orbit · "), Node.Arg("team"), Node.Text(": core-hours and balance run out in about "), Node.Arg("span"))
+    m["server.emailBillingStopSubjectPersonal"] = listOf(Node.Text("Orbit: sandboxes and hosted apps stopped"))
+    m["server.emailBillingStopSubjectTeam"] = listOf(Node.Text("Orbit · "), Node.Arg("team"), Node.Text(": sandboxes and hosted apps stopped"))
+    m["server.emailBillingSpanDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Arg("count"), Node.Text(" days")))))
+    m["server.emailBillingSpanHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Arg("count"), Node.Text(" hours")))))
+    m["server.emailBillingWarnBadge"] = listOf(Node.Text("~"), Node.Arg("span"), Node.Text(" left"))
+    m["server.emailBillingStopBadge"] = listOf(Node.Text("Stopped · limit reached"))
+    m["server.emailBillingWarnHeadingPersonal"] = listOf(Node.Text("Core-hours and balance run out in about "), Node.Arg("span"))
+    m["server.emailBillingWarnHeadingTeam"] = listOf(Node.Arg("team"), Node.Text("’s core-hours and balance run out in about "), Node.Arg("span"))
+    m["server.emailBillingStopHeadingPersonal"] = listOf(Node.Text("Your sandboxes and hosted apps stopped"))
+    m["server.emailBillingStopHeadingTeam"] = listOf(Node.Arg("team"), Node.Text("’s sandboxes and hosted apps stopped"))
+    m["server.emailBillingWarnIntroPersonal"] = listOf(Node.Text("At your running apps’ rate and the last 24 hours of sandbox usage, your Orbit account will run out of compute in about "), Node.Tag(0, listOf(Node.Arg("span"))), Node.Text(". "), Node.Arg("reasonLine"))
+    m["server.emailBillingWarnIntroTeam"] = listOf(Node.Text("At its running apps’ rate and the last 24 hours of sandbox usage, "), Node.Tag(0, listOf(Node.Arg("team"))), Node.Text(" will run out of compute in about "), Node.Tag(1, listOf(Node.Arg("span"))), Node.Text(". "), Node.Arg("reasonLine"))
+    m["server.emailBillingStopIntroPersonal"] = listOf(Node.Arg("reasonLine"), Node.Text(" Running billed services have stopped, and new sandboxes wait until more core-hours or balance are available."))
+    m["server.emailBillingStopIntroTeam"] = listOf(Node.Text("For "), Node.Tag(0, listOf(Node.Arg("team"))), Node.Text(": "), Node.Arg("reasonLine"), Node.Text(" Running billed services have stopped, and new sandboxes wait until more core-hours or balance are available."))
+    m["server.emailBillingWarnReasonCoreHours"] = listOf(Node.Text("Your plan’s included core-hours for this period are running low, and no extra-usage balance is available."))
+    m["server.emailBillingWarnReasonBalanceEmpty"] = listOf(Node.Text("Your remaining included core-hours and available balance for this period are running low."))
+    m["server.emailBillingWarnReasonSpendCap"] = listOf(Node.Text("Your remaining included core-hours and extra-usage spend cap for this period leave limited compute."))
+    m["server.emailBillingStopReasonCoreHours"] = listOf(Node.Text("Nothing is left of the core-hours this period includes."))
+    m["server.emailBillingStopReasonBalanceEmpty"] = listOf(Node.Text("Nothing is left of the core-hours this period includes, and the balance cannot pay for more."))
+    m["server.emailBillingStopReasonSpendCap"] = listOf(Node.Text("Nothing is left of the core-hours this period includes, and extra usage has reached its spend cap."))
+    m["server.emailBillingStopReasonPlanNotStarted"] = listOf(Node.Text("This team’s paid plan has not started."))
+    m["server.emailBillingStopReasonPlanEnded"] = listOf(Node.Text("This team’s paid plan has ended."))
+    m["server.emailBillingCardPeriodTitle"] = listOf(Node.Text("Plan & Balance ("), Node.Arg("from"), Node.Text(" – "), Node.Arg("to"), Node.Text(")"))
+    m["server.emailBillingCardPeriodNoDatesTitle"] = listOf(Node.Text("Plan & Balance"))
+    m["server.emailBillingPlanFree"] = listOf(Node.Text("Free"))
+    m["server.emailBillingPlanPro"] = listOf(Node.Text("Pro"))
+    m["server.emailBillingPlanTeam"] = listOf(Node.Text("Team ("), Node.Plural("seats", mapOf("one" to listOf(Node.Arg("seats"), Node.Text(" seat")), "other" to listOf(Node.Arg("seats"), Node.Text(" seats")))), Node.Text(")"))
+    m["server.emailBillingPlanNone"] = listOf(Node.Text("No active plan"))
+    m["server.emailBillingLabelUsage"] = listOf(Node.Text("Plan & usage"))
+    m["server.emailBillingValueUsage"] = listOf(Node.Arg("plan"), Node.Text(" · "), Node.Arg("used"), Node.Text(" / "), Node.Arg("included"), Node.Text(" core-hours"))
+    m["server.emailBillingLabelBalance"] = listOf(Node.Text("Available balance"))
+    m["server.emailBillingValueBalanceWithHours"] = listOf(Node.Arg("amount"), Node.Text(" (~"), Node.Arg("hours"), Node.Text(" core-hours)"))
+    m["server.emailBillingLabelCap"] = listOf(Node.Text("Extra-usage cap"))
+}
+
+private fun putServerEn3(m: MutableMap<String, List<Node>>) {
+    m["server.emailBillingValueCapNone"] = listOf(Node.Text("None"))
+    m["server.emailBillingValueCapAmount"] = listOf(Node.Arg("used"), Node.Text(" / "), Node.Arg("cap"))
+    m["server.emailBillingCardServicesWarnTitle"] = listOf(Node.Text("Affected Billed Services"))
+    m["server.emailBillingCardServicesStopTitle"] = listOf(Node.Text("Stopped Billed Services"))
+    m["server.emailBillingServicesLabel"] = listOf(Node.Text("Hosted apps"))
+    m["server.emailBillingServicesRunningCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" running")), "other" to listOf(Node.Arg("count"), Node.Text(" running")))))
+    m["server.emailBillingServicesKeptBadge"] = listOf(Node.Text("Data kept"))
+    m["server.emailBillingServicesWarnDesc"] = listOf(Node.Arg("names"), Node.Text(" — stops at zero with all files and data kept; restarts automatically once at least 1 hour is available."))
+    m["server.emailBillingServicesStopDesc"] = listOf(Node.Arg("names"), Node.Text(" — disk data is kept; restarts automatically once at least 1 hour is available for all limit-stopped apps."))
+    m["server.emailBillingLinuxLabel"] = listOf(Node.Text("Linux sandboxes"))
+    m["server.emailBillingLinuxCountLabel"] = listOf(Node.Text("Linux sandboxes ("), Node.Arg("count"), Node.Text(")"))
+    m["server.emailBillingLinuxRunningCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" running")), "other" to listOf(Node.Arg("count"), Node.Text(" running")))))
+    m["server.emailBillingLinuxKeptBadge"] = listOf(Node.Text("Kept 30 days"))
+    m["server.emailBillingLinuxWarnDesc"] = listOf(Node.Text("Stops at zero with files kept for 30 days; wake with sandbox_wake once more hours are available."))
+    m["server.emailBillingLinuxStopDesc"] = listOf(Node.Text("Files are kept for 30 days; once more hours or balance are available, agents can wake them with sandbox_wake."))
+    m["server.emailBillingNoActiveServicesDesc"] = listOf(Node.Text("No sandboxes or hosted apps are running at this moment, but recent usage puts this account within 3 days of its limit. New runs will wait or stop once nothing is left."))
+    m["server.emailBillingOsMacos"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" macOS sandbox")), "other" to listOf(Node.Arg("count"), Node.Text(" macOS sandboxes")))))
+    m["server.emailBillingOsWindows"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" Windows sandbox")), "other" to listOf(Node.Arg("count"), Node.Text(" Windows sandboxes")))))
+    m["server.emailBillingOsAndroid"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" Android sandbox")), "other" to listOf(Node.Arg("count"), Node.Text(" Android sandboxes")))))
+    m["server.emailBillingEphemeralWarnHead"] = listOf(Node.Text("Warning: "), Node.Arg("kinds"), Node.Text(" running (files lost at zero)"))
+    m["server.emailBillingEphemeralWarnBody"] = listOf(Node.Text("macOS, Windows and Android sandboxes are ephemeral: when compute runs out, they are discarded and uncommitted or unexported files are lost. Commit changes or save artifacts with file_upload first."))
+    m["server.emailBillingEphemeralStopHead"] = listOf(Node.Arg("kinds"), Node.Text(": stopped and discarded"))
+    m["server.emailBillingEphemeralStopBody"] = listOf(Node.Text("Ephemeral sandboxes were discarded on stop and local unexported files cannot be recovered. Create a fresh sandbox once more hours or balance are available."))
+    m["server.emailBillingCta"] = listOf(Node.Text("Open Billing"))
+    m["server.emailBillingCtaText"] = listOf(Node.Text("Open Billing: "), Node.Arg("link"))
+    m["server.emailBillingRemedyBalance"] = listOf(Node.Text("An administrator of this Orbit server can add to the balance."))
+    m["server.emailBillingRemedyCoreHours"] = listOf(Node.Text("An administrator of this Orbit server can upgrade the plan or add to the balance."))
+    m["server.emailBillingRemedySpendCap"] = listOf(Node.Text("An administrator of this Orbit server can raise the extra-usage spend cap."))
+    m["server.emailBillingRemedyPlanNotStarted"] = listOf(Node.Text("An administrator of this Orbit server can start a plan for this team."))
+    m["server.emailBillingRemedyPlanEnded"] = listOf(Node.Text("An administrator of this Orbit server can start a new plan for this team."))
+    m["server.emailBillingHoursBack"] = listOf(Node.Text("Included core-hours come back on "), Node.Arg("date"), Node.Text("."))
+    m["server.emailBillingOrOpen"] = listOf(Node.Text("Or open "), Node.Tag(0, listOf(Node.Arg("displayLink"))))
+    m["server.emailBillingWarnFooterPersonal"] = listOf(Node.Text("Orbit sends at most one reminder email every 24 hours while 3 days or less remain (up to 3 in a row). Sent to "), Node.Arg("email"), Node.Text(" on "), Node.Arg("host"), Node.Text("."))
+    m["server.emailBillingWarnFooterTeam"] = listOf(Node.Text("Orbit sends at most one reminder email every 24 hours while 3 days or less remain (up to 3 in a row). Sent to "), Node.Arg("email"), Node.Text(" as an owner of "), Node.Arg("team"), Node.Text(" on "), Node.Arg("host"), Node.Text("."))
+    m["server.emailBillingStopFooterPersonal"] = listOf(Node.Text("This is the final email for this depletion; Orbit will not email again daily until more balance or core-hours are available. Sent to "), Node.Arg("email"), Node.Text(" on "), Node.Arg("host"), Node.Text("."))
+    m["server.emailBillingStopFooterTeam"] = listOf(Node.Text("This is the final email for this depletion; Orbit will not email again daily until more balance, core-hours or a plan are available. Sent to "), Node.Arg("email"), Node.Text(" as an owner of "), Node.Arg("team"), Node.Text(" on "), Node.Arg("host"), Node.Text("."))
     m["server.ownerRequestTitleSettingsChange"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" setting?")), "other" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" settings?")))))
     m["server.ownerRequestTitleBrowserSignIn"] = listOf(Node.Text("Sign in to "), Node.Arg("site"))
     m["server.ownerRequestTitleWikiCreate"] = listOf(Node.Text("Create a wiki for "), Node.Arg("repository"), Node.Text("?"))
@@ -859,9 +1004,6 @@ private fun putServerEn2(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuAppTaken"] = listOf(Node.Text("This Feishu app is already connected to another Orbit account."))
     m["server.errFeishuNotAllowed"] = listOf(Node.Text("An administrator has turned off Feishu bots on this Orbit server."))
     m["server.errFeishuNoApp"] = listOf(Node.Text("No Feishu app is connected to this account."))
-}
-
-private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuNoOwner"] = listOf(Node.Text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first."))
     m["server.errFeishuAppOff"] = listOf(Node.Text("This Feishu app is switched off. Switch it on to send a test message."))
     m["server.errFeishuSecretUnreadable"] = listOf(Node.Text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message."))
@@ -891,6 +1033,9 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuStartedBySomeone"] = listOf(Node.Text("a Feishu user"))
     m["server.feishuStartedBySomeGroup"] = listOf(Node.Text("a group"))
     m["server.feishuStartedByDirect"] = listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in a direct message"))
+}
+
+private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuStartedByGroup"] = listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in "), Node.Arg("group"))
     m["server.feishuApprovalsNeedReply"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" approval needs your reply")), "other" to listOf(Node.Arg("count"), Node.Text(" approvals need your reply")))))
     m["server.feishuApprovalsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" approval")), "other" to listOf(Node.Arg("count"), Node.Text(" approvals")))))
@@ -962,9 +1107,6 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOutcomeAnsweredInFeishu"] = listOf(Node.Text("Answered in Feishu · "), Node.Arg("time"))
     m["server.feishuOutcomeAnsweredInOrbit"] = listOf(Node.Text("Answered in Orbit · "), Node.Arg("time"))
     m["server.feishuOutcomeAnswered"] = listOf(Node.Text("Answered · "), Node.Arg("time"))
-}
-
-private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOutcomeResolvedInOrbit"] = listOf(Node.Text("Resolved in Orbit · "), Node.Arg("time"))
     m["server.feishuCoordinatorFallbackPrefix"] = listOf(Node.Text("Not reviewed by the coordinator · "))
     m["server.feishuCardWorking"] = listOf(Node.Text("Working…"))
@@ -994,6 +1136,9 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOthersFailed"] = listOf(Node.Text("This run failed."))
     m["server.feishuOthersRetrying"] = listOf(Node.Text("This run hit a problem. It will be tried again "), Node.Arg("retrying"), Node.Text("."))
     m["server.failureRetryMinutes"] = listOf(Node.Text("in about "), Node.Arg("minutes"), Node.Text(" min"))
+}
+
+private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.failureRetryHours"] = listOf(Node.Text("in about "), Node.Arg("hours"), Node.Text(" hr"))
     m["server.feishuDirectNotStarted"] = listOf(Node.Text("Orbit didn't start a session: "), Node.Arg("reason"), Node.Text("."))
     m["server.feishuDirectNotSent"] = listOf(Node.Text("Orbit didn't send this to the session: "), Node.Arg("reason"), Node.Text("."))
@@ -1065,9 +1210,6 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventLoopMissed"] = listOf(Node.Text("Wakeup loop missed"))
     m["server.feishuEventWakeupDropped"] = listOf(Node.Text("Scheduled wakeup dropped"))
     m["server.feishuEventWikiManual"] = listOf(Node.Text("Wiki switched to Manual"))
-}
-
-private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventWikiTiered"] = listOf(Node.Text("Wiki extraction paused for cooldown"))
     m["server.feishuEventWikiMaintenance"] = listOf(Node.Text("Wiki maintenance needs attention"))
     m["server.feishuEventProjectOrphan"] = listOf(Node.Text("Nobody has this"))
@@ -1097,6 +1239,9 @@ private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.feedbackDifficulty"] = listOf(Node.Text("What is difficult today"))
     m["server.feedbackWish"] = listOf(Node.Text("What I want"))
     m["server.feedbackNotGiven"] = listOf(Node.Text("Not given"))
+}
+
+private fun putServerEn6(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackNotFound"] = listOf(Node.Text("no such feedback card"))
     m["server.errFeedbackBody"] = listOf(Node.Text("Feedback needs a kind, a title of at most "), Node.Arg("title"), Node.Text(" characters and a report of at most "), Node.Arg("report"), Node.Text("."))
     m["server.errFeedbackNoAdmin"] = listOf(Node.Text("There is no admin on this Orbit to send it to."))
@@ -1116,13 +1261,14 @@ private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackLinkStoppedShared"] = listOf(Node.Text("This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report's page."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(546) {
+internal val serverEn: Map<String, List<Node>> = buildMap(617) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
     putServerEn3(this)
     putServerEn4(this)
     putServerEn5(this)
+    putServerEn6(this)
 }
 
 private fun putServerZhHans0(m: MutableMap<String, List<Node>>) {
@@ -1397,6 +1543,80 @@ private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
     m["server.emailSessionInviteCtaText"] = listOf(Node.Text("打开对话："), Node.Arg("link"))
     m["server.emailSessionInviteOrOpen"] = listOf(Node.Text("或者打开 "), Node.Tag(0, listOf(Node.Arg("displayLink"))))
     m["server.emailSessionInviteSignIn"] = listOf(Node.Text("使用 "), Node.Arg("email"), Node.Text(" 登录即可打开。"))
+    m["server.emailBillingWarnSubjectPersonal"] = listOf(Node.Text("Orbit：云端核时与余额预计约 "), Node.Arg("span"), Node.Text("后用完"))
+    m["server.emailBillingWarnSubjectTeam"] = listOf(Node.Text("Orbit · "), Node.Arg("team"), Node.Text("：云端核时与余额预计约 "), Node.Arg("span"), Node.Text("后用完"))
+    m["server.emailBillingStopSubjectPersonal"] = listOf(Node.Text("Orbit：云端沙箱与托管应用已停止"))
+    m["server.emailBillingStopSubjectTeam"] = listOf(Node.Text("Orbit · "), Node.Arg("team"), Node.Text("：云端沙箱与托管应用已停止"))
+    m["server.emailBillingSpanDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天")), "other" to listOf(Node.Arg("count"), Node.Text(" 天")))))
+    m["server.emailBillingSpanHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时")))))
+    m["server.emailBillingWarnBadge"] = listOf(Node.Text("预计约 "), Node.Arg("span"), Node.Text("后用完"))
+    m["server.emailBillingStopBadge"] = listOf(Node.Text("额度已用尽 · 服务已停止"))
+    m["server.emailBillingWarnHeadingPersonal"] = listOf(Node.Text("你的云端额度预计约 "), Node.Arg("span"), Node.Text("后用完"))
+    m["server.emailBillingWarnHeadingTeam"] = listOf(Node.Arg("team"), Node.Text(" 的云端额度预计约 "), Node.Arg("span"), Node.Text("后用完"))
+    m["server.emailBillingStopHeadingPersonal"] = listOf(Node.Text("你的云端沙箱与托管应用已停止"))
+    m["server.emailBillingStopHeadingTeam"] = listOf(Node.Arg("team"), Node.Text(" 的云端沙箱与托管应用已停止"))
+    m["server.emailBillingWarnIntroPersonal"] = listOf(Node.Text("按当前运行中的托管应用与过去 24 小时的沙箱使用速率推算，你的 Orbit 账号可用额度预计将在约 "), Node.Tag(0, listOf(Node.Arg("span"))), Node.Text(" 后耗尽。"), Node.Arg("reasonLine"))
+    m["server.emailBillingWarnIntroTeam"] = listOf(Node.Text("按当前运行中的托管应用与过去 24 小时的沙箱使用速率推算，"), Node.Tag(0, listOf(Node.Arg("team"))), Node.Text(" 的可用额度预计将在约 "), Node.Tag(1, listOf(Node.Arg("span"))), Node.Text(" 后耗尽。"), Node.Arg("reasonLine"))
+    m["server.emailBillingStopIntroPersonal"] = listOf(Node.Arg("reasonLine"), Node.Text("运行中的云端收费服务现已停止，新启动的沙箱将进入排队等待。"))
+    m["server.emailBillingStopIntroTeam"] = listOf(Node.Tag(0, listOf(Node.Arg("team"))), Node.Text("："), Node.Arg("reasonLine"), Node.Text("运行中的云端收费服务现已停止，新启动的沙箱将进入排队等待。"))
+    m["server.emailBillingWarnReasonCoreHours"] = listOf(Node.Text("套餐本周期包含的核时即将用完，且当前无可用额外用量余额。"))
+    m["server.emailBillingWarnReasonBalanceEmpty"] = listOf(Node.Text("本周期剩余的包含核时与可用余额已不多。"))
+    m["server.emailBillingWarnReasonSpendCap"] = listOf(Node.Text("本周期剩余的包含核时与额外用量支出上限所剩额度已不多。"))
+    m["server.emailBillingStopReasonCoreHours"] = listOf(Node.Text("本周期包含的核时已全部用完。"))
+    m["server.emailBillingStopReasonBalanceEmpty"] = listOf(Node.Text("本周期包含的核时已全部用完，且可用余额已不足以支付更多额外用量。"))
+    m["server.emailBillingStopReasonSpendCap"] = listOf(Node.Text("本周期包含的核时已全部用完，且额外用量已达到支出上限。"))
+    m["server.emailBillingStopReasonPlanNotStarted"] = listOf(Node.Text("此团队的付费套餐尚未启用。"))
+    m["server.emailBillingStopReasonPlanEnded"] = listOf(Node.Text("此团队的付费套餐已结束。"))
+    m["server.emailBillingCardPeriodTitle"] = listOf(Node.Text("当前计费周期与余额（"), Node.Arg("from"), Node.Text(" – "), Node.Arg("to"), Node.Text("）"))
+    m["server.emailBillingCardPeriodNoDatesTitle"] = listOf(Node.Text("套餐与账单状态"))
+    m["server.emailBillingPlanFree"] = listOf(Node.Text("免费版"))
+    m["server.emailBillingPlanPro"] = listOf(Node.Text("Pro"))
+    m["server.emailBillingPlanTeam"] = listOf(Node.Text("团队版（"), Node.Plural("seats", mapOf("one" to listOf(Node.Arg("seats"), Node.Text(" 席位")), "other" to listOf(Node.Arg("seats"), Node.Text(" 席位")))), Node.Text("）"))
+    m["server.emailBillingPlanNone"] = listOf(Node.Text("无生效套餐"))
+    m["server.emailBillingLabelUsage"] = listOf(Node.Text("套餐与周期核时"))
+    m["server.emailBillingValueUsage"] = listOf(Node.Arg("plan"), Node.Text(" · 已用 "), Node.Arg("used"), Node.Text(" / "), Node.Arg("included"), Node.Text(" 包含核时"))
+    m["server.emailBillingLabelBalance"] = listOf(Node.Text("额外用量可用余额"))
+    m["server.emailBillingValueBalanceWithHours"] = listOf(Node.Arg("amount"), Node.Text("（约合 "), Node.Arg("hours"), Node.Text(" 核时）"))
+    m["server.emailBillingLabelCap"] = listOf(Node.Text("额外用量支出上限"))
+}
+
+private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
+    m["server.emailBillingValueCapNone"] = listOf(Node.Text("未设上限"))
+    m["server.emailBillingValueCapAmount"] = listOf(Node.Text("已用 "), Node.Arg("used"), Node.Text(" / 上限 "), Node.Arg("cap"))
+    m["server.emailBillingCardServicesWarnTitle"] = listOf(Node.Text("受影响的收费服务（额度归零时的处理方式）"))
+    m["server.emailBillingCardServicesStopTitle"] = listOf(Node.Text("本次已停止的服务与数据状态"))
+    m["server.emailBillingServicesLabel"] = listOf(Node.Text("托管应用"))
+    m["server.emailBillingServicesRunningCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个运行中")), "other" to listOf(Node.Arg("count"), Node.Text(" 个运行中")))))
+    m["server.emailBillingServicesKeptBadge"] = listOf(Node.Text("数据已保留"))
+    m["server.emailBillingServicesWarnDesc"] = listOf(Node.Arg("names"), Node.Text(" — 归零时自动停止并保留全部文件与数据；当可用额度恢复至至少 1 小时时自动重新启动。"))
+    m["server.emailBillingServicesStopDesc"] = listOf(Node.Arg("names"), Node.Text(" — 磁盘数据完整保留；当账户可用额度恢复至至少可供所有停机应用运行 1 小时时，将自动重新启动。"))
+    m["server.emailBillingLinuxLabel"] = listOf(Node.Text("Linux 云端沙箱"))
+    m["server.emailBillingLinuxCountLabel"] = listOf(Node.Text("Linux 云端沙箱（"), Node.Arg("count"), Node.Text(" 个）"))
+    m["server.emailBillingLinuxRunningCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个运行中")), "other" to listOf(Node.Arg("count"), Node.Text(" 个运行中")))))
+    m["server.emailBillingLinuxKeptBadge"] = listOf(Node.Text("保留 30 天"))
+    m["server.emailBillingLinuxWarnDesc"] = listOf(Node.Text("归零时自动停止，磁盘文件保留 30 天；额度恢复后可通过 sandbox_wake 唤醒继续使用。"))
+    m["server.emailBillingLinuxStopDesc"] = listOf(Node.Text("文件保留 30 天；补充额度或新周期恢复核时后，智能体可通过 sandbox_wake 唤醒。"))
+    m["server.emailBillingNoActiveServicesDesc"] = listOf(Node.Text("当前时刻无正在运行的沙箱或托管应用，但按近期消耗速率推算已不足 3 天；额度归零后运行中的服务将停止，新沙箱将排队等待。"))
+    m["server.emailBillingOsMacos"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个 macOS 沙箱")), "other" to listOf(Node.Arg("count"), Node.Text(" 个 macOS 沙箱")))))
+    m["server.emailBillingOsWindows"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个 Windows 沙箱")), "other" to listOf(Node.Arg("count"), Node.Text(" 个 Windows 沙箱")))))
+    m["server.emailBillingOsAndroid"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个 Android 沙箱")), "other" to listOf(Node.Arg("count"), Node.Text(" 个 Android 沙箱")))))
+    m["server.emailBillingEphemeralWarnHead"] = listOf(Node.Text("注意："), Node.Arg("kinds"), Node.Text("正在运行（归零时文件会丢失）"))
+    m["server.emailBillingEphemeralWarnBody"] = listOf(Node.Text("macOS、Windows 与 Android 沙箱属于临时环境，归零停机时实例将被直接销毁，未提交或未导出的文件会丢失。请在额度耗尽前提交代码或通过 file_upload 保存产物。"))
+    m["server.emailBillingEphemeralStopHead"] = listOf(Node.Arg("kinds"), Node.Text("：已停止并清理临时环境"))
+    m["server.emailBillingEphemeralStopBody"] = listOf(Node.Text("临时沙箱在归零停机时已被销毁，本地未导出的文件无法恢复；额度恢复后可从干净镜像重新创建。"))
+    m["server.emailBillingCta"] = listOf(Node.Text("查看计费与用量"))
+    m["server.emailBillingCtaText"] = listOf(Node.Text("查看计费与用量："), Node.Arg("link"))
+    m["server.emailBillingRemedyBalance"] = listOf(Node.Text("请联系此 Orbit 服务器的管理员增加账户余额。"))
+    m["server.emailBillingRemedyCoreHours"] = listOf(Node.Text("请联系此 Orbit 服务器的管理员升级套餐或增加账户余额。"))
+    m["server.emailBillingRemedySpendCap"] = listOf(Node.Text("请联系此 Orbit 服务器的管理员调高额外用量支出上限。"))
+    m["server.emailBillingRemedyPlanNotStarted"] = listOf(Node.Text("请联系此 Orbit 服务器的管理员为此团队启用套餐。"))
+    m["server.emailBillingRemedyPlanEnded"] = listOf(Node.Text("请联系此 Orbit 服务器的管理员为此团队启用新套餐。"))
+    m["server.emailBillingHoursBack"] = listOf(Node.Text("包含的核时将于 "), Node.Arg("date"), Node.Text(" 下一周期开始时恢复。"))
+    m["server.emailBillingOrOpen"] = listOf(Node.Text("或直接打开 "), Node.Tag(0, listOf(Node.Arg("displayLink"))))
+    m["server.emailBillingWarnFooterPersonal"] = listOf(Node.Text("当预计剩余可用时间不足 3 天时，Orbit 每 24 小时最多发送一封提醒邮件（最多连续发送 3 封）。发送至 "), Node.Arg("host"), Node.Text(" 上的 "), Node.Arg("email"), Node.Text("。"))
+    m["server.emailBillingWarnFooterTeam"] = listOf(Node.Text("当预计剩余可用时间不足 3 天时，Orbit 每 24 小时最多向团队所有者发送一封提醒邮件（最多连续发送 3 封）。作为 "), Node.Arg("host"), Node.Text(" 上 "), Node.Arg("team"), Node.Text(" 的所有者发送至 "), Node.Arg("email"), Node.Text("。"))
+    m["server.emailBillingStopFooterPersonal"] = listOf(Node.Text("这是本次额度耗尽的最后一封通知邮件；在补充额度或新计费周期开始前，Orbit 不会再每日发送提醒。发送至 "), Node.Arg("host"), Node.Text(" 上的 "), Node.Arg("email"), Node.Text("。"))
+    m["server.emailBillingStopFooterTeam"] = listOf(Node.Text("这是本次额度耗尽的最后一封通知邮件；在补充额度、启用套餐或新计费周期开始前，Orbit 不会再每日发送提醒。作为 "), Node.Arg("host"), Node.Text(" 上 "), Node.Arg("team"), Node.Text(" 的所有者发送至 "), Node.Arg("email"), Node.Text("。"))
     m["server.ownerRequestTitleSettingsChange"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？")), "other" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？")))))
     m["server.ownerRequestTitleBrowserSignIn"] = listOf(Node.Text("登录 "), Node.Arg("site"))
     m["server.ownerRequestTitleWikiCreate"] = listOf(Node.Text("要为 "), Node.Arg("repository"), Node.Text(" 创建 Wiki 吗？"))
@@ -1432,9 +1652,6 @@ private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuAppTaken"] = listOf(Node.Text("此飞书应用已连接到另一个 Orbit 账号。"))
     m["server.errFeishuNotAllowed"] = listOf(Node.Text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。"))
     m["server.errFeishuNoApp"] = listOf(Node.Text("此账号尚未连接飞书应用。"))
-}
-
-private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuNoOwner"] = listOf(Node.Text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。"))
     m["server.errFeishuAppOff"] = listOf(Node.Text("此飞书应用已关闭，请先开启后再发送测试消息。"))
     m["server.errFeishuSecretUnreadable"] = listOf(Node.Text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。"))
@@ -1464,6 +1681,9 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuStartedBySomeone"] = listOf(Node.Text("一位飞书用户"))
     m["server.feishuStartedBySomeGroup"] = listOf(Node.Text("某个群聊"))
     m["server.feishuStartedByDirect"] = listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在私聊中发起"))
+}
+
+private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuStartedByGroup"] = listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在群聊 "), Node.Arg("group"), Node.Text(" 中发起"))
     m["server.feishuApprovalsNeedReply"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项审批等待你的回复")), "other" to listOf(Node.Arg("count"), Node.Text(" 项审批等待你的回复")))))
     m["server.feishuApprovalsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项审批")), "other" to listOf(Node.Arg("count"), Node.Text(" 项审批")))))
@@ -1535,9 +1755,6 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOutcomeAnsweredInFeishu"] = listOf(Node.Text("已在飞书中回复 · "), Node.Arg("time"))
     m["server.feishuOutcomeAnsweredInOrbit"] = listOf(Node.Text("已在 Orbit 中回复 · "), Node.Arg("time"))
     m["server.feishuOutcomeAnswered"] = listOf(Node.Text("已回复 · "), Node.Arg("time"))
-}
-
-private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOutcomeResolvedInOrbit"] = listOf(Node.Text("已在 Orbit 中解决 · "), Node.Arg("time"))
     m["server.feishuCoordinatorFallbackPrefix"] = listOf(Node.Text("未经协调者审核 · "))
     m["server.feishuCardWorking"] = listOf(Node.Text("处理中…"))
@@ -1567,6 +1784,9 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOthersFailed"] = listOf(Node.Text("本次运行失败。"))
     m["server.feishuOthersRetrying"] = listOf(Node.Text("本次运行遇到问题，将于"), Node.Arg("retrying"), Node.Text("自动重试。"))
     m["server.failureRetryMinutes"] = listOf(Node.Text("约 "), Node.Arg("minutes"), Node.Text(" 分钟后"))
+}
+
+private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.failureRetryHours"] = listOf(Node.Text("约 "), Node.Arg("hours"), Node.Text(" 小时后"))
     m["server.feishuDirectNotStarted"] = listOf(Node.Text("Orbit 未能启动会话："), Node.Arg("reason"), Node.Text("。"))
     m["server.feishuDirectNotSent"] = listOf(Node.Text("Orbit 未能将此消息发送到会话："), Node.Arg("reason"), Node.Text("。"))
@@ -1638,9 +1858,6 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventLoopMissed"] = listOf(Node.Text("定时唤醒已错过"))
     m["server.feishuEventWakeupDropped"] = listOf(Node.Text("计划唤醒已丢弃"))
     m["server.feishuEventWikiManual"] = listOf(Node.Text("Wiki 已切换为手动模式"))
-}
-
-private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventWikiTiered"] = listOf(Node.Text("Wiki 提取已暂停冷却"))
     m["server.feishuEventWikiMaintenance"] = listOf(Node.Text("Wiki 维护需要关注"))
     m["server.feishuEventProjectOrphan"] = listOf(Node.Text("当前无人负责"))
@@ -1670,6 +1887,9 @@ private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.feedbackDifficulty"] = listOf(Node.Text("目前的困难"))
     m["server.feedbackWish"] = listOf(Node.Text("我想要的"))
     m["server.feedbackNotGiven"] = listOf(Node.Text("未提供"))
+}
+
+private fun putServerZhHans6(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackNotFound"] = listOf(Node.Text("没有这张反馈卡片"))
     m["server.errFeedbackBody"] = listOf(Node.Text("反馈需要类型、最多 "), Node.Arg("title"), Node.Text(" 个字符的标题，以及最多 "), Node.Arg("report"), Node.Text(" 个字符的报告。"))
     m["server.errFeedbackNoAdmin"] = listOf(Node.Text("此 Orbit 上没有可以接收反馈的管理员。"))
@@ -1689,11 +1909,12 @@ private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackLinkStoppedShared"] = listOf(Node.Text("这次会话已分享或有访客，因此无法写入报告。管理员可以在报告页面上撰写进展。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(546) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(617) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)
     putServerZhHans3(this)
     putServerZhHans4(this)
     putServerZhHans5(this)
+    putServerZhHans6(this)
 }
