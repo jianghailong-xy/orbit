@@ -2,6 +2,7 @@ import { planEndedFor } from '../accounts/allowances';
 import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import {
   accountOwnerUserIds,
+  BILLING_EMAIL_EVERY_MS,
   clearSandboxBillingStoppedMark,
   decideSandboxBilling,
   sandboxBillingStoppedForOwners,
@@ -10,6 +11,7 @@ import {
   type SandboxSweepTarget,
 } from '../accounts/billing-running';
 import { billingEnabled } from '../accounts/billing-switch';
+import { fanOutBillingNotices } from '../email/email-outbox';
 import { EXEC_STALE_MS, lastCommandAt } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
 import { uuidToBase62 } from '@orbit/shared';
@@ -80,6 +82,8 @@ import type { SandboxReadiness } from './sandbox-readiness';
 
 /** How often the sweep runs. */
 export const SANDBOX_SWEEP_EVERY_MS = 60_000;
+/** How often idle accounts with trailing-24h sandbox usage (and no active sandbox or armed crossing) are scanned for 3-day forecast emails. */
+export const BILLING_IDLE_EMAIL_SWEEP_EVERY_MS = 15 * 60_000;
 /** S12: idle this long, a sandbox stops. */
 export const SANDBOX_IDLE_MS = 15 * 60_000;
 /** A TTL or idle stop is told to the session this long before it (§6). */
@@ -137,6 +141,7 @@ export class SandboxSweep {
   private readonly unwarned = new Map<string, { what: string; rows: Array<{ row: SandboxSweepTarget; text: string }> }>();
   /** By account: the warning or stop notice some of its owners are still to be sent, and those who were. */
   private readonly ownersUntold = new Map<string, { of: 'warn' | 'stop'; notice: { title: string; message: string }; told: Set<string> }>();
+  private lastIdleEmailSweepAt?: number;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -241,7 +246,12 @@ export class SandboxSweep {
    * is still in that crossing.
    */
   private async billingLimits(report: SandboxSweepReport): Promise<void> {
-    const [active, tracked] = await Promise.all([
+    const now = this.now();
+    const since24h = new Date(now.getTime() - BILLING_EMAIL_EVERY_MS);
+    const checkIdleRecent = this.lastIdleEmailSweepAt === undefined
+      || Math.abs(now.getTime() - this.lastIdleEmailSweepAt) >= BILLING_IDLE_EMAIL_SWEEP_EVERY_MS;
+    if (checkIdleRecent) this.lastIdleEmailSweepAt = now.getTime();
+    const [active, recent24h, tracked] = await Promise.all([
       this.prisma.managedSandbox.findMany({
         where: {
           deploymentId: this.deploymentId,
@@ -250,6 +260,16 @@ export class SandboxSweep {
         select: { accountId: true },
         distinct: ['accountId'],
       }),
+      checkIdleRecent
+        ? this.prisma.managedSandbox.findMany({
+            where: {
+              deploymentId: this.deploymentId,
+              runs: { some: { startedAt: { lt: now }, OR: [{ endedAt: null }, { endedAt: { gt: since24h } }] } },
+            },
+            select: { accountId: true },
+            distinct: ['accountId'],
+          })
+        : Promise.resolve([] as Array<{ accountId: string }>),
       this.prisma.billingLimitState.findMany({
         where: {
           OR: [
@@ -257,13 +277,13 @@ export class SandboxSweep {
             { sandboxStoppedAt: { not: null } },
             { sandboxRecordedWarnedAt: { not: null } },
             { sandboxRecordedStoppedAt: { not: null } },
+            ...(checkIdleRecent ? [{ emailArmedAt: { not: null } }] : []),
           ],
         },
         select: { accountId: true },
       }),
     ]);
-    const accountIds = [...new Set([...active, ...tracked].map((r) => r.accountId))];
-    const now = this.now();
+    const accountIds = [...new Set([...active, ...recent24h, ...tracked].map((r) => r.accountId))];
     for (const accountId of accountIds) {
       try {
         const decision = await decideSandboxBilling(this.prisma, this.deploymentId, accountId, now);
@@ -307,6 +327,9 @@ export class SandboxSweep {
         this.log.error(`account ${accountId}: the sandbox billing sweep failed and tries again next minute: ${(error as Error).message}`);
       }
     }
+    await fanOutBillingNotices(this.prisma, now).catch((error: Error) =>
+      this.log.warn(`sandbox billing email fan-out failed and tries again next minute: ${error.message}`),
+    );
   }
 
   /** Sends the owners' notice to each owner who was not sent it yet, and keeps it for the next sweep if one could not be. */

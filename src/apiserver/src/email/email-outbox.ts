@@ -1,12 +1,24 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { PRICE_LIST, uuidToBase62, type UiLanguage } from '@orbit/shared';
+import { beforeBalance, billingView, coreHoursOf, currentPeriod, MICROS, periodAt } from '../accounts/billing';
+import { availableBalance } from '../accounts/billing-ledger';
+import {
+  BILLING_EMAIL_EVERY_MS,
+  type BillingDepletionReason,
+  readAccountBilling,
+} from '../accounts/billing-running';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
+import { billedUsage } from '../accounts/billing-usage';
+import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
+import { parseUiLanguage, resolveAccountLocaleOrNull, resolveSessionInviteLocale, serverTranslator } from '../common/server-locale';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { MANAGED_RUNNER_GATE, MANAGED_RUNNERS_OFF, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 import { renderAccountInviteEmail } from './account-invite-email.template';
+import { type BillingNoticeSnapshot, renderBillingNoticeEmail } from './billing-notice-email.template';
 import { renderJoinAnswerEmail } from './join-answer-email.template';
-import { uuidToBase62, type UiLanguage } from '@orbit/shared';
-import { parseUiLanguage, resolveSessionInviteLocale, serverTranslator } from '../common/server-locale';
 import { EmailSettingsService, inviteQueued, publicOrigin, readEmailSettings, welcomeQueued, type EmailChannel } from './email-settings.service';
 import { sendViaResend } from './resend.client';
 import { ownerNameOf, renderSessionInviteEmail } from './session-invite-email.template';
@@ -37,8 +49,12 @@ export const WELCOME = 'WELCOME';
 export const SESSION_INVITE = 'SESSION_INVITE';
 export const ACCOUNT_INVITE = 'ACCOUNT_INVITE';
 export const JOIN_ANSWER = 'JOIN_ANSWER';
+export const BILLING_NOTICE = 'BILLING_NOTICE';
+export const KNOWN_EMAIL_KINDS = [WELCOME, SESSION_INVITE, ACCOUNT_INVITE, JOIN_ANSWER, BILLING_NOTICE] as const;
 /** What an invitation's row SKIPPED at send time says: the invitation ended, or its session went to the Trash, first. */
 export const INVITE_NO_LONGER_LIVE = 'The invitation ended before the email was sent.';
+export const BILLING_NOTICE_NO_LONGER_CURRENT = 'The billing notice is no longer current.';
+export const UNKNOWN_EMAIL_KIND = 'Unknown email outbox kind.';
 export const EMAIL_SENT_ACTIVITY = 'EMAIL_SENT';
 export const EMAIL_FAILED_ACTIVITY = 'EMAIL_FAILED';
 /** After the 1st, 2nd and 3rd failure; the 4th is FAILED (decision D4). */
@@ -53,7 +69,9 @@ export function idempotencyKey(row: { id: string; kind: string; userId: string |
   if (row.kind === ACCOUNT_INVITE) return `account-invite/${row.id}/${row.generation}/${row.keyAttempt}`;
   if (row.kind === JOIN_ANSWER) return `join-answer/${row.id}/${row.generation}/${row.keyAttempt}`;
   if (row.kind === SESSION_INVITE) return `session-invite/${row.id}/${row.generation}/${row.keyAttempt}`;
-  return `welcome/${row.userId}/${row.generation}/${row.keyAttempt}`;
+  if (row.kind === BILLING_NOTICE) return `billing-notice/${row.id}/${row.generation}/${row.keyAttempt}`;
+  if (row.kind === WELCOME) return `welcome/${row.userId}/${row.generation}/${row.keyAttempt}`;
+  return `unknown/${row.id}/${row.generation}/${row.keyAttempt}`;
 }
 
 /**
@@ -127,6 +145,91 @@ export async function enqueueJoinAnswer(
   });
 }
 
+const logger = new Logger('BillingNoticeEmail');
+
+async function fanOutOneBillingNotice(
+  prisma: PrismaClient,
+  noticeId: string,
+  owners: ReadonlyArray<{ userId: string; email: string; locale: UiLanguage }>,
+  status: 'PENDING' | 'SKIPPED',
+  at: Date,
+): Promise<void> {
+  await withTransactionRetry(
+    prisma,
+    async (tx) => {
+      for (const owner of owners) {
+        await tx.$executeRaw`
+          INSERT INTO "email_outbox" ("id", "kind", "user_id", "billing_notice_id", "to_address", "locale", "status", "created_at", "next_attempt_at")
+          VALUES (gen_random_uuid(), ${BILLING_NOTICE}, ${owner.userId}::uuid, ${noticeId}::uuid, ${owner.email}, ${owner.locale}, ${status}, ${at}, ${at})
+          ON CONFLICT DO NOTHING`;
+      }
+      await tx.billingNotice.updateMany({ where: { id: noticeId, fannedOutAt: null }, data: { fannedOutAt: at } });
+    },
+    loggedRetry(logger, 'email.fanOutBillingNotice'),
+  );
+}
+
+/**
+ * Fans out unfanned `billing_notice` rows to every live OWNER of their account in a separate short transaction outside
+ * `inSandboxAccount`, so the sweep never takes `user` (rank 10) after `account` (rank 12). Idempotent via `ON CONFLICT DO NOTHING`.
+ */
+export async function fanOutBillingNotices(prisma: PrismaClient, at: Date = new Date()): Promise<number> {
+  const due = await prisma.billingNotice.findMany({
+    where: { fannedOutAt: null },
+    orderBy: { createdAt: 'asc' },
+    take: 50,
+    select: { id: true, accountId: true, createdAt: true },
+  });
+  if (due.length === 0) return 0;
+
+  const status: 'PENDING' | 'SKIPPED' = inviteQueued(await readEmailSettings(prisma)) ? 'PENDING' : 'SKIPPED';
+  let fanned = 0;
+
+  for (const notice of due) {
+    try {
+      if (at.getTime() - notice.createdAt.getTime() > BILLING_EMAIL_EVERY_MS) {
+        // Retire notices already older than 24 h so stale unfanned rows never hold the head of the batch.
+        await fanOutOneBillingNotice(prisma, notice.id, [], status, at);
+        fanned += 1;
+        continue;
+      }
+      const account = await prisma.account.findUnique({
+        where: { id: notice.accountId },
+        select: {
+          ...ACCOUNT_STATE,
+          kind: true,
+          user: { select: { id: true, email: true, preferences: true, closedAt: true, disabledAt: true } },
+          members: {
+            where: { removedAt: null, role: 'OWNER' },
+            orderBy: { userId: 'asc' },
+            select: { user: { select: { id: true, email: true, preferences: true, closedAt: true, disabledAt: true } } },
+          },
+        },
+      });
+      const rawUsers = !account || accountOff(account)
+        ? []
+        : account.kind === 'PERSONAL'
+          ? (account.user ? [account.user] : [])
+          : account.members.map((m) => m.user);
+      const liveUsers = rawUsers
+        .filter((u) => !u.closedAt && !u.disabledAt)
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+      const owners: Array<{ userId: string; email: string; locale: UiLanguage }> = [];
+      for (const user of liveUsers) {
+        const locale = (await resolveAccountLocaleOrNull(prisma, user.id, user.preferences)) ?? 'en';
+        owners.push({ userId: user.id, email: user.email, locale });
+      }
+
+      await fanOutOneBillingNotice(prisma, notice.id, owners, status, at);
+      fanned += 1;
+    } catch (error) {
+      logger.warn(`billing notice ${notice.id}: fan-out failed and tries again next sweep: ${(error as Error).message}`);
+    }
+  }
+  return fanned;
+}
+
 /** The row a claim locks. */
 interface ClaimedRow {
   id: string;
@@ -136,6 +239,7 @@ interface ClaimedRow {
   sessionId: string | null;
   inviteId: string | null;
   joinRequestId: string | null;
+  billingNoticeId: string | null;
   toAddress: string;
   createdById: string | null;
   locale: string | null;
@@ -220,24 +324,38 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
     return this.prisma.$transaction(
       async (tx) => {
         const [row] = await tx.$queryRaw<ClaimedRow[]>`
-          SELECT "id", "kind", "user_id" AS "userId", "session_id" AS "sessionId", "invite_id" AS "inviteId", "join_request_id" AS "joinRequestId", "to_address" AS "toAddress", "created_by_id" AS "createdById",
+          SELECT "id", "kind", "user_id" AS "userId", "session_id" AS "sessionId", "invite_id" AS "inviteId", "join_request_id" AS "joinRequestId",
+                 "billing_notice_id" AS "billingNoticeId", "to_address" AS "toAddress", "created_by_id" AS "createdById",
                  "locale", "attempts", "generation", "key_attempt" AS "keyAttempt"
           FROM "email_outbox"
-          WHERE "status" = 'PENDING' AND "next_attempt_at" <= ${now}
+          WHERE "status" = 'PENDING'
+            AND "kind" IN ('WELCOME', 'SESSION_INVITE', 'ACCOUNT_INVITE', 'JOIN_ANSWER', 'BILLING_NOTICE')
+            AND "next_attempt_at" <= ${now}
           ORDER BY "next_attempt_at"
           LIMIT 1
           FOR UPDATE SKIP LOCKED`;
         if (!row) return false;
 
-        const mail = row.kind === SESSION_INVITE ? await this.renderInvite(tx, row)
-          : row.kind === ACCOUNT_INVITE ? await this.renderAccountInvite(tx, row, now)
-            : row.kind === JOIN_ANSWER ? await this.renderJoinAnswer(tx, row)
-              : await this.renderWelcome(tx, row);
+        let mail: RenderedEmail | null = null;
+        let skipReason = INVITE_NO_LONGER_LIVE;
+        if (row.kind === SESSION_INVITE) {
+          mail = await this.renderInvite(tx, row);
+        } else if (row.kind === ACCOUNT_INVITE) {
+          mail = await this.renderAccountInvite(tx, row, now);
+        } else if (row.kind === JOIN_ANSWER) {
+          mail = await this.renderJoinAnswer(tx, row);
+        } else if (row.kind === BILLING_NOTICE) {
+          mail = await this.renderBillingNotice(tx, row, now);
+          skipReason = BILLING_NOTICE_NO_LONGER_CURRENT;
+        } else if (row.kind === WELCOME) {
+          mail = await this.renderWelcome(tx, row);
+        } else {
+          skipReason = UNKNOWN_EMAIL_KIND;
+        }
         if (!mail) {
-          // The invitation ended (Remove, Leave), the session went to the Trash or the team was left before the email went out.
           await tx.emailOutbox.update({
             where: { id: row.id },
-            data: { status: 'SKIPPED', lastError: INVITE_NO_LONGER_LIVE, lastAttemptAt: now },
+            data: { status: 'SKIPPED', lastError: skipReason, lastAttemptAt: now },
           });
           return true;
         }
@@ -262,7 +380,15 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
         const attempts = row.attempts + 1;
         const final = result.outcome === 'FAILED' || attempts >= MAX_ATTEMPTS;
         if (result.outcome === 'RETRY' && (result.status === 401 || result.status === 403)) {
-          const what = row.kind === SESSION_INVITE ? 'session invitation email' : row.kind === ACCOUNT_INVITE ? 'team invitation email' : row.kind === JOIN_ANSWER ? 'answer to a request to join' : 'welcome email';
+          const what = row.kind === SESSION_INVITE
+            ? 'session invitation email'
+            : row.kind === ACCOUNT_INVITE
+              ? 'team invitation email'
+              : row.kind === JOIN_ANSWER
+                ? 'answer to a request to join'
+                : row.kind === BILLING_NOTICE
+                  ? 'billing notice email'
+                  : 'welcome email';
           this.log.error(`Resend refused the ${what} ${row.inviteId ? `of invitation ${row.inviteId}` : `to user ${row.userId}`}: ${result.error} — check the API key and the From domain on Admin → Email`);
         }
         await tx.emailOutbox.update({
@@ -376,11 +502,157 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
     if (request.state === 'APPROVED' && members.length === 0) return null;
     return renderJoinAnswerEmail({ teamName: name, slug, joined: request.state === 'APPROVED', email: row.toAddress, origin: publicOrigin() });
   }
+
+  /**
+   * The 3-day daily billing forecast or stop email; null when billing or enforcement is off, the notice is more than 24 h
+   * old (e.g. email was off for days), a warning was superseded by a later warning or stop in the same arming, the account
+   * was closed, or the recipient is no longer an active OWNER of the account.
+   */
+  private async renderBillingNotice(tx: Prisma.TransactionClient, row: ClaimedRow, now: Date): Promise<RenderedEmail | null> {
+    if (!billingEnabled() || !billingLimitsEnforced() || !row.billingNoticeId || !row.userId) return null;
+    const notice = await tx.billingNotice.findUnique({
+      where: { id: row.billingNoticeId },
+      select: {
+        id: true,
+        accountId: true,
+        kind: true,
+        cycle: true,
+        armedAt: true,
+        step: true,
+        depletionReason: true,
+        planEnded: true,
+        forecastMs: true,
+        snapshot: true,
+        createdAt: true,
+        account: {
+          select: {
+            ...ACCOUNT_STATE,
+            kind: true,
+            name: true,
+            slug: true,
+            user: { select: { id: true, closedAt: true, disabledAt: true } },
+            members: {
+              where: { userId: row.userId, removedAt: null, role: 'OWNER' },
+              select: { userId: true, user: { select: { closedAt: true, disabledAt: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!notice || accountOff(notice.account)) return null;
+    if (now.getTime() - notice.createdAt.getTime() > BILLING_EMAIL_EVERY_MS) return null;
+
+    if (notice.account.kind === 'PERSONAL') {
+      if (notice.accountId !== row.userId || !notice.account.user || notice.account.user.closedAt || notice.account.user.disabledAt) {
+        return null;
+      }
+    } else {
+      const ownerMember = notice.account.members[0];
+      if (!ownerMember || ownerMember.user.closedAt || ownerMember.user.disabledAt) return null;
+    }
+
+    if (notice.kind === 'WARN') {
+      const newer = await tx.billingNotice.findFirst({
+        where: {
+          accountId: notice.accountId,
+          OR: [
+            { cycle: { gt: notice.cycle } },
+            { cycle: notice.cycle, kind: 'STOP' },
+            { cycle: notice.cycle, kind: 'WARN', step: { gt: notice.step } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (newer) return null;
+    }
+
+    const reading = await readAccountBilling(tx, notice.accountId, now, { includeEmailForecast: true });
+    if (reading.disabled) return null;
+    // Skip a pending warning if the account is already empty/unstarted or has topped up / entered a fresh period above 3 days.
+    if (
+      notice.kind === 'WARN'
+      && (
+        reading.unstarted
+        || reading.leftMillicoreMs <= 0n
+        || (reading.demand72hMillicoreMs !== null && reading.leftMillicoreMs > reading.demand72hMillicoreMs)
+      )
+    ) {
+      return null;
+    }
+
+    const { billing, usage } = reading;
+    const paid = currentPeriod(billing, now);
+    const view = billingView(reading.kind, billing, now);
+    const own = periodAt(billing, now);
+    const before = own?.plan === 'FREE' ? beforeBalance(billing, own.startsAt) : null;
+    const earlier = before && await billedUsage(tx, notice.accountId, before, before.endsAt);
+    const usedCoreHours = coreHoursOf((earlier?.total ?? 0n) + (usage?.total ?? 0n));
+
+    let money: {
+      currency: 'USD' | 'CNY';
+      available: number;
+      coreHourPrice: number | null;
+      extraCost: number;
+      spendCap: number | null;
+    } | null = null;
+    if (billing) {
+      const coreHourPriceMicros = own?.coreHourPriceMicros ?? (view.plan === 'FREE' ? PRICE_LIST[billing.currency].CORE_HOUR : null);
+      const { availableMicros } = reading.balance ?? await availableBalance(tx, notice.accountId, now);
+      const amountOf = (micros: bigint) => Number(micros) / MICROS;
+      money = {
+        currency: billing.currency,
+        available: amountOf(availableMicros),
+        coreHourPrice: coreHourPriceMicros === null ? null : amountOf(coreHourPriceMicros),
+        extraCost: amountOf(usage?.extraCostMicros ?? 0n),
+        spendCap: billing.spendCapMicros === null ? null : amountOf(billing.spendCapMicros),
+      };
+    }
+
+    const rawSnap = (notice.snapshot && typeof notice.snapshot === 'object' && !Array.isArray(notice.snapshot)
+      ? notice.snapshot
+      : {}) as Partial<BillingNoticeSnapshot>;
+    const snapshot: BillingNoticeSnapshot = {
+      serviceNames: Array.isArray(rawSnap.serviceNames) ? rawSnap.serviceNames.filter((s): s is string => typeof s === 'string') : [],
+      linuxSandboxes: typeof rawSnap.linuxSandboxes === 'number' ? rawSnap.linuxSandboxes : 0,
+      ephemeralCounts: rawSnap.ephemeralCounts && typeof rawSnap.ephemeralCounts === 'object' ? rawSnap.ephemeralCounts : {},
+    };
+    const locale: UiLanguage = parseUiLanguage(row.locale) ?? 'en';
+
+    return renderBillingNoticeEmail({
+      kind: notice.kind === 'STOP' ? 'STOP' : 'WARN',
+      accountKind: notice.account.kind,
+      teamName: notice.account.kind === 'TEAM' ? notice.account.name : null,
+      teamSlug: notice.account.kind === 'TEAM' ? notice.account.slug : null,
+      recipientEmail: row.toAddress,
+      origin: publicOrigin(),
+      locale,
+      depletionReason: notice.depletionReason as BillingDepletionReason,
+      planEnded: notice.planEnded,
+      forecastMs: notice.forecastMs,
+      plan: view.plan,
+      seats: view.seats,
+      renews: reading.kind === 'PERSONAL' || paid?.renews === true,
+      period: view.period
+        ? {
+          startsAt: new Date(view.period.startsAt),
+          endsAt: new Date(view.period.endsAt),
+          includedCoreHours: view.period.includedCoreHours,
+        }
+        : null,
+      usedCoreHours,
+      money,
+      snapshot,
+    });
+  }
 }
 
-/** The session or the invitation an activity row names, for a row that has one. */
-function subjectOf(row: ClaimedRow): { sessionId?: string; inviteId?: string } {
-  return { ...(row.sessionId && { sessionId: row.sessionId }), ...(row.inviteId && { inviteId: row.inviteId }) };
+/** The session, invitation or billing notice an activity row names, for a row that has one. */
+function subjectOf(row: ClaimedRow): { sessionId?: string; inviteId?: string; billingNoticeId?: string } {
+  return {
+    ...(row.sessionId && { sessionId: row.sessionId }),
+    ...(row.inviteId && { inviteId: row.inviteId }),
+    ...(row.billingNoticeId && { billingNoticeId: row.billingNoticeId }),
+  };
 }
 
 /**

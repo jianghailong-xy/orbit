@@ -4431,7 +4431,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2548_billing_registered_runner_limit',
       // 2549 adds the standalone email_verification_code table and widens sign_in_provider_provider_chk to include `email`.
       // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2549_email_signup_and_reset'],
+      '2549_email_signup_and_reset',
+      // 2550 creates `billing_notice`, adds `email_cycle` (default 0) and nullable `email_*` columns to `billing_limit_state`,
+      // and gives `email_outbox` a `billing_notice_id` column and a fifth kind (`BILLING_NOTICE`). No row is written, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2550_billing_notice_email'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
