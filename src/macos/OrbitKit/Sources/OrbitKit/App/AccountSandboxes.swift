@@ -38,6 +38,16 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
     public let requestedAt: String?
     /// Total core-hours across all runs of this sandbox; populated on paginated reads (`GET /sandboxes/account/page`).
     public let coreHours: Double?
+    /// While QUEUED and waiting for no room: which of its account's or member's allowances holds it.
+    public let hold: String?
+    /// With `hold` or `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended.
+    public let planEnded: Bool?
+    /// On a read of one with `hold`: why it waits.
+    public let message: String?
+    /// Exposed preview routes on this sandbox, present when previews are enabled on the server.
+    public let previews: [SandboxPreview]?
+    /// Present when its session was deliberately ended.
+    public let sessionEnded: Bool?
 
     public init(id: String, kind: String? = nil, profile: String? = nil, state: String, purpose: String? = nil,
                 imageRef: String, imageDigest: String? = nil,
@@ -48,7 +58,8 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
                 diskUsedBytes: String? = nil, failure: String? = nil, seedFailure: String? = nil,
                 queuePosition: Int? = nil, queuedAt: String? = nil, queueEndsAt: String? = nil,
                 runStartedAt: String? = nil, stoppedAt: String? = nil, requestedAt: String? = nil,
-                coreHours: Double? = nil) {
+                coreHours: Double? = nil, hold: String? = nil, planEnded: Bool? = nil,
+                message: String? = nil, previews: [SandboxPreview]? = nil, sessionEnded: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.profile = profile
@@ -77,6 +88,11 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
         self.stoppedAt = stoppedAt
         self.requestedAt = requestedAt
         self.coreHours = coreHours
+        self.hold = hold
+        self.planEnded = planEnded
+        self.message = message
+        self.previews = previews
+        self.sessionEnded = sessionEnded
     }
 
     public var deleted: Bool { state == "PURGED" }
@@ -131,6 +147,49 @@ public struct SandboxEvent: Decodable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// A sandbox's HTTPS preview route (`SandboxPreviewView` in @orbit/shared).
+public struct SandboxPreview: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let sandboxId: String
+    public let url: String
+    public let port: Int
+    public let visibility: String
+    public let state: String
+    public let publicUntil: String?
+    public let pendingPublicApproval: Bool
+    public let command: String?
+    public let cwd: String?
+    public let failure: String?
+    public let runnerSleeping: Bool?
+    public let filesStep: String?
+    public let filesReason: String?
+
+    public init(id: String, sandboxId: String, url: String, port: Int, visibility: String = "owner",
+                state: String = "LIVE", publicUntil: String? = nil, pendingPublicApproval: Bool = false,
+                command: String? = nil, cwd: String? = nil, failure: String? = nil,
+                runnerSleeping: Bool? = nil, filesStep: String? = nil, filesReason: String? = nil) {
+        self.id = id
+        self.sandboxId = sandboxId
+        self.url = url
+        self.port = port
+        self.visibility = visibility
+        self.state = state
+        self.publicUntil = publicUntil
+        self.pendingPublicApproval = pendingPublicApproval
+        self.command = command
+        self.cwd = cwd
+        self.failure = failure
+        self.runnerSleeping = runnerSleeping
+        self.filesStep = filesStep
+        self.filesReason = filesReason
+    }
+}
+
+public struct PreviewGrantResponse: Decodable, Equatable, Sendable {
+    public let authorizationUrl: String
+    public init(authorizationUrl: String) { self.authorizationUrl = authorizationUrl }
+}
+
 public struct SandboxShare: Decodable, Identifiable, Equatable, Sendable {
     public let sandboxId: String
     public let coreHours: Double
@@ -142,18 +201,42 @@ public struct SandboxShare: Decodable, Identifiable, Equatable, Sendable {
     }
 }
 
+public struct ServiceShare: Decodable, Identifiable, Equatable, Sendable {
+    public let serviceId: String
+    public let coreHours: Double
+    public var id: String { serviceId }
+
+    public init(serviceId: String, coreHours: Double) {
+        self.serviceId = serviceId
+        self.coreHours = coreHours
+    }
+}
+
 public struct SandboxMonthUsage: Decodable, Identifiable, Equatable, Sendable {
     public let month: String
     public let coreHours: Double
     public let sandboxes: [SandboxShare]
+    public let services: [ServiceShare]?
     public let days: [SandboxDayUsage]?
     public var id: String { month }
 
-    public init(month: String, coreHours: Double, sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil) {
+    public init(month: String, coreHours: Double, sandboxes: [SandboxShare] = [], services: [ServiceShare]? = nil, days: [SandboxDayUsage]? = nil) {
         self.month = month
         self.coreHours = coreHours
         self.sandboxes = sandboxes
+        self.services = services
         self.days = days
+    }
+
+    private enum CodingKeys: String, CodingKey { case month, coreHours, sandboxes, services, days }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        month = try c.decode(String.self, forKey: .month)
+        coreHours = try c.decode(Double.self, forKey: .coreHours)
+        sandboxes = try c.decodeIfPresent([SandboxShare].self, forKey: .sandboxes) ?? []
+        services = try c.decodeIfPresent([ServiceShare].self, forKey: .services)
+        days = try c.decodeIfPresent([SandboxDayUsage].self, forKey: .days)
     }
 }
 
@@ -161,12 +244,24 @@ public struct SandboxDayUsage: Decodable, Identifiable, Equatable, Sendable {
     public let day: String
     public let coreHours: Double
     public let sandboxes: Int
+    public let services: Int?
     public var id: String { day }
 
-    public init(day: String, coreHours: Double, sandboxes: Int) {
+    public init(day: String, coreHours: Double, sandboxes: Int = 0, services: Int? = nil) {
         self.day = day
         self.coreHours = coreHours
         self.sandboxes = sandboxes
+        self.services = services
+    }
+
+    private enum CodingKeys: String, CodingKey { case day, coreHours, sandboxes, services }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        day = try c.decode(String.self, forKey: .day)
+        coreHours = try c.decode(Double.self, forKey: .coreHours)
+        sandboxes = try c.decodeIfPresent(Int.self, forKey: .sandboxes) ?? 0
+        services = try c.decodeIfPresent(Int.self, forKey: .services)
     }
 }
 
@@ -174,6 +269,7 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
     public let asOf: String
     public let months: [SandboxMonthUsage]
     public let sandboxes: [SandboxShare]
+    public let services: [ServiceShare]?
     public let days: [SandboxDayUsage]?
     /// The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`, `MACOS`); nil from an older apiserver.
     public let kinds: [String]?
@@ -181,14 +277,28 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
     /// cannot be narrowed to a type either.
     public let byKind: [String: [SandboxKindMonth]]?
 
-    public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil,
+    public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], services: [ServiceShare]? = nil, days: [SandboxDayUsage]? = nil,
                 kinds: [String]? = nil, byKind: [String: [SandboxKindMonth]]? = nil) {
         self.asOf = asOf
         self.months = months
         self.sandboxes = sandboxes
+        self.services = services
         self.days = days
         self.kinds = kinds
         self.byKind = byKind
+    }
+
+    private enum CodingKeys: String, CodingKey { case asOf, months, sandboxes, services, days, kinds, byKind }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        asOf = try c.decode(String.self, forKey: .asOf)
+        months = try c.decode([SandboxMonthUsage].self, forKey: .months)
+        sandboxes = try c.decodeIfPresent([SandboxShare].self, forKey: .sandboxes) ?? []
+        services = try c.decodeIfPresent([ServiceShare].self, forKey: .services)
+        days = try c.decodeIfPresent([SandboxDayUsage].self, forKey: .days)
+        kinds = try c.decodeIfPresent([String].self, forKey: .kinds)
+        byKind = try c.decodeIfPresent([String: [SandboxKindMonth]].self, forKey: .byKind)
     }
 
     /// The types this build can name, in the order the server gave them.
@@ -481,13 +591,13 @@ public enum AccountSandboxes {
     public static func stateLine(_ row: AccountSandbox, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if row.isAndroid && row.state == "PURGED" {
             if let reason = row.stopReason {
-                return l10n.t(OrbitL10n.Settings.sandboxesStateStoppedDeviceDiscarded, ["reason": .text(stopWord(reason, l10n: l10n))])
+                return l10n.t(OrbitL10n.Settings.sandboxesStateStoppedDeviceDiscarded, ["reason": .text(stopWord(reason, planEnded: row.planEnded == true, l10n: l10n))])
             }
             return l10n.t(OrbitL10n.Settings.sandboxesStateDeviceDiscarded)
         }
         if (row.isWindows || row.isMacos) && row.state == "PURGED" {
             if let reason = row.stopReason {
-                return l10n.t(OrbitL10n.Settings.sandboxesStateStoppedFilesDeleted, ["reason": .text(stopWord(reason, l10n: l10n))])
+                return l10n.t(OrbitL10n.Settings.sandboxesStateStoppedFilesDeleted, ["reason": .text(stopWord(reason, planEnded: row.planEnded == true, l10n: l10n))])
             }
             return l10n.t(OrbitL10n.Settings.sandboxesStateFilesDeleted)
         }
@@ -498,7 +608,7 @@ public enum AccountSandboxes {
         }
         let word = stateWord(row.state, l10n: l10n)
         if (row.state == "STOPPED" || row.state == "CANCELLED"), let reason = row.stopReason {
-            return "\(word): \(stopWord(reason, l10n: l10n))"
+            return "\(word): \(stopWord(reason, planEnded: row.planEnded == true, l10n: l10n))"
         }
         return word
     }
@@ -591,6 +701,9 @@ public enum AccountSandboxes {
     }
 
     public static func queuedLine(_ row: AccountSandbox, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if row.hold != nil, let message = row.message, !message.isEmpty {
+            return message
+        }
         if let time = row.queuedAt.flatMap({ clock($0, timeZone: timeZone) }) {
             return l10n.t(OrbitL10n.Settings.sandboxesQueuedWaitingSince, ["time": .text(time)])
         }
@@ -598,8 +711,16 @@ public enum AccountSandboxes {
     }
 
     public static func queuedPlaceLine(_ row: AccountSandbox, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        row.queuePosition.map { l10n.t(OrbitL10n.Settings.sandboxesQueuedPosition, ["pos": .number($0)]) }
+        if let hold = row.hold {
+            return l10n.t(OrbitL10n.Settings.sandboxesHeld, ["reason": .text(holdReasonText(hold, planEnded: row.planEnded == true, l10n: l10n))])
+        }
+        return row.queuePosition.map { l10n.t(OrbitL10n.Settings.sandboxesQueuedPosition, ["pos": .number($0)]) }
             ?? l10n.t(OrbitL10n.Settings.sandboxesStateQueued)
+    }
+
+    public static func holdReasonText(_ reason: String, planEnded: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if planEnded { return l10n.t(OrbitL10n.Settings.sandboxesStopReasonPlanEnded) }
+        return holdReasonKeys[reason].map { l10n.t($0) } ?? reason
     }
 
     public static func deletedLine(_ row: AccountSandbox, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
@@ -708,7 +829,7 @@ public enum AccountSandboxes {
         return formatNumber(rounded, maxDecimals: 2, l10n: l10n)
     }
 
-    public static func runningNowLine(count: Int, cores: Double, queued: Int = 0, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func runningNowLine(count: Int, cores: Double, queued: Int = 0, held: Int = 0, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let n = formatNumber(cores, maxDecimals: 1, l10n: l10n)
         let running: String
         if count == 0 {
@@ -719,9 +840,73 @@ public enum AccountSandboxes {
                 ["count": .number(count), "cores": .text(n)]
             )
         }
-        return queued > 0
+        let waiting = queued > 0
             ? l10n.t(OrbitL10n.Settings.sandboxesRunningNowQueued, ["running": .text(running), "queued": .number(queued)])
             : running
+        return held > 0
+            ? l10n.t(OrbitL10n.Settings.sandboxesRunningNowHeld, ["running": .text(waiting), "held": .number(held)])
+            : waiting
+    }
+
+    // MARK: - Previews (parity with src/web/src/lib/sandboxRows.ts)
+
+    public static func formatPublicUntil(_ iso: String, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let date = RelativeTime.parse(iso) else { return iso }
+        return "\(formatShortDay(date, timeZone: timeZone, l10n: l10n)), \(l10n.formatDate(date, template: "jm", timeZone: timeZone))"
+    }
+
+    public static func previewProgressLine(sandbox: AccountSandbox, preview: SandboxPreview, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if preview.state == "STOPPED" || preview.state == "REVOKED" { return nil }
+        if let step = preview.filesStep, let key = previewFilesStepKeys[step] {
+            return l10n.t(key)
+        }
+        if preview.state == "STARTING" {
+            return l10n.t(sandbox.state == "QUEUED" ? OrbitL10n.Settings.sandboxesPreviewStartQueued : OrbitL10n.Settings.sandboxesPreviewStateStarting)
+        }
+        return nil
+    }
+
+    public static func previewFailureLines(_ preview: SandboxPreview, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
+        let files = preview.filesReason.flatMap { previewFilesReasonKeys[$0] }.map { l10n.t($0) }
+        return [files, preview.failure].compactMap { line in
+            guard let line, !line.isEmpty else { return nil }
+            return line
+        }
+    }
+
+    public static func previewStatusLine(sandbox: AccountSandbox, preview: SandboxPreview, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let failures = previewFailureLines(preview, l10n: l10n)
+        if let progress = previewProgressLine(sandbox: sandbox, preview: preview, l10n: l10n) {
+            return failures.isEmpty ? progress : "\(progress) · \(failures.joined(separator: " · "))"
+        }
+        if preview.state == "LIVE" {
+            let live = l10n.t(OrbitL10n.Settings.sandboxesPreviewStateLive)
+            return failures.isEmpty ? live : "\(live) · \(failures.joined(separator: " · "))"
+        }
+        if preview.state == "STARTING" {
+            return l10n.t(OrbitL10n.Settings.sandboxesPreviewStateStarting)
+        }
+        if preview.state == "FAILED" {
+            return failures.isEmpty ? l10n.t(OrbitL10n.Settings.sandboxesStateFailed) : failures.joined(separator: " · ")
+        }
+        return l10n.t(OrbitL10n.Settings.sandboxesPreviewStateStopped)
+    }
+
+    public static func previewShowsTryAgain(_ preview: SandboxPreview) -> Bool {
+        if preview.state == "REVOKED" || preview.state == "STOPPED" { return false }
+        if let reason = preview.filesReason, !reason.isEmpty { return true }
+        if let failure = preview.failure, !failure.isEmpty { return true }
+        return false
+    }
+
+    public static func previewsNeedFastRefresh(_ rows: [AccountSandbox]) -> Bool {
+        let unsettled: Set<String> = ["STOPPED", "CANCELLED", "FAILED", "PURGED"]
+        return rows.contains { row in
+            ((row.state != "RUNNING" || row.sessionEnded == true) && !unsettled.contains(row.state))
+                || (row.previews?.contains {
+                    $0.state == "STARTING" || $0.filesStep == "CONNECTING_FILES" || $0.filesStep == "RECONNECTING_FILES"
+                } ?? false)
+        }
     }
 
     public static func turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0, macos: Int = 0, l10n: OrbitL10n = OrbitL10n(.en)) -> (title: String, description: String) {
@@ -925,10 +1110,17 @@ public enum AccountSandboxes {
         return cal.component(.day, from: date)
     }
 
-    public static func dayDetailLabel(month: String, day: Int, today: Int?, usage: SandboxDayUsage?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public enum ChartUnit: Sendable { case sandbox, service }
+
+    public static func dayDetailLabel(month: String, day: Int, today: Int?, usage: SandboxDayUsage?, unit: ChartUnit = .sandbox, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let dayText = dayLabel(month, day: day, l10n: l10n)
         let base = today == day ? l10n.t(OrbitL10n.Settings.sandboxesDaySoFar, ["day": .text(dayText)]) : dayText
-        let count = usage.map { " · " + l10n.t(OrbitL10n.Settings.sandboxesDaySandboxes, ["count": .number($0.sandboxes)]) } ?? ""
+        let count = usage.map { u in
+            let label = unit == .service
+                ? l10n.t(OrbitL10n.Settings.servicesDayApps, ["count": .number(u.services ?? 0)])
+                : l10n.t(OrbitL10n.Settings.sandboxesDaySandboxes, ["count": .number(u.sandboxes)])
+            return " · " + label
+        } ?? ""
         return "\(base)\(count): \(coreHoursLine(usage?.coreHours ?? 0, l10n: l10n))"
     }
 
@@ -1009,12 +1201,38 @@ public enum AccountSandboxes {
         "RECYCLED": OrbitL10n.Settings.sandboxesPurgeReasonRecycled,
     ]
 
+    private static let holdReasonKeys: [String: String] = [
+        "PLAN_NOT_STARTED": OrbitL10n.Settings.sandboxesStopReasonPlanNotStarted,
+        "CORE_HOURS": OrbitL10n.Settings.sandboxesHoldCoreHours,
+        "BALANCE_EMPTY": OrbitL10n.Settings.sandboxesHoldBalance,
+        "SPEND_CAP": OrbitL10n.Settings.sandboxesHoldCap,
+        "MEMBER_CAP": OrbitL10n.Settings.sandboxesHoldMember,
+        "RUNNING": OrbitL10n.Settings.sandboxesHoldRunning,
+    ]
+
+    private static let previewFilesStepKeys: [String: String] = [
+        "WAKING_RUNNER": OrbitL10n.Settings.sandboxesPreviewFilesWakingRunner,
+        "RUNNER_WAITING_CAPACITY": OrbitL10n.Settings.sandboxesPreviewFilesRunnerWaitingCapacity,
+        "CONNECTING_FILES": OrbitL10n.Settings.sandboxesPreviewFilesConnecting,
+        "RECONNECTING_FILES": OrbitL10n.Settings.sandboxesPreviewFilesReconnecting,
+    ]
+
+    private static let previewFilesReasonKeys: [String: String] = [
+        "RUNNER_NO_ANSWER": OrbitL10n.Settings.sandboxesPreviewFilesRunnerNoAnswer,
+        "RUNNER_NO_CAPACITY": OrbitL10n.Settings.sandboxesPreviewFilesRunnerNoCapacity,
+        "CHECKOUT_GONE": OrbitL10n.Settings.sandboxesPreviewFilesCheckoutGone,
+        "LOST_TOO_OFTEN": OrbitL10n.Settings.sandboxesPreviewFilesLostTooOften,
+        "OTHER_MOUNT": OrbitL10n.Settings.sandboxesPreviewFilesOtherMount,
+        "ASK_AGENT": OrbitL10n.Settings.sandboxesPreviewFilesAskAgent,
+    ]
+
     private static func stateWord(_ state: String, l10n: OrbitL10n) -> String {
         stateKeys[state].map { l10n.t($0) } ?? state
     }
 
-    static func stopWord(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        stopKeys[reason].map { l10n.t($0) } ?? reason
+    static func stopWord(_ reason: String, planEnded: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if planEnded { return l10n.t(OrbitL10n.Settings.sandboxesStopReasonPlanEnded) }
+        return stopKeys[reason].map { l10n.t($0) } ?? reason
     }
 
     private static func purgeWord(_ reason: String, l10n: OrbitL10n) -> String {

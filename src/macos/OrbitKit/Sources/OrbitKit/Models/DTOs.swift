@@ -27,6 +27,12 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     public let promptOptimizerAvailable: Bool?
     /// Settings › Sandboxes: the server offers Orbit Cloud sandboxes. Nil in login's user payload and on older servers.
     public var sandboxesAvailable: Bool? = nil
+    /// Settings › Sandboxes › Previews: the server offers sandbox previews. Nil in login's user payload and on older servers.
+    public var previewsAvailable: Bool? = nil
+    /// Settings › Apps: the server offers Orbit Cloud hosted apps. Nil in login's user payload and on older servers.
+    public var servicesAvailable: Bool? = nil
+    /// Settings › Billing: the server has billing turned on. Nil when off, in login's user payload, and on older servers.
+    public var billingAvailable: Bool? = nil
     /// Settings last changed from a conversation, by preference key (`GET /users/me`, design §5.3). Nil from an older
     /// server and in login's user payload.
     public var changedBy: [String: SettingChangedBy]? = nil

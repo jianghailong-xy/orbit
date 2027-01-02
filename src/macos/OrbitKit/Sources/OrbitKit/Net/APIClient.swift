@@ -640,6 +640,123 @@ public final class APIClient: @unchecked Sendable {
         try await deleteRaw("sandboxes/\(id)")
     }
 
+    // MARK: - Sandbox previews (`POST /sandboxes/:id/expose`, `/unexpose`, `/previews/grant`)
+
+    public func exposeSandbox(_ id: String, port: Int, visibility: String? = nil) async throws -> SandboxPreview {
+        struct Body: Encodable { let port: Int; let visibility: String? }
+        struct Reply: Decodable { let preview: SandboxPreview }
+        let reply: Reply = try await post("sandboxes/\(id)/expose", body: Body(port: port, visibility: visibility))
+        return reply.preview
+    }
+
+    public func unexposeSandbox(_ id: String, port: Int) async throws {
+        struct Body: Encodable { let port: Int }
+        _ = try await postRaw("sandboxes/\(id)/unexpose", body: Body(port: port))
+    }
+
+    public func grantPreview(host: String, rt: String = "/") async throws -> PreviewGrantResponse {
+        struct Body: Encodable { let host: String; let rt: String }
+        return try await post("previews/grant", body: Body(host: host, rt: rt))
+    }
+
+    // MARK: - Account billing (`GET /account/billing`, `/account/billing/entries`)
+
+    public func accountBilling() async throws -> AccountBillingView {
+        try await get("account/billing")
+    }
+
+    public func accountBillingEntries(before: String? = nil) async throws -> BillingEntryPage {
+        var query: [URLQueryItem] = []
+        if let before, !before.isEmpty { query.append(URLQueryItem(name: "before", value: before)) }
+        return try await get("account/billing/entries", query: query)
+    }
+
+    // MARK: - Hosted apps / services (`GET /services`, `/services/usage`, lifecycle & config)
+
+    public func listServices() async throws -> [HostedService] {
+        try await get("services")
+    }
+
+    public func getService(_ id: String) async throws -> HostedService {
+        try await get("services/\(id)")
+    }
+
+    public func serviceUsage() async throws -> SandboxUsage {
+        try await get("services/usage", query: [URLQueryItem(name: "tz", value: TimeZone.current.identifier)])
+    }
+
+    public func serviceLogs(_ id: String, component: String? = nil, tail: Int? = nil) async throws -> ServiceLogsResult {
+        var query: [URLQueryItem] = []
+        if let component, !component.isEmpty { query.append(URLQueryItem(name: "component", value: component)) }
+        if let tail { query.append(URLQueryItem(name: "tail", value: String(tail))) }
+        return try await get("services/\(id)/logs", query: query)
+    }
+
+    public func startService(_ id: String) async throws -> HostedService {
+        try await post("services/\(id)/start", body: EmptyObject())
+    }
+
+    public func stopService(_ id: String) async throws -> HostedService {
+        try await post("services/\(id)/stop", body: EmptyObject())
+    }
+
+    public func restartService(_ id: String) async throws -> HostedService {
+        try await post("services/\(id)/restart", body: EmptyObject())
+    }
+
+    public func rollbackService(_ id: String) async throws -> HostedService {
+        try await post("services/\(id)/rollback", body: EmptyObject())
+    }
+
+    @discardableResult
+    public func deleteService(_ id: String) async throws -> HostedService {
+        try await delete("services/\(id)")
+    }
+
+    public func serviceBackups(_ id: String) async throws -> ServiceBackupList {
+        try await get("services/\(id)/backups")
+    }
+
+    public func restoreService(_ id: String, backupId: String? = nil, at: String? = nil) async throws -> HostedService {
+        struct Body: Encodable { let backupId: String?; let at: String? }
+        return try await post("services/\(id)/restore", body: Body(backupId: backupId, at: at))
+    }
+
+    public func growServiceDisk(_ id: String, diskGiB: Int) async throws -> HostedService {
+        struct Body: Encodable { let diskGiB: Int }
+        return try await post("services/\(id)/disk", body: Body(diskGiB: diskGiB))
+    }
+
+    public func setServiceEnvironment(_ id: String, component: String, environment: [String: String]) async throws -> HostedService {
+        struct Body: Encodable { let environment: [String: String] }
+        let safeComp = component.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? component
+        return try await put("services/\(id)/components/\(safeComp)/environment", body: Body(environment: environment))
+    }
+
+    public func setServiceVisibility(_ id: String, visibility: String, untilTurnedOff: Bool = false) async throws -> HostedService {
+        struct Body: Encodable { let visibility: String; let untilTurnedOff: Bool? }
+        return try await post("services/\(id)/visibility", body: Body(visibility: visibility, untilTurnedOff: untilTurnedOff ? true : nil))
+    }
+
+    @discardableResult
+    public func putServiceSecret(_ id: String, component: String, name: String, value: String) async throws -> ServiceSecretMetadata {
+        struct Body: Encodable { let value: String }
+        let safeName = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+        let data = try await send(makeRequest("services/\(id)/secrets/\(safeName)", method: "PUT",
+                                              query: [URLQueryItem(name: "component", value: component)],
+                                              body: Body(value: value)))
+        return try decoder.decode(ServiceSecretMetadata.self, from: data)
+    }
+
+    public func deleteServiceSecret(_ id: String, component: String, name: String) async throws {
+        struct DeletedReply: Decodable { let deleted: Bool }
+        let safeName = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+        let _: DeletedReply = try await delete("services/\(id)/secrets/\(safeName)",
+                                               query: [URLQueryItem(name: "component", value: component)])
+    }
+
+    private struct EmptyObject: Encodable {}
+
     public func deleteSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)") }
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.

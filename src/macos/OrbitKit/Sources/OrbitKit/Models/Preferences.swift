@@ -68,6 +68,12 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// Settings › Sandboxes (docs/sandbox-design.md §9): whether agents may create and wake Orbit Cloud
     /// sandboxes for this account. Absent means on; only opting out is ever written. Tolerant like the switches above.
     public let sandboxesEnabled: Bool?
+    /// Settings › Sandboxes › Previews (docs/cloud-services-design.md §6): whether agents may expose a port of a
+    /// running Linux sandbox on a preview URL for this account. Absent means on. Tolerant like the switches above.
+    public let previewsEnabled: Bool?
+    /// Settings › Apps (docs/cloud-services-design.md §6): whether agents may deploy and manage hosted apps for this
+    /// account. Absent means on. Tolerant like the switches above.
+    public let servicesEnabled: Bool?
     /// Settings › Orchestration (`cardFreeTaskCreates`): how many tasks a session may file without a
     /// confirmation card (0–50; absent reads as the server's default, 8). Tolerant like the switches above.
     public let cardFreeTaskCreates: Int?
@@ -86,6 +92,10 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     public var showRecaps: Bool { recaps != false }
     /// Whether Orbit Cloud sandboxes are on for this account — on unless explicitly turned off.
     public var sandboxesOn: Bool { sandboxesEnabled != false }
+    /// Whether Orbit Cloud sandbox previews are on for this account — on unless explicitly turned off.
+    public var previewsOn: Bool { previewsEnabled != false }
+    /// Whether Orbit Cloud hosted apps are on for this account — on unless explicitly turned off.
+    public var servicesOn: Bool { servicesEnabled != false }
     /// Whether Beta updates is on for this account — off unless explicitly turned on.
     public var betaUpdatesOn: Bool { acceptBetaUpdates == true }
     /// Effective card-free task creation allowance (0–50, defaulting to 8 when absent or out of range).
@@ -97,7 +107,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case theme, uiLanguage, defaultModel, defaultPermissionMode, defaultEffort
         case enableOrchestration, notifySessionFinished, notifyAgentMessage, modelRouting, promptSuggestions
-        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled, cardFreeTaskCreates
+        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled, previewsEnabled, servicesEnabled, cardFreeTaskCreates
         case relaxBlockedPins
         case acceptBetaUpdates
     }
@@ -124,6 +134,8 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         optimizeFor = (try? c.decodeIfPresent(String.self, forKey: .optimizeFor)) ?? nil
         relaxBlockedPins = (try? c.decodeIfPresent(Bool.self, forKey: .relaxBlockedPins)) ?? nil
         sandboxesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sandboxesEnabled)) ?? nil
+        previewsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .previewsEnabled)) ?? nil
+        servicesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .servicesEnabled)) ?? nil
         cardFreeTaskCreates = (try? c.decodeIfPresent(Int.self, forKey: .cardFreeTaskCreates)) ?? nil
         acceptBetaUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .acceptBetaUpdates)) ?? nil
     }
@@ -175,6 +187,10 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var relaxBlockedPins: Bool?
     /// Settings › Sandboxes' switch.
     public var sandboxesEnabled: Bool?
+    /// Settings › Sandboxes › Previews' switch.
+    public var previewsEnabled: Bool?
+    /// Settings › Apps' switch.
+    public var servicesEnabled: Bool?
     /// Settings › Orchestration: tasks a session files without asking (0–50).
     public var cardFreeTaskCreates: Int?
     /// Settings › General › Updates' Beta updates switch.
@@ -189,12 +205,15 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
                 translationBilingual: Bool? = nil,
                 subagentBlockedProviders: [String]? = nil, promptOptimizer: Bool? = nil,
                 optimizeFor: String? = nil, relaxBlockedPins: Bool? = nil, sandboxesEnabled: Bool? = nil,
+                previewsEnabled: Bool? = nil, servicesEnabled: Bool? = nil,
                 cardFreeTaskCreates: Int? = nil, acceptBetaUpdates: Bool? = nil) {
         self.relaxBlockedPins = relaxBlockedPins
         self.acceptBetaUpdates = acceptBetaUpdates
         self.promptOptimizer = promptOptimizer
         self.optimizeFor = optimizeFor
         self.sandboxesEnabled = sandboxesEnabled
+        self.previewsEnabled = previewsEnabled
+        self.servicesEnabled = servicesEnabled
         self.cardFreeTaskCreates = cardFreeTaskCreates
         self.theme = theme
         self.uiLanguage = uiLanguage
