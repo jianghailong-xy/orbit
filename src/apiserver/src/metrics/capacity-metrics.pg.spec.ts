@@ -343,6 +343,42 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     assert.equal(custom.accountsAt80 - before.withoutDefault.accountsAt80, 2);
     assert.equal(custom.accountsAt100 - before.withoutDefault.accountsAt100, 1);
     assert.equal(custom.maxUsageRatio, 1.25);
+
+    // With billing on: Free personal accounts use 50 GiB and Pro personal accounts use 500 GiB.
+    const prevBilling = process.env.ORBIT_BILLING_ENABLED;
+    process.env.ORBIT_BILLING_ENABLED = 'true';
+    try {
+      const beforeBilling = (await readCapacityGauges(prisma, withoutDefault)).drive;
+      const startPro = async (accountId: string) => {
+        const billing = await prisma.billingAccount.create({ data: { accountId, currency: 'USD' } });
+        const startsAt = new Date(Date.now() - 86_400_000);
+        const endsAt = new Date(Date.now() + 29 * 86_400_000);
+        await prisma.billingPeriod.create({
+          data: {
+            billingAccountId: billing.id, startsAt, endsAt, anchorDay: startsAt.getUTCDate(),
+            plan: 'PRO', includedMillicoreMs: 360_000_000_000n, currency: 'USD',
+            priceMicros: 15_000_000n, coreHourPriceMicros: 40_000n, renews: true,
+          },
+        });
+      };
+      const freeAt90 = await account();
+      await sql.query(`INSERT INTO drive_usage (owner_id, drive_bytes, computed_at) VALUES ($1, $2, now())`, [freeAt90, 45 * GIB]);
+      const freeAt100 = await account();
+      await sql.query(`INSERT INTO drive_usage (owner_id, drive_bytes, computed_at) VALUES ($1, $2, now())`, [freeAt100, 50 * GIB]);
+      const proAt20 = await account();
+      await startPro(proAt20);
+      await sql.query(`INSERT INTO drive_usage (owner_id, drive_bytes, computed_at) VALUES ($1, $2, now())`, [proAt20, 100 * GIB]);
+      const proAt90 = await account();
+      await startPro(proAt90);
+      await sql.query(`INSERT INTO drive_usage (owner_id, drive_bytes, computed_at) VALUES ($1, $2, now())`, [proAt90, 450 * GIB]);
+
+      const afterBilling = (await readCapacityGauges(prisma, withoutDefault)).drive;
+      assert.equal(afterBilling.accountsAt80 - beforeBilling.accountsAt80, 3);
+      assert.equal(afterBilling.accountsAt100 - beforeBilling.accountsAt100, 1);
+    } finally {
+      if (prevBilling === undefined) delete process.env.ORBIT_BILLING_ENABLED;
+      else process.env.ORBIT_BILLING_ENABLED = prevBilling;
+    }
   });
 
   await t.test('a source this deployment does not have is not read', async () => {

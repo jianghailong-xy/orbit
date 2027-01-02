@@ -402,7 +402,7 @@ const PAID_SEATS = Prisma.sql`COALESCE((
 const PERSONAL_BILLING_QUOTA = Prisma.sql`CASE WHEN EXISTS (
   SELECT 1 FROM billing_account b JOIN billing_period p ON p.billing_account_id = b.id
    WHERE b.account_id = ac.id AND p.plan = 'PRO' AND (p.renews OR p.ends_at > now())
-) THEN ${BigInt(PLAN_DRIVE_BYTES.PRO)} ELSE ${BigInt(PLAN_DRIVE_BYTES.FREE)} END`;
+) THEN ${PLAN_DRIVE_BYTES.PRO}::bigint ELSE ${PLAN_DRIVE_BYTES.FREE}::bigint END`;
 
 /** Open accounts against the quota that applies to each (DriveQuotaService.quotaOf), from the stored Drive figure. */
 async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | undefined): Promise<CapacityGauges['drive']> {
