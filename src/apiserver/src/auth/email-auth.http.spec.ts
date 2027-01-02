@@ -15,6 +15,7 @@ import { hashPassword, verifyPassword } from '../common/crypto.util';
 import { RESEND_API_URL_ENV } from '../email/resend.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { AdminSignInController } from './admin-sign-in.controller';
 import { AuthController } from './auth.controller';
@@ -320,8 +321,8 @@ async function boot(t: TestContext, options: { seedAdmin?: boolean; emailOn?: bo
         return data;
       },
     },
-    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const sql = strings.join('?');
+    $queryRaw: async (...args: unknown[]) => {
+      const { text: sql, values } = renderRawQuery(args);
       if (sql.includes('UPDATE "email_verification_code"')) {
         const purpose = String(values[0]);
         const emailLower = String(values[1]).toLowerCase();
