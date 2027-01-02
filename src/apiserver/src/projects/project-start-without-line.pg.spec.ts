@@ -4,7 +4,7 @@
  *
  *   (1) `project_request_start` without `line` is accepted for a project whose coordination
  *       workspace names no repository — no START_REPOSITORY_UNKNOWN — and the plan, which holds
- *       work that LOOKS codeless and does not declare it, produces no codeless warning;
+ *       work that looks like it writes no code, produces no warning about it;
  *   (2) the start door starts it with no line in the body: no INTEGRATION_REPOSITORY_UNKNOWN, the
  *       project has started, its request is answered, the settings record names no line, and no
  *       `project_codebase` row exists afterwards;
@@ -151,7 +151,7 @@ for (const withRepo of [false, true]) test(`a project starts with no line${withR
   const [{ id: criterionId }] = (await sql.query<{ id: string }>(
     `SELECT "id" FROM "project_acceptance_criterion_definition" WHERE "project_id" = $1::uuid`, [projectId],
   )).rows;
-  // OWNER_CONFIRMED work that is not declared codeless: the shape the removed warning was about.
+  // OWNER_CONFIRMED work: the shape the removed warning was about.
   const task = async (title: string, status: TaskStatus) => (await prisma.task.create({
     data: {
       ownerId, creatorType: 'USER', creatorId: ownerId, title, projectId, assigneeId: workWorkspaceId,
@@ -197,11 +197,11 @@ for (const withRepo of [false, true]) test(`a project starts with no line${withR
     assert.ok(withLine.findings?.some((finding) => finding.code === 'START_REPOSITORY_UNKNOWN'));
   }
 
-  // (1) no line: accepted, and no codeless warning.
+  // (1) no line: accepted, and no warning.
   const filed = await ask({ maxConcurrentTasks: 2, why: 'the plan is ready; the line starts at the first commit' });
   assert.equal(filed.state, 'OPEN');
   assert.deepEqual(filed.warnings.map((warning) => warning.code), [],
-    'no START_CRITERION_CODELESS_UNDECLARED, and nothing else to warn about');
+    'nothing to warn about');
   const [stored] = (await sql.query<{ id: string; payload: { settings: Record<string, unknown> } }>(
     `SELECT "id", "payload" FROM "project_open_item"
       WHERE "project_id" = $1::uuid AND "kind" = 'START_REQUEST' AND "state" = 'OPEN'`, [projectId],

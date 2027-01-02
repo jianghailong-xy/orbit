@@ -31,18 +31,17 @@ import { doneReadiness, readDoneState } from './project-done-request';
 import { ProjectOpenItemService } from './project-open-item.service';
 
 /**
- * §12.15 P-M3 and P-M4 (`docs/project-integration-line-contract.md`, revision 42): neither the
- * project's non-code mark (`project.non_code`, 0535, since removed) nor a task's `codeless` flag decides
- * landing. Landing follows from the commits the work delivered.
+ * §12.15 P-M3 and P-M4 (`docs/project-integration-line-contract.md`, revision 42): no label on a
+ * project or a task decides landing — the two there were, a project's non-code mark (`project.non_code`,
+ * 0535) and a task's own, are both gone. Landing follows from the commits the work delivered.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/labels-do-not-decide-landing.pg.spec.ts
  *
  *  (1) a committing task in a project with no mark is queued to land, its dependent waits for the
  *      landing, and the done check and `derivedDone` read its criterion unlanded — reporting the task
  *      by name — until a receipt puts it on main;
- *  (2) a task flagged codeless that has commits is code work: it is queued to land, J9 holds its
- *      dependent, and its criterion waits for it; a codeless run that made no branch still has
- *      nothing to land;
+ *  (2) a task's commits queue it to land, J9 holds its dependent, and its criterion waits for it; a
+ *      run that made no branch has nothing to land;
  *  (3) a project NOT marked non-code whose tasks delivered no commit — work that ran no branch and
  *      reported nothing, and a task with no work session at all — passes the done check with
  *      nothing unlanded, and `derivedDone` withholds nothing for landing.
@@ -171,7 +170,7 @@ async function world(
 /** A task the owner confirms, under the project: IN_PROGRESS, or OPEN and auto-run for a dependent. */
 async function task(
   stack: Stack, w: World, title: string,
-  options: { dependsOn?: string; serves?: boolean; codeless?: boolean } = {},
+  options: { dependsOn?: string; serves?: boolean } = {},
 ): Promise<string> {
   const row = await stack.db.task.create({
     data: {
@@ -180,7 +179,6 @@ async function task(
       status: options.dependsOn ? TaskStatus.OPEN : TaskStatus.IN_PROGRESS,
       autoRunWhenReady: true,
       ...(options.serves ? { criterionDefinitionId: w.criterionId, criterionRevision: 1 } : {}),
-      ...(options.codeless ? { codeless: true, codelessReason: 'declared before it committed' } : {}),
     },
     select: { id: true },
   });
@@ -311,16 +309,16 @@ test('(1) a committing task lands as any other, and reads unlanded until it does
     }
   });
 
-// ═══ (2) a codeless task with commits ═══════════════════════════════════════════════════════════
+// ═══ (2) commits, and a run that made no branch ═══════════════════════════════════════════════════════════
 
-test('(2) a task flagged codeless that has commits lands like any other; one that made no branch has nothing to land',
+test('(2) a task that has commits lands; one whose run made no branch has nothing to land',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'codeless-commits', 'PROJECT_BRANCH');
-      const a = await task(stack, w, 'codeless-but-commits', { serves: true, codeless: true });
+      const w = await world(stack, 'commits-or-none', 'PROJECT_BRANCH');
+      const a = await task(stack, w, 'it-commits', { serves: true });
       await commits(stack, w, a, 'e');
-      const b = await task(stack, w, 'after-codeless', { dependsOn: a });
+      const b = await task(stack, w, 'after-it-commits', { dependsOn: a });
 
       await confirm(stack, w, a);
 
@@ -336,10 +334,10 @@ test('(2) a task flagged codeless that has commits lands like any other; one tha
 
       const reading = await doneReading(stack, w);
       assert.notEqual(reading.criterion.landing, 'LANDED', 'its criterion waits for its commit');
-      assert.deepEqual(reading.criterion.heldOffLanded, [{ taskId: a, title: 'codeless-but-commits' }]);
+      assert.deepEqual(reading.criterion.heldOffLanded, [{ taskId: a, title: 'it-commits' }]);
 
-      // A codeless run that changed nothing never makes a branch: it still has nothing to land.
-      const quiet = await task(stack, w, 'codeless-quiet', { codeless: true });
+      // A detached run that changed nothing never made a branch: it has nothing to land.
+      const quiet = await task(stack, w, 'quiet');
       await workSession(stack, w, quiet, { isolationStatus: 'worktree', branch: null });
       const afterQuiet = await task(stack, w, 'after-quiet', { dependsOn: quiet });
       await confirm(stack, w, quiet);

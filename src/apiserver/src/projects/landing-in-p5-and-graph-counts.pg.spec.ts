@@ -441,14 +441,14 @@ test('a prerequisite that is merely OPEN reads BLOCKED on the graph too — the 
       await stack.db.task.update({
         where: { id: cancelled }, data: { status: TaskStatus.CANCELLED },
       });
-      // Codeless: DONE is the whole of what it can ever offer, so it must read READY.
-      const codeless = await task(stack, ids, 'codeless prerequisite');
+      // No code: DONE is the whole of what it can ever offer, so it must read READY.
+      const noCode = await task(stack, ids, 'prerequisite with no code');
       await stack.db.task.update({
-        where: { id: codeless }, data: { status: TaskStatus.DONE, codeless: true },
+        where: { id: noCode }, data: { status: TaskStatus.DONE },
       });
 
       const waiting: Record<string, string> = {};
-      for (const [label, prerequisiteId] of Object.entries({ open, cancelled, codeless })) {
+      for (const [label, prerequisiteId] of Object.entries({ open, cancelled, noCode })) {
         const dependent = await task(stack, ids, `after the ${label} one`);
         await stack.db.taskDependency.create({ data: { taskId: dependent, dependsOnTaskId: prerequisiteId } });
         waiting[label] = dependent;
@@ -461,8 +461,8 @@ test('a prerequisite that is merely OPEN reads BLOCKED on the graph too — the 
       assert.equal((await readiness(stack, ids, waiting.open)).gate, 'BLOCKED');
       assert.equal((await readiness(stack, ids, waiting.cancelled)).gate, 'BLOCKED_FAILED');
       assert.equal(
-        (await readiness(stack, ids, waiting.codeless)).gate, 'READY',
-        'a codeless prerequisite was made to wait for a landing it can never have',
+        (await readiness(stack, ids, waiting.noCode)).gate, 'READY',
+        'a prerequisite with no code was made to wait for a landing it can never have',
       );
     } finally {
       await stack.db.$disconnect();

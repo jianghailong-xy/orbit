@@ -297,7 +297,6 @@ import {
 import type { SourceCodebaseInput } from '../projects/source-selector';
 import { SourceResolutionRefusal } from '../projects/source-selector';
 import { forkRefusalBody } from '../tasks/task-fork';
-import { isCodelessTaskRun } from './codeless-checkout';
 import { readWikiChatContext, sameWikiChatContext, wikiContextOutsideChat } from '../wiki/wiki-chat-context';
 import { readSchedulePageChatContext, sameSchedulePageChatContext } from '../schedules/schedule-page-chat-note';
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
@@ -308,7 +307,9 @@ import {
   LANDING_FIX_TURN_KEY_PREFIX,
   deterministicTurnAttachmentCopyId,
 } from './landing-fix-turn-key';
-import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
+import {
+  branchName, LIVE_BINDING_WHERE, RUN_LINE_SELECT, runIntegrationRef, WORKSPACE_CODEBASE_SELECT,
+} from '../projects/project-criterion-landing';
 import { landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
 import { recordMergeLeftInTx, recordMergeWaitsInTx, recordSkipInTx, type DelayedLeft } from '../projects/landing-hold-figures';
 import { lockHoldInTx } from '../projects/landing-hold-line';
@@ -1942,16 +1943,8 @@ export class SessionsService implements OnModuleDestroy {
     //
     // So does every other run that starts from a SOURCE, a project task's: the workspace's setting is for
     // sessions that name no commit, and with it off each start of the task was refused the same way.
-    //
-    // A codeless task's run gets no branch here (design §3, B2): it is still isolated, in a checkout the claim
-    // asks for detached, and its branch is made at finalize only if the run changed something.
-    const codelessRun = isCodelessTaskRun({
-      taskId: sourceTask?.id ?? null,
-      sourceKind: source.columns.sourceKind ?? null,
-      task: sourceTask,
-    });
     const pinnedRun = source.columns.sourceState !== 'UNBOUND';
-    let branch = (enableWorktree || pinnedRun) && !codelessRun && source.columns.sourceKind !== 'CANDIDATE_COMMIT'
+    let branch = (enableWorktree || pinnedRun) && source.columns.sourceKind !== 'CANDIDATE_COMMIT'
       ? makeBranchName(title)
       : null;
     // §13.8: a conversation gets no worktree, nor does a session that asked for none (`worktree: false`, a
@@ -6384,7 +6377,7 @@ export class SessionsService implements OnModuleDestroy {
       include: {
         // How the actual mode came to be, newest first (permissionModeChangesOfDetail turns it oldest first).
         permissionModeChanges: PERMISSION_MODE_CHANGES_INCLUDE,
-        workspace: true,
+        workspace: { include: { machines: WORKSPACE_CODEBASE_SELECT.machines } },
         assignedRunner: {
           select: {
             id: true, name: true, displayName: true, version: true, engines: true, status: true, ...RUNNER_BEATS, capabilities: true,
@@ -6414,20 +6407,11 @@ export class SessionsService implements OnModuleDestroy {
         },
         task: {
           select: {
-            codeless: true,
             // Row PF's facts, for SR18's line (`forkSource` below).
             forkSessionId: true,
             forkSha: true,
             forkIncludesUncommitted: true,
-            project: {
-              select: {
-                codebases: {
-                  where: LIVE_BINDING_WHERE,
-                  select: { integrationRef: true },
-                  take: 1,
-                },
-              },
-            },
+            project: { select: RUN_LINE_SELECT },
           },
         },
         // The public link, which lives in `share_link` since 0306: the one that has not ended and
@@ -6543,14 +6527,13 @@ export class SessionsService implements OnModuleDestroy {
     const tags = tagLinks
       .map((l) => l.tag)
       .sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || a.position - b.position);
+    // A task run's default merge destination is its project's integration line, unless the run is off the
+    // project's codebase. An explicit session target still wins, while coordinators keep the workspace
+    // target they operate on.
+    const taskIntegrationRef = runIntegrationRef(session);
     // The project line is display metadata for the existing worktree bar. A coordinator reads
-    // its own project's line; a code task reads the line of the project it executes. Codeless
-    // tasks intentionally stay out of this path, because they have no code diff target.
-    const integrationRef = coordinatorForProject?.codebases[0]?.integrationRef
-      ?? (task && !task.codeless ? task.project?.codebases[0]?.integrationRef : null);
-    // A code task's default merge destination is its project's integration line. An explicit
-    // session target still wins, while coordinators keep the workspace target they operate on.
-    const taskIntegrationRef = task && !task.codeless ? task.project?.codebases[0]?.integrationRef : null;
+    // its own project's line; a task's run reads the line it merges into.
+    const integrationRef = coordinatorForProject?.codebases[0]?.integrationRef ?? taskIntegrationRef;
     const mergeTarget = rest.branch
       ? mergeTargetOf(rest, session.workspace?.defaultMergeTarget, taskIntegrationRef)
       : null;
@@ -6608,6 +6591,8 @@ export class SessionsService implements OnModuleDestroy {
       trashHold: session.deletedAt ? await trashHoldOf(this.prisma, session.id) : null,
       workspace: session.workspace ? {
         ...session.workspace,
+        // Read above for the run's line, never answered.
+        machines: undefined,
         antigravityKeyAvailableByRunner: assignedRunner ? {
           [assignedRunner.id]: hasGeminiEnvKey(session.workspace.env) || antigravityState(assignedRunner).envKeyAvailable,
         } : {},
@@ -16210,22 +16195,11 @@ export class SessionsService implements OnModuleDestroy {
     // keeps a coordinator in its workspace since 0164, so the move is what has to: it takes the
     // project's coordination workspace along (moveToWorkspaceLocked).
     coordinatorForProject: { select: { id: true, title: true } },
-    task: {
-      select: {
-        codeless: true,
-        project: {
-          select: {
-            codebases: {
-              where: LIVE_BINDING_WHERE,
-              select: { integrationRef: true },
-              take: 1,
-            },
-          },
-        },
-      },
-    },
+    sourceCodebaseId: true,
+    task: { select: { project: { select: RUN_LINE_SELECT } } },
     workspace: {
       select: {
+        ...WORKSPACE_CODEBASE_SELECT,
         env: true, claudeAccount: true, codexAccount: true, kimiAccount: true, cursorAccount: true, enableWorktree: true,
         defaultMergeTarget: true,
         // Where a session handed over came from, for the note its handoff opens with (handoffAfterMove).
@@ -16386,7 +16360,7 @@ export class SessionsService implements OnModuleDestroy {
         ? mergeTargetOf(
             session,
             session.workspace?.defaultMergeTarget,
-            session.task && !session.task.codeless ? session.task.project?.codebases[0]?.integrationRef : null,
+            runIntegrationRef(session),
           )
         : null,
       targets: others.map((workspace): SessionMoveTarget => {

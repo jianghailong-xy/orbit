@@ -61,8 +61,8 @@ import {
  *  (3) §10.7 O-R1: a landing receipt on the line closes it RESOLVED / LANDED in the receipt's own
  *      transaction — the agent's `merge_receipt`, the Merge button's result and the platform's
  *      landing — while a receipt on some other branch does not;
- *  (4) §10.7: cancelled → TASK_CLOSED, replaced → SUCCESSOR_FILED, `task_reopen` → RETRIED,
- *      declared codeless → CODELESS through the task doors (`resolveByFact`), and the backstop writes
+ *  (4) §10.7: cancelled → TASK_CLOSED, replaced → SUCCESSOR_FILED, `task_reopen` → RETRIED
+ *      through the task doors (`resolveByFact`), and the backstop writes
  *      the same ending as the edge when the edge was missed, LANDED included;
  *  (5) §10.7 §4.7: `open_item_resolve` refuses it (OPEN_ITEM_HAS_ITS_OWN_DOOR) for the coordinator
  *      and the owner;
@@ -259,7 +259,7 @@ interface Done {
 }
 
 /** Finished code work: DONE, and the worktree session whose branch did it. The session reports no
- *  changed files, so the task may still be declared codeless (`readTaskCommitEvidence`). */
+ *  changed files. */
 async function doneTask(stack: Stack, w: World, title: string): Promise<Done> {
   const taskId = await filed(stack, w, title);
   const branch = `orbit/${title}`;
@@ -603,7 +603,7 @@ test('(3) §10.7 O-R1: a receipt on the line closes it RESOLVED / LANDED in the 
 
 // ═══ (4) the task's own facts, and the backstop ══════════════════════════════════════════════════
 
-test('(4) §10.7: cancelled → TASK_CLOSED, replaced → SUCCESSOR_FILED, task_reopen → RETRIED, codeless → CODELESS through the task doors; the backstop writes the same endings, LANDED included',
+test('(4) §10.7: cancelled → TASK_CLOSED, replaced → SUCCESSOR_FILED, task_reopen → RETRIED through the task doors; the backstop writes the same endings, LANDED included',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
@@ -637,14 +637,6 @@ test('(4) §10.7: cancelled → TASK_CLOSED, replaced → SUCCESSOR_FILED, task_
       assert.deepEqual(await ending(reopened.taskId),
         { state: 'RESOLVED', resolution: 'RETRIED', resolvedBy: 'PLATFORM' });
 
-      const codeless = await doneTask(stack, w, 'codeless');
-      await openUnobserved(stack, codeless);
-      await stack.tasks.update(w.ownerId, codeless.taskId, {
-        codeless: true, codelessReason: 'its changes live in another repository',
-      } as never);
-      assert.deepEqual(await ending(codeless.taskId),
-        { state: 'RESOLVED', resolution: 'CODELESS', resolvedBy: 'PLATFORM' });
-
       // The backstop: the same facts written with no edge behind them, an item each — and beside
       // each one an item of the same shape that `resolveByFact` closes, so the two endings compare.
       const shapes: Array<{ name: string; make: (t: Done) => Promise<void>; resolution: string }> = [
@@ -657,13 +649,6 @@ test('(4) §10.7: cancelled → TASK_CLOSED, replaced → SUCCESSOR_FILED, task_
           name: 'reopened',
           make: async (t) => { await stack.db.task.update({ where: { id: t.taskId }, data: { status: TaskStatus.OPEN } }); },
           resolution: 'RETRIED',
-        },
-        {
-          name: 'codeless',
-          make: async (t) => {
-            await stack.db.task.update({ where: { id: t.taskId }, data: { codeless: true, codelessReason: 'not code' } });
-          },
-          resolution: 'CODELESS',
         },
         {
           name: 'landed',

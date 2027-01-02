@@ -109,7 +109,7 @@ const sha = (nibble: string) => nibble.repeat(40);
  *      the workspace the newest work session ran in, one level under the session above, and the
  *      binding of each serving task's project, two levels (the project, then its codebase), so the
  *      fold can tell work in another repository — which it takes out of the conjunction as it takes
- *      out codeless work (`workInAnotherRepository`) — from this line's own. Levels, like the ones
+ *      out work with no commit (`workInAnotherRepository`) — from this line's own. Levels, like the ones
  *      above, so three statements at either size;
  *   1  this project's landings and merges into the upstream that are queued or running, added with
  *      the same reasons: the one input of a reason (IN_FLIGHT) that is not about any one

@@ -61,7 +61,7 @@ function createFixture(
     user: { findUnique: async () => ({ preferences: options.preferences ?? {}, role: 'ADMIN' }) },
     task: { findFirst: async () => ({
       id: 'task-1', projectId: null, verifiesTaskId: null, pinnedRevision: null,
-      codeless: false, attemptGeneration: 1n, knownGoodSha: null,
+      attemptGeneration: 1n, knownGoodSha: null,
     }) },
     // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
     workspaceMachine: { findFirst: async () => null },

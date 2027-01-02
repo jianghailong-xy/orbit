@@ -2227,8 +2227,7 @@ function workSessionsOfTaskSelect() {
  * What a DONE of this task hands its project's integration line: the project, and the work session
  * whose branch is landed — or no work, which is NOT_A_CODE_TASK: a task in no project, one none of
  * whose work sessions took a worktree on a branch, or one whose branch is in another repository than
- * the project's line (O-L7). The `codeless` flag is not read (§12.15 P-M3): a codeless task with
- * commits lands like any other.
+ * the project's line (O-L7). No label on the task is read (§12.15 P-M3).
  *
  * Writes nothing. `enqueueForDoneTask` acts on it, and the owner's confirmation card reads it as the
  * landing confirming starts (`landing: NONE` when there is no work).
@@ -2270,7 +2269,7 @@ export async function doneTaskLandingWork(
  * rows, and the platform carries them from there.
  *
  * Does nothing for work that has no branch: a task in no project, a task none of whose work
- * sessions took a worktree on a branch (a codeless run that changed nothing makes none). Those are the majority of DONE writes, and the check is
+ * sessions took a worktree on a branch. Those are the majority of DONE writes, and the check is
  * three columns rather than an inference from the title.
  *
  * WHICH of the task's branches is handed over is `landing-source-branch.ts`, and it is not simply

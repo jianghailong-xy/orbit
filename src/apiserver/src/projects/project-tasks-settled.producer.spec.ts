@@ -69,7 +69,6 @@ function producerFixture(
             id: stated[0]?.serving[index]?.id ?? randomUUID(),
             title: `staged ${index + 1}`,
             status,
-            codeless: false,
             deliveredSha: 'a'.repeat(40),
             deliveredBaseSha: 'b'.repeat(40),
             sessions: [{ id: randomUUID(), isolationStatus: 'worktree', branch: `orbit/staged-${index + 1}` }],
@@ -104,7 +103,6 @@ function producerFixture(
             verdict: null,
             verifiedBy: [],
             completionEvidence: [],
-            codeless: false,
             mergeReceipts: criterion.landed
               ? [{ result: 'MERGED', targetBranch: 'main' }]
               : [],

@@ -64,7 +64,7 @@ interface World {
   projectId: string;
   codebaseId: string;
   taskId: string;
-  codelessTaskId: string;
+  looseTaskId: string;
 }
 
 async function emptyWorld(client: Client): Promise<void> {
@@ -112,16 +112,16 @@ async function world(db: PrismaClient, label: string): Promise<World> {
     },
     select: { id: true },
   });
-  const codelessTask = await db.task.create({
+  const looseTask = await db.task.create({
     data: {
-      ownerId, projectId, title: `${label} research`, creatorType: 'USER', creatorId: ownerId,
-      codeless: true, completionCriterion: 'EVIDENCE_JUDGMENT',
+      ownerId, title: `${label} research`, creatorType: 'USER', creatorId: ownerId,
+      completionCriterion: 'EVIDENCE_JUDGMENT',
     },
     select: { id: true },
   });
   return {
     ownerId, runnerId, otherRunnerId, workspaceId, projectId,
-    codebaseId: codebase.id, taskId: task.id, codelessTaskId: codelessTask.id,
+    codebaseId: codebase.id, taskId: task.id, looseTaskId: looseTask.id,
   };
 }
 
@@ -254,10 +254,10 @@ suite('SOURCE freeze and pin, on real PostgreSQL', async (t) => {
     assert.equal(after.sourceRef, 'refs/heads/main');
   });
 
-  await t.test('a codeless task and a session with no task are both Legacy, and take no Git requirement', async () => {
+  await t.test('a task in no project and a session with no task are both Legacy, and take no Git requirement', async () => {
     await emptyWorld(client);
     const w = await world(db, 'legacy');
-    for (const taskId of [w.codelessTaskId, null]) {
+    for (const taskId of [w.looseTaskId, null]) {
       const sessionId = await createSession(db, w, taskId);
       const row = await db.session.findUniqueOrThrow({
         where: { id: sessionId }, select: SESSION_SOURCE_SELECT,
@@ -298,7 +298,7 @@ suite('SOURCE freeze and pin, on real PostgreSQL', async (t) => {
   await t.test('a Legacy session is still claimable by a runner that never heard of SOURCE', async () => {
     await emptyWorld(client);
     const w = await world(db, 'legacyclaim');
-    const sessionId = await createSession(db, w, w.codelessTaskId);
+    const sessionId = await createSession(db, w, w.looseTaskId);
     const claimed = await queueService(db).claimSessionForRunner({ id: w.runnerId });
     assert.equal(claimed?.sessionId, sessionId);
     // Absent, not "an object saying UNBOUND": an omitted field is exactly the payload every runner
@@ -646,7 +646,7 @@ suite('SOURCE freeze and pin, on real PostgreSQL', async (t) => {
     const w = await world(db, 'guards');
     const prisma = db as unknown as PrismaService;
     const pinned = await createSession(db, w, w.taskId);
-    const legacy = await createSession(db, w, w.codelessTaskId);
+    const legacy = await createSession(db, w, w.looseTaskId);
     const actor = { sessionId: pinned, runnerId: w.runnerId, ownerId: w.ownerId };
 
     assert.match(await message(() => freezeSessionSourcePin(prisma, actor, {})), /exactly one/);

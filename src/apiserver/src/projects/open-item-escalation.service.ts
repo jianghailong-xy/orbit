@@ -464,8 +464,8 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
    * writes (SUPERSEDED when the candidate was). An X-E5 item whose claim moved without an edge
    * (`LANDING_LEASE_EXPIRED`) ends with the same `JOB_MOVED_ON` its edges write, RESOLVED, naming
    * `job <id>@<state>`. Revision 29's two (§10.7) are `resolveByFact`'s fourth and fifth statements:
-   * a `LANDING_UNOBSERVED` whose task was replaced, cancelled, declared codeless, sent back or whose
-   * work landed (`SUCCESSOR_FILED` / `TASK_CLOSED` / `CODELESS` / `RETRIED` / `LANDED`), and a
+   * a `LANDING_UNOBSERVED` whose task was replaced, cancelled, sent back or whose
+   * work landed (`SUCCESSOR_FILED` / `TASK_CLOSED` / `RETRIED` / `LANDED`), and a
    * `LANDED_WITHOUT_CONFIRMATION` whose task was replaced or cancelled. An `EVIDENCE_UNDECIDED` item is
    * never owed (the owner is no longer asked about undecided evidence, `evidence-undecided.ts`), so
    * every OPEN one ends `RETIRED`, RESOLVED, on the first tick that sees it: the ones open when the
@@ -517,7 +517,6 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                       WHEN stale_item."kind" = ${LANDING_UNOBSERVED_KIND} THEN
                         CASE WHEN task."superseded_by_task_id" IS NOT NULL THEN 'SUCCESSOR_FILED'
                              WHEN task."status" = 'CANCELLED' THEN 'TASK_CLOSED'
-                             WHEN task."codeless" THEN 'CODELESS'
                              WHEN task."status" <> 'DONE' THEN 'RETRIED'
                              ELSE 'LANDED' END
                       WHEN stale_item."kind" = ${LANDED_WITHOUT_CONFIRMATION_KIND} THEN
@@ -548,7 +547,6 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                         CASE WHEN task."superseded_by_task_id" IS NOT NULL
                                THEN ' was superseded by task ' || task."superseded_by_task_id"::text
                              WHEN task."status" = 'CANCELLED' THEN ' was cancelled'
-                             WHEN task."codeless" THEN ' was declared codeless'
                              WHEN task."status" <> 'DONE' THEN ' left DONE'
                              ELSE ' landed on its line' END
                       WHEN stale_item."kind" = 'PROMOTION_APPROVAL'

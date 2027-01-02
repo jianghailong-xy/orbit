@@ -157,7 +157,7 @@ export async function resolveSessionMachineStart(
       const name = machine.runner.displayName || machine.runner.name;
       throw new ConflictException({
         code: 'SOURCE_REMOTE_MISSING',
-        message: `This project's code comes from \`${input.sourceRemote}\`, but the checkout on ${name} has no \`${input.sourceRemote}\` remote. Add it there, choose another machine, or mark the task as not needing code.`,
+        message: `This project's code comes from \`${input.sourceRemote}\`, but the checkout on ${name} has no \`${input.sourceRemote}\` remote. Add it there, or choose another machine.`,
       });
     }
   }

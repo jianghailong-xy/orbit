@@ -279,9 +279,9 @@ test('an attempt that never ran stops its clock at the terminal write; no attemp
   assert.equal(cancelled.landTask?.waitMs, 300_000);
   assert.equal(cancelled.landTask?.blockingReason, null);
   assert.equal(taskIntegrationOf(landing({ jobId: null, jobState: null, jobGeneration: null, jobCreatedAt: null }), now).landTask, null);
-  const codeless = taskIntegrationOf(landing({ isCode: false, jobId: null }), now);
-  assert.equal(codeless.state, 'NOT_APPLICABLE');
-  assert.equal(codeless.landTask, null);
+  const noCode = taskIntegrationOf(landing({ isCode: false, jobId: null }), now);
+  assert.equal(noCode.state, 'NOT_APPLICABLE');
+  assert.equal(noCode.landTask, null);
 });
 
 test('a reopened task keeps its last attempt readable without being queued again', () => {

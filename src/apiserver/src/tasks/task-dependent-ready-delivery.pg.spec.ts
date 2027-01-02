@@ -888,7 +888,7 @@ test('a dependent-ready fact refused during FAILED recovers on the reconcile tic
     const stack = await connect();
     t.after(() => stack.db.$disconnect());
     const w = await world(stack, 'ready-recovery', { coordinator: 'PARKED' });
-    // A codeless prerequisite is released by DONE alone.
+    // A prerequisite with no code is released by DONE alone.
     const prerequisite = await task(stack, w, 'finished prerequisite');
     const dependent = await dependentOf(stack, w, 'manual dependent', [prerequisite]);
     await stack.db.session.update({ where: { id: w.coordinatorSessionId! }, data: { turnState: null, finishedAt: new Date()} });

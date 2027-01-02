@@ -287,7 +287,7 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     assert.equal(plainRun.sourceState, 'UNBOUND');
   });
 
-  await t.test('a bound project’s task gets a branch on a workspace with worktrees off; its codeless one does not', async () => {
+  await t.test('a bound project’s task gets a branch on a workspace with worktrees off', async () => {
     const w = await seed('bound-branch');
     await prisma.projectCodebase.create({
       data: {
@@ -296,13 +296,9 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
       },
     });
     const work = await createForked(w, { title: 'Ordinary work', fork: undefined }) as { id: string };
-    const codeless = await createForked(w, { title: 'Read the report', fork: undefined, codeless: true }) as { id: string };
     const workRun = await sessionRow((await startRun(w, work.id)).id);
     assert.equal(workRun.sourceState, 'SELECTED');
     assert.match(workRun.branch ?? '', /^orbit\//, 'the runner refuses a pinned run with no branch (WORKTREE_REQUIRED)');
-    const codelessRun = await sessionRow((await startRun(w, codeless.id)).id);
-    assert.equal(codelessRun.sourceState, 'UNBOUND');
-    assert.equal(codelessRun.branch, null, 'the workspace’s setting still decides a run that pins nothing');
   });
 
   await t.test('P3: the fork keeps the files its snapshot changed, and both details state SR18’s line', async () => {
@@ -344,14 +340,18 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     );
   });
 
-  await t.test('P3 (design §3 B2): a codeless task’s run is created with no branch and claimed detached', async () => {
-    const w = await seed('p3-codeless');
+  await t.test('P3 (design §3 B2): a task’s run left with no branch is still claimed detached and finished', async () => {
+    const w = await seed('p3-branchless');
     await admin.query('UPDATE "workspace" SET "enable_worktree" = true WHERE "id" = $1', [w.workspaceA]);
     await admin.query(`UPDATE "runner" SET "capabilities" = '{codeless-checkout/v1}' WHERE "id" = $1`, [w.runnerA]);
-    const codeless = await createForked(w, { title: 'Write the notes', fork: undefined, codeless: true }) as { id: string };
-    const run = await startRun(w, codeless.id);
-    assert.equal((await sessionRow(run.id)).branch, null, 'no branch is named at create');
-
+    /** A run as an older server created it: nothing creates one with no branch here any more. */
+    const branchless = async (title: string) => {
+      const run = await startRun(w, (await createForked(w, { title, fork: undefined }) as { id: string }).id);
+      assert.match((await sessionRow(run.id)).branch ?? '', /^orbit\//, 'every new run is created with its branch');
+      await admin.query('UPDATE "session" SET "branch" = NULL WHERE "id" = $1', [run.id]);
+      return run;
+    };
+    const run = await branchless('Write the notes');
     const claimed = await queue.claimSessionForRunner({ id: w.runnerA } as never);
     assert.equal(claimed?.sessionId, run.id);
     assert.equal(claimed?.branch, undefined);
@@ -361,38 +361,23 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
     assert.equal(claimed?.codelessBranch, again, 'every claim of the session names the same branch');
 
     // The finalize door: a branch first reported at finalize is accepted for this kind of session only.
-    assert.equal(
-      await prisma.$transaction((tx) => acceptedFinalizeBranch(tx as never, { taskId: codeless.id, branch: null, sourceKind: null }, again)),
-      again,
-    );
-    const ordinary = await createForked(w, { title: 'Ordinary work', fork: undefined }) as { id: string };
-    assert.equal(
-      await prisma.$transaction((tx) => acceptedFinalizeBranch(tx as never, { taskId: ordinary.id, branch: null, sourceKind: null }, 'orbit/x')),
-      undefined,
-      'a run created without a branch that is not codeless does not get one from a report',
-    );
-    assert.equal(
-      await prisma.$transaction((tx) => acceptedFinalizeBranch(tx as never, { taskId: null, branch: null, sourceKind: null }, 'orbit/x')),
-      undefined,
-    );
-    assert.equal(
-      await prisma.$transaction((tx) => acceptedFinalizeBranch(tx as never, { taskId: ordinary.id, branch: 'orbit/a', sourceKind: null }, 'orbit/a')),
-      'orbit/a',
-      'a session with a branch reports it as it always has',
-    );
-
-    // The controls: an ordinary task on the same workspace gets its branch at create, and so does a
-    // forked codeless task (SR55's forced branch wins).
-    const ordinaryRun = await startRun(w, ordinary.id);
-    assert.match((await sessionRow(ordinaryRun.id)).branch ?? '', /^orbit\//);
-    const forkedCodeless = await createForked(w, { codeless: true }) as { id: string };
-    assert.match((await sessionRow((await startRun(w, forkedCodeless.id)).id)).branch ?? '', /^orbit\//);
+    const facts = await prisma.session.findUniqueOrThrow({
+      where: { id: run.id },
+      select: { taskId: true, branch: true, sourceKind: true, startsTaskWork: true, isolationStatus: true },
+    });
+    assert.equal(acceptedFinalizeBranch(facts, again), again);
+    assert.equal(acceptedFinalizeBranch({ ...facts, isolationStatus: 'worktree' }, again), again);
+    assert.equal(acceptedFinalizeBranch({ ...facts, isolationStatus: 'shared' }, 'orbit/x'), undefined,
+      'a run that worked in the workspace’s folder does not get a branch from a report');
+    assert.equal(acceptedFinalizeBranch({ ...facts, taskId: null }, 'orbit/x'), undefined);
+    assert.equal(acceptedFinalizeBranch({ ...facts, startsTaskWork: false }, 'orbit/x'), undefined);
+    assert.equal(acceptedFinalizeBranch({ ...facts, branch: 'orbit/a', isolationStatus: 'shared' }, 'orbit/a'), 'orbit/a',
+      'a session with a branch reports it as it always has');
 
     // A runner too old for codeless-checkout/v1 is handed the branch up front, so its run is still isolated.
     await admin.query(`UPDATE "runner" SET "capabilities" = '{}' WHERE "id" = $1`, [w.runnerA]);
-    await admin.query(`UPDATE "session" SET "turn_state" = NULL, "finished_at" = COALESCE("finished_at", now()) WHERE "id" IN ($1, $2)`, [run.id, ordinaryRun.id]);
-    await admin.query(`UPDATE "session" SET "turn_state" = NULL, "finished_at" = COALESCE("finished_at", now()) WHERE "task_id" = $1`, [forkedCodeless.id]);
-    const older = await startRun(w, (await createForked(w, { title: 'Write more notes', fork: undefined, codeless: true }) as { id: string }).id);
+    await admin.query(`UPDATE "session" SET "turn_state" = NULL, "finished_at" = COALESCE("finished_at", now()) WHERE "id" = $1`, [run.id]);
+    const older = await branchless('Write more notes');
     const oldClaim = await queue.claimSessionForRunner({ id: w.runnerA } as never);
     assert.equal(oldClaim?.sessionId, older.id);
     assert.equal(oldClaim?.codelessCheckout, undefined);

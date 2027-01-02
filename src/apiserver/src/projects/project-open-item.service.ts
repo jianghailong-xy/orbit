@@ -1524,7 +1524,7 @@ export class ProjectOpenItemService {
    *
    * The check's warnings are the COORDINATOR's, and only its: they come back in this answer and are
    * not filed with the request (the owner, 2026-10-07). Every one of them is about how the plan is
-   * written — work that looks codeless, tasks set to start by hand, no merge check — which only the
+   * written — tasks set to start by hand, no merge check — which only the
    * coordinator can change, and a card that opened on a freshly planned project with a column of
    * warnings the owner could do nothing about was the experience being removed. So the stored
    * payload carries none, which is also what the two clients draw from.
@@ -3841,7 +3841,7 @@ export class ProjectOpenItemService {
    * `task_create`), `TASK_CLOSED` when it was cancelled (`task_update`'s cancel).
    *
    * Revision 29's two (§10.7) are the fourth and fifth statements. A `LANDING_UNOBSERVED` is answered
-   * by the task leaving the DONE delivery it is about — replaced, cancelled, declared codeless, sent
+   * by the task leaving the DONE delivery it is about — replaced, cancelled, sent
    * back — and by its landing, which its receipt's own transaction usually wrote first
    * (`resolveLandingUnobservedOnLanding`); a `LANDED_WITHOUT_CONFIRMATION` by the task being
    * cancelled or replaced, and otherwise only by the owner's Accept.
@@ -3928,7 +3928,6 @@ export class ProjectOpenItemService {
                "resolution" = CASE
                  WHEN t."superseded_by_task_id" IS NOT NULL THEN 'SUCCESSOR_FILED'
                  WHEN t."status" = 'CANCELLED' THEN 'TASK_CLOSED'
-                 WHEN t."codeless" THEN 'CODELESS'
                  WHEN t."status" <> 'DONE' THEN 'RETRIED'
                  ELSE 'LANDED' END,
                "resolved_at" = now(),
@@ -3941,7 +3940,6 @@ export class ProjectOpenItemService {
            AND t."id" IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
            AND (t."superseded_by_task_id" IS NOT NULL
                 OR t."status" <> 'DONE'
-                OR t."codeless"
                 OR (${Prisma.raw(taskLandingSql('t'))}) <> 'NOT_KNOWN')`);
       // §10.7: work that reached main without confirmation is the owner's to accept for as long as
       // its task stands; a task cancelled or replaced is gone, and so is the question.
@@ -4773,7 +4771,7 @@ function ownDoorRefusal(item: RefusedItem): string {
       doors.askOwnerMcp == null ? null : `ask the account owner with ${doors.askOwnerMcp} when only they can decide`,
     ].filter((way): way is string => way != null);
     return `this item is not closed by hand: it ends when its task's work is on ${line}, or when the task `
-      + 'is sent back, replaced, cancelled or declared codeless. Marking it handled would leave the tasks '
+      + 'is sent back, replaced or cancelled. Marking it handled would leave the tasks '
       + `waiting on that work with nobody in front of the wait.${ways.length > 0 ? ` To move it: ${ways.join('; ')}.` : ''}`;
   }
   if (item.kind === LANDED_WITHOUT_CONFIRMATION_KIND) {

@@ -318,12 +318,11 @@ test('a coordinator asks its owner to record the project done, and the project i
   /**
    * One task of the project, through the task door — serving a criterion when one is named — and
    * settled the way `runnerApi.turnComplete` does it when `status` says DONE, through the DONE
-   * fence. `codeless` is written on the row, which is how the product writes it.
+   * fence. It runs no branch, so it has nothing to land.
    */
   async function task(p: Project, title: string, options: {
     serves?: Stated;
     status?: 'OPEN' | 'IN_PROGRESS' | 'DONE';
-    codeless?: boolean;
   } = {}): Promise<{ id: string; title: string }> {
     const created = await tasks.create(ownerId, {
       title,
@@ -334,9 +333,6 @@ test('a coordinator asks its owner to record the project done, and the project i
       acceptanceExpectedExitCode: 0,
       autoRunWhenReady: false,
     } as never) as unknown as { id: string };
-    if (options.codeless) {
-      await prisma.task.update({ where: { id: created.id }, data: { codeless: true } });
-    }
     if (options.status === 'DONE') {
       const written = await sql.query(
         `UPDATE "task" SET "status" = 'DONE'
@@ -533,7 +529,7 @@ test('a coordinator asks its owner to record the project done, and the project i
   await t.test('Not yet refuses unchanged facts and keeps the note until a newer request', async () => {
     const p = await project('declined-unchanged', ['The missing work is complete.']);
     const criterion = p.criteria[0];
-    await task(p, 'initial work', { serves: criterion, status: 'DONE', codeless: true });
+    await task(p, 'initial work', { serves: criterion, status: 'DONE' });
     const filed = await ask(p.id, p.sessionId);
     const note = 'Finish the second walkthrough first.';
     await openItems.declineDoneRequest(ownerId, p.id, filed.itemId, { note });
@@ -550,7 +546,7 @@ test('a coordinator asks its owner to record the project done, and the project i
     assert.equal(view.latestDoneRequestDecline?.note, note);
     const declined = await prisma.projectOpenItem.findUniqueOrThrow({ where: { id: filed.itemId } });
     assert.equal(view.latestDoneRequestDecline?.declinedAt.getTime(), declined.resolvedAt!.getTime());
-    const missing = await task(p, 'second walkthrough', { serves: criterion, codeless: true });
+    const missing = await task(p, 'second walkthrough', { serves: criterion });
     assert.equal((await refused(() => ask(p.id, p.sessionId))).body.code, 'DONE_REQUEST_NOT_READY');
     await sql.query(
       `UPDATE "task" SET "status" = 'DONE'
@@ -600,7 +596,7 @@ test('a coordinator asks its owner to record the project done, and the project i
 
   await t.test('(1c) a task running, queued for a runner or IN_PROGRESS is refused, all of them named', async () => {
     const p = await project('moving', ['the work is finished']);
-    await task(p, 'moving · the work', { serves: p.criteria[0], status: 'DONE', codeless: true });
+    await task(p, 'moving · the work', { serves: p.criteria[0], status: 'DONE' });
     const inProgress = await task(p, 'moving · a chore IN_PROGRESS', { status: 'IN_PROGRESS' });
     const rerun = await task(p, 'moving · a finished chore run again', { status: 'DONE' });
     const rerunning = await run(p, rerun.id, RunStatus.RUNNING);
@@ -627,7 +623,7 @@ test('a coordinator asks its owner to record the project done, and the project i
 
   await t.test('(1d) an item waiting on the owner is refused until it is answered or withdrawn', async () => {
     const p = await project('owner-item', ['the work is finished']);
-    await task(p, 'owner-item · the work', { serves: p.criteria[0], status: 'DONE', codeless: true });
+    await task(p, 'owner-item · the work', { serves: p.criteria[0], status: 'DONE' });
     const asked = await openItems.askOwner(ownerId, p.id, p.sessionId, {
       question: 'Should the release notes mention the old endpoint?',
     });
@@ -938,7 +934,7 @@ test('a coordinator asks its owner to record the project done, and the project i
     assert.equal(row.state, 'SUPERSEDED');
     assert.match(row.resolution_note ?? '', /criteria/);
     // Served, so the project can be asked about again.
-    await task(p, 'closing · the release notes', { serves: criteria[5], status: 'DONE', codeless: true });
+    await task(p, 'closing · the release notes', { serves: criteria[5], status: 'DONE' });
   });
 
   await t.test('(3d) a merge recorded after the request supersedes it: where the work is has moved', async () => {
@@ -1025,7 +1021,7 @@ test('a coordinator asks its owner to record the project done, and the project i
 
   await t.test('owner done-check and POST done without a request retain every finding and succeed', async () => {
     const q = await project('owner-without-request', ['the release works']);
-    await task(q, 'work still running', { serves: q.criteria[0], status: 'IN_PROGRESS', codeless: true });
+    await task(q, 'work still running', { serves: q.criteria[0], status: 'IN_PROGRESS' });
     const controller = Object.assign(Object.create(ProjectsController.prototype), { acceptance }) as ProjectsController;
     const check = await controller.doneCheck({ ownerId: ownerId, actorId: ownerId } as never, q.id);
     const expectedState = await readDoneState(prisma as never, ownerId, q.id, null);
@@ -1055,7 +1051,7 @@ test('a coordinator asks its owner to record the project done, and the project i
 
   await t.test('(4b) a request left open on a project that is no longer OPEN asks nobody anything', async () => {
     const q = await project('cancelled', ['the work is finished']);
-    await task(q, 'cancelled · the work', { serves: q.criteria[0], status: 'DONE', codeless: true });
+    await task(q, 'cancelled · the work', { serves: q.criteria[0], status: 'DONE' });
     await ask(q.id, q.sessionId);
     assert.equal((await sessionRow(q.sessionId)).waitingKind, 'DONE_REQUEST');
     await projects.update(ownerId, q.id, { status: 'CANCELLED' } as never);
@@ -1070,7 +1066,7 @@ test('a coordinator asks its owner to record the project done, and the project i
 
   await t.test('(4c) reopening serving work supersedes and tells the coordinator on the write, without GET open-items', async () => {
     const q = await project('stale-on-write', ['the work is finished']);
-    const work = await task(q, 'the serving work', { serves: q.criteria[0], status: 'DONE', codeless: true });
+    const work = await task(q, 'the serving work', { serves: q.criteria[0], status: 'DONE' });
     const request = await ask(q.id, q.sessionId);
     assert.ok((await projectsReadyToClose(prisma as never, ownerId, [q.id])).has(q.id));
     // Production's post-commit projection sits behind the completion router. Its deliveries are
@@ -1115,7 +1111,7 @@ test('a coordinator asks its owner to record the project done, and the project i
 
   await t.test('(5a) only the coordinating conversation may ask', async () => {
     const q = await project('who-may-ask', ['the work is finished']);
-    await task(q, 'who-may-ask · the work', { serves: q.criteria[0], status: 'DONE', codeless: true });
+    await task(q, 'who-may-ask · the work', { serves: q.criteria[0], status: 'DONE' });
     const stranger = await conversation(q.workspaceId, '一个别的会话');
     for (const [label, session] of [
       ['another session', stranger],
@@ -1132,7 +1128,7 @@ test('a coordinator asks its owner to record the project done, and the project i
 
   await t.test('(5b) a call with no judgment, or a gap missing a part or about no stated criterion, is 400', async () => {
     const q = await project('bad-gaps', ['the work is finished']);
-    await task(q, 'bad-gaps · the work', { serves: q.criteria[0], status: 'DONE', codeless: true });
+    await task(q, 'bad-gaps · the work', { serves: q.criteria[0], status: 'DONE' });
     const gap = {
       criterionKey: q.criteria[0].key,
       whyNotProven: 'it is a judgment call',

@@ -380,26 +380,25 @@ test('a prerequisite that is not code work is released by DONE alone, beside a c
     assertCoordinatorPgUrlIsIsolated(URL!);
     const stack = connect();
     try {
-      const ids = await world(stack.db, 'codeless-prerequisite');
+      const ids = await world(stack.db, 'no-code-prerequisite');
       await integrationLine(stack.db, ids);
 
-      // Declared codeless: it resolves no SOURCE, so there is no branch for it to land on. Written
-      // to the row rather than passed to `create`, which takes no such field.
-      const codelessId = await task(stack, ids, 'codeless prerequisite');
+      // It ran no branch, so there is nothing for it to land.
+      const noCodeId = await task(stack, ids, 'prerequisite with no code');
       await stack.db.task.update({
-        where: { id: codelessId }, data: { status: TaskStatus.DONE, codeless: true },
+        where: { id: noCodeId }, data: { status: TaskStatus.DONE },
       });
-      const afterCodeless = await dependentOf(stack, ids, 'after the codeless one', [codelessId]);
+      const afterNoCode = await dependentOf(stack, ids, 'after the one with no code', [noCodeId]);
 
       // The control, one fact away in the same project: code work, DONE, landed nowhere.
       const code = await donePrerequisite(stack, ids, 'code prerequisite');
       const afterCode = await dependentOf(stack, ids, 'after the code one', [code.taskId]);
 
-      await completionEdge(stack, ids, codelessId);
+      await completionEdge(stack, ids, noCodeId);
       await completionEdge(stack, ids, code.taskId);
 
-      assert.equal(await runCount(stack.db, afterCodeless), 1,
-        'a codeless prerequisite was made to wait for a landing it can never have');
+      assert.equal(await runCount(stack.db, afterNoCode), 1,
+        'a prerequisite with no code was made to wait for a landing it can never have');
       assert.equal(await runCount(stack.db, afterCode), 0,
         'the code prerequisite released its dependent without landing');
     } finally {

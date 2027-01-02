@@ -684,8 +684,8 @@ test('the landing session, round and moved commits move no delivery text', () =>
  * §10.7 / §10.8: revision 29's two kinds and their cells.
  *
  * `LANDING_UNOBSERVED` is the coordinator's; its endings are facts — a landing receipt the coordinator
- * can name with `merge_receipt`, the task sent back with `task_reopen`, cancelled, replaced, or
- * declared codeless. It has no hand-close: `open_item_resolve` refuses it (OPEN_ITEM_HAS_ITS_OWN_DOOR).
+ * can name with `merge_receipt`, the task sent back with `task_reopen`, cancelled or
+ * replaced. It has no hand-close: `open_item_resolve` refuses it (OPEN_ITEM_HAS_ITS_OWN_DOOR).
  *
  * `LANDED_WITHOUT_CONFIRMATION` is the owner's from birth: one cell, OWNER, whose resolving door is
  * the owner's own Accept route. Never delivered to a coordinator, so it has no
@@ -710,8 +710,8 @@ test('§10.7 §10.8: LANDING_UNOBSERVED is the coordinator\'s, with the doors th
     assert.ok(canExecute(receipt), `${where}: no registry dispatches merge_receipt`);
     assert.ok(cell.doors.some((door) => door.mcp === 'task_reopen' && door.outcomes.includes('RETRIED') && door.resolving),
       `${where}: task_reopen does not end it RETRIED`);
-    assert.ok(cell.doors.some((door) => door.mcp === 'task_update' && door.outcomes.includes('CODELESS') && door.resolving),
-      `${where}: declaring the task codeless does not end it CODELESS`);
+    assert.equal(cell.doors.some((door) => door.outcomes.includes('CODELESS')), false,
+      `${where}: the retired declaration is offered as a way out`);
     assert.ok(cell.doors.some((door) => door.outcomes.includes('TASK_CLOSED') && door.resolving),
       `${where}: cancelling the task does not end it`);
     assert.ok(cell.doors.some((door) => door.outcomes.includes('SUCCESSOR_FILED') && door.resolving),

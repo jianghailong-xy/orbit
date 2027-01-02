@@ -8194,17 +8194,11 @@ model Task {
   /// verification exists to check ONE candidate commit; letting it carry a baseline of its own is
   /// letting it announce a verdict about different code.
   pinnedRevision     String?  @map("pinned_revision")
-  /// This task needs no code, even though its project is bound to a codebase — the escape hatch
-  /// SR5 requires for the research and documentation work inside an otherwise code-bearing project.
-  /// A codeless task resolves no SOURCE, and as a prerequisite it contributes nothing to a
-  /// dependent task's containment set (SR27): a "write the docs" prerequisite must not make the
-  /// task after it demand a checkpoint that was never going to exist.
-  codeless           Boolean  @default(false)
-  /// Why a task that already existed was declared `codeless` (migration 0346). The doors refuse that
-  /// edit without one, and refuse it outright for a task with commits of its own, because the
-  /// declaration takes the task out of its criterion's landing conjunction. NULL on a task that is
-  /// not codeless, and on one created codeless — creating it so is the first statement, not a change.
-  codelessReason     String?  @map("codeless_reason")
+  /// Retired, with `codeless_reason`: where a run starts and whether its work lands are read from its workspace
+  /// and its commits. `@ignore` keeps both out of the client, so no read, write or answer names them and a later
+  /// release can drop the columns while this one still serves.
+  codeless           Boolean  @default(false) @ignore
+  codelessReason     String?  @map("codeless_reason") @ignore
   /// The session this task was forked from (migration 0615, SOURCE row PF, SR55): the session whose
   /// create call filed it, on that call's runner credential. The five fork columns are all NULL or
   /// all set, written by the create doors in the task's own INSERT and never afterwards (0615's

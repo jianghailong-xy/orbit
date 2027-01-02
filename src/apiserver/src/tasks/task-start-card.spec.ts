@@ -35,8 +35,9 @@ type TaskRow = {
   completionCriterion: TaskStartCriterion;
   isForeman: boolean;
   verifiesTaskId: string | null;
+  assigneeId: string | null;
+  pinnedRevision: string | null;
   list: { instructions: string | null } | null;
-  codeless?: boolean;
   // The project's binding rides with it, as the reader selects it (`TASK_DELIVERY_SELECT`).
   project: {
     id: string;
@@ -47,6 +48,7 @@ type TaskRow = {
       integrationStartedAt: Date | null;
       integrationRef: string;
       remoteName: string;
+      canonicalRepoUrl: string;
     }>;
   } | null;
 };
@@ -62,6 +64,8 @@ function taskRow(overrides: Partial<TaskRow> = {}): TaskRow {
     completionCriterion: 'EXECUTABLE',
     isForeman: false,
     verifiesTaskId: null,
+    assigneeId: null,
+    pinnedRevision: null,
     list: null,
     project: { id: PROJECT, title: 'Codex 多账户：一台机器上登录多个 Codex' },
     ...overrides,
@@ -118,6 +122,9 @@ async function ingest(opts: {
         return opts.task === undefined ? taskRow() : opts.task;
       },
     },
+    // `taskRunDelivery`'s reads: no workspace places the run off the codebase, and the task is no criterion check.
+    workspace: { findUnique: async () => null },
+    projectCriterionConfirmation: { findFirst: async () => null },
   };
   const prisma = { $transaction: async (work: (client: typeof tx) => unknown) => work(tx) };
   const realtime = {
@@ -285,9 +292,10 @@ test('O-L3: a brief that says how the project delivers rebuilds into its card; o
     integrationStartedAt: null,
     integrationRef: 'refs/heads/feature/v1.1.1',
     remoteName: 'origin',
+    canonicalRepoUrl: 'https://github.com/acme/widgets',
   };
   const pushing = taskRow({ project: { id: PROJECT, title: 'Codex 多账户：一台机器上登录多个 Codex', codebases: [binding] } });
-  const brief = buildTaskExecutionPrompt(pushing);
+  const brief = buildTaskExecutionPrompt(pushing, binding);
   assert.match(brief, /This project delivers by pushing to feature\/v1\.1\.1\./);
 
   const { stored } = await ingest({ clientTurnId: OPENING, content: brief, payload: { text: brief }, task: pushing });

@@ -126,7 +126,6 @@ function graphFixture(
             return task
               ? [{
                 id: task.id,
-                codeless: false,
                 projectId: null,
                 project: null,
                 sessions: [],

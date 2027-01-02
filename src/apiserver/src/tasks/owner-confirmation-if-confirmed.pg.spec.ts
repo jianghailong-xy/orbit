@@ -483,19 +483,18 @@ test('(5) the landing is NONE outside a project, LINE_THEN_OWNER on a MAIN line 
       return { taskId, ...run };
     };
 
-    // NONE: in no project — and in a project, a task whose run took no branch. A task flagged codeless
-    // whose run made a branch is code work like any other (§12.15 P-M3) and lands.
+    // NONE: in no project — and in a project, a task whose run took no branch. A task
+    // whose run made a branch lands.
     const outside = await codeTask(null, 'outside-any-project');
     assert.deepEqual(await landingOf(outside.taskId), { landing: 'NONE', startsAfterLanding: false });
     const mainLine = await lineProject(s.db, w, 'main-line', 'MAIN');
-    const codeless = await seedTask(s.db, w, mainLine, 'codeless', {
+    const withBranch = await seedTask(s.db, w, mainLine, 'withBranch', {
       completionCriterion: 'OWNER_CONFIRMED', status: TaskStatus.IN_PROGRESS,
-      codeless: true, codelessReason: 'a decision, no code',
     });
-    await waitingRun(s.db, w, codeless, {
-      declared: DECLARED_REPORT, stopped: DECLARED_REPORT, session: onBranch('orbit/codeless'),
+    await waitingRun(s.db, w, withBranch, {
+      declared: DECLARED_REPORT, stopped: DECLARED_REPORT, session: onBranch('orbit/withBranch'),
     });
-    assert.deepEqual(await landingOf(codeless), { landing: 'LINE_THEN_OWNER', startsAfterLanding: true });
+    assert.deepEqual(await landingOf(withBranch), { landing: 'LINE_THEN_OWNER', startsAfterLanding: true });
     const noBranch = await confirmedTask(s.db, w, mainLine, 'no-worktree');
     await waitingRun(s.db, w, noBranch, { declared: DECLARED_REPORT, stopped: DECLARED_REPORT });
     assert.deepEqual(await landingOf(noBranch), { landing: 'NONE', startsAfterLanding: false });

@@ -131,7 +131,7 @@ import { currentWatchRollout, watchClaimFields } from '../watches/watch-rollout'
 import { currentWikiRollout, wikiClaimFields } from '../wiki/wiki-rollout';
 import { documentsClaimFields } from '../drive/drive-switch';
 import { workflowClaimFields } from '../runner-api/workflow-run';
-import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
+import { branchName, RUN_LINE_SELECT, runIntegrationRef, WORKSPACE_CODEBASE_SELECT } from '../projects/project-criterion-landing';
 import { codelessClaimFields } from '../sessions/codeless-checkout';
 import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
@@ -1111,25 +1111,16 @@ export class QueueService {
       include: {
         // The workspace's standing "always allow" grants ride along: they are what turns an
         // approval a human already answered into one this session never has to ask again.
-        workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } } } },
+        workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } }, machines: WORKSPACE_CODEBASE_SELECT.machines } },
         workspaceMachine: { select: claimMachineSelect },
         // A scheduled task's run: its level decides the tools it may and may not call (§6.2, schedule-access.ts).
         scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         task: {
           select: {
-            codeless: true,
             // The claim that starts a run's first turn carries its acceptance command (acceptancePreflightClaimFields).
             acceptanceCommand: true,
             acceptanceExpectedExitCode: true,
-            project: {
-              select: {
-                codebases: {
-                  where: LIVE_BINDING_WHERE,
-                  select: { integrationRef: true },
-                  take: 1,
-                },
-              },
-            },
+            project: { select: RUN_LINE_SELECT },
           },
         },
         // `engines` carries the Codex and Claude accounts this runner has, which is where the chosen
@@ -1255,9 +1246,7 @@ export class QueueService {
     const maxSeq = Number(maxSeqRow?.max ?? 0);
     const { workspace, workspaceMachine } = session;
     const workspaceEnv = workspaceMachineEnv(workspace?.env, workspaceMachine?.env);
-    const taskIntegrationRef = session.task && !session.task.codeless
-      ? session.task.project?.codebases[0]?.integrationRef
-      : null;
+    const taskIntegrationRef = runIntegrationRef(session);
     // Its runner, with the logins its requester may use there (runner-logins.ts).
     const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
     // The account this start builds the engine on — moved first off one the runner's own snapshot
@@ -1512,8 +1501,8 @@ export class QueueService {
       // The folder below workDir a no-worktree session runs in (POST /sessions `workSubdir`); the runner refuses
       // one that is missing or leaves workDir. Only when set, so every other claim keeps the shape it had.
       ...(session.workSubdir ? { workSubdir: session.workSubdir } : {}),
-      // A codeless task's run with no branch yet (design §3, B2): a detached checkout, and the branch to
-      // make only if the run changes something — or, for a runner too old for that, the branch up front.
+      // A task's run created with no branch, from before every run got one: a detached checkout, and the branch
+      // to make only if the run changes something — or, for a runner too old for that, the branch up front.
       ...codelessClaimFields(session, workspace, session.assignedRunner?.capabilities),
       // Machine opt-in: auto-`git init` a non-git workDir so it can be isolated.
       autoInitGit: workspaceMachine?.autoInitGit ?? undefined,

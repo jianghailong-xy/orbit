@@ -66,7 +66,7 @@ import {
   recordEngineReportedModes,
 } from '../sessions/actual-permission-mode';
 import {
-  branchName, LIVE_BINDING_WHERE, PROJECT_FOLDER_SELECT, projectFolderNotGit,
+  branchName, PROJECT_FOLDER_SELECT, projectFolderNotGit, RUN_LINE_SELECT, runIntegrationRef, WORKSPACE_CODEBASE_SELECT,
 } from '../projects/project-criterion-landing';
 import { TasksService } from '../tasks/tasks.service';
 import { MergeReceiptService } from '../sessions/merge-receipt.service';
@@ -5259,22 +5259,13 @@ export class RunnerApiController {
       include: {
         // Same standing "always allow" grants the claim path sends: a reclaimed session must
         // not start re-asking about calls this workspace already approved permanently.
-        workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } } } },
+        workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } }, machines: WORKSPACE_CODEBASE_SELECT.machines } },
         workspaceMachine: { select: claimMachineSelect },
         // A scheduled task's run: its level decides the tools it may and may not call (§6.2, schedule-access.ts).
         scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         task: {
           select: {
-            codeless: true,
-            project: {
-              select: {
-                codebases: {
-                  where: LIVE_BINDING_WHERE,
-                  select: { integrationRef: true },
-                  take: 1,
-                },
-              },
-            },
+            project: { select: RUN_LINE_SELECT },
           },
         },
         // `engines` for the Codex account the workspace chose, resolved as the claim resolves it — and what
@@ -5412,9 +5403,7 @@ export class RunnerApiController {
         ? activeMachines.get(s.workspaceId)
         : s.workspaceMachine;
       const workspaceEnv = workspaceMachineEnv(workspace?.env, machine?.env);
-      const taskIntegrationRef = s.task && !s.task.codeless
-        ? s.task.project?.codebases[0]?.integrationRef
-        : null;
+      const taskIntegrationRef = runIntegrationRef(s);
       const declared = s.provider ?? null;
       // Custom provider borrows a built-in runtime — resolve the runner-facing provider, model,
       // and injected env so a resumed session keeps talking to the configured endpoint. Owner
@@ -5645,7 +5634,7 @@ export class RunnerApiController {
         ...(s.moveSyncRef ? { moveSyncRef: s.moveSyncRef, moveSyncSha: s.moveSyncSha! } : {}),
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
         ...(s.workSubdir ? { workSubdir: s.workSubdir } : {}),
-        // cf. the claim path: a codeless run with no branch yet goes back to its detached checkout.
+        // cf. the claim path: a run created with no branch goes back to its detached checkout.
         ...codelessClaimFields(s, workspace, runner.capabilities),
         autoInitGit: machine?.autoInitGit ?? undefined,
         // cf. the claim path: a folder Orbit made the workspace in is made on the machine if it is missing.
@@ -11947,9 +11936,9 @@ export class RunnerApiController {
         ? readRelease(current, release.cutOffTurnOutcome)
         : (readRelease(current, undefined) === 'FAILED_TURN' ? 'FAILED_TURN' as const : null);
       const failureReported = reading === 'FAILED_TURN';
-      // A branch the session was not created with is accepted only from a codeless task's run, which makes
-      // its branch at finalize (design §3, B2); any other such report is not written (codeless-checkout.ts).
-      dto.branch = await acceptedFinalizeBranch(tx, current, dto.branch);
+      // A branch the session was not created with is accepted only from a task's run created with none, which
+      // makes its branch at finalize; any other such report is not written (codeless-checkout.ts).
+      dto.branch = acceptedFinalizeBranch(current, dto.branch);
 
       // If cancel/end won the row lock, its reason is authoritative regardless of what
       // the runner reports. TASK_DONE settles SUCCEEDED; task-cancel/user-end/idle and

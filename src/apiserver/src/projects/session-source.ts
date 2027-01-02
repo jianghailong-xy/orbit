@@ -33,8 +33,8 @@ import { returnQueuedTurns } from './project-open-item';
 import type { RefusedRunSource } from '../tasks/task-dispatch-refusal';
 import { sessionReportedWork } from './landing-source-branch';
 import {
-  branchName, canonicalRepoUrl, deliveredNothingOfItsOwn, LANDED_RESULTS, LIVE_BINDING_WHERE, receiptTargetBranches,
-  sessionHoldsWorkOfItsOwn, workOnProjectRepository,
+  branchName, deliveredNothingOfItsOwn, LANDED_RESULTS, LIVE_BINDING_WHERE, offCodebaseReason, receiptTargetBranches,
+  sessionHoldsWorkOfItsOwn, WORKSPACE_CODEBASE_SELECT, workOnProjectRepository,
 } from './project-criterion-landing';
 import {
   candidateCommitSelector,
@@ -188,7 +188,6 @@ export interface SessionSourceTaskRow {
   projectId: string | null;
   verifiesTaskId: string | null;
   pinnedRevision: string | null;
-  codeless: boolean;
   attemptGeneration: bigint;
   knownGoodSha: string | null;
   /** Row PF's facts (migration 0615): all null on a task that was not forked. */
@@ -204,7 +203,6 @@ export const SESSION_SOURCE_TASK_SELECT = {
   projectId: true,
   verifiesTaskId: true,
   pinnedRevision: true,
-  codeless: true,
   attemptGeneration: true,
   knownGoodSha: true,
   forkSessionId: true,
@@ -218,35 +216,17 @@ const LEGACY_DECISION: SessionSourceDecision = {
   reason: { rank: "P0'", because: 'this session executes no task, so it resolves no SOURCE (Legacy)' },
 };
 
-/**
- * Why a run in this workspace is KNOWN not to work on the project's codebase, in SR18's words, or null when
- * it does or may (SR17's `onProjectCodebase`, v1.5). Two facts say so: every machine of the workspace was
- * found to hold no git checkout, or the workspace names another repository. Anything unknown is null — a
- * machine nobody probed, a workspace that names no repository — so the run is pinned or refused, never
- * quietly started from nowhere. One git or unprobed machine is enough for null too: placement passes over
- * the others. A GITHUB workspace's folder is its clone, whatever the last probe found.
- */
+/** `offCodebaseReason` for a workspace named by id: why a run there is known not to work on the codebase, or null. */
 export async function offProjectCodebase(
-  prisma: PrismaService,
+  prisma: Pick<Prisma.TransactionClient, 'workspace'>,
   workspaceId: string | null | undefined,
   codebase: { canonicalRepoUrl: string },
 ): Promise<string | null> {
-  const workspace = workspaceId
-    ? await prisma.workspace.findUnique({
-        where: { id: workspaceId },
-        select: { source: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDirIsGit: true } } },
-      })
-    : null;
-  if (!workspace) return null;
-  if (workspace.source !== 'GITHUB' && workspace.machines.length > 0
-    && workspace.machines.every((machine) => machine.workDirIsGit === false)) {
-    return "this workspace's folder is not a git checkout on any of its machines, so the run works in that folder and starts from no commit";
-  }
-  if (!workOnProjectRepository(workspace.repoUrl, codebase)) {
-    return `this workspace's repository is ${canonicalRepoUrl(workspace.repoUrl ?? '')}, not this project's `
-      + `(${codebase.canonicalRepoUrl}), so the run starts wherever the workspace already is`;
-  }
-  return null;
+  if (!workspaceId) return null;
+  return offCodebaseReason(
+    await prisma.workspace.findUnique({ where: { id: workspaceId }, select: WORKSPACE_CODEBASE_SELECT }),
+    codebase,
+  );
 }
 
 /**
@@ -281,11 +261,9 @@ export async function decideSessionSource(
         },
       })
     : null;
-  const offCodebase = codebase && !task.codeless
-    ? await offProjectCodebase(prisma, workspaceId, codebase)
-    : null;
+  const offCodebase = codebase ? await offProjectCodebase(prisma, workspaceId, codebase) : null;
   // Whether one of P1-P5 answers: past P0', the reads below have a reader.
-  const onLine = !!codebase && !task.codeless && (offCodebase === null || pinsRevision(task.pinnedRevision));
+  const onLine = !!codebase && (offCodebase === null || pinsRevision(task.pinnedRevision));
   const subject = onLine && task.verifiesTaskId ? await verificationSubject(prisma, task.verifiesTaskId, codebase) : null;
   // P4's two inputs (§1.5 L10): which tasks this one waits on, and the commit each of them landed
   // on this project's line. Read only for a code task with a binding — for anything else P0' has
@@ -306,7 +284,6 @@ export async function decideSessionSource(
       projectId: task.projectId,
       verifiesTaskId: task.verifiesTaskId,
       pinnedRevision: task.pinnedRevision,
-      codeless: task.codeless,
       attemptGeneration: task.attemptGeneration,
       inheritedKnownGoodSha: task.knownGoodSha,
       dependsOnTaskIds: closure.dependsOnTaskIds,
@@ -435,8 +412,8 @@ type PrerequisiteCommit = { taskId: string; commitSha: string; kind: string };
  * A prerequisite with no such receipt contributes NOTHING rather than a refusal, and that is safe
  * here for one reason only: §2.5 J9 will not let this task be dispatched at all while a code
  * prerequisite of it has not landed. The sweep, the run queue and Run Now read that predicate, so
- * a task reaching this line with prerequisites has them on the line — and a codeless prerequisite,
- * which never lands anything, must not manufacture a Git requirement (SR27).
+ * a task reaching this line with prerequisites has them on the line — and a prerequisite that landed no
+ * commit here must not manufacture a Git requirement (SR27).
  */
 async function prerequisiteLandingCommits(
   prisma: PrismaService,

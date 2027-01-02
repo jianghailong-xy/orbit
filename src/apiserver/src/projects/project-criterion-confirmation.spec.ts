@@ -439,14 +439,14 @@ test('a row written before 0555 reads its wording as null rather than inventing 
   assert.equal(answer.confirmation?.current?.criterionVerificationMethod, null);
 });
 
-test('an Agent check is started as a codeless check task, and its PASS confirms', async () => {
+test('an Agent check is started as a check task, and its PASS confirms', async () => {
   const { service, confirmations, created, executed } = fakeStack();
   const started = await service.startCheck(OWNER, PROJECT, 'crit', { kind: 'OWNER' }, { instructions: 'use the record' });
   assert.equal(started.checkTaskId, 'check-task');
   assert.deepEqual(executed, ['check-task']);
   assert.equal(created[0].projectId, PROJECT);
   assert.equal(created[0].assigneeId, 'coord-workspace');
-  assert.equal(created[0].codeless, true);
+  assert.equal('codeless' in created[0], false, 'nothing marks the check as needing no code');
   assert.equal(created[0].criterionKey, undefined, 'the check serves no criterion as TASKS work');
   assert.match(created[0].description, /ICP filing approved/);
   assert.match(created[0].description, /Read the filing record/);

@@ -2283,8 +2283,8 @@ function deliveryModeNeedsMainLine(
 /**
  * The session that did a code task's work, when the task is one (§1.1 `isCodeTask`): filed under a
  * project, and its latest work session ran in a worktree on a branch, in no repository known to
- * differ from the one the project's line is bound to (O-L7). `codeless` is not read: since revision
- * 42 (§12 P-M3) a task flagged codeless that has commits lands like any other.
+ * differ from the one the project's line is bound to (O-L7). No label on the task is read (revision
+ * 42, §12 P-M3).
  */
 async function codeTaskWork(
   db: Pick<Prisma.TransactionClient, 'task'>,

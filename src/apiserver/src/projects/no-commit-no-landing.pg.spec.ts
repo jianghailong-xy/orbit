@@ -849,7 +849,6 @@ test('(14) an identity nobody can name whose every work session reported an empt
       /** A task whose one work session ended before the runner reported a tip, as T3's did. */
       async function unnamed(title: string, work: Partial<Work>, options: { criterionId?: string } = {}) {
         const id = await task(stack, w, title, options);
-        await stack.db.task.update({ where: { id }, data: { codeless: true } });
         const session = await workSession(stack, w, id, {
           branch: `orbit/${title.replace(/\W+/g, '-')}`, branchSha: null, baseSha: sha('3'), changedFiles: [],
           worktreeDirty: false, finishedMinutesAgo: 1, ...work,

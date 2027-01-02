@@ -25,8 +25,8 @@ import { endStagingAfterDone } from './settled-project-staging';
  * AND no work session of it reported a non-empty `changed_files`. The runner reports `changed_files` as
  * `git diff <base>..HEAD` wherever HEAD is, and verification runs are told to `git checkout --detach`
  * their project's line: each such run, committing nothing, reported the whole diff from its base to the
- * commit it checked out. The deploy-time pass froze the empty identities of those finished tasks (codeless
- * ones were code work for the first time, P-M3), queued an observation for each project it froze
+ * commit it checked out. The deploy-time pass froze the empty identities of those finished tasks (ones
+ * labelled as writing no code were code work for the first time, P-M3), queued an observation for each project it froze
  * something in, and that observation's result re-derived the project with the first reading: settled
  * projects went from DONE to OPEN, their criteria read NO_RECEIPT, and their coordinators were asked
  * about "changed files outside the declaration" that the tasks had only checked out.

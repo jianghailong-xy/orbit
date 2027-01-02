@@ -174,8 +174,6 @@ export class ProjectCriterionConfirmationService {
       description: checkPrompt(project.title, definition, dto.instructions),
       projectId,
       assigneeId: workspaceId,
-      codeless: true,
-      codelessReason: 'An Agent check reads and reports; it changes no code.',
       completionCriterion: 'EXECUTABLE',
       acceptanceCriteria: `The check reported PASS or FAIL through ${CRITERION_CHECK_REPORT_TOOL}.`,
       acceptanceCommand: 'true',

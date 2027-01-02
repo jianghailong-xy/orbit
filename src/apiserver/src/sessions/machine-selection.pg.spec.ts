@@ -589,7 +589,7 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     const unknownRow = await db.session.findUniqueOrThrow({ where: { id: onUnknown.id } });
     assert.equal(unknownRow.workspaceMachineId, m1.id);
   });
-  await t.test('project source placement skips non-git folders and allows unknown probes and codeless tasks', async () => {
+  await t.test('project source placement skips non-git folders and allows unknown probes', async () => {
     const r1 = await runner('SourceFirst');
     const r2 = await runner('SourceSecond');
     const ws = await db.workspace.create({ data: { ownerId, runnerId: r1.id, name: 'SourceCheck' } });
@@ -600,15 +600,15 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
       ownerId, projectId: project.id, canonicalRepoUrl: 'https://github.com/acme/widgets',
       remoteName: 'origin', refAuthority: 'REMOTE', upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
     } });
-    const newTask = (codeless = false, pinnedRevision: string | null = null) => db.task.create({ data: {
+    const newTask = (pinnedRevision: string | null = null) => db.task.create({ data: {
       ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
-      projectId: project.id, assigneeId: ws.id, title: 'Source check ' + randomUUID(), engine: 'codex', codeless, pinnedRevision,
+      projectId: project.id, assigneeId: ws.id, title: 'Source check ' + randomUUID(), engine: 'codex', pinnedRevision,
     } });
     const probe = (id: string, isGit: boolean | null) => db.workspaceMachine.update({
       where: { id }, data: { workDirExists: true, workDirIsGit: isGit },
     });
-    const run = async (expected: string, codeless = false) => {
-      const task = await newTask(codeless);
+    const run = async (expected: string) => {
+      const task = await newTask();
       const reply = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
       assert.ok(reply.status === 200 || reply.status === 201, reply.text);
       const session = await db.session.findFirstOrThrow({ where: { taskId: task.id } });
@@ -621,7 +621,7 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     // No machine has a checkout: an ordinary task runs in the folder, and one that names a commit is refused.
     await probe(m2.id, false);
     await run(m1.id);
-    const task = await newTask(false, 'a'.repeat(40));
+    const task = await newTask('a'.repeat(40));
     const refused = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
     assert.equal(refused.status, 409, refused.text);
     assert.equal(refused.json.code, 'SOURCE_WORK_DIR_NOT_GIT');
@@ -631,7 +631,6 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     assert.equal(await db.session.count({ where: { taskId: task.id } }), 0);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).status, 'OPEN');
 
-    await run(m1.id, true);
     await probe(m1.id, null);
     await run(m1.id);
     // A known missing remote still has its own refusal, and falls through independently.

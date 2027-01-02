@@ -1071,8 +1071,8 @@ const CHECKED = 'the criterion whose work an independent check is pointed at';
  *
  * WHY THE SUBJECT IS AN `EVIDENCE_JUDGMENT` TASK
  * ----------------------------------------------
- * Because that is T9's shape, and the shape whose settlement fact outlives a reopen. The check is
- * codeless, as every real check is, so it takes no part in the landing conjunction: with the steady
+ * Because that is T9's shape, and the shape whose settlement fact outlives a reopen. The check
+ * runs no branch, so once it settles it takes no part in the landing conjunction: with the steady
  * criterion and the subject's own branch both on main, "every criterion has landed" holds in every
  * reading below, and whatever withholds DONE is the satisfaction lane.
  *
@@ -1312,14 +1312,12 @@ test('a check that did not pass, and work reopened after it settled, do not stor
   await settleSubjectAgain();
   await aNewReceipt(subjectRun);
 
-  // The check, serving the same criterion, and codeless as a real one is.
+  // The check, serving the same criterion, and running no branch.
   const check = await tasks.create(ownerId, {
     title: 'the independent check of that work',
     projectId,
     criterionKey: checked.key,
     verifiesTaskId: subject.id,
-    codeless: true,
-    codelessReason: 'a check reads the work and commits nothing',
   } as never);
 
   const standing = await acceptance.standardSetConfirmation(ownerId, projectId);
@@ -1331,9 +1329,8 @@ test('a check that did not pass, and work reopened after it settled, do not stor
 
   await t.test('(8) a check with no conclusion withholds DONE, and a receipt does not change that',
     async () => {
-      // The check has not settled, so it has delivered nothing yet; since revision 42 its codeless
-      // flag no longer takes it out of the landing early (§12.15 P-M3), so its criterion also reads
-      // unlanded until it settles.
+      // The check has not settled, so it has delivered nothing yet, so its criterion also reads
+      // unlanded until it settles (§12.15 P-M3).
       assert.deepEqual(await withheld(), ['CRITERION_UNSATISFIED', 'CRITERION_UNLANDED'],
         'the only thing missing is the check: the steady criterion is met and landed, and the owner '
           + 'confirmed this version');

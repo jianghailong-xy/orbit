@@ -243,7 +243,6 @@ test('who may write the verification relation', { skip: !URL, concurrency: 1, ti
     ['parentTaskId', (other) => ({ parentTaskId: b62(other) })],
     ['autoRunWhenReady', () => ({ autoRunWhenReady: true })],
     ['runAt', () => ({ runAt: new Date(Date.now() + 3_600_000).toISOString() })],
-    ['codeless', () => ({ codeless: true, codelessReason: 'asked' })],
   ];
 
   await t.test('(1) a run may not make another task a verifier', async (t) => {

@@ -38,7 +38,7 @@ import { isInFlightJobState } from './in-flight-job-states';
  *     task's own work session's hands (revision 42, §12.7) reads `FIXING`: that session has it.
  *  3. **The newest job.** Queued, running, or stopped at a terminal state nobody filed an item for.
  *
- * `NOT_APPLICABLE` covers everything else and is the ordinary answer: a codeless task, a task in a
+ * `NOT_APPLICABLE` covers everything else and is the ordinary answer: a task whose work took no branch, a task in a
  * project that has not started integrating, and every task of every project that has no line.
  *
  * Beside that answer, every view carries `landTask`: the newest LAND_TASK generation as its own row
