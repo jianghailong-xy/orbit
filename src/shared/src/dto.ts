@@ -4288,6 +4288,9 @@ export interface SessionHandoffSeed {
   machine?: string;
   /** The branch its work was on there; absent when it ran in that workspace's own directory. */
   branch?: string;
+  /** The engine it ran on before it was switched to this claim's, by its CLI's name. Alone, the session did not move:
+   *  its checkout is as that engine left it. */
+  engine?: string;
 }
 
 /** An interactive session atomically claimed by its assigned runner via long-poll. */

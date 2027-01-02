@@ -1,6 +1,7 @@
 # Continue on another engine when a limit is reached
 
-Status: proposal (2027-01-02), not built. Board: `docs/mocks/limit-engine-switch/`.
+Status: approved 2027-01-02 with every recommendation (D1 A, D2 A, D3 A). The server and the runner are built; the
+clients are not. Board: `docs/mocks/limit-engine-switch/`.
 
 ## Today
 
@@ -46,20 +47,24 @@ The exhausted model writes no handoff note, because it cannot answer. The record
 
 - `retry-message` and `resume` accept another `engine` only with an explicit `switchEngine: true`. Without it
   `ENGINE_IMMUTABLE` stands, so older clients cannot switch by accident.
-- Under the session's row lock: the session is stopped, with no turn in flight, no live approval, and no merge or commit
-  pending. The target passes the engine/credential table, sign-in, region and quota checks a new session passes.
-- One write sets engine, provider, model, effort and mode; clears `runtimeSessionId`, `retryAt`, the account pins and
-  `engine_usage_totals`; and sets `seedFromRecord` to `{ engine, reason }`.
+- The session has to be released, which is how a limit leaves it; one still held is refused with
+  `ENGINE_SWITCH_SESSION_BUSY`. So the switch ends no process and commits nothing: files stay as they are.
+- The target passes the checks a new session on that runner passes (`resolveSessionMachineStart`), and one that could
+  not start now, its account out of quota included, is refused with `ENGINE_SWITCH_TARGET_UNAVAILABLE`. Whatever can
+  have changed since is asked again under the session's row lock.
+- One write sets engine, provider, model, effort, mode and accounts; clears `runtimeSessionId` and `retryAt`; and sets
+  `seedFromRecord` to `{ engine }`, the engine before. The line it leaves has `noticeKind: 'engine-switched'`.
 - The trigger is relaxed, not dropped: the engine may change only in an UPDATE that also leaves `runtime_session_id`
   NULL and `seed_from_record` set. A native id can still never reach another CLI.
-- Target Claude: a claim with no `runtimeSessionId` mints an id and forces `resume = false`, which skips the rebuild. For
-  a seeded claim it must keep `resume = true`, and clear the flag once the conversation has opened, because Claude sends
-  no `session_handoff` event.
+- Target Claude: a seeded claim mints an id and keeps `resume = true`, so the runner rebuilds the transcript. The flag is
+  cleared once Claude opens that conversation, because Claude sends no `session_handoff` event.
 
 ### 3. Runner (needs a release)
 
 - `SessionHandoffSeed` gains the previous engine. Its note must say "the same workspace, now on another engine"; today's
   note would say the code was left in another workspace.
+- Claude's API takes tool names and call ids in `[a-zA-Z0-9_-]` alone, and an id once. A rebuild rewrites another
+  engine's that do not fit.
 - A new capability, `session-engine-switch/v1`. Group 2 is hidden on a runner without it.
 - The summary of a long history is written by Claude Sonnet on the machine's own sign-in. When that is the account out
   of quota, the existing mechanical digest is used.
@@ -100,7 +105,8 @@ Not offered: Drive and wiki chats, and landing sessions, whose engine is the pla
 
 - Each ordered pair of Claude, Codex and Antigravity: limit mid-task, switch, and the new model names the goal, the
   files changed and the next step without asking. Uncommitted edits are untouched.
-- A Claude transcript rebuilt from another engine's tool calls is accepted by `--resume`. Not verified yet.
-- A running `bg_run` job survives the switch and its wake arrives. Not verified yet.
+- Done 2027-01-02: Claude Code 2.1.358 resumed a transcript rebuilt from another engine's tool calls, and answered from it.
+- A `bg_run` job running when the limit stopped the session: the switch itself stops nothing, but whether the job
+  outlives the failed run, and where its wake goes, is not verified yet.
 - Every reader of `session.engine` that looks back at old turns (usage, ratings, wiki) is right for a session with two
   engines.

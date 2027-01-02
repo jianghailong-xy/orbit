@@ -11205,6 +11205,11 @@ export class RunnerApiController {
         if (seeded) {
           sessionData.seedFromRecord = Prisma.DbNull;
           sessionData.runtimeSessionId = seeded;
+        } else if (session.engine === AgentProvider.CLAUDE && session.runtimeSessionId
+            && runtimeInitSessionId(durable) === session.runtimeSessionId) {
+          // Claude sends no such event: its conversation was rebuilt from the record before it started, so its opening
+          // that conversation is the handoff taken.
+          sessionData.seedFromRecord = Prisma.DbNull;
         }
       }
 
