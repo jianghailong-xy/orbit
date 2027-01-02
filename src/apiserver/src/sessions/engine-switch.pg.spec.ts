@@ -98,6 +98,7 @@ const claim = async (id: string) => {
   await db.session.update({ where: { id }, data: { inboxLeaseOwner: null } });
   return job;
 };
+const offered = async (id: string) => ((await sessions.get(ownerId, id)) as { canSwitchEngine?: boolean }).canSwitchEngine;
 const event = (id: string, seq: number, payload: object) => api.events({ id: runnerId }, id, {
   events: [{ seq, type: RunEventType.SYSTEM, ts: new Date().toISOString(), payload }],
 } as never);
@@ -105,6 +106,7 @@ const event = (id: string, seq: number, payload: object) => api.events({ id: run
 scenario('(1)(2) Antigravity to Claude: the failed message goes out on Claude, over the same checkout', async () => {
   const id = await limited();
   const was = await row(id);
+  assert.equal(await offered(id), true);
   const sent = await retry.resendRetryMessage(ownerId, id, claude);
   const now = await row(id);
   assert.deepEqual(
@@ -161,12 +163,15 @@ scenario('(3) a refusal writes nothing', async () => {
   const id = await limited();
   await refuses(id, { ...claude, switchEngine: undefined }, 'ENGINE_IMMUTABLE');
   await refuses(await limited({ finishedAt: null, endReason: null, turnState: null, lastTurnOutcome: 'ANSWERED' }), claude, 'ENGINE_SWITCH_SESSION_BUSY');
-  await refuses(await limited({ openedBy: 'DRIVE_CHAT' }), claude, 'ENGINE_SWITCH_NOT_OFFERED');
+  const chat = await limited({ openedBy: 'DRIVE_CHAT' });
+  await refuses(chat, claude, 'ENGINE_SWITCH_NOT_OFFERED');
+  assert.equal(await offered(chat), false);
   const task = await db.task.create({ data: { ownerId, creatorId: ownerId, creatorType: 'USER', title: 'Pinned', completionCriterion: 'EVIDENCE_JUDGMENT' } as never });
   await refuses(await limited({ taskId: task.id }), claude, 'ENGINE_SWITCH_NOT_OFFERED');
 
   await db.runner.update({ where: { id: runnerId }, data: { capabilities: [] } });
   await refuses(id, claude, 'ENGINE_SWITCH_RUNNER_TOO_OLD');
+  assert.equal(await offered(id), false);
   await db.runner.update({ where: { id: runnerId }, data: { capabilities: CAPABILITIES, engines: ENGINES('no') as never } });
   const was = await row(id);
   await assert.rejects(() => retry.resendRetryMessage(ownerId, id, { engine: 'codex', provider: 'codex', switchEngine: true }), /sign/i);

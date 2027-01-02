@@ -47,6 +47,16 @@ export function assertMaySwitchEngine(
   }
 }
 
+/** Whether the session's detail offers it (`canSwitchEngine`): assertMaySwitchEngine's own conditions, as an answer. */
+export function maySwitchEngine(...args: Parameters<typeof assertMaySwitchEngine>): boolean {
+  try {
+    assertMaySwitchEngine(...args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The seed-from-record flag a switch writes. One still waiting from a move keeps where the code was left, and one from
  *  an earlier switch the engine whose conversation the record is of. */
 export function seedAfterEngineSwitch(stored: unknown, from: AgentProvider): SessionHandoffSeed {

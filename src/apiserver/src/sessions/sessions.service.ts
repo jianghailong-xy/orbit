@@ -471,7 +471,9 @@ import {
   type TranscriptRecordKind,
 } from './transcript-around';
 import { announceSystemLine, writeSystemLine } from './session-system-line';
-import { assertMaySwitchEngine, engineSwitchNotice, engineSwitchRefused, seedAfterEngineSwitch } from './engine-switch';
+import {
+  assertMaySwitchEngine, engineSwitchNotice, engineSwitchRefused, maySwitchEngine, seedAfterEngineSwitch,
+} from './engine-switch';
 import {
   collectSearchableTimelineMarkers,
   matchTimelineMarkers,
@@ -6617,6 +6619,8 @@ export class SessionsService implements OnModuleDestroy {
       // `chatPlace` and `answersTo`: the group or person of a chat-app session, for the badge and the composer's line.
       ...(await sessionChatPlaces(this.prisma, ownerId, { id: session.id, openedBy })),
       engine,
+      // Whether a failure card may offer to continue it on another engine (resume's `switchEngine`).
+      canSwitchEngine: !session.deletedAt && maySwitchEngine(session, !!coordinatorForProject, session.assignedRunner),
       // What its Trash note says when a file is keeping it there past the 30 days.
       trashHold: session.deletedAt ? await trashHoldOf(this.prisma, session.id) : null,
       workspace: session.workspace ? {
