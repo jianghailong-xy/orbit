@@ -504,10 +504,14 @@ struct AgentContentColumn: View {
                 case .failed?:
                     // Offline the sidebar has nothing to pick and the launch landing is still waiting
                     // on a list that answers, so say the fetch failed rather than "Select a workspace".
-                    VStack(spacing: 10) {
-                        ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listWorkspacesFailed), systemImage: "wifi.exclamationmark",
-                                               description: Text(app.agents?.localizedErrorText(l10n) ?? l10n.t(OrbitL10n.Sessions.listRequestFailed)))
+                    // Retry is under the words: at the bottom of the page a phone's search field takes its taps.
+                    ContentUnavailableView {
+                        Label(l10n.t(OrbitL10n.Sessions.listWorkspacesFailed), systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text(app.agents?.localizedErrorText(l10n) ?? l10n.t(OrbitL10n.Sessions.listRequestFailed))
+                    } actions: {
                         Button(l10n.t(OrbitL10n.Common.retry)) { Task { await app.loadAgentsThenLand() } }
+                            .buttonStyle(.bordered)
                     }
                 case .content? where app.launchLandingPending, .empty? where app.launchLandingPending:
                     // The workspaces are in but the landing isn't: it waits for the rest of the
