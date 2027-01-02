@@ -269,6 +269,18 @@
   color: var(--text-1);
 }
 
+.login-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .login-error {
   padding: 10px 12px;
   border: 1px solid var(--error-border);
@@ -277,6 +289,21 @@
   font-size: 13px;
   line-height: 1.45;
   color: var(--error);
+}
+
+.login-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.login-error-actions .login-inline-link {
+  color: var(--text-1);
+}
+
+.login-error-actions .login-inline-link:hover:not(:disabled) {
+  opacity: 0.78;
 }
 
 /* Primary CTA: matches .home-pill--solid.home-pill--lg */

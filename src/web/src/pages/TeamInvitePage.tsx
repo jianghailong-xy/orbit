@@ -12,7 +12,7 @@ import { useLocale } from '../lib/locale';
 import { meQuery } from '../lib/queries';
 import { WELCOME_PATH } from '../lib/teamSetup';
 import { myInvitesQuery } from '../lib/teamAccount';
-import { authMethodsQuery, InviteCard, loginFor, signInAsAnother, signupLine, takeToken } from './inviteCard';
+import { authMethodsQuery, InviteCard, loginFor, signInAsAnother, signupFor, signupLine, takeToken } from './inviteCard';
 
 /** What an invitation is for, as its link alone may say it: the address it was sent to is partly hidden. */
 interface InviteView {
@@ -148,6 +148,11 @@ export function TeamInvitePage() {
           <>
             <p>{t('settings.teamJoinAddress', { email })}</p>
             <Button variant="primary" size="large" onClick={() => navigate(loginFor(PATH))}>{t('settings.teamJoinSignIn')}</Button>
+            {methods?.emailSignup && (
+              <div className="invite-others">
+                <Button variant="text" size="small" onClick={() => navigate(signupFor(PATH))}>{t('auth.createAccountLink')}</Button>
+              </div>
+            )}
             {methods && <p className="invite-hint">{t(signupLine(methods))}</p>}
             <p className="invite-hint">{t('settings.teamJoinOpenAgain')}</p>
           </>
