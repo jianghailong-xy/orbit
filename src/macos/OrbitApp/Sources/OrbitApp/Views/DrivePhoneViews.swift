@@ -107,7 +107,7 @@ struct DriveFolderPage: View {
         let visibleMarkKeys = searching ? [] : (app.driveChat?.markedKeys(for: rows.map(\.id)) ?? [])
         let here = model.folderPath(of: folderID)
         let selecting = model.selecting
-        return List(selection: $selected) {
+        return List(selection: selecting ? $selected : nil) {
             Section {
                 ForEach(rows) { entry in
                     // What a Drive chat made, moved in or renamed, until the row is opened (board drive-chat 02 ⑤).
@@ -140,9 +140,12 @@ struct DriveFolderPage: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if selecting {
-                    Button(l10n.t(OrbitL10n.Common.done)) { model.selecting = false }
-                        .fontWeight(.semibold)
-                        .accessibilityIdentifier("drive-select-done")
+                    Button(l10n.t(OrbitL10n.Common.done)) {
+                        selected = []
+                        model.selecting = false
+                    }
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("drive-select-done")
                 } else {
                     DriveMoreMenu(model: model, folder: listing?.folder, actions: $actions, sortRaw: $sortRaw) {
                         selected = []
@@ -162,6 +165,7 @@ struct DriveFolderPage: View {
                 Spacer()
                 Button(role: .destructive) {
                     let picked = rows.filter { selected.contains($0.id) }
+                    selected = []
                     model.selecting = false
                     Task { await model.moveToTrash(entries: picked) }
                 } label: {
@@ -173,11 +177,17 @@ struct DriveFolderPage: View {
         }
         .toolbar(selecting ? .visible : .hidden, for: .bottomBar)
         .onChange(of: model.selecting) { _, on in if !on { selected = [] } }
-        .onChange(of: actions.moving == nil) { _, closed in if closed && model.selecting { model.selecting = false } }
+        .onChange(of: actions.moving == nil) { _, closed in
+            if closed && model.selecting {
+                selected = []
+                model.selecting = false
+            }
+        }
         .onChange(of: visibleMarkKeys, initial: true) { _, keys in
             app.driveChat?.shown(in: markScope, keys: keys)
         }
         .onDisappear {
+            selected = []
             model.selecting = false
             app.driveChat?.commitShown(in: markScope)
         }
@@ -288,9 +298,24 @@ struct DriveEntryRow: View {
     var body: some View {
         if selecting {
             content
+        } else if let activity {
+            HStack(spacing: 12) {
+                Button(action: open) {
+                    HStack(spacing: 12) {
+                        DriveEntryIcon(entry: entry, model: model)
+                        titleAndSecondLine
+                        Spacer(minLength: 8)
+                    }
+                }
+                .accessibilityIdentifier("drive-row-\(entry.name)")
+                Button(action: showActivity) { DriveActivityMark(activity: activity) }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("drive-activity-\(entry.name)")
+                trailingAccessory
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 42 }
         } else {
             Button(action: open) { content }
-                .buttonStyle(.plain)
                 .accessibilityIdentifier("drive-row-\(entry.name)")
         }
     }
@@ -298,45 +323,54 @@ struct DriveEntryRow: View {
     private var content: some View {
         HStack(spacing: 12) {
             DriveEntryIcon(entry: entry, model: model)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(entry.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.primary)
-                    if let mark { DriveMarkPill(mark: mark) }
-                    if model.link(of: entry) != nil {
-                        Image(systemName: "link").font(.orbitMeta).foregroundStyle(.secondary)
-                            .accessibilityLabel(l10n.t(OrbitL10n.Drive.shared))
-                    }
-                }
-                secondLine.font(.orbitListSubtitle).lineLimit(1)
-            }
+            titleAndSecondLine
             Spacer(minLength: 8)
             if let activity {
                 Button(action: showActivity) { DriveActivityMark(activity: activity) }
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("drive-activity-\(entry.name)")
             }
-            if entry.isFile {
-                Text(DriveLogic.formatSize(entry.sizeBytes)).font(.orbitSubtext).foregroundStyle(.secondary)
-                    .monospacedDigit()
-            } else if !selecting {
-                Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
-            }
+            trailingAccessory
         }
         .contentShape(Rectangle())
     }
 
+    private var titleAndSecondLine: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(entry.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.primary)
+                if let mark { DriveMarkPill(mark: mark) }
+                if model.link(of: entry) != nil {
+                    Image(systemName: "link").font(.orbitMeta).foregroundStyle(Color.secondary)
+                        .accessibilityLabel(l10n.t(OrbitL10n.Drive.shared))
+                }
+            }
+            secondLine.font(.orbitListSubtitle).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private var trailingAccessory: some View {
+        if entry.isFile {
+            Text(DriveLogic.formatSize(entry.sizeBytes)).font(.orbitSubtext).foregroundStyle(Color.secondary)
+                .monospacedDigit()
+        } else if !selecting {
+            Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
+        }
+    }
+
     private var secondLine: Text {
-        if let folderTrail { return Text(folderTrail).foregroundStyle(.secondary) }
+        if let folderTrail { return Text(folderTrail).foregroundStyle(Color.secondary) }
         switch activity {
-        case .running(let line, _)?: return Text(line).foregroundStyle(.secondary)
+        case .running(let line, _)?: return Text(line).foregroundStyle(Color.secondary)
         case .failed(let line)?: return Text(line).foregroundStyle(.red)
         case nil: break
         }
         if entry.isFolder {
-            return Text(DriveLogic.folderLine(count: count, mtime: entry.mtime, l10n: l10n)).foregroundStyle(.secondary)
+            return Text(DriveLogic.folderLine(count: count, mtime: entry.mtime, l10n: l10n)).foregroundStyle(Color.secondary)
         }
         return DriveWriterText.of(model, entry.lastWriter, l10n: l10n) + Text(DriveLogic.fileLineWhen(entry.mtime, l10n: l10n))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondary)
     }
 }
 
@@ -421,11 +455,11 @@ enum DriveWriterText {
         guard let session = DriveLogic.writerSession(writer),
               let title = model.sessionTitles[session], !title.isEmpty,
               let range = name.range(of: title) else {
-            return Text(name).foregroundStyle(.secondary)
+            return Text(name).foregroundStyle(Color.secondary)
         }
-        return Text(String(name[..<range.lowerBound])).foregroundStyle(.secondary)
+        return Text(String(name[..<range.lowerBound])).foregroundStyle(Color.secondary)
             + Text(String(name[range])).foregroundStyle(Color.accentColor)
-            + Text(String(name[range.upperBound...])).foregroundStyle(.secondary)
+            + Text(String(name[range.upperBound...])).foregroundStyle(Color.secondary)
     }
 }
 
@@ -452,7 +486,7 @@ struct DriveEntryIcon: View {
             Image(systemName: DriveLogic.systemImage(entry))
                 .font(.orbitGlyph)
                 .imageScale(.large)
-                .foregroundStyle(entry.isFolder ? Color.accentColor : .secondary)
+                .foregroundStyle(entry.isFolder ? Color.accentColor : Color.secondary)
                 .frame(width: size, height: size)
                 .task(id: "\(entry.id):\(version?.id ?? entry.currentVersionId ?? "")") {
                     await model?.loadThumbnail(entry, version: version, pixels: Int((size * scale).rounded(.up)))

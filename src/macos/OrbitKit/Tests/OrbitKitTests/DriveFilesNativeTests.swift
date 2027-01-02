@@ -159,4 +159,28 @@ final class DriveFilesNativeTests: XCTestCase {
         XCTAssertTrue(more.contains("Image(systemName: \"ellipsis\")"))
         XCTAssertEqual(DriveLogic.emptyFolderNote, "Upload files, photos or a folder from ⋯.")
     }
+
+    func testFolderListOnlyBindsSelectionDuringSelectMode() throws {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var views = ""
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/DrivePhoneViews.swift")
+            if let read = try? String(contentsOf: candidate, encoding: .utf8) { views = read; break }
+            dir = dir.deletingLastPathComponent()
+        }
+        XCTAssertFalse(views.isEmpty, "DrivePhoneViews.swift should be found")
+        let folderStart = try XCTUnwrap(views.range(of: "struct DriveFolderPage: View {"))
+        let folderEnd = try XCTUnwrap(views.range(of: "private struct DriveSearchable: ViewModifier {"))
+        let folderPage = String(views[folderStart.lowerBound..<folderEnd.lowerBound])
+        XCTAssertTrue(folderPage.contains("List(selection: selecting ? $selected : nil)"),
+                      "browsing rows push onto the NavigationStack and must not leave List cell selection active")
+        XCTAssertFalse(folderPage.contains("List(selection: $selected)"),
+                       "unconditional List(selection: $selected) strands tapped rows with a grey selection background")
+
+        let rowStart = try XCTUnwrap(views.range(of: "struct DriveEntryRow: View {"))
+        let rowEnd = try XCTUnwrap(views.range(of: "struct DriveActivityMark: View {"))
+        let rowView = String(views[rowStart.lowerBound..<rowEnd.lowerBound])
+        XCTAssertFalse(rowView.contains(".buttonStyle(.plain)"),
+                       "browsing rows use the List cell button so taps anywhere in the row cell open the entry")
+    }
 }
