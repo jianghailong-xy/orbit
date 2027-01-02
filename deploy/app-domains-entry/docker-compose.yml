@@ -75,8 +75,8 @@ services:
       - ./secrets/entry-key:/run/secrets/entry-key:ro
       - ./data/caddy:/data/caddy
     tmpfs:
-      - /tmp
-      - /config
+      - /tmp:uid=65532,gid=65532,mode=0700
+      - /config:uid=65532,gid=65532,mode=0700
     ports:
       - "${ENTRY_PUBLIC_BIND:-0.0.0.0}:80:80"
       - "${ENTRY_PUBLIC_BIND:-0.0.0.0}:443:443"
