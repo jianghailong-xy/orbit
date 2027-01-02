@@ -112,8 +112,8 @@ final class MacSettingsResourcesShotsTests: XCTestCase {
         let userJSON = #"""
         {
           "id": "u1",
-          "email": "jianghailong.rd@gmail.com",
-          "name": "jianghailong.rd",
+          "email": "owner@orbitd.io",
+          "name": "Long",
           "role": "ADMIN",
           "sandboxesAvailable": true,
           "previewsAvailable": true,
@@ -153,13 +153,13 @@ final class MacSettingsResourcesShotsTests: XCTestCase {
           "limit": {
             "state": "LOW",
             "minutes": 45,
-            "reason": "BALANCE",
+            "reason": "BALANCE_EMPTY",
             "remedy": "BALANCE"
           },
           "held": [
-            { "reason": "BALANCE", "sandboxes": 1 }
+            { "reason": "BALANCE_EMPTY", "sandboxes": 1 }
           ],
-          "runningKinds": ["SANDBOX", "SERVICE"],
+          "runningKinds": ["LINUX"],
           "money": {
             "currency": "CNY",
             "planPrice": 99,
@@ -425,7 +425,7 @@ final class MacSettingsResourcesShotsTests: XCTestCase {
             memoryMiB: 4096,
             diskGiB: 20,
             runsForSessionId: "sess-web",
-            runsForSessionTitle: "macOS 资源页面与 Web 对齐",
+            runsForSessionTitle: "对齐资源页",
             createdAt: "2026-12-24T09:10:00Z",
             stopsAt: "2026-12-24T15:00:00Z",
             diskUsedBytes: String(Int64(3.4 * gib)),
@@ -446,7 +446,7 @@ final class MacSettingsResourcesShotsTests: XCTestCase {
             queuePosition: 1,
             queuedAt: "2026-12-24T11:40:00Z",
             coreHours: 0,
-            hold: "BALANCE"
+            hold: "BALANCE_EMPTY"
         )
         let sbDays = [
             SandboxDayUsage(day: "2026-12-19", coreHours: 3.2, sandboxes: 2),
@@ -608,12 +608,12 @@ final class MacSettingsResourcesShotsTests: XCTestCase {
         let accountEntries = normalizeOrbitMenuNodes([
             .section(header: nil, items: [
                 .action(OrbitMenuAction(
-                    "jianghailong.rd",
+                    "Long",
                     id: "profile",
                     boldTitle: true,
-                    subtitle: "jianghailong.rd@gmail.com",
+                    subtitle: "owner@orbitd.io",
                     subtitleTone: .secondary,
-                    icon: .avatar(photo: nil, name: "jianghailong.rd"),
+                    icon: .avatar(photo: nil, name: "Long"),
                     minHeight: 64
                 ) {}),
             ]),

@@ -87,7 +87,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .notifications, .appearance, .storage: return ""
         // Their first block says whose they are.
         case .teamMembers, .teamVisibility, .teamPushing: return ""
-        case .sandboxes: return AccountSandboxes.pageDescription
+        case .sandboxes: return AccountSandboxes.pageDescription(l10n: l10n)
         case .services: return l10n.t(OrbitL10n.Settings.servicesPageDescription)
         case .billing: return l10n.t(OrbitL10n.Settings.billingDescription)
         case .sharedLinks: return SharedLinksList.subtitle

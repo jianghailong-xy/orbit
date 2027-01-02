@@ -386,6 +386,7 @@ public enum AccountSandboxes {
 
     public static var sandboxTypesHeader: String { en.t(OrbitL10n.Settings.sandboxesTypesHeader) }
     public static var pageDescription: String { en.t(OrbitL10n.Settings.sandboxesPageDescription) }
+    public static func pageDescription(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.sandboxesPageDescription) }
     public static var enableTitle: String { en.t(OrbitL10n.Settings.sandboxesEnableTitle) }
     public static var enableDescription: String { en.t(OrbitL10n.Settings.sandboxesDescription) }
     public static var thisMonthFallback: String { en.t(OrbitL10n.Settings.sandboxesThisMonth) }
