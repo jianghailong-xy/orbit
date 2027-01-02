@@ -7179,6 +7179,10 @@ export function WorkspaceView({
   }, [events]);
 
   useEffect(() => {
+    setHasMoreOlder(hasOlderNow());
+  }, [events, loadingOlder, seeding, hasOlderNow]);
+
+  useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     if (atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
@@ -16210,7 +16214,7 @@ export function WorkspaceView({
         {selectedId && !selectedTrashed && (
           <BackgroundShellsTray
             sessionId={selectedId}
-            events={events}
+            events={stream.backgroundEvents ?? events}
             live={live}
             serverShells={serverBgShells}
             liveProgress={scopedLiveTaskProgress}

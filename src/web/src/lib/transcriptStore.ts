@@ -46,6 +46,7 @@ export const MAX_STORED_SESSIONS = 50;
 import type { TimelineMarker } from '@orbit/shared';
 import { trimTimelineMarkersForWindow } from './decisionReceipt';
 import { decodeId } from './idCodec';
+import { isDurableTranscriptEvent } from './liveBackgroundOutputs';
 
 export const MAX_STORED_EVENTS = 1000;
 
@@ -77,6 +78,25 @@ export interface WrittenRange {
 }
 
 // ── Pure policy (exported for tests) ────────────────────────────────────────────────────────
+
+export const isDurableStoredEvent = isDurableTranscriptEvent;
+
+/**
+ * Reconcile this tab's in-memory `written` range with the `oldestSeq` currently recorded in
+ * IndexedDB, which another tab's reopen trim may have advanced by deleting older rows out from
+ * under this tab.
+ */
+export function effectiveWrittenRange(
+  tabWritten: WrittenRange | null,
+  diskOldestSeq: number | null | undefined,
+): WrittenRange | null {
+  if (!tabWritten) return null;
+  if (typeof diskOldestSeq !== 'number' || !Number.isSafeInteger(diskOldestSeq) || diskOldestSeq <= tabWritten.min) {
+    return tabWritten;
+  }
+  if (diskOldestSeq > tabWritten.max) return null;
+  return { min: diskOldestSeq, max: tabWritten.max };
+}
 
 /**
  * Which of `events` still need writing, given what has already been written for this session.
@@ -116,13 +136,17 @@ export function trimForStorage(
   snapshot: TranscriptSnapshot,
   limit: number = MAX_STORED_EVENTS,
 ): TranscriptSnapshot {
-  const sorted = [...snapshot.events].sort((a, b) => a.seq - b.seq);
+  const sorted = snapshot.events.filter(isDurableStoredEvent).sort((a, b) => a.seq - b.seq);
   if (sorted.length <= limit) {
+    const edge = storedOlderEdge(
+      { oldestSeq: snapshot.oldestSeq, hasMoreOlder: snapshot.hasMoreOlder },
+      sorted,
+    );
     return {
       events: sorted,
       ...(snapshot.markers !== undefined ? { markers: snapshot.markers } : {}),
-      oldestSeq: snapshot.oldestSeq,
-      hasMoreOlder: snapshot.hasMoreOlder,
+      oldestSeq: edge.oldestSeq,
+      hasMoreOlder: edge.hasMoreOlder,
     };
   }
   const kept = sorted.slice(-limit);
@@ -141,18 +165,23 @@ export function trimForStorage(
  * The older edge to resume a stored window with.
  *
  * A window filled by a cursor-less replay (its tail page failed) used to be stored with no edge
- * (`oldestSeq` null) and "nothing older", on top of the rows an earlier window had left on disk. A
- * reload then painted those rows as the start of the conversation and never paged past them. With
- * no edge recorded, the oldest stored row is the edge, and older events may exist unless that row
- * is the session's first (seqs start at 1); one page fetch settles it.
+ * (`oldestSeq` null) and "nothing older", on top of the rows an earlier window had left on disk.
+ * Likewise, a live `seq: 0` frame previously persisted into the store — or a cross-tab reopen trim
+ * that deleted older rows before another tab flushed `oldestSeq: 1` — could leave `meta.oldestSeq`
+ * below the earliest durable row actually present on disk. Whenever `meta.oldestSeq` is missing,
+ * non-positive, or below the first stored row, the oldest stored row is the true edge, and older
+ * events may exist unless that row is the session's first (seqs start at 1).
  */
 export function storedOlderEdge(
   meta: { oldestSeq: number | null; hasMoreOlder: boolean },
   events: StoredEvent[],
 ): { oldestSeq: number | null; hasMoreOlder: boolean } {
-  if (meta.oldestSeq !== null || events.length === 0) return meta;
+  if (events.length === 0) return { oldestSeq: null, hasMoreOlder: false };
   const first = rangeOf(events)!.min;
-  return { oldestSeq: first, hasMoreOlder: meta.hasMoreOlder || first > 1 };
+  if (meta.oldestSeq === null || meta.oldestSeq <= 0 || meta.oldestSeq < first) {
+    return { oldestSeq: first, hasMoreOlder: meta.hasMoreOlder || first > 1 };
+  }
+  return meta;
 }
 
 /**
@@ -320,6 +349,7 @@ export async function loadTranscript(id: string): Promise<TranscriptSnapshot | n
     const [meta, rows] = await Promise.all([metaReq, rowsReq]);
     if (!meta || rows.length === 0) return null;
     const events: StoredEvent[] = rows
+      .filter(isDurableStoredEvent)
       .map(({ seq, type, payload, turnId, ts, truncated }) => ({
         seq,
         type,
@@ -331,6 +361,7 @@ export async function loadTranscript(id: string): Promise<TranscriptSnapshot | n
         truncated,
       }))
       .sort((a, b) => a.seq - b.seq);
+    if (events.length === 0) return null;
     const range = rangeOf(events);
     if (range) written.set(sessionId, range);
     const edge = storedOlderEdge(meta, events);
@@ -399,31 +430,35 @@ async function flush(): Promise<void> {
     const sessions = tx.objectStore(SESSIONS_STORE);
     for (const [sessionId, raw] of batch) {
       const snapshot = trimForStorage(raw);
-      // Drop anything older than the window we mean to keep. Without this the per-session cap
-      // would not hold: trimming only decides what gets *written*, so rows persisted before the
-      // session outgrew the cap would stay on disk and come back on the next getAll — a window
-      // wider than `oldestSeq` claims, which is the one thing the pagination boundary must not lie
-      // about. A no-op in the common case, where nothing has been trimmed away.
-      if (snapshot.oldestSeq != null) {
-        events.delete(
-          IDBKeyRange.bound([uid, sessionId, -Infinity], [uid, sessionId, snapshot.oldestSeq], false, true),
-        );
-      }
-      // `put`, not `add`: two tabs streaming the same session write the same (session, seq) rows,
-      // and rewriting one identically is the correct outcome.
-      for (const e of eventsToPersist(snapshot.events, written.get(sessionId) ?? null, rewrites.get(sessionId))) {
-        events.put({ ...e, userId: uid, sessionId });
-      }
-      const range = rangeOf(snapshot.events);
-      if (range) written.set(sessionId, range);
-      sessions.put({
-        userId: uid,
-        sessionId,
-        oldestSeq: snapshot.oldestSeq,
-        hasMoreOlder: snapshot.hasMoreOlder,
-        ...(snapshot.markers !== undefined ? { markers: snapshot.markers } : {}),
-        lastOpenedAt: Date.now(),
-      });
+      const existingReq = sessions.get([uid, sessionId]);
+      existingReq.onsuccess = () => {
+        const existing = existingReq.result as { oldestSeq?: number | null } | undefined;
+        const knownWritten = effectiveWrittenRange(written.get(sessionId) ?? null, existing?.oldestSeq);
+        // Drop anything older than the window we mean to keep (including any legacy `seq <= 0` live
+        // rows). Without this the per-session cap would not hold: trimming only decides what gets
+        // *written*, so rows persisted before the session outgrew the cap would stay on disk and
+        // come back on the next getAll — a window wider than `oldestSeq` claims.
+        if (snapshot.oldestSeq != null) {
+          events.delete(
+            IDBKeyRange.bound([uid, sessionId, -Infinity], [uid, sessionId, snapshot.oldestSeq], false, true),
+          );
+        }
+        // `put`, not `add`: two tabs streaming the same session write the same (session, seq) rows,
+        // and rewriting one identically is the correct outcome.
+        for (const e of eventsToPersist(snapshot.events, knownWritten, rewrites.get(sessionId))) {
+          events.put({ ...e, userId: uid, sessionId });
+        }
+        const range = rangeOf(snapshot.events);
+        if (range) written.set(sessionId, range);
+        sessions.put({
+          userId: uid,
+          sessionId,
+          oldestSeq: snapshot.oldestSeq,
+          hasMoreOlder: snapshot.hasMoreOlder,
+          ...(snapshot.markers !== undefined ? { markers: snapshot.markers } : {}),
+          lastOpenedAt: Date.now(),
+        });
+      };
     }
     await new Promise<void>((resolve) => {
       tx.oncomplete = () => resolve();

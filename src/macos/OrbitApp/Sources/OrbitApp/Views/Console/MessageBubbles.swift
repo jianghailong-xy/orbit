@@ -83,12 +83,15 @@ struct UserBubbleView: View {
         SessionPreviewImages.attachmentKey(itemID: bubble.id, attachmentID: attachment.id)
     }
     private var videos: [TurnAttachment] { bubble.attachments.filter(\.isVideo) }
+    private var driveVideos: [DriveLogic.SentVideo] { DriveLogic.sentVideos(in: bubble.text).videos }
     private var files: [TurnAttachment] { bubble.attachments.filter { !$0.isImage && !$0.isVideo } }
 
     /// The words on screen: what the owner wrote, or — a delivered message flipped — the English the
     /// agent got. Copy hands back the same (`SessionTranslation.shownUserText`).
     private var words: String {
-        SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: flipped && !bilingual)
+        DriveLogic.sentVideos(
+            in: SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: flipped && !bilingual)
+        ).text
     }
     /// "Show both languages" is on (02-bilingual.png): a delivered message also shows its English.
     private var bilingual: Bool { translationActions?.bilingual == true }
@@ -96,7 +99,9 @@ struct UserBubbleView: View {
     private var agentLanguage: TranslationLanguage { translationActions?.agentLanguage ?? .agentDefault }
     /// The English under the owner's words, when both languages are shown (mark C).
     private var english: String? {
-        SessionTranslation.userEnglish(bubble.text, bubble.translation, bilingual: bilingual && !originalHidden)
+        guard let raw = SessionTranslation.userEnglish(bubble.text, bubble.translation, bilingual: bilingual && !originalHidden) else { return nil }
+        let stripped = DriveLogic.sentVideos(in: raw).text
+        return stripped.isEmpty ? nil : stripped
     }
 
     var body: some View {
@@ -120,19 +125,25 @@ struct UserBubbleView: View {
                 }
                 if !images.isEmpty {
                     imageBlock
-                        .padding(.bottom, bubble.text.isEmpty && files.isEmpty && videos.isEmpty ? 0 : SentImageGrid.bubbleGap - 3)
+                        .padding(.bottom, words.isEmpty && files.isEmpty && videos.isEmpty && driveVideos.isEmpty ? 0 : SentImageGrid.bubbleGap - 3)
                         .opacity(bubble.strength)
                 }
-                ForEach(videos) { ChatAttachmentVideo(attachment: $0).opacity(bubble.strength) }
+                if !videos.isEmpty || !driveVideos.isEmpty {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        ForEach(videos) { ChatAttachmentVideo(attachment: $0) }
+                        ForEach(driveVideos) { ChatDriveVideo(video: $0) }
+                    }
+                    .opacity(bubble.strength)
+                }
                 if !files.isEmpty {
                     attachmentRow { ForEach(files) { ChatAttachmentFile(attachment: $0) } }.opacity(bubble.strength)
                 }
                 // The bubble is the person's words; the note delivery appended stays out of it.
                 // A Feishu reply opens with the message it answers, which a reply of pictures alone has too.
-                if !bubble.text.isEmpty || bubble.repliedTo != nil {
+                if !words.isEmpty || bubble.repliedTo != nil {
                     VStack(alignment: .leading, spacing: 8) {
                         if let quote = bubble.repliedTo { RepliedToQuoteView(text: RepliedTo.shown(quote)) }
-                        if !bubble.text.isEmpty { typedText(shown, showsCard: showsCard) }
+                        if !words.isEmpty { typedText(shown, showsCard: showsCard) }
                         if let english { BilingualEnglishView(english: english, agentLanguage: agentLanguage) }
                     }
                         // The English under the words fills what it is offered, divider and all; the
@@ -302,7 +313,7 @@ struct UserBubbleView: View {
     // (empty text) has nothing to copy, so the row is suppressed unless it has a state to show.
     @ViewBuilder
     private var meta: some View {
-        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil || acceptedCancelPress != nil {
+        if !words.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil || acceptedCancelPress != nil {
             if delivered {
                 // A phone's column is too narrow for copy, time and "Sent to the agent in English ·
                 // Hide original" together: rather than wrap the foot into two lines beside the time,
@@ -323,7 +334,7 @@ struct UserBubbleView: View {
     /// The meta row itself; `footInline` ends it with a delivered translation's foot.
     private func metaRow(footInline: Bool) -> some View {
         HStack(spacing: 6) {
-            if !bubble.text.isEmpty {
+            if !words.isEmpty {
                 Button { copy() } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.orbitMeta)
                         .frame(width: copyHitWidth, alignment: .trailing)

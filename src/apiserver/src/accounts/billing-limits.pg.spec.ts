@@ -144,25 +144,17 @@ test('the limits of a plan', { skip: !URL_, concurrency: 1, timeout: 600_000 }, 
         await clear(mine);
       });
 
-      await m.test('(2) a size the plan never runs is refused, on a create and on a wake', async () => {
+      await m.test('(2) multi-core sandboxes start on Free when core-hours allow, on a create and on a wake', async () => {
         const free = await account();
-        const large = ask(free, 4);
-        if (enforced) {
-          await assert.rejects(large, refusal('OVER_PLAN', /A sandbox of 4 cores cannot start here: the Free plan never runs more than 2 cores at once\. Ask for less cpu/));
-          assert.equal(await db.managedSandbox.count({ where: { accountId: free } }), 0);
-        } else {
-          assert.equal((await large).state, 'RESOLVING');
-          await clear(free);
-        }
+        const large = await ask(free, 4);
+        assert.equal(large.state, 'RESOLVING');
+        await clear(free);
         const small = await w.made(free);
         await w.stopped(free, small.id);
-        const wake = w.lifecycle.wake({ accountId: free, sandboxId: small.id, runsForSessionId: null, cpuMillis: 4000 } as never);
-        if (enforced) {
-          await assert.rejects(wake, refusal('OVER_PLAN', /Free plan/));
-          assert.equal((await w.row(small.id)).state, 'STOPPED');
-        } else assert.equal((await wake).state, 'WAKING');
+        const wake = await w.lifecycle.wake({ accountId: free, sandboxId: small.id, runsForSessionId: null, cpuMillis: 4000 } as never);
+        assert.equal(wake.state, 'WAKING');
         await clear(free);
-        assert.deepEqual(await said(free), enforced ? [] : ['SANDBOX REFUSED OVER_PLAN', 'SANDBOX REFUSED OVER_PLAN']);
+        assert.deepEqual(await said(free), []);
       });
 
       await m.test('(2) more time beyond what is left is refused, and the sandbox keeps its end', async () => {
@@ -208,9 +200,9 @@ test('the limits of a plan', { skip: !URL_, concurrency: 1, timeout: 600_000 }, 
         assert.deepEqual(await said(pro), enforced ? [] : ['SERVICE REFUSED CORE_HOURS', 'SERVICE REFUSED CORE_HOURS']);
         await hosted.drop(id).catch(() => hosted.lifecycle().delete({ accountId: pro }, id));
 
-        const over = service(await account(), 4000);
-        if (enforced) await assert.rejects(over, refusal('OVER_PLAN', /A hosted service of 4 cores was not started: the Free plan/));
-        else await hosted.lifecycle().delete({ accountId: (await over).accountId }, (await over).id);
+        const free4 = await account();
+        const fitsOnFree = await service(free4, 4000);
+        await hosted.lifecycle().delete({ accountId: free4 }, fitsOnFree.id);
       });
 
       await m.test('(2) one that waited for a secret starts only if there is still enough for it', async () => {
@@ -243,13 +235,11 @@ test('the limits of a plan', { skip: !URL_, concurrency: 1, timeout: 600_000 }, 
         const hosts = service(free, 1000);
         if (enforced) await assert.rejects(hosts, refusal('BALANCE_EMPTY', /its balance is empty or too low to pay for more\. Its owner can ask .* to add to the balance/));
         else await hosted.lifecycle().delete({ accountId: free }, (await hosts).id);
-        // A third core at once, and one sandbox of 4, whatever the balance.
+        // With balance available, additional concurrent and multi-core sandboxes start on Free too.
         await billing.grant(free, adminId, 100, 'USD', 'Much more');
-        assert.equal(await holdOf((await ask(free, 2)).id), enforced ? 'RUNNING' : 'RESOLVING');
-        const large = ask(free, 4);
-        if (enforced) await assert.rejects(large, refusal('OVER_PLAN', /the Free plan never runs more than 2 cores at once/));
-        else assert.equal((await large).state, 'RESOLVING');
-        assert.deepEqual((await said(free)).slice(1), enforced ? [] : ['SERVICE REFUSED BALANCE_EMPTY', 'SANDBOX HELD RUNNING', 'SANDBOX REFUSED OVER_PLAN']);
+        assert.equal(await holdOf((await ask(free, 2)).id), 'RESOLVING');
+        assert.equal((await ask(free, 4)).state, 'RESOLVING');
+        assert.deepEqual((await said(free)).slice(1), enforced ? [] : ['SERVICE REFUSED BALANCE_EMPTY']);
         await clear(free);
       });
 
@@ -287,12 +277,6 @@ test('the limits of a plan', { skip: !URL_, concurrency: 1, timeout: 600_000 }, 
               await uses(id, coreMinutes(51), owner);
               return id;
             },
-          },
-          RUNNING: {
-            why: 'with what this account runs already, it is more than its plan allows at once',
-            can: 'Free runs 2 cores in all and Pro 32, hosted services included, and a team 2 sandboxes for each seat. Stop one that is no longer '
-              + `needed, or its owner can ask ${ADMIN} for a larger plan or more seats.`,
-            account: async () => { const id = await account('TEAM', 1); await ask(id); await ask(id); return id; },
           },
         };
         for (const [hold, scene] of Object.entries(scenes)) {
@@ -346,14 +330,15 @@ test('the limits of a plan', { skip: !URL_, concurrency: 1, timeout: 600_000 }, 
         await clear(pro);
       });
 
-      await m.test('(4) what runs too many at once waits for a hosted service to stop', async () => {
+      await m.test('(4) a sandbox held by active service burn starts once the hosted service stops', async () => {
         const free = await account();
         const { id } = await service(free, 1500);
         await hosted.settled(id);
+        await leaves(free, 10, 20);
         const waits = await ask(free);
-        assert.deepEqual([await holdOf(waits.id), await said(free)], enforced ? ['RUNNING', []] : ['RESOLVING', ['SANDBOX HELD RUNNING']]);
+        assert.deepEqual([await holdOf(waits.id), await said(free)], enforced ? ['CORE_HOURS', []] : ['RESOLVING', ['SANDBOX HELD CORE_HOURS']]);
         await pass();
-        assert.equal(await holdOf(waits.id), enforced ? 'RUNNING' : 'RESOLVING');
+        assert.equal(await holdOf(waits.id), enforced ? 'CORE_HOURS' : 'RESOLVING');
         await db.managedSandboxQueue.updateMany({ data: { retryAt: new Date(w.clock.now.getTime() + 30_000) } });
         await hosted.lifecycle().stop({ accountId: free }, id);
         await hosted.settled(id, 'STOPPED');
@@ -411,7 +396,7 @@ test('the limits of a plan', { skip: !URL_, concurrency: 1, timeout: 600_000 }, 
     assert.deepEqual(await Promise.all((['LINUX', 'WINDOWS', 'ANDROID', 'MACOS', 'MORE_TIME', 'SERVICE'] satisfies (ManagedSandboxKind | 'MORE_TIME' | 'SERVICE')[]).map(needed)),
       [10n, 30n, 30n, 30n, 10n, 60n]);
     assert.deepEqual([await limit('MACOS'), (await limit('SERVICE'))!.reason], [null, 'CORE_HOURS']);
-    assert.equal((await limit('LINUX', 32_500))!.reason, 'OVER_PLAN');
+    assert.equal((await limit('LINUX', 32_500))!.reason, 'CORE_HOURS');
     assert.deepEqual(await records(pro), []);
   });
 

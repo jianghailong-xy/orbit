@@ -35,6 +35,10 @@ test('the first explanation uses the stored session kind; only the follow-up rea
       accounts: { default: { readError: { message: upstream }, primary: { utilization: 77 } } },
     } } }] },
     user: { findUnique: async () => ({ role: 'MEMBER' }) },
+    account: { findUnique: async () => ({ kind: 'PERSONAL', name: 'owner' }) },
+    workspace: { findMany: async () => [] },
+    modelProvider: { findFirst: async () => null },
+    providerPool: { findFirst: async () => null },
     helpAskConversation: {
       create: async ({ data }: { data: object }) => {
         rows.push({ ...data, id: 'ask', createdAt: new Date(), updatedAt: new Date() });

@@ -3,7 +3,7 @@ import { useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { FileOutlined, FolderOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { driveEntryQuery, formatSize } from '../../lib/drive';
+import { driveEntryQuery, formatSize, type DriveEntry } from '../../lib/drive';
 import { useLocale } from '../../lib/locale';
 import { ApiError } from '../../api';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
@@ -28,25 +28,22 @@ function folderTrail(path: string | undefined, driveTitle: string): string {
   return [driveTitle, ...parts.slice(0, -1)].join(' › ');
 }
 
-/**
- * A reply's `orbit-drive:<id>` (or `orbit-document:<id>`) link drawn as that drive file (board 02-web frame 8): name,
- * folder and size, read live so a later overwrite shows. A file opens in the viewer right over the session
- * so closing it returns to the session instead of leaving for Drive; folders and modifier clicks open on
- * the Drive page. A file that went to Trash or is gone says so instead.
- */
-export function DriveFileCard({ id, label }: { id: string; label?: string }) {
+export function ResolvedDriveFileCard({
+  file,
+  label,
+  errorMessage,
+}: {
+  file: DriveEntry | null | undefined;
+  label?: string;
+  errorMessage?: string;
+}) {
   const { t } = useLocale();
-  const entry = useQuery(driveEntryQuery(id));
   const navigate = useNavigate();
   const [viewer, setViewer] = useState<{ origin: ViewerOrigin } | null>(null);
-  if (entry.isPending) {
-    return <span className="drive-file-card loading">{label || t('drive.loadingFile')}</span>;
-  }
-  const file = entry.data;
   if (!file || file.trashedAt) {
     const gone = file?.trashedAt ? t('drive.inTrash') : t('drive.noLongerInFiles');
     return (
-      <Tooltip content={entry.error instanceof ApiError ? entry.error.message : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip content={errorMessage} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="drive-file-card gone">
           <FileOutlined aria-hidden="true" />
           <span className="drive-file-text">
@@ -95,5 +92,26 @@ export function DriveFileCard({ id, label }: { id: string; label?: string }) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * A reply's `orbit-drive:<id>` (or `orbit-document:<id>`) link drawn as that drive file (board 02-web frame 8): name,
+ * folder and size, read live so a later overwrite shows. A file opens in the viewer right over the session
+ * so closing it returns to the session instead of leaving for Drive; folders and modifier clicks open on
+ * the Drive page. A file that went to Trash or is gone says so instead.
+ */
+export function DriveFileCard({ id, label }: { id: string; label?: string }) {
+  const { t } = useLocale();
+  const entry = useQuery(driveEntryQuery(id || null));
+  if (id && entry.isPending) {
+    return <span className="drive-file-card loading">{label || t('drive.loadingFile')}</span>;
+  }
+  return (
+    <ResolvedDriveFileCard
+      file={id ? entry.data : null}
+      label={label}
+      errorMessage={entry.error instanceof ApiError ? entry.error.message : undefined}
+    />
   );
 }

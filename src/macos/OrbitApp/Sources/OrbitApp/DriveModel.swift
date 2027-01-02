@@ -597,6 +597,11 @@ final class DriveModel {
         })
     }
 
+    /// Resolve a live Drive path (such as `/6682.mov`) to its entry; nil when absent or in Trash.
+    func resolve(_ path: String) async -> DriveEntry? {
+        try? await api.driveResolve(path)
+    }
+
     /// A video's play URL, which AVPlayer streams in ranges and a player app opens as it is; nil when the server
     /// would not give one.
     func playURL(_ entry: DriveEntry) async -> URL? {

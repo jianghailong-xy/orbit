@@ -368,6 +368,86 @@ object DriveLogic {
     private val pictures = setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "ico")
     /** The videos the page plays, streamed from a play link (board drive-video-player 02, Q2 A); one the phone can't decode says so. */
     private val videos = setOf("mp4", "m4v", "mov", "webm", "mkv")
+    private val sentVideoPrefixes = listOf("/home/orbit/Drive/", "~/Drive/", "/run/orbit-drive/drive/")
+    private val sentVideoExts = setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")
+
+    data class SentVideoRef(val path: String, val name: String)
+    data class SentVideosExtract(val videos: List<SentVideoRef>, val text: String)
+
+    /** Extracts Drive video paths from a sent user turn's text and strips trailing ones so the bubble plays them above the words. */
+    fun sentVideos(text: String): SentVideosExtract {
+        if (text.trimStart().startsWith("!")) return SentVideosExtract(emptyList(), text)
+        val found = mutableListOf<SentVideoRef>()
+        val seen = mutableSetOf<String>()
+        val spans = mutableListOf<IntRange>()
+        var inFence = false
+        var lineStart = 0
+        while (lineStart < text.length) {
+            var lineEnd = lineStart
+            while (lineEnd < text.length && text[lineEnd] != '\n' && text[lineEnd] != '\r') lineEnd++
+            val trimmed = text.substring(lineStart, lineEnd).trimStart(' ', '\t')
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                inFence = !inFence
+            } else if (!inFence) {
+                var pos = lineStart
+                while (pos < lineEnd) {
+                    val atBoundary = pos == lineStart || text[pos - 1].isWhitespace()
+                    val prefix = if (atBoundary) sentVideoPrefixes.firstOrNull { text.startsWith(it, pos) } else null
+                    if (prefix != null) {
+                        val bodyStart = pos + prefix.length
+                        var limit = lineEnd
+                        val backtick = text.indexOf('`', bodyStart)
+                        if (backtick in bodyStart until limit) limit = backtick
+                        for (nextPrefix in sentVideoPrefixes) {
+                            val nextIdx = text.indexOf(nextPrefix, bodyStart)
+                            if (nextIdx in bodyStart until limit) limit = nextIdx
+                        }
+                        var matchedEnd = -1
+                        var search = bodyStart
+                        while (search < limit) {
+                            val dot = text.indexOf('.', search)
+                            if (dot < 0 || dot >= limit) break
+                            val afterDot = dot + 1
+                            var extEnd = afterDot
+                            while (extEnd < limit && !text[extEnd].isWhitespace()) extEnd++
+                            val candidateExt = text.substring(afterDot, extEnd).lowercase()
+                            if (candidateExt.isNotEmpty() && candidateExt in sentVideoExts &&
+                                (extEnd == lineEnd || text[extEnd].isWhitespace())
+                            ) {
+                                val parts = text.substring(bodyStart, extEnd).split('/')
+                                if (parts.isNotEmpty() && parts.all { it.isNotEmpty() && it != "." && it != ".." }) {
+                                    val drivePath = "/" + parts.joinToString("/")
+                                    if (seen.add(drivePath)) {
+                                        found += SentVideoRef(drivePath, parts.last())
+                                    }
+                                    spans += pos until extEnd
+                                    matchedEnd = extEnd
+                                    break
+                                }
+                            }
+                            search = afterDot
+                        }
+                        pos = if (matchedEnd >= 0) matchedEnd else bodyStart
+                        continue
+                    }
+                    pos++
+                }
+            }
+            lineStart = lineEnd
+            while (lineStart < text.length && (text[lineStart] == '\n' || text[lineStart] == '\r')) lineStart++
+        }
+        if (spans.isEmpty()) return SentVideosExtract(emptyList(), text)
+        var cut = text.length
+        var trimmedEnd = cut
+        while (trimmedEnd > 0 && text[trimmedEnd - 1].isWhitespace()) trimmedEnd--
+        while (spans.isNotEmpty() && spans.last().last + 1 == trimmedEnd) {
+            val last = spans.removeAt(spans.lastIndex)
+            cut = last.first
+            while (cut > 0 && text[cut - 1].isWhitespace()) cut--
+            trimmedEnd = cut
+        }
+        return SentVideosExtract(found, text.substring(0, cut))
+    }
     private val texts = ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
         "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
         "diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt html htm").split(" ").toSet()

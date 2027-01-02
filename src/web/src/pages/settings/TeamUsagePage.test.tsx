@@ -19,7 +19,7 @@ const use = (sandboxCoreHours = 0, driveWrittenBytes = 0, costUsd = 0, tokens = 
 });
 const member = (userId: string, name: string, role: TeamMemberUse['role'], used: TeamUse, sandboxCoreHoursCap: number | null = null): TeamMemberUse =>
   ({ userId, name, email: `${name.toLowerCase()}@acme.test`, role, sandboxCoreHoursCap, ...used });
-const ALLOWANCES = { sandboxCoreHours: 600, driveBytes: 3 * 1024 * GIB, cloudMachines: 3, runningSandboxes: 6 };
+const ALLOWANCES = { sandboxCoreHours: 600, driveBytes: 3 * 1024 * GIB, cloudMachines: 3, runningSandboxes: null };
 const NOW = { runningSandboxes: 2, cloudMachines: 1, driveUsedBytes: 1.5 * 1024 * GIB };
 
 /** What the server answers for a month, besides fields this page does not draw. */
@@ -74,7 +74,7 @@ describe("a team's usage", () => {
     expect(asked()).toEqual(['/account/usage?month=2026-12']);
     expect(meters()).toEqual([
       ['Sandbox core-hours', 'December 2026 so far', '412.5 of 600', '68.75%'],
-      ['Sandboxes running', 'Now', '2 of 6', expect.stringMatching(/^33\.3/)],
+      ['Sandboxes running', 'Now', '2', undefined],
       ['Cloud Machines', 'Now', '1 of 3', expect.stringMatching(/^33\.3/)],
       ['Orbit Drive', 'Stored now', '1.5 TiB of 3 TiB', '50%'],
     ]);
