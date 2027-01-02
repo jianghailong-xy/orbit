@@ -107,6 +107,7 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 <div class="r"><span class="b p">I’ve added them</span><span class="b">Copy instructions</span></div></div>
 <p class="cap">The second record proves which app was meant: the first one cannot tell, for a bare domain.</p></div>
 <div><span class="tag">DNS anywhere else: GoDaddy</span><div class="panel"><div class="t">Add two records at GoDaddy</div>
+<div class="r"><span class="g m">example.com’s DNS is at GoDaddy.</span><span class="u" style="font-size:13px">Not right?</span></div>
 <div class="st"><i>1</i><div><span class="b p">Open GoDaddy DNS ↗</span></div></div>
 <div class="st"><i>2</i><div>Delete the record that is there now: <b>A</b>, name <code>@</code>, 198.51.100.7. Leave the mail records (MX).</div></div>
 <div class="st"><i>3</i><div>Choose <b>Add New Record</b>, twice:</div></div>
@@ -117,8 +118,13 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 <p class="cap">An address in place of the CNAME, which most providers do not allow on a bare name. The address is Orbit’s own entry.</p></div>
 <div><span class="tag">One of two found</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div><div class="box w"><div class="r"><b>example.com</b><span class="bg w">Waiting for DNS</span></div>
 <div class="r"><span>A <code>@</code></span><span class="bg ok">Found</span></div><div class="r"><span>TXT <code>_orbit</code></span><span class="bg w">Not found yet</span></div>
-<div class="m">A new record can take some minutes to appear.</div><div class="r"><span class="m">Checked 20 seconds ago</span><span><span class="b">Show records</span> <span class="b">Check now</span></span></div></div>
+<div class="m">A new record can take some minutes to appear. Keep both records: the site stops without them.</div><div class="r"><span class="m">Checked 20 seconds ago</span><span><span class="b">Show records</span> <span class="b">Check now</span></span></div></div>
 <div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div></div>
-<p class="cap">A tick for each record.</p></div>
+<p class="cap">A tick for each record.</p>
+<div style="margin-top:28px"><span class="tag">An old record is still there</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div><div class="box w"><div class="r"><b>example.com</b><span class="bg w">Waiting for DNS</span></div>
+<div>There is also an AAAA record, <code>2001:db8::5</code>. Delete it: some visitors still reach the old site.</div></div></div>
+<p class="cap">The A record gets its tick only when the old ones are gone.</p></div>
+<div style="margin-top:28px"><span class="tag">The DNS moved</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div><div class="box w"><div class="r"><b>example.com</b><span class="bg w">DNS changed</span></div>
+<div>example.com’s DNS moved to GoDaddy. Replace the CNAME with an A record.</div><div><span class="b">Show records</span></div></div></div></div></div>
 </div></section>
 </body></html>
