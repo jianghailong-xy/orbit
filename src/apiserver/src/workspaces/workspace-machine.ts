@@ -130,6 +130,12 @@ function changed(have: MirrorColumns, want: MirrorColumns): Partial<MirrorColumn
   return out;
 }
 
+/** `changed` as a machine row's write: the git remotes, which only that row keeps, are those of the folder it leaves. */
+function changedMachine(have: MirrorColumns, want: MirrorColumns): Prisma.WorkspaceMachineUncheckedUpdateInput {
+  const data = changed(have, want);
+  return 'workDir' in data ? { ...data, gitRemotes: Prisma.DbNull } : data;
+}
+
 function mirrorOf(row: MirrorColumns): MirrorColumns {
   const out = {} as MirrorColumns;
   for (const key of MIRROR_KEYS) (out as unknown as Record<string, unknown>)[key] = row[key];
@@ -182,7 +188,7 @@ export async function reconcileMachineFromWorkspace(tx: Prisma.TransactionClient
     return active[1]?.id ?? null;
   }
   if (mirror && mirror.runnerId === w.runnerId) {
-    const data = changed(mirror, legacy);
+    const data = changedMachine(mirror, legacy);
     if (Object.keys(data).length > 0) await tx.workspaceMachine.update({ where: { id: mirror.id }, data });
     return mirror.id;
   }
@@ -190,7 +196,7 @@ export async function reconcileMachineFromWorkspace(tx: Prisma.TransactionClient
   if (mirror) await tx.workspaceMachine.update({ where: { id: mirror.id }, data: { deletedAt: new Date() } });
   const attached = active.find((m) => m.runnerId === w.runnerId);
   if (attached) {
-    await tx.workspaceMachine.update({ where: { id: attached.id }, data: { ...changed(attached, legacy), position } });
+    await tx.workspaceMachine.update({ where: { id: attached.id }, data: { ...changedMachine(attached, legacy), position } });
     return attached.id;
   }
   const ownRunner = await tx.runner.count({ where: { id: w.runnerId, ownerId: w.ownerId } });

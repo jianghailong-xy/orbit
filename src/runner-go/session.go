@@ -2116,11 +2116,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// also means a checkout THIS function could not remove — every `return` above, lease loss in
 	// particular — is reclaimed by a later sweep instead of leaking until the process restarts.
 	//
-	// One exception, below, once the end is reported: a wiki chat whose branch is still at its pinned
-	// commit and whose checkout is clean (dropEmptyChatBranch; wiki contract chat.branch, design §5.2).
-	// It has nothing to lose — no commit of its own, nothing uncommitted — and it would otherwise leave
-	// an unmerged branch behind every chat that only read code, which reads as abandoned work. A chat
-	// that comes back loses nothing either: its pin is frozen, so its next claim forks the same commit.
+	// One exception, below, once the end is reported: a wiki chat or a task's pinned run whose branch is
+	// still at its pinned commit and whose checkout is clean (dropEmptyPinnedBranch; wiki contract
+	// chat.branch, design §5.2). It has nothing to lose — no commit of its own, nothing uncommitted — and
+	// it would otherwise leave an unmerged branch behind every run that only read code, which reads as
+	// abandoned work. A run that comes back loses nothing either: its pin is frozen, so its next claim forks the same commit.
 	finalizeRequest := RunFinalizeRequest{Status: status, IsolationStatus: job.IsolationStatus, RuntimeSessionID: currentRuntimeSessionID(job)}
 	// Carry the failure reason onto the session record. Only on failure: the
 	// apiserver writes `error` straight through, so attaching a recovered-from
@@ -2187,9 +2187,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		}
 		// After the end is on the record and still inside the finalization fence, so no claim of this
 		// session can be setting its checkout up meanwhile. A finalize that failed keeps everything: the
-		// branch is then the only record of what the chat was on.
+		// branch is then the only record of what the run was on.
 		if !ownershipLost.Load() && confirmation.MoveSyncID == "" {
-			dropEmptyChatBranch(job)
+			dropEmptyPinnedBranch(job)
 		}
 	}
 }

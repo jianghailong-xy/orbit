@@ -47,6 +47,7 @@ const CODEBASE = {
 function input(overrides: {
   task?: Partial<SourceResolutionInput['task']>;
   codebase?: SourceResolutionInput['codebase'];
+  onProjectCodebase?: boolean;
   integrationLineHasLanding?: boolean;
   subjectCandidate?: SourceResolutionInput['subjectCandidate'];
   prerequisiteCheckpoints?: SourceResolutionInput['prerequisiteCheckpoints'];
@@ -65,6 +66,7 @@ function input(overrides: {
       ...overrides.task,
     },
     codebase: overrides.codebase === undefined ? CODEBASE : overrides.codebase,
+    onProjectCodebase: overrides.onProjectCodebase ?? true,
     integrationLineHasLanding: overrides.integrationLineHasLanding ?? false,
     subjectCandidate: overrides.subjectCandidate ?? null,
     prerequisiteCheckpoints: overrides.prerequisiteCheckpoints ?? [],
@@ -82,6 +84,28 @@ test("P0': no binding and codeless both resolve UNBOUND, and neither refuses", (
   const optedOut = resolveSource(input({ task: { codeless: true } }));
   assert.equal(optedOut.state, 'UNBOUND');
   assert.equal(optedOut.reason.rank, "P0'");
+});
+
+test("P0': a run off the project's codebase resolves UNBOUND, unless the task pins a commit of it", () => {
+  // SR5, v1.5. Ahead of every row that reads the binding: none of them has a baseline for this run.
+  for (const task of [
+    {}, { verifiesTaskId: 't-subject' }, { attemptGeneration: 1n, inheritedKnownGoodSha: SHA('b') }, { pinnedRevision: '  ' },
+  ]) {
+    const off = resolveSource(input({ onProjectCodebase: false, task }));
+    assert.equal(off.state, 'UNBOUND', JSON.stringify(Object.keys(task)));
+    assert.equal(off.reason.rank, "P0'");
+    assert.match(off.reason.because, /does not work on the project's codebase/);
+  }
+  const pinned = resolveSource(input({ onProjectCodebase: false, task: { pinnedRevision: SHA('c') } }));
+  assert.equal(pinned.state, 'SELECTED');
+  assert.equal(pinned.selector.kind, 'PINNED_REVISION');
+  // A fork in a bound project is refused wherever it would run (SR55).
+  assert.throws(
+    () => resolveSource(input({
+      onProjectCodebase: false, task: { fork: { sessionId: 's', sessionTitle: null, sha: SHA('d'), includesUncommitted: false } },
+    })),
+    (error: unknown) => error instanceof SourceResolutionRefusal && error.code === 'FORK_IN_BOUND_PROJECT',
+  );
 });
 
 test('P5: an ordinary project code task starts from the upstream ref until this project lands on its line', () => {
@@ -181,7 +205,7 @@ test('P2 beats P3, and P1 beats both (D1–D3, on inputs where both predicates a
         attemptGeneration: 2n,
         inheritedKnownGoodSha: SHA('e'),
       },
-      subjectCandidate: { taskId: 't-subject', commitSha: SHA('f') },
+      subjectCandidate: { kind: 'COMMIT', taskId: 't-subject', commitSha: SHA('f'), refAuthority: 'REMOTE' },
     }),
   );
   assert.equal(verificationRetry.reason.rank, 'P1');
@@ -200,6 +224,33 @@ test('SR19: a matched row with no usable input refuses instead of falling to the
     (error: unknown) =>
       error instanceof SourceResolutionRefusal && error.code === 'BASE_SHA_UNAVAILABLE',
   );
+});
+
+test("P1: a verification pins its subject's commit, with the authority that commit can be had from", () => {
+  for (const refAuthority of ['REMOTE', 'RUNNER_LOCAL'] as const) {
+    const resolved = resolveSource(input({
+      task: { verifiesTaskId: 't-subject' },
+      integrationLineHasLanding: true,
+      subjectCandidate: { kind: 'COMMIT', taskId: 't-subject', commitSha: SHA('f'), refAuthority },
+    }));
+    assert.equal(resolved.state, 'SELECTED');
+    assert.equal(resolved.reason.rank, 'P1');
+    assert.equal(resolved.selector.kind, 'VERIFICATION_SUBJECT');
+    assert.equal(resolved.selector.revisionSha, SHA('f'));
+    assert.equal(resolved.selector.ref, null);
+    assert.equal(resolved.selector.refAuthority, refAuthority);
+  }
+});
+
+test('P1: a subject with no commit of its own leaves the baseline to the rows below', () => {
+  // Not SR19's fall-through: that the subject committed nothing is a known fact, not a missing input.
+  const none = (task: Partial<SourceResolutionInput['task']>, more: Parameters<typeof input>[0] = {}) => resolveSource(input({
+    ...more, task: { verifiesTaskId: 't-subject', ...task }, subjectCandidate: { kind: 'NO_COMMIT', taskId: 't-subject' },
+  }));
+  assert.equal(none({}).reason.rank, 'P5');
+  assert.equal(none({}, { prerequisiteCheckpoints: [{ taskId: 't-a', commitSha: SHA('b'), kind: 'ACCEPTED' }] }).reason.rank, 'P4');
+  assert.equal(none({ attemptGeneration: 1n, inheritedKnownGoodSha: SHA('e') }).reason.rank, 'P3');
+  assert.equal(none({ pinnedRevision: SHA('d') }).reason.rank, 'P2');
 });
 
 test('SR15: a pinned revision is a full SHA or a full-name ref; an abbreviation is refused', () => {

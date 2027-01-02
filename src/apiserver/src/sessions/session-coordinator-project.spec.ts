@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
+import { LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import { SessionsService } from './sessions.service';
 import { isSessionPhaseFactsQuery, noAnswersOwed, sessionPhaseFactsAnswer } from '../test-support/session-phase-facts';
 
@@ -107,7 +108,7 @@ test('the detail names the project a coordinator session coordinates', async () 
     select: {
       id: true,
       title: true,
-      codebases: { where: { slot: 'primary' }, select: { integrationRef: true }, take: 1 },
+      codebases: { where: LIVE_BINDING_WHERE, select: { integrationRef: true }, take: 1 },
     },
   });
   // The join itself is not part of the payload — only the two flattened fields are.

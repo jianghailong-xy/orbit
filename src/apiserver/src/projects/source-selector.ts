@@ -61,6 +61,13 @@ export interface SourceResolutionInput {
   };
   codebase: SourceCodebaseInput | null;
   /**
+   * Does this run work on `codebase` at all (v1.5)? False only when it is KNOWN not to: its workspace names
+   * another repository, or none of its machines holds a git checkout. The caller answers it, so which
+   * workspace, folder or machine stays unrepresentable here: this decides whether there is a baseline,
+   * never which one.
+   */
+  onProjectCodebase: boolean;
+  /**
    * Has THIS project already landed anything on its own integration line? P4's and P5's one input
    * (v1.1; read by P4 since v1.2, which reads the same line).
    *
@@ -68,11 +75,21 @@ export interface SourceResolutionInput {
    * branch yet, not where any checkout currently is, so SR17's forbidden five stay unrepresentable.
    */
   integrationLineHasLanding: boolean;
-  /** The commit a verification is judging: its subject's newest ACCEPTED checkpoint (SR43). */
-  subjectCandidate: { taskId: string; commitSha: string } | null;
+  /** What a verification judges (row P1, v1.5), or null: its subject has no candidate yet. */
+  subjectCandidate: SubjectCandidate | null;
   /** Prerequisite products. Only `ACCEPTED` rows may enter the closure (SR25). */
   prerequisiteCheckpoints: readonly { taskId: string; commitSha: string; kind: string }[];
 }
+
+/**
+ * A verification's subject, as row P1 reads it (v1.5). `COMMIT`: the commit to judge, and the authority it can be
+ * had from — the binding's for one that landed, `RUNNER_LOCAL` for one that is only in the repository of the
+ * machine that made it. `NO_COMMIT`: the subject has none of its own on this codebase and will not get one, so
+ * what is judged is the line itself.
+ */
+export type SubjectCandidate =
+  | { kind: 'COMMIT'; taskId: string; commitSha: string; refAuthority: SourceRefAuthority }
+  | { kind: 'NO_COMMIT'; taskId: string };
 
 /** Which row of §4.1 won, and on what evidence (SR18). */
 export interface SourceReason {
@@ -134,6 +151,11 @@ export function classifyPinnedRevision(
   );
 }
 
+/** Whether the task names a baseline of its own (row P2's predicate). */
+export function pinsRevision(pinnedRevision: string | null): pinnedRevision is string {
+  return pinnedRevision !== null && pinnedRevision.trim() !== '';
+}
+
 /**
  * §4.1, top to bottom, first predicate wins.
  *
@@ -186,14 +208,15 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
     };
   }
 
-  // P0' — no binding, or a task that opted out. SR5's escape hatch, and the ONLY way a session is
+  // P0' — no binding, a task that opted out, or a run that is not on the project's codebase and names no
+  // commit of it (a pin does, so it is P2's). SR5's escape hatch, and the ONLY way a session is
   // Legacy: a stored state, never an inference from "does it have a projectId".
   //
   // P0 (a task that needs code in a project with no binding) is unreachable in v1 and that is a
   // property of the definitions, not an omission: "code task" IS "its project has a binding and the
   // task is not codeless" (§2), so `codebase == null` settles the question before it is asked. Gate
   // G0 keeps the code for the day something else can declare the need.
-  if (codebase === null || task.codeless) {
+  if (codebase === null || task.codeless || (!input.onProjectCodebase && !pinsRevision(task.pinnedRevision))) {
     return {
       state: 'UNBOUND',
       reason: {
@@ -201,7 +224,9 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
         because:
           codebase === null
             ? 'this task belongs to no project code line, so it starts wherever the workspace already is (Legacy)'
-            : 'this task is marked codeless, so it resolves no SOURCE (Legacy)',
+            : task.codeless
+              ? 'this task is marked codeless, so it resolves no SOURCE (Legacy)'
+              : "this run does not work on the project's codebase, so it resolves no SOURCE (Legacy)",
       },
     };
   }
@@ -219,13 +244,17 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
 
   // P1 — a verification checks THE candidate it was filed against. Beats a pin (D1) and beats an
   // inherited known-good (D2): re-running a verification must re-check the same commit, or the code
-  // that failed last round escapes the re-check by the tip having moved.
-  if (task.verifiesTaskId !== null) {
-    if (input.subjectCandidate === null) {
+  // that failed last round escapes the re-check by the tip having moved. A subject with no commit of its
+  // own is a fact rather than a missing input, so it leaves the baseline to the rows below; a subject
+  // whose candidate does not exist YET is the missing input, and refuses (SR19).
+  if (task.verifiesTaskId !== null && input.subjectCandidate?.kind !== 'NO_COMMIT') {
+    const candidate = input.subjectCandidate;
+    if (candidate === null) {
       throw new SourceResolutionRefusal(
         'BASE_SHA_UNAVAILABLE',
         { sourceKind: 'VERIFICATION_SUBJECT', subjectTaskId: task.verifiesTaskId },
-        'the task this verification checks has no accepted checkpoint yet, so there is no candidate commit to verify',
+        'the task this verification checks has no finished commit yet, so there is nothing to verify. '
+          + 'Start this again once its work has finished and is committed.',
       );
     }
     return {
@@ -234,19 +263,20 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
         ...base,
         kind: 'VERIFICATION_SUBJECT',
         ref: null,
-        revisionSha: input.subjectCandidate.commitSha,
+        revisionSha: candidate.commitSha,
+        refAuthority: candidate.refAuthority,
         requiredContains,
       },
       reason: {
         rank: 'P1',
-        because: `it verifies the accepted checkpoint ${input.subjectCandidate.commitSha.slice(0, 8)} of the task it was filed against`,
+        because: `it verifies commit ${candidate.commitSha.slice(0, 8)} of the task it was filed against`,
       },
     };
   }
 
   // P2 — an explicit baseline somebody wrote down. Beats P3 (D3): what a person wrote outranks what
   // the machine remembered.
-  if (task.pinnedRevision !== null && task.pinnedRevision.trim() !== '') {
+  if (pinsRevision(task.pinnedRevision)) {
     const pinned = classifyPinnedRevision(task.pinnedRevision);
     return {
       state: 'SELECTED',

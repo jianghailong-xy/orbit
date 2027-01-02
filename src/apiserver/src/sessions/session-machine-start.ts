@@ -393,7 +393,7 @@ export async function resolveWorkspaceMachineStart(
     const entry = await assess(machine);
     if ('pass' in entry && entry.pass === 1 && !explain) break;
   }
-  const automatic = !(placement.machineId || placement.assignedRunnerId || placement.forkRunnerId);
+  const automatic = !(placement.machineId || placement.assignedRunnerId || placement.forkRunnerId || placement.subjectRunner);
   if (automatic) {
     excluded.push(...active.filter(m => m.schedulingMode === 'MANUAL' && !excluded.some(row => row.machine === m))
       .map(machine => ({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })));

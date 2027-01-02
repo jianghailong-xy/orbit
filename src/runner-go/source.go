@@ -404,11 +404,35 @@ func fetchSourcePin(dir, remote, ref, pinRef string) error {
 			sourceFetchNetworkPause(sourceFetchNetworkWait << (attempt - 1))
 		}
 		err = fetchRetryingRefLock(dir, "--no-tags", remote, "+"+ref+":"+pinRef)
-		if err == nil || isRefLockConflict(err) || isMissingRemote(err) || mentionsMissingRef(err) || errors.Is(err, errGitAuthFailed) {
+		if err == nil || isRefLockConflict(err) || isMissingRemote(err) || mentionsMissingRef(err) || remoteLacksObject(err) || errors.Is(err, errGitAuthFailed) {
 			return err
 		}
 	}
 	return err
+}
+
+// fetchMissingPin brings a REMOTE pin this repository does not hold, as an object, into the session's own
+// pin ref; the caller deletes that ref once something else holds the commit. A remote that answered and
+// does not have the commit is no refusal here: the caller finds the object still missing and says so
+// (G4). A missing remote, refused credentials and an unreachable remote keep the codes a ref's fetch has.
+func fetchMissingPin(job *ClaimedSession, repoRoot, pin string) *SourcePinRefusal {
+	remote := job.Source.RemoteName
+	if remote == "" {
+		remote = "origin"
+	}
+	err := fetchSourcePin(repoRoot, remote, pin, sourcePinRefName(job.SessionID))
+	if err == nil || remoteLacksObject(err) || (mentionsMissingRef(err) && !isRefLockConflict(err)) {
+		return nil
+	}
+	return classifySourceFetchRefusal(repoRoot, remote, pin, job.Source.RefAuthority, err)
+}
+
+// remoteLacksObject distinguishes "the remote answered and will not serve that commit" (it has no such
+// object, or no ref reaches it) from a fetch that got no answer.
+func remoteLacksObject(err error) bool {
+	text := strings.ToLower(gitStderr(err))
+	return strings.Contains(text, "not our ref") ||
+		strings.Contains(text, "does not allow request for unadvertised object")
 }
 
 func checkSourceRemoteExists(dir, remote string) error {

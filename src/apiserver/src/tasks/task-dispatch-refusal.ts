@@ -15,7 +15,7 @@ import { Logger } from '@nestjs/common';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { hiddenFromReaders } from '../auth/work-visibility';
 import type { PrismaService } from '../prisma/prisma.service';
-import { branchName, LANDED_RESULTS } from '../projects/project-criterion-landing';
+import { branchName, LANDED_RESULTS, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import { hasResolvedSource } from '../projects/session-source';
 
 /**
@@ -330,7 +330,7 @@ export async function recordForkDispatchRefusal(
     if (!task) return null;
     const codebase = task.projectId
       ? await tx.projectCodebase.findFirst({
-          where: { projectId: task.projectId, slot: 'primary' },
+          where: { projectId: task.projectId, ...LIVE_BINDING_WHERE },
           select: { id: true },
         })
       : null;
@@ -414,5 +414,10 @@ export const FORK_REFUSAL_STANDS_SQL = Prisma.sql`COALESCE(
       (SELECT wm.runner_id::text FROM workspace_machine wm
        WHERE wm.workspace_id = t.assignee_id AND wm.runner_id = t.fork_runner_id AND wm.deleted_at IS NULL)
   AND (t.dispatch_refusal -> 'placement' ->> 'codebaseId') IS NOT DISTINCT FROM
-      (SELECT fc.id::text FROM project_codebase fc WHERE fc.project_id = t.project_id AND fc.slot = 'primary'),
+      (SELECT fc.id::text FROM project_codebase fc
+         JOIN project fp ON fp.id = fc.project_id
+         LEFT JOIN workspace fw ON fw.id = fp.coordinator_workspace_id
+        WHERE fc.project_id = t.project_id AND fc.slot = 'primary'
+          -- LIVE_BINDING_WHERE, as the recorded codebaseId was read.
+          AND (fc.integration_started_at IS NOT NULL OR fw.id IS NULL OR fw.work_dir_is_git IS NOT FALSE OR fw.source = 'GITHUB')),
   false)`;
