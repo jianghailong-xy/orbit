@@ -401,6 +401,15 @@ class PushAuthorityTest {
         }
     }
 
+    /** Somebody asks to join a team: an agent's message, as every version of the app knows that kind, which names their request. */
+    @Test fun aJoinPushOpensItsRequest() {
+        val push = message("agent-message", "joinRequestID" to runnerId, "accountID" to runnerId, "url" to "https://orbit.example/a/acme/account/waiting")
+        assertEquals("orbit://join-request/$runnerId", push.link)
+        assertEquals(runnerId, OrbitLinks.joinRequest(push.link!!))
+        assertNull(OrbitLinks.ownerRequest(push.link!!))
+        assertNull(OrbitLinks.joinRequest("orbit://join-request/$runnerId/more"))
+    }
+
     /** The server's one push per drain with the owner's work waiting (docs/runner-update-drain-design.md D3): it parses exactly as the
      * server sends it (the shared fixture's sample), names no engine, opens the runner, and stands while GET /runners lists the runner's
      * drainWaiting. Without its runner it is no notification. */

@@ -42,6 +42,7 @@ import io.orbitd.android.R
 import io.orbitd.android.auth.DEFAULT_INSTANCE
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ServerAddress
@@ -92,6 +93,10 @@ internal fun TeamPagesLayer(app: OrbitApplication, store: AccountsStore, auth: A
             TeamPage.GET_STARTED -> if (team != null) GetStartedPage(store, team) { app.realtime.refreshDirectory() }
             TeamPage.INVITE -> if (team != null) InvitePeoplePage(store, team)
             TeamPage.WELCOME -> if (team != null) TeamWelcomePage(store, team)
+            TeamPage.WAITING -> if (team != null) PageFrame(store::back) {
+                PageTitle(LocalOrbitL10n.current.t(Sessions.ownerRequestWaitingOnYou))
+                WaitingCards(store, close = store::back, joinRequest = store.joinRequest)
+            }
             null -> Unit
         }
     }

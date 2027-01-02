@@ -220,6 +220,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
     var accountLink by remember { mutableStateOf<IncomingLink?>(null) }
     fun receive(raw: String) {
         if (OrbitLinks.ownerRequest(raw) != null) { ownerRequestLink = raw; return }
+        OrbitLinks.joinRequest(raw)?.let { app.accounts.openJoinRequest(it); return }
         if (OrbitLinks.isWebLink(raw)) { webLink = raw; return }
         OrbitLinks.parse(raw, signedIn?.handle?.account?.server, Origin.EXTERNAL)?.let { route ->
             if (navigation.current != route) LastPageMarks.arrived(route, raw)
@@ -243,9 +244,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
         else runCatching { openInBrowser(context, arrived.link) }
     }
     val arrival by app.accounts.arrival.collectAsState()
-    LaunchedEffect(arrival, navigation.account, signedIn?.handle) {
+    LaunchedEffect(arrival, navigation.account, signedIn?.handle, accounts.handle) {
         val at = arrival ?: return@LaunchedEffect
-        if (signedIn?.handle !== at.handle || navigation.account != accountKey) return@LaunchedEffect
+        // The store too: entering the account clears the pages over the app, and a link may open one.
+        if (signedIn?.handle !== at.handle || accounts.handle !== at.handle || navigation.account != accountKey) return@LaunchedEffect
         app.accounts.arrived(at)
         at.route?.let { navigation = navigation.receive(it) }
         at.link?.let(::receive)
