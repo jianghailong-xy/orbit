@@ -4435,7 +4435,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2550 creates `billing_notice`, adds `email_cycle` (default 0) and nullable `email_*` columns to `billing_limit_state`,
       // and gives `email_outbox` a `billing_notice_id` column and a fifth kind (`BILLING_NOTICE`). No row is written, and no
       // task, preserved relation, trigger, function or DONE fence is named.
-      '2550_billing_notice_email'],
+      '2550_billing_notice_email',
+      // 2551 replaces the function that guards a session's engine (docs/limit-engine-switch-design.md). It writes no row
+      // and touches no task, judgment or evidence.
+      '2551_session_engine_switch',
+      // 2552 switches dingtalk_app.live_replies on by default (updating existing dingtalk_app rows) and adds nullable
+      // emotion_state, card_state and card_updated_at columns to dingtalk_inbound_event. No task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2552_dingtalk_live_status'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

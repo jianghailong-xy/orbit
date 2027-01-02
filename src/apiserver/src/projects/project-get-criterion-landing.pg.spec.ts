@@ -34,15 +34,14 @@
  *
  * THE WORK THAT WAS NEVER GOING TO LAND
  * -------------------------------------
- * Cases 8–10 are about a criterion whose work includes a task that declares it needs no code — SR5's
- * escape hatch, which an acceptance task whose deliverable is evidence takes. On 2026-09-22 a project
+ * Cases 8–10 are about a criterion whose work includes a task that ran no branch, as an
+ * acceptance task whose deliverable is evidence may not. On 2026-09-22 a project
  * of 48 finished tasks could not reach DONE because one such task held its criterion at
  * ON_INTEGRATION_LINE for ever: it has no commit of its own, so no receipt can ever put its work on
  * `main`, and the fold read that as "not there yet". §2.5 J9 already answers this question for the
- * other lane (a codeless prerequisite is not made to wait for a landing it can never have), and case
+ * other lane (a prerequisite with no code is not made to wait for a landing it can never have), and case
  * 8 is that answer arriving at the criterion. Case 9 is the guard that keeps it honest, and the two
- * differ by exactly one thing: the declaration. Everything else about their third task — the branch
- * it ran, the receipt that names the project line — is the same, and without the declaration the
+ * differ by their third task: in case 9 it ran a branch and its receipt names the project line, so the
  * criterion must go on withholding LANDED.
  *
  *   PATH=/opt/node26/bin:$PATH \
@@ -284,15 +283,9 @@ test('GET /projects/:id says whether the work settled AND whether it landed, sep
   }
 
   // ── 8. finished work, one piece of which had no commit of its own ──────────────────────────────
-  // Two pieces reached main. The third is an acceptance task whose deliverable is evidence, declared
-  // codeless — SR5's escape hatch, "this task needs no code, even though its project is bound to a
-  // codebase". It resolves no SOURCE, so it has no branch, no commit of its own and no receipt; and
+  // Two pieces reached main. The third is an acceptance task whose deliverable is evidence.
+  // It has run no session, so it has no branch, no commit of its own and no receipt; and
   // before this unit, no way to stop holding its criterion at ON_INTEGRATION_LINE for ever.
-  //
-  // The declaration is made where the task is created, through task_create's own service: the
-  // column is declared by the schema and read by three lanes (source resolution, §2.5 J9's wait,
-  // and the integration backfill), and since 0346 the task doors carry it — create for free, an edit
-  // only with a reason (`criterion-landing-codeless.pg.spec.ts`).
   for (const [nibble, branch] of [['b', 'orbit/nothing-to-land-1'], ['c', 'orbit/nothing-to-land-2']]) {
     const session = await finishedWork(`the part that reached main (${branch})`, nothingToLandAt.key, branch);
     await mergeRecorded(session, {
@@ -304,7 +297,6 @@ test('GET /projects/:id says whether the work settled AND whether it landed, sep
     title: 'the acceptance task that only produces evidence',
     projectId,
     criterionKey: nothingToLandAt.key,
-    codeless: true,
     ...EXECUTABLE_DECLARATION,
   } as never);
   await settleExecutable(evidenceOnlyTask.id);
@@ -463,7 +455,7 @@ test('GET /projects/:id says whether the work settled AND whether it landed, sep
     });
 
   // ═══ 8. finished work with nothing to land does not hold its criterion off the upstream ═══════
-  await t.test('a criterion with a piece that declares it needs no code reads LANDED', async () => {
+  await t.test('a criterion with a piece that ran no branch reads LANDED', async () => {
     assert.deepEqual(answerOf(await detail(), NOTHING_TO_LAND),
       { satisfied: true, clauses: [], landing: 'LANDED' },
       'the acceptance task resolves no SOURCE, so it has no branch of its own, no commit of its own '
@@ -472,14 +464,14 @@ test('GET /projects/:id says whether the work settled AND whether it landed, sep
         + 'ON_INTEGRATION_LINE for ever, which is what happened to 48 finished tasks on 2026-09-22');
   });
 
-  // ═══ 9. the guard: the same rows, one declaration short ═══════════════════════════════════════
+  // ═══ 9. the guard: a third piece with commits on the line ═══════════════════════════════════════
   await t.test('work whose own commits are only on the line still reads ON_INTEGRATION_LINE',
     async () => {
       assert.deepEqual(answerOf(await detail(), ITS_OWN_WORK_ON_THE_LINE),
         { satisfied: true, clauses: [], landing: 'ON_INTEGRATION_LINE' },
         'the third task ran a branch, so it carries commits of its own and its only receipt names '
           + 'the project line. This is the shape the finished UI-acceptance task actually has, and '
-          + 'it differs from case 8 by the declaration alone: reading LANDED here is the false green '
+          + 'it differs from case 8 by that task’s commits alone: reading LANDED here is the false green '
           + 'this lane exists to break up, because the read cannot tell a branch that carried '
           + 'nothing from one whose work is on the line, and it may not guess between them');
     });

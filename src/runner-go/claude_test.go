@@ -72,6 +72,12 @@ func TestIsResumeCarrierResult(t *testing.T) {
 		// A client-side slash answer costs no API turn, but it IS the answer to a fed message.
 		{"local slash answer", msg("success", 0, "/help isn't available in this environment.", false),
 			live, "/help isn't available in this environment.", false, false},
+		// A silent local command (`/clear`) carries `local_command` with an empty result and no
+		// streamed assistant text; dropping it as a carrier would leave the turn hung RUNNING.
+		{"silent local command", map[string]interface{}{
+			"type": "result", "subtype": "success", "is_error": false,
+			"num_turns": float64(0), "result": "", "local_command": "clear",
+		}, live, "", false, false},
 		// A turn interrupted before its first token reports no work either — still a real turn.
 		{"interrupted", msg("error_during_execution", 0, "", false), live, "", false, false},
 		{"failed", msg("success", 0, "", true), live, "", false, false},

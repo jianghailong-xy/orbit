@@ -26,7 +26,8 @@ final class SessionFailureCardShotsTests: XCTestCase {
     }
 
     private func console(error: String?, reason: [String: Any]?, branch: String? = nil,
-                         taskID: String? = nil) throws -> ConsoleModel {
+                         taskID: String? = nil, engine: String? = nil, numTurns: Int? = nil,
+                         runner reported: [String: Any] = [:]) throws -> ConsoleModel {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FailureCardURLProtocol.self]
         let baseURL = URL(string: "https://orbit.test")!
@@ -40,13 +41,17 @@ final class SessionFailureCardShotsTests: XCTestCase {
         payload["error"] = error
         payload["failureReason"] = reason
         payload["taskId"] = taskID
+        payload["engine"] = engine
+        payload["provider"] = engine
+        payload["numTurns"] = numTurns
         if let branch {
             payload["sourceRefusalDetail"] = ["ref": branch]
         }
         let session = try JSONDecoder().decode(Session.self, from: JSONSerialization.data(withJSONObject: payload))
         console.adoptServerSnapshot(session)
         let runner = try JSONDecoder().decode(
-            Runner.self, from: JSONSerialization.data(withJSONObject: ["id": "r1", "name": "studio-mac"]))
+            Runner.self, from: JSONSerialization.data(
+                withJSONObject: reported.merging(["id": "r1", "name": "studio-mac"]) { _, fixed in fixed }))
         console.adoptRunnerSnapshot(runner)
         return console
     }
@@ -140,6 +145,81 @@ final class SessionFailureCardShotsTests: XCTestCase {
             reason: ["class": "SOMETHING_NEWER", "code": "X", "said": nil, "canRetry": true]))
         try frameMarks()
     }
+
+    /// A Claude Code session stopped by its limit, on a runner that has Codex CLI with quota left.
+    private func limitedConsole(numTurns: Int? = nil) async throws -> ConsoleModel {
+        FailureCardURLProtocol.sessionDetail = #"{"id":"35GExampleSession01","status":"FAILED","provider":"claude","canSwitchEngine":true}"#
+        FailureCardURLProtocol.posts = []
+        let console = try console(
+            error: "You've hit your session limit · resets 6:20pm",
+            reason: ["class": "PROVIDER_LIMIT", "code": "USAGE_LIMIT", "said": nil, "canRetry": true],
+            engine: "claude", numTurns: numTurns,
+            runner: [
+                "engines": [["engine": "claude", "installed": true, "auth": "yes"],
+                            ["engine": "codex", "installed": true, "auth": "yes"]],
+                "modelCatalog": ["claude": [["value": "claude-opus-5", "label": "Claude Opus 5"]],
+                                 "codex": [["value": "gpt-5.6-sol", "label": "GPT-5.6 Sol"]]],
+                "planUsage": ["codex": ["provider": "codex", "primary": [
+                    "utilization": 29, "windowDurationMins": 300,
+                    "resetsAt": RelativeTime.isoString(from: Date().addingTimeInterval(3600))]]],
+            ])
+        await console.refreshRetryState()
+        return console
+    }
+
+    private func resetProtocol() {
+        FailureCardURLProtocol.sessionDetail = nil
+        FailureCardURLProtocol.posts = []
+    }
+
+    /// The one request a confirmed switch posts: its path and its body.
+    private func switchPost() throws -> (path: String, body: [String: Any]) {
+        XCTAssertEqual(FailureCardURLProtocol.posts.count, 1)
+        let post = try XCTUnwrap(FailureCardURLProtocol.posts.first)
+        return (post.path, try XCTUnwrap(JSONSerialization.jsonObject(with: post.body) as? [String: Any]))
+    }
+
+    /// A spent limit on a session that can change engine: the card offers the runner's other engine, and
+    /// the confirmed press sends the failed message again there.
+    func testTheLimitCardOffersAnotherEngine() async throws {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        defer { resetProtocol() }
+        let console = try await limitedConsole()
+        XCTAssertEqual(console.engine, "claude")
+        XCTAssertEqual(console.provider, "claude")
+        XCTAssertFalse(console.failureWorkRan)
+
+        XCTAssertEqual(console.engineSwitchTargets.count, 1)
+        let target = try XCTUnwrap(console.engineSwitchTargets.first)
+        XCTAssertEqual(target.engine, "codex")
+        XCTAssertEqual(target.vendor, "OpenAI")
+        XCTAssertEqual(target.percentLeft, 71)
+        try frame("limit-other-engine", console: console)
+
+        await console.switchEngine(target)
+        let (path, body) = try switchPost()
+        XCTAssertTrue(path.hasSuffix("/sessions/35GExampleSession01/retry-message"), path)
+        XCTAssertEqual(body["engine"] as? String, "codex")
+        XCTAssertEqual(body["switchEngine"] as? Bool, true)
+        XCTAssertEqual(body["provider"] as? String, "codex")
+    }
+
+    /// The same press when the turn had already done work: the session continues on the other engine.
+    func testSwitchingEngineAfterWorkContinuesTheSession() async throws {
+        defer { resetProtocol() }
+        let console = try await limitedConsole(numTurns: 1)
+        XCTAssertTrue(console.failureWorkRan)
+
+        await console.switchEngine(try XCTUnwrap(console.engineSwitchTargets.first))
+        let (path, body) = try switchPost()
+        XCTAssertTrue(path.hasSuffix("/sessions/35GExampleSession01/resume"), path)
+        XCTAssertEqual(body["content"] as? String, "Continue where you left off.")
+        XCTAssertEqual(body["engine"] as? String, "codex")
+        XCTAssertEqual(body["switchEngine"] as? Bool, true)
+        XCTAssertEqual(body["provider"] as? String, "codex")
+        XCTAssertFalse(try XCTUnwrap(body["clientTurnId"] as? String).isEmpty)
+    }
 }
 
 /// A borderless window that can be key, so the accent draws as it does in the app (an inactive window greys it).
@@ -147,17 +227,45 @@ private final class KeyWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
 
-/// Every request 404s: the card renders from the adopted snapshot alone, and the retry-state read
-/// its `.task` fires must not reach a network.
+/// Every request 404s unless a test sets `sessionDetail`: the card renders from the adopted snapshot
+/// alone, and the retry-state read its `.task` fires must not reach a network. Posts are recorded.
 private final class FailureCardURLProtocol: URLProtocol {
+    /// What GET /sessions/:id answers, when a test needs the detail.
+    nonisolated(unsafe) static var sessionDetail: String?
+    nonisolated(unsafe) static var posts: [(path: String, body: Data)] = []
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let response = HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil,
+        let path = request.url!.path
+        var answer: String?
+        if request.httpMethod == "POST" {
+            Self.posts.append((path, Self.body(of: request)))
+            if Self.sessionDetail != nil { answer = "{}" }
+        } else if path.hasSuffix("/sessions/35GExampleSession01") {
+            answer = Self.sessionDetail
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: answer == nil ? 404 : 200, httpVersion: nil,
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"error":"not found"}"#.utf8))
+        client?.urlProtocol(self, didLoad: Data((answer ?? #"{"error":"not found"}"#).utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+
+    /// A request's body reaches a URLProtocol as a stream.
+    private static func body(of request: URLRequest) -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            guard read > 0 else { break }
+            data.append(buffer, count: read)
+        }
+        return data
+    }
 }

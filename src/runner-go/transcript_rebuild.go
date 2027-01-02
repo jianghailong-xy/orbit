@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -303,10 +304,38 @@ func verbatimMessagesFromEvents(events []StoredEvent) []replayMessage {
 	return msgs
 }
 
+// replayToolUnsafe is what the API refuses in a tool's name and in a tool call's id.
+var replayToolUnsafe = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+
+// replayToolName is a recorded tool's name as the API takes one: Claude's own unchanged, another engine's with what it
+// refuses replaced.
+func replayToolName(name string) string {
+	return clipBytes(replayToolUnsafe.ReplaceAllString(name, "_"), 128)
+}
+
+// replayToolID is the id a recorded call has in the replay: its own, unless the API would refuse it or the replay has it
+// already, as it can once two engines numbered their own. at tells two such calls apart, the same on every rebuild.
+func replayToolID(id string, at int, used map[string]bool) string {
+	if !used[id] && !replayToolUnsafe.MatchString(id) {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id + "\x00" + strconv.Itoa(at)))
+	return fmt.Sprintf("toolu_%x", sum[:12])
+}
+
+func clipBytes(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
 func messagesFromEvents(events []StoredEvent, slim bool) (msgs []replayMessage, storedSummary string, storedCut int) {
 	var out []replayMessage
 	called := map[string]bool{} // tool_use ids that made it into the replay
 	var pending []string        // emitted but not yet answered, in call order
+	// A rebuilt call's id as the replay has it: another engine's may be one the API refuses, or one it used before.
+	replayID := map[string]string{}
 
 	// flushPending answers every still-open tool call before a message that isn't its result,
 	// keeping the user/assistant alternation the API requires.
@@ -374,6 +403,10 @@ func messagesFromEvents(events []StoredEvent, slim bool) (msgs []replayMessage, 
 			input := e.Payload["input"]
 			if slim {
 				input = slimToolInput(name, input)
+				name = replayToolName(name)
+				recorded := id
+				id = replayToolID(recorded, len(out), called)
+				replayID[recorded] = id
 			} else if input == nil {
 				input = map[string]interface{}{}
 			}
@@ -384,6 +417,9 @@ func messagesFromEvents(events []StoredEvent, slim bool) (msgs []replayMessage, 
 			}, e.Ts))
 		case evToolResult:
 			id := asString(e.Payload["toolUseId"])
+			if as, ok := replayID[id]; ok {
+				id = as
+			}
 			if id == "" || !called[id] {
 				continue // orphan: its call never reached the log, so replaying it would error
 			}
@@ -686,6 +722,10 @@ func withCompactPreamble(summary string) string {
 // record of the session shows no change of directory. After a machine switch the branch is here too
 // (session_machine_move_conversation.go).
 func movedSessionNote(job *ClaimedSession, cwd string) string {
+	if seed := job.SeedFromRecord; seed.switchedEngineOnly() {
+		return "Note from Orbit: " + engineSwitchNote(seed.Engine) + ". The conversation here was rebuilt from Orbit's " +
+			"history of the session, so re-read files before relying on what it says about them."
+	}
 	if arrivedByMachineMove(job.SessionID) {
 		return "Note from Orbit: this session was moved here from another machine of the same workspace. Its working " +
 			"directory is now " + cwd + ". " + movedBranchNote(job.Branch) + ". File contents shown earlier in this " +

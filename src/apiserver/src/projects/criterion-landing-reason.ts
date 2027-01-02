@@ -36,8 +36,8 @@ import { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES } from './in-flight-jo
  *                         it can (`taskHasNothingToLand`), and then this names which kind of landed.
  *   * NO_RECEIPT        — no receipt puts its work on either branch: merged outside Orbit, or not
  *                         merged at all. Absence of evidence, never evidence of absence.
- *   * NO_BRANCH         — its work was never declared codeless, yet its newest work session took no
- *                         worktree branch and no job or receipt names it: it may have changed code,
+ *   * NO_BRANCH         — its newest work session took no worktree branch
+ *                         and no job or receipt names it: it may have changed code,
  *                         but no landing was ever queued and Orbit has no evidence either way. Still
  *                         delivery in the fold — real work whose landing Orbit cannot see.
  *   * CODELESS          — its work has been measured as having nothing to land and was done in

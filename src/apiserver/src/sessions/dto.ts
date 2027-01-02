@@ -207,8 +207,12 @@ export interface SessionResumeDto extends SessionTurnDto {
    *  same rejection as SessionConfigDto.provider. No reload turn is needed here: the revived
    *  session is claimed afresh, and the claim resolves the environment from the row. */
   provider?: string;
-  /** The session's engine, as SessionConfigDto.engine: it never changes, so only its own is accepted. */
+  /** The session's engine, as SessionConfigDto.engine: only its own is accepted, unless `switchEngine` is true. */
   engine?: string;
+  /** Continue a stopped session on `engine`, another than its own, with the credential `provider` names
+   *  (docs/limit-engine-switch-design.md). That engine starts a new conversation from Orbit's record of this one. Said
+   *  apart from `engine`, so a client that only repeats the engine it knows never switches one. */
+  switchEngine?: boolean;
   /** With `provider` naming the built-in Codex or Claude engine: which of the runner's accounts of
    *  it — `automatic`, `default` or a slot id — as SessionConfigDto.account. */
   account?: string;
@@ -278,8 +282,10 @@ export interface SessionArmRetryDto {
  *  so choosing a provider and then pressing Retry ran on the provider the session was already on. */
 export interface RetryIdentityDto {
   provider?: string;
-  /** The session's engine, as SessionConfigDto.engine: only its own is accepted. */
+  /** The session's engine, as SessionConfigDto.engine: only its own is accepted, unless `switchEngine` is true. */
   engine?: string;
+  /** Re-send on another engine, as SessionResumeDto.switchEngine. */
+  switchEngine?: boolean;
   /** With `provider` naming the built-in Codex or Claude engine: which of the runner's accounts of
    *  it, as SessionResumeDto.account. Ignored without a provider, as it is there. */
   account?: string;

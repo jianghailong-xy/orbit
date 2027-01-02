@@ -259,7 +259,6 @@ test('the app ValidationPipe keeps every batch field it is meant to forward', as
   });
   assert.deepEqual(kept(1), {
     title: 'S1',
-    codeless: true,
     dependsOnRefs: ['s0'],
     parentRef: 's0',
     dependsOnTaskIds: [TASK_A],
@@ -308,23 +307,13 @@ test('the app ValidationPipe keeps the owner-confirmation reason at the three do
   }))).length, 0);
 });
 
-test('the app ValidationPipe keeps the codeless declaration and its reason on the edit door', async () => {
-  // Same pipe: `codeless` and `codelessReason` reach TasksService.update rather than being stripped
-  // as undecorated keys, which is how a declaration sent by MCP or the CLI would vanish silently.
+test('the app ValidationPipe drops the retired codeless fields at the three doors without refusing them', async () => {
+  // An older MCP server, CLI or script may still send them; they are ignored, whatever they hold.
   const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false });
-  const value = (await pipe.transform(
-    { codeless: true, codelessReason: 'it deploys; it commits nothing', unknown: 'drop me' },
-    { type: 'body', metatype: UpdateTaskDto },
-  )) as UpdateTaskDto;
-  assert.deepEqual(
-    Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)),
-    { codeless: true, codelessReason: 'it deploys; it commits nothing' },
-  );
-  // A declaration is a boolean, and a reason is bounded like the criterion-change reason beside it.
-  assert.notEqual((await validate(plainToInstance(UpdateTaskDto, { codeless: 'yes' }))).length, 0);
-  assert.notEqual(
-    (await validate(plainToInstance(UpdateTaskDto, { codeless: true, codelessReason: 'x'.repeat(2_001) })))
-      .length,
-    0,
-  );
+  const retired = { codeless: 'yes', codelessReason: 'x'.repeat(2_001) };
+  const kept = (value: object) => Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined));
+  assert.deepEqual(kept(await pipe.transform({ title: 'S0', ...retired }, { type: 'body', metatype: CreateTaskDto })), { title: 'S0' });
+  assert.deepEqual(kept(await pipe.transform(retired, { type: 'body', metatype: UpdateTaskDto })), {});
+  const batch = await pipe.transform({ tasks: [{ title: 'S0', ...retired }] }, { type: 'body', metatype: CreateTasksBatchDto }) as CreateTasksBatchDto;
+  assert.deepEqual(kept(batch.tasks[0]), { title: 'S0' });
 });

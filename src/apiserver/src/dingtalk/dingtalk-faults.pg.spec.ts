@@ -53,7 +53,7 @@ test('a DingTalk that fails holds up no turn, and no alert by APNs, FCM or anoth
     await phones.stop();
     await feishu.stop();
   });
-  const chat = await directChat(t, URL!, SCALE);
+  const chat = await directChat(t, URL!, SCALE, { liveReplies: false });
   const { db, sql, fake } = chat;
   const alice = await chat.account('alice');
   const bob = await chat.account('bob');

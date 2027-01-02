@@ -47,7 +47,6 @@ export interface SourceResolutionInput {
     projectId: string | null;
     verifiesTaskId: string | null;
     pinnedRevision: string | null;
-    codeless: boolean;
     attemptGeneration: bigint;
     inheritedKnownGoodSha: string | null;
     dependsOnTaskIds: readonly string[];
@@ -167,7 +166,7 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
 
   // PF — a task forked from the session that created it starts from that session's snapshot, and
   // from nothing else (SR55). Ahead of P0' because the fork is a stated starting point and P0' is the
-  // absence of one: a forked task outside any project, or a codeless one, would otherwise start from
+  // absence of one: a forked task outside any project would otherwise start from
   // whatever the workspace's checkout has checked out, which is the very thing the fork replaces.
   //
   // In a project with a code binding the predicate does not hold, and the answer is a refusal rather
@@ -208,15 +207,15 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
     };
   }
 
-  // P0' — no binding, a task that opted out, or a run that is not on the project's codebase and names no
-  // commit of it (a pin does, so it is P2's). SR5's escape hatch, and the ONLY way a session is
-  // Legacy: a stored state, never an inference from "does it have a projectId".
+  // P0' — no binding, or a run that is not on the project's codebase and names no commit of it (a pin
+  // does, so it is P2's). SR5's rule, and the ONLY way a session is Legacy: a stored state, never an
+  // inference from "does it have a projectId".
   //
   // P0 (a task that needs code in a project with no binding) is unreachable in v1 and that is a
-  // property of the definitions, not an omission: "code task" IS "its project has a binding and the
-  // task is not codeless" (§2), so `codebase == null` settles the question before it is asked. Gate
+  // property of the definitions, not an omission: "code task" IS "its project has a binding and its run
+  // is on that codebase" (§2), so `codebase == null` settles the question before it is asked. Gate
   // G0 keeps the code for the day something else can declare the need.
-  if (codebase === null || task.codeless || (!input.onProjectCodebase && !pinsRevision(task.pinnedRevision))) {
+  if (codebase === null || (!input.onProjectCodebase && !pinsRevision(task.pinnedRevision))) {
     return {
       state: 'UNBOUND',
       reason: {
@@ -224,9 +223,7 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
         because:
           codebase === null
             ? 'this task belongs to no project code line, so it starts wherever the workspace already is (Legacy)'
-            : task.codeless
-              ? 'this task is marked codeless, so it resolves no SOURCE (Legacy)'
-              : "this run does not work on the project's codebase, so it resolves no SOURCE (Legacy)",
+            : "this run does not work on the project's codebase, so it resolves no SOURCE (Legacy)",
       },
     };
   }

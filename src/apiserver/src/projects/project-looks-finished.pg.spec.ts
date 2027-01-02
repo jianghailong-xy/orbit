@@ -611,9 +611,9 @@ test('(1) derivedDone gives every criterion that is not on main its reason, and 
   t.after(() => stack.db.$disconnect().catch(() => undefined));
   const w = await world(stack, 'reasons', [
     'on main', 'in flight', 'on the project branch', 'nothing to land', 'no receipt',
-    'looks codeless', 'declared codeless',
+    'no branch', 'never ran',
   ]);
-  const [ON_MAIN, IN_FLIGHT, ON_BRANCH, NOTHING, NO_RECEIPT, LOOKS_CODELESS, DECLARED] = w.keys;
+  const [ON_MAIN, IN_FLIGHT, ON_BRANCH, NOTHING, NO_RECEIPT, NO_BRANCH_KEY, NEVER_RAN] = w.keys;
 
   // On main: the paired control, whose work a receipt puts on the upstream — no reason at all.
   await onMain(stack, w, ON_MAIN!, 'on-main');
@@ -656,24 +656,23 @@ test('(1) derivedDone gives every criterion that is not on main its reason, and 
   await workSession(stack, w, unreceipted.id, 'orbit/no-receipt');
   await settleExecutable(stack, unreceipted.id);
 
-  // Looks codeless: its run took no worktree at all, so no landing was ever queued — yet it reported
+  // No branch: its run took no worktree at all, so no landing was ever queued — yet it reported
   // changes, which Orbit knows of and cannot place. (One that reported nothing delivered no commit and
   // has nothing to land, §12.15 P-M3.)
-  const noBranch = await servingTask(stack, w, LOOKS_CODELESS!, 'looks-codeless');
+  const noBranch = await servingTask(stack, w, NO_BRANCH_KEY!, 'no-branch');
   await workSession(stack, w, noBranch.id, null, RunStatus.SUCCEEDED, ['notes.md']);
   await settleExecutable(stack, noBranch.id);
 
-  // Declared codeless and never ran: LANDED, with nothing of its own to land — because it delivered
-  // no commit, not because of the flag (§12.15 P-M3).
+  // Never ran: LANDED, with nothing of its own to land — because it delivered no commit (§12.15 P-M3).
   const definition = await stack.db.projectAcceptanceCriterionDefinition.findFirstOrThrow({
     where: { projectId: w.projectId, ordinal: 7 }, select: { id: true, revision: true },
   });
-  assert.equal(criterionKeyOf(definition.id), DECLARED);
+  assert.equal(criterionKeyOf(definition.id), NEVER_RAN);
   const declared = await stack.db.task.create({
     data: {
       ownerId: w.ownerId,
       projectId: w.projectId,
-      title: 'declared codeless',
+      title: 'never ran',
       creatorType: CreatorType.USER,
       creatorId: w.ownerId,
       status: TaskStatus.OPEN,
@@ -682,7 +681,6 @@ test('(1) derivedDone gives every criterion that is not on main its reason, and 
       completionCriterion: 'EXECUTABLE',
       acceptanceCommand: 'true',
       acceptanceExpectedExitCode: 0,
-      codeless: true,
     },
   });
   await settleExecutable(stack, declared.id);
@@ -701,8 +699,8 @@ test('(1) derivedDone gives every criterion that is not on main its reason, and 
   assert.deepEqual(answer(NOTHING), [true, 'ON_INTEGRATION_LINE', 'NOTHING_TO_LAND'],
     'a branch with nothing on it is "nothing to land", not "on the project branch"');
   assert.deepEqual(answer(NO_RECEIPT), [true, 'UNKNOWN', 'NO_RECEIPT']);
-  assert.deepEqual(answer(LOOKS_CODELESS), [true, 'UNKNOWN', 'NO_BRANCH']);
-  assert.deepEqual(answer(DECLARED), [true, 'LANDED', 'NOTHING_TO_LAND'],
+  assert.deepEqual(answer(NO_BRANCH_KEY), [true, 'UNKNOWN', 'NO_BRANCH']);
+  assert.deepEqual(answer(NEVER_RAN), [true, 'LANDED', 'NOTHING_TO_LAND'],
     'work that delivered no commit is LANDED, and the reason says it had nothing to land');
 
   // Counted once, from those answers: on main and every reason partition the criteria, so two
@@ -1178,7 +1176,7 @@ test('(6) a project shaped like Coordinator handoff v2 counts only its met crite
   t.after(() => stack.db.$disconnect().catch(() => undefined));
   const w = await world(stack, 'unmet-counts', UNMET_FIXTURE.criteria.map((c) => `criterion ${c.ordinal}`));
   // 1 (NO_RECEIPT) has nothing filed under it, so its key is not needed.
-  const [, BRANCH_UNSETTLED, NEVER_RUN, MET_IN_FLIGHT, CODELESS_NEVER_RUN] = w.keys;
+  const [, BRANCH_UNSETTLED, NEVER_RUN, MET_IN_FLIGHT, ALSO_NEVER_RUN] = w.keys;
 
   // 2, NO_RECEIPT: its task ran on a branch and has not settled.
   const unsettled = await servingTask(stack, w, BRANCH_UNSETTLED!, 'branch-unsettled');
@@ -1190,17 +1188,16 @@ test('(6) a project shaped like Coordinator handoff v2 counts only its met crite
   await workSession(stack, w, moving.id, 'orbit/met-in-flight');
   await settleExecutable(stack, moving.id);
   await queuedJob(stack, w, 'LAND_TASK', moving.id);
-  // 5, NO_BRANCH: its only task is declared codeless and was never run (handoff v2's 5); since 2caec7aae9 the codeless
-  // flag no longer decides landing, so it reads as criterion 3 does.
+  // 5, NO_BRANCH: its only task was never run either (handoff v2's 5), so it reads as criterion 3 does.
   const definition = await stack.db.projectAcceptanceCriterionDefinition.findFirstOrThrow({
     where: { projectId: w.projectId, ordinal: 5 }, select: { id: true, revision: true },
   });
-  assert.equal(criterionKeyOf(definition.id), CODELESS_NEVER_RUN);
+  assert.equal(criterionKeyOf(definition.id), ALSO_NEVER_RUN);
   await stack.db.task.create({
     data: {
       ownerId: w.ownerId,
       projectId: w.projectId,
-      title: 'codeless, never run',
+      title: 'also never run',
       creatorType: CreatorType.USER,
       creatorId: w.ownerId,
       status: TaskStatus.OPEN,
@@ -1209,7 +1206,6 @@ test('(6) a project shaped like Coordinator handoff v2 counts only its met crite
       completionCriterion: 'EXECUTABLE',
       acceptanceCommand: 'true',
       acceptanceExpectedExitCode: 0,
-      codeless: true,
       autoRunWhenReady: false,
     },
   });
@@ -1228,7 +1224,6 @@ test('(6) a project shaped like Coordinator handoff v2 counts only its met crite
     ['CRITERION_UNSATISFIED', 'CRITERION_UNLANDED'],
     ['CRITERION_UNSATISFIED', 'CRITERION_UNLANDED'],
     ['CRITERION_UNLANDED'],
-    // Codeless no longer lands a never-run task (2caec7aae9): it is unlanded too, as criterion 3 is.
     ['CRITERION_UNSATISFIED', 'CRITERION_UNLANDED'],
   ]);
   assert.equal(
@@ -1244,7 +1239,7 @@ test('(6) a project shaped like Coordinator handoff v2 counts only its met crite
   );
 
   // Then the counts, after the done answers above, which never read them. Only the met criterion is
-  // tallied by where its work is: no unmet one is "landed", "no receipt", "no branch" or "codeless".
+  // tallied by where its work is: no unmet one is "landed", "no receipt", "no branch" or "no code".
   // onMain + byReason add up to met.
   assert.deepEqual(derived.counts, UNMET_FIXTURE.expect.counts);
   assert.equal(
@@ -1551,7 +1546,7 @@ test('(7b) sealed-policy project whose only gaps are NOTHING_TO_LAND, NO_BRANCH,
     'walkthrough had nothing to land',
     'notes edited without a branch',
     'work merged outside orbit with no receipt',
-    'other-repo codeless task',
+    'other-repo task',
   ]);
   const [NOTHING, NO_BRANCH, NO_RECEIPT, CODELESS] = w.keys;
 
@@ -1572,7 +1567,7 @@ test('(7b) sealed-policy project whose only gaps are NOTHING_TO_LAND, NO_BRANCH,
   const empty = await servingTask(stack, w, NOTHING!, 'nothing-to-land');
   const noBranch = await servingTask(stack, w, NO_BRANCH!, 'no-branch');
   const noReceipt = await servingTask(stack, w, NO_RECEIPT!, 'no-receipt');
-  const codelessTask = await servingTask(stack, w, CODELESS!, 'other-repo-codeless');
+  const otherRepoTask = await servingTask(stack, w, CODELESS!, 'other-repo');
 
   // 1. NOTHING_TO_LAND (10-01 shape: line moved past upstream, ALREADY_MERGED on project branch).
   const emptySession = await workSession(stack, w, empty.id, 'orbit/nothing-to-land');
@@ -1612,7 +1607,7 @@ test('(7b) sealed-policy project whose only gaps are NOTHING_TO_LAND, NO_BRANCH,
       id: randomUUID(),
       ownerId: w.ownerId,
       creatorId: w.ownerId,
-      taskId: codelessTask.id,
+      taskId: otherRepoTask.id,
       workspaceId: otherWorkspaceId,
       assignedRunnerId: w.runnerId,
       title: 'other repo work',
@@ -1625,7 +1620,7 @@ test('(7b) sealed-policy project whose only gaps are NOTHING_TO_LAND, NO_BRANCH,
       finishedAt: new Date(),
     },
   });
-  await settleExecutable(stack, codelessTask.id);
+  await settleExecutable(stack, otherRepoTask.id);
 
   // Confirm all four exact landingReason classifications are present.
   const derived = await readDerivedProjectDone(prisma, w.ownerId, w.projectId);

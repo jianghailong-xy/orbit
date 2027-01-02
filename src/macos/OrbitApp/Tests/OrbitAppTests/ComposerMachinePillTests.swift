@@ -18,6 +18,14 @@ private struct PillFrameKey: PreferenceKey {
     }
 }
 
+private struct CardFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
 /// Pins the macOS `ComposerMachinePill` layout against the `.frame(maxWidth: 224)` expansion bug
 /// that stretched short machine names (like "HPC") to 224pt and centred them ~100pt away from
 /// `Auto`, far past the web's 32px distance.
@@ -228,5 +236,78 @@ final class ComposerMachinePillTests: XCTestCase {
         // Before the fix this was ~101pt because `.frame(maxWidth: 224)` centred the pill.
         XCTAssertGreaterThan(distancePt, 22, "HPC pill should not collide with Auto (distance=\(distancePt)pt)")
         XCTAssertLessThan(distancePt, 40, "HPC pill is too far from Auto (distance=\(distancePt)pt, web=32px)")
+    }
+
+    func testSessionAndNewSessionComposerBandsAlignWithoutDrift() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.regular)
+
+        let (workspace, draftConsole, agents, app) = try makeFixture(primaryName: "HPC")
+        let baseURL = URL(string: "https://orbit.test")!
+        let tokens = InMemoryTokenStore()
+        let liveConsole = ConsoleModel(
+            sessionID: "s1",
+            agentID: workspace.id,
+            baseURL: baseURL,
+            tokenStore: tokens,
+            attachments: AttachmentImageStore(baseURL: baseURL, tokenStore: tokens),
+            unsentSends: UnsentSendMemoryStore()
+        )
+
+        func measureComposerFrame<BandContent: View>(@ViewBuilder _ bandContent: () -> BandContent) -> CGRect {
+            let panelSize = CGSize(width: 900, height: 260)
+            let space = "panel-space"
+            var captured: CGRect = .zero
+
+            let root = VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                ComposerBand {
+                    bandContent()
+                        .background(GeometryReader { proxy in
+                            Color.clear.preference(key: CardFrameKey.self,
+                                                   value: proxy.frame(in: .named(space)))
+                        })
+                }
+                .sessionComposerSideRoom()
+            }
+            .frame(width: panelSize.width, height: panelSize.height)
+            .coordinateSpace(name: space)
+            .onPreferenceChange(CardFrameKey.self) { captured = $0 }
+            .environment(app)
+
+            let host = NSHostingView(rootView: root)
+            host.frame = NSRect(origin: .zero, size: panelSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.orderFront(nil)
+            defer {
+                window.contentView = nil
+                window.orderOut(nil)
+            }
+            host.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            return captured
+        }
+
+        let liveFrame = measureComposerFrame {
+            ComposerView(console: liveConsole, autoFocus: false)
+        }
+        let draftFrame = measureComposerFrame {
+            ComposerView(
+                console: draftConsole,
+                autoFocus: false,
+                machinePicker: AnyView(ComposerMachinePill(console: draftConsole, workspace: workspace, agents: agents))
+            )
+        }
+
+        XCTAssertEqual(liveFrame.minX, 21, accuracy: 0.5, "live session composer stands 21pt from left edge")
+        XCTAssertEqual(draftFrame.minX, 21, accuracy: 0.5, "new-session composer stands 21pt from left edge")
+        XCTAssertEqual(liveFrame.maxX, 900 - 21, accuracy: 0.5, "live session composer stands 21pt from right edge")
+        XCTAssertEqual(draftFrame.maxX, 900 - 21, accuracy: 0.5, "new-session composer stands 21pt from right edge")
+        XCTAssertEqual(liveFrame.minX, draftFrame.minX, accuracy: 0.5, "no horizontal drift on left edge")
+        XCTAssertEqual(liveFrame.maxX, draftFrame.maxX, accuracy: 0.5, "no horizontal drift on right edge")
+        XCTAssertEqual(liveFrame.maxY, draftFrame.maxY, accuracy: 0.5, "no vertical drift on bottom edge")
+        XCTAssertEqual(liveFrame.minY, draftFrame.minY, accuracy: 0.5, "no vertical drift on top edge")
     }
 }

@@ -157,9 +157,9 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
     // A runner that predates `ended` goes on reading them where it always did.
     for (const id of Object.values(ended)) assert.ok(named(answer).includes(id));
     // Another runner has no say in it, and a branchless checkout is named with no branch.
-    const codeless = await session('no branch, ended', { status: RunStatus.CANCELLED, endReason: 'ended', branch: null });
-    assert.deepEqual((await ask([codeless])).ended, [{ id: codeless, branch: null }]);
-    assert.deepEqual(await ask([codeless], { id: otherRunnerId, ownerId }), { removable: [codeless], resumable: [], ended: [] });
+    const branchless = await session('no branch, ended', { status: RunStatus.CANCELLED, endReason: 'ended', branch: null });
+    assert.deepEqual((await ask([branchless])).ended, [{ id: branchless, branch: null }]);
+    assert.deepEqual(await ask([branchless], { id: otherRunnerId, ownerId }), { removable: [branchless], resumable: [], ended: [] });
   });
 
   await t.test('(2) on its way to an engine or being ended: kept, not resumable', async () => {

@@ -246,7 +246,7 @@ func validateObject(schema map[string]interface{}, obj map[string]interface{}, p
 			validateSchemaValue(prop, value, joinPath(path, key), out)
 			continue
 		}
-		if _, declared := props[key]; declared {
+		if _, declared := props[key]; declared || retiredFields[key] {
 			continue
 		}
 		switch extra := schema["additionalProperties"].(type) {
@@ -260,6 +260,10 @@ func validateObject(schema map[string]interface{}, obj map[string]interface{}, p
 		}
 	}
 }
+
+// retiredFields are task fields no tool takes any more. For one release an agent, a script or a plan written
+// before they went is not refused for still sending them: they are ignored, and no schema offers them.
+var retiredFields = map[string]bool{"codeless": true, "codelessReason": true}
 
 // requiredFieldReasons say why a required field may not be left out, where the reason is the rule a
 // caller needs: a create's completionCriterion is never inferred.

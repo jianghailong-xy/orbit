@@ -501,7 +501,7 @@ model SignInProvider {
 }
 
 /// A short-lived 6-digit verification code sent by email for self-service account creation
-/// (`SIGNUP`) or password reset (`PASSWORD_RESET`), migration 2549. Only `sha256("${id}:${code}")`
+/// (`SIGNUP`) or password reset (`PASSWORD_RESET`), migration 2552. Only `sha256("${id}:${code}")`
 /// is stored (`codeHash`), never the code itself. `attempts` counts wrong guesses up to 5, after
 /// which `consumedAt` burns the row; a redeemed or superseded code also sets `consumedAt`.
 /// `email_verification_code_purpose_chk` and `email_verification_code_attempts_chk` live in the migration.
@@ -8194,17 +8194,11 @@ model Task {
   /// verification exists to check ONE candidate commit; letting it carry a baseline of its own is
   /// letting it announce a verdict about different code.
   pinnedRevision     String?  @map("pinned_revision")
-  /// This task needs no code, even though its project is bound to a codebase — the escape hatch
-  /// SR5 requires for the research and documentation work inside an otherwise code-bearing project.
-  /// A codeless task resolves no SOURCE, and as a prerequisite it contributes nothing to a
-  /// dependent task's containment set (SR27): a "write the docs" prerequisite must not make the
-  /// task after it demand a checkpoint that was never going to exist.
-  codeless           Boolean  @default(false)
-  /// Why a task that already existed was declared `codeless` (migration 0346). The doors refuse that
-  /// edit without one, and refuse it outright for a task with commits of its own, because the
-  /// declaration takes the task out of its criterion's landing conjunction. NULL on a task that is
-  /// not codeless, and on one created codeless — creating it so is the first statement, not a change.
-  codelessReason     String?  @map("codeless_reason")
+  /// Retired, with `codeless_reason`: where a run starts and whether its work lands are read from its workspace
+  /// and its commits. `@ignore` keeps both out of the client, so no read, write or answer names them and a later
+  /// release can drop the columns while this one still serves.
+  codeless           Boolean  @default(false) @ignore
+  codelessReason     String?  @map("codeless_reason") @ignore
   /// The session this task was forked from (migration 0615, SOURCE row PF, SR55): the session whose
   /// create call filed it, on that call's runner credential. The five fork columns are all NULL or
   /// all set, written by the create doors in the task's own INSERT and never afterwards (0615's
@@ -11753,8 +11747,8 @@ model DingTalkApp {
   approvalsInDingTalk Boolean @default(false) @map("approvals_in_dingtalk")
   /// "Show Orbit in DingTalk" (migration 2493): off, nothing the bot sends links to Orbit but the link that connects a group.
   showOrbit           Boolean @default(true) @map("show_orbit")
-  /// "Show replies as they are written" (migration 2541): a card in the owner's direct chat while the agent writes.
-  liveReplies         Boolean @default(false) @map("live_replies")
+  /// "Show live status and replies" (migrations 2541 and 2552): thinking reaction and live progress/reply card in chats and groups.
+  liveReplies         Boolean @default(true) @map("live_replies")
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
@@ -11972,9 +11966,14 @@ model DingTalkInboundEvent {
   answer      String?
   /// How far `answer` got: null not tried, `SENDING` the request may be out, `SENT`, `UNKNOWN` no answer came, `FAILED`.
   answerState String?     @map("answer_state")
-  /// The turn CURRENT and QUOTED wrote (migration 2454): its answer goes to this message's chat. Its partial index cannot be
-  /// spelled here.
-  turnId      String?     @map("turn_id") @db.Uuid
+  /// The turn START, CURRENT and QUOTED wrote (migrations 2454 and 2552): its answer goes to this message's chat. Its partial
+  /// index cannot be spelled here.
+  turnId        String?     @map("turn_id") @db.Uuid
+  /// Thinking emotion reaction on this message (migration 2552): null | `SET` | `CLEARED`.
+  emotionState  String?     @map("emotion_state")
+  /// Live reply card state (migration 2552): null | `CREATING` | `LIVE` | `UNSURE` | `NONE` | `FINISHED`.
+  cardState     String?     @map("card_state")
+  cardUpdatedAt DateTime?   @map("card_updated_at") @db.Timestamptz(3)
 
   @@unique([appId, msgId], map: "dingtalk_inbound_event_app_id_msg_id_key")
   @@map("dingtalk_inbound_event")

@@ -108,6 +108,13 @@ const ID_FIELDS: ReadonlySet<string> = new Set([
 /** Keys the server adds to a stored card, or the asker declares about the card — never the write. */
 const CARD_ONLY_FIELDS: ReadonlySet<string> = new Set(['preview', 'acceptsStartAfterCreate']);
 
+/**
+ * Task fields no door takes any more. A card keeps what its runner asked with, and the body it covers
+ * reaches the gate without them (the DTO drops them), so an older runner that still sends one would be
+ * refused on a card the owner answered.
+ */
+const RETIRED_FIELDS: ReadonlySet<string> = new Set(['codeless', 'codelessReason']);
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -131,7 +138,7 @@ export function resolveIds(value: unknown, field?: string): unknown {
   for (const [key, item] of Object.entries(value)) {
     // `undefined` is the DTO's absent: a class-transformer instance carries optional properties
     // that were never sent, and the stored card never had them. Absent and null stay distinct.
-    if (item === undefined) continue;
+    if (item === undefined || RETIRED_FIELDS.has(key)) continue;
     out[key] = resolveIds(item, key);
   }
   return out;

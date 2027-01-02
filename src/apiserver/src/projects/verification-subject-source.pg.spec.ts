@@ -3,8 +3,8 @@
  * (docs/project-source-contract.md §4.1 P1, v1.5).
  *
  * Every one of them used to be refused 503 "checkpoint resolution is not wired up yet", and marking the task
- * codeless was the only way to run it. Each case starts a verification through POST /tasks/:id/execute, as Run
- * does, and reads the session it made; none of the tasks is codeless:
+ * as writing no code was the only way to run it. Each case starts a verification through POST /tasks/:id/execute, as Run
+ * does, and reads the session it made:
  *
  *  (a) a subject that landed, by the line or through a landing candidate: REMOTE, on a commit the line holds;
  *  (b) a subject whose commit has not landed: RUNNER_LOCAL, on the machine that has it and no other;
@@ -124,7 +124,6 @@ test('a verification starts from what its subject made', { skip: !URL, timeout: 
     if (more.dependsOn) await db.taskDependency.create({ data: { taskId: task.id, dependsOnTaskId: more.dependsOn } });
     const reply = await execute(task.id, more.server);
     assert.ok(reply.status === 200 || reply.status === 201, reply.text);
-    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).codeless, false);
     return db.session.findFirstOrThrow({ where: { taskId: task.id } });
   }
   type Run = Awaited<ReturnType<typeof verify>>;

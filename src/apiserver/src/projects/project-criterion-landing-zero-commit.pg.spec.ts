@@ -4,11 +4,10 @@
  *
  * WHAT THIS IS FOR
  * ----------------
- * Since 57639ba119 a task that DECLARES it needs no code (`codeless`) no longer holds its criterion
- * off LANDED. The declaration was then written only when a task was created, so a task created
- * without it could never gain it (0346 gave task_update the declaration too, with a reason — see
- * `criterion-landing-codeless.pg.spec.ts`) — and the project that fix was written for went on
- * reading ON_INTEGRATION_LINE on the same criterion, because the task holding it declared nothing.
+ * Since 57639ba119 a task that DECLARED it needed no code no longer held its criterion off LANDED (the
+ * declaration is gone since; such a task ran no branch, which is what lets it out now) — and the
+ * project that fix was written for went on reading ON_INTEGRATION_LINE on the same criterion, because
+ * the task holding it declared nothing.
  * It was the UI acceptance task. It ran a branch (`orbit/ui-1-6-a48a23`) and committed nothing to
  * it; the line, handed that branch the next day, long after its session had finished, answered
  * ALREADY_LANDED against a line that was at that moment the upstream itself
@@ -23,7 +22,7 @@
  * Every answer here is the line's `ALREADY_LANDED`. Its `NOTHING_TO_LAND` (0300) used to be read by
  * the same two conditions — the line at main, no main sync — and since 0346 is read by the runner's
  * own measurement that the empty tip is on main instead; those cases, and the ones it must not
- * release, are `criterion-landing-codeless.pg.spec.ts`'s.
+ * release, are `criterion-landing-nothing-to-land.pg.spec.ts`'s.
  *
  * THE CASES
  * ---------
@@ -34,7 +33,7 @@
  *      took no worktree. Read off the newest session, it is "not code"; it has commits on the line
  *      and not on main, so ON_INTEGRATION_LINE.
  *  (c) The negative control: three pieces, none of whose work landed. Never LANDED.
- *  (d) The declaration, as before: a third piece that declares it needs no code. LANDED.
+ *  (d) A third piece that ran no branch at all. LANDED.
  *
  * And four controls that are the rows of (a) with ONE fact changed, so each is a control for one
  * condition of the fact rather than for the case as a whole:
@@ -217,13 +216,12 @@ test('a criterion is LANDED over work whose finished branch the line found nothi
     assert.equal(written.rowCount, 1, 'the EXECUTABLE task must reach DONE through the DONE fence');
   }
 
-  /** One finished task serving a criterion. Declares nothing: `codeless` is false unless a case sets it. */
-  async function settledTask(title: string, criterionKey: string, declaration: { codeless?: boolean } = {}) {
+  /** One finished task serving a criterion. */
+  async function settledTask(title: string, criterionKey: string) {
     const task = await tasks.create(ownerId, {
       title,
       projectId,
       criterionKey,
-      ...declaration,
       completionCriterion: 'EXECUTABLE',
       acceptanceCommand: 'true',
       acceptanceExpectedExitCode: 0,
@@ -338,18 +336,18 @@ test('a criterion is LANDED over work whose finished branch the line found nothi
   const NOTHING_ON_THE_BRANCH = '(a) the work settled, and one piece ran a branch the line found nothing of its own on';
   const LANDED_AND_RAN_AGAIN = '(b) the work settled, and one piece landed commits on the line, then ran again without a worktree';
   const NONE_OF_IT_LANDED = '(c) none of the work for this one has landed anywhere';
-  const DECLARED_CODELESS = '(d) the work settled, and one piece declares it needs no code';
+  const RAN_NO_BRANCH = '(d) the work settled, and one piece ran no branch at all';
   const LOOKED_TOO_SOON = 'the work settled, and the line looked at one piece before its session had finished';
   const ENDED_ELSEWHERE = 'the work settled, and one piece’s session ended on a branch the line was never handed';
   const LEFT_UNCOMMITTED = 'the work settled, and one piece’s session finished with work it could not commit';
   const LINE_HAD_MOVED_ON = 'the work settled, and one piece was offered to a line that had moved past main';
 
   const [
-    nothingOnTheBranchAt, landedAndRanAgainAt, noneOfItLandedAt, declaredCodelessAt,
+    nothingOnTheBranchAt, landedAndRanAgainAt, noneOfItLandedAt, ranNoBranchAt,
     lookedTooSoonAt, endedElsewhereAt, leftUncommittedAt, lineHadMovedOnAt,
   ] = criteriaFromDefinitions((await projects.update(ownerId, projectId, {
     acceptanceCriteriaItems: [
-      NOTHING_ON_THE_BRANCH, LANDED_AND_RAN_AGAIN, NONE_OF_IT_LANDED, DECLARED_CODELESS,
+      NOTHING_ON_THE_BRANCH, LANDED_AND_RAN_AGAIN, NONE_OF_IT_LANDED, RAN_NO_BRANCH,
       LOOKED_TOO_SOON, ENDED_ELSEWHERE, LEFT_UNCOMMITTED, LINE_HAD_MOVED_ON,
     ].map((text) => ({ text, verificationMethod: METHOD })),
   } as never)).acceptanceCriteriaItems);
@@ -404,12 +402,10 @@ test('a criterion is LANDED over work whose finished branch the line found nothi
       `orbit/never-landed-${n}`);
   }
 
-  // ── (d) the declaration ────────────────────────────────────────────────────────────────────────
-  // Made where the task is created, through task_create's own service — the door that carries
-  // `codeless` since 0346, and the way the product now writes it.
-  await twoPiecesOnMain(declaredCodelessAt.key, 'd');
-  const declaredTask = await settledTask('the acceptance task that declares it needs no code',
-    declaredCodelessAt.key, { codeless: true });
+  // ── (d) a piece that ran no branch ─────────────────────────────────────────────────────────────
+  await twoPiecesOnMain(ranNoBranchAt.key, 'd');
+  const branchlessTask = await settledTask('the acceptance task that ran no branch',
+    ranNoBranchAt.key);
 
   // ── (a) with one fact changed: the answer is about a branch that went on growing ───────────────
   // The row this control is about is the one a build before 2026-09-23 wrote: the line answered
@@ -462,7 +458,6 @@ test('a criterion is LANDED over work whose finished branch the line found nothi
       prisma.task.findUniqueOrThrow({
         where: { id: taskId },
         select: {
-          codeless: true,
           mergeReceipts: { select: { result: true, targetBranch: true } },
         },
       }),
@@ -487,7 +482,6 @@ test('a criterion is LANDED over work whose finished branch the line found nothi
   await t.test('(a) a piece whose finished branch the line found already on main does not withhold '
     + 'LANDED', async () => {
     assert.deepEqual(await recordOf(acceptanceTask), {
-      codeless: false,
       mergeReceipts: [{ result: 'ALREADY_MERGED', targetBranch: PROJECT_LINE }],
       integrationJobs: [{
         state: 'ALREADY_LANDED', targetShaBefore: UPSTREAM_TIP, upstreamSha: UPSTREAM_TIP, mainSyncSha: null,
@@ -507,7 +501,6 @@ test('a criterion is LANDED over work whose finished branch the line found nothi
   await t.test('(b) a piece with its own commits on the line still reads ON_INTEGRATION_LINE, '
     + 'whatever its newest session looks like', async () => {
     const record = await recordOf(landedTask);
-    assert.equal(record.codeless, false);
     assert.deepEqual(record.mergeReceipts, [{ result: 'MERGED', targetBranch: PROJECT_LINE }],
       'its commits are on the project branch: the landing moved it');
     assert.deepEqual(record.newestWorkSession, { branch: null, isolationStatus: null },
@@ -530,16 +523,15 @@ test('a criterion is LANDED over work whose finished branch the line found nothi
   });
 
   // ═══ (d) ══════════════════════════════════════════════════════════════════════════════════════
-  await t.test('(d) a piece that declares it needs no code does not withhold LANDED, as before',
+  await t.test('(d) a piece that ran no branch does not withhold LANDED',
     async () => {
-      const record = await recordOf(declaredTask);
+      const record = await recordOf(branchlessTask);
       assert.deepEqual(record, {
-        codeless: true, mergeReceipts: [], integrationJobs: [], newestWorkSession: null,
-      }, 'no branch, no receipt and no answer from the line: only the declaration lets it out');
-      assert.deepEqual(answerOf(stated, DECLARED_CODELESS),
+        mergeReceipts: [], integrationJobs: [], newestWorkSession: null,
+      }, 'no branch, no receipt and no answer from the line: it delivered no commit, which is what lets it out');
+      assert.deepEqual(answerOf(stated, RAN_NO_BRANCH),
         { satisfied: true, clauses: [], landing: 'LANDED' },
-        'the declaration is what 57639ba119 honoured, and widening the exemption beside it takes '
-          + 'nothing away from it');
+        'work that ran no branch has nothing to land');
     });
 
   // ═══ the four controls: (a) with one fact changed ═════════════════════════════════════════════

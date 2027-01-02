@@ -314,7 +314,6 @@ test('a task none of a settled project\'s criteria count leaves it by a confirme
   // Two more of the same kind, for (3) and (4): finished work with nothing of its own to land, and
   // open work.
   const later = await filed(settled.id, 'a rollout, done, that commits nothing', {
-    codeless: true,
   });
   await settle(later);
   const open = await filed(settled.id, 'more open work none of its criteria count');

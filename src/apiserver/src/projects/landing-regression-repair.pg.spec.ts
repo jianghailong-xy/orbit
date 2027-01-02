@@ -30,14 +30,14 @@ import { WakeDispositionService } from './wake-disposition.service';
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-regression-repair.pg.spec.ts
  *
- * Main at d90089defa deployed at 14:08Z. Its deploy-time pass froze the empty identities of old codeless
+ * Main at d90089defa deployed at 14:08Z. Its deploy-time pass froze the empty identities of old
  * verification tasks whose runs had checked out their project's line detached, P-M1's first reading took
  * the runner's diff to that commit for work somewhere else, and the observation the pass queued re-derived
  * settled projects to OPEN and put nine "changed files it didn't declare" reviews in front of a
  * coordinator. The cases start from those rows, column for column, and drive the server as it starts:
  * `LandingObservationBackfillAtBoot`, the pass and then the repair.
  *
- *  (c) a DONE project whose old codeless DONE tasks checked out the line detached: after a start it is
+ *  (c) a DONE project whose old DONE tasks checked out the line detached: after a start it is
  *      still DONE, every criterion reads LANDED with nothing to land, the tasks are frozen, and there is
  *      no open item, no coordinator wake and no job;
  *  (d) the state production is in: identities frozen empty, the project OPEN since the flip, the reviews
@@ -151,7 +151,7 @@ interface VerificationRun {
 
 /**
  * A project settled before the deploy: a line of its own, started; one criterion per verification task,
- * each task codeless, EXECUTABLE and DONE, with one finished worktree session as the runner left it; the
+ * each task EXECUTABLE and DONE, with one finished worktree session as the runner left it; the
  * criteria confirmed by the owner; and the project stored DONE, recorded DERIVED on 2026-11-01. Nothing of
  * the deploy is in it yet: no identity is frozen.
  */
@@ -221,7 +221,6 @@ async function settledProject(db: PrismaClient, label: string, runs: Verificatio
         description: 'Check out the project line and verify scripts/install.sh before and after a run.',
         projectId, assigneeId: workspaceId, status: 'IN_PROGRESS', autoRunWhenReady: false,
         completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0,
-        codeless: true, codelessReason: 'a verification run reads and commits nothing',
         criterionDefinitionId: definition.id, criterionRevision: definition.revision,
       },
     });
@@ -294,7 +293,7 @@ const V2_ROW: VerificationRun = { branchSha: sha('9'), baseSha: sha('9'), change
 
 // ═══ (c) a start over a settled project ══════════════════════════════════════════════════════════
 
-test('(c) a start over a DONE project whose old codeless tasks checked out the line detached leaves it DONE, every criterion LANDED, and no item, wake or job',
+test('(c) a start over a DONE project whose old tasks checked out the line detached leaves it DONE, every criterion LANDED, and no item, wake or job',
   { skip, timeout: 240_000 }, async () => {
     const db = await connect();
     try {

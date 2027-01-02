@@ -205,7 +205,7 @@ object Auth {
     const val resetPasswordSubtitle = "auth.resetPasswordSubtitle"
     const val resetPasswordVerifySubtitle = "auth.resetPasswordVerifySubtitle"
     const val forgotPassword = "auth.forgotPassword"
-    const val nameOptional = "auth.nameOptional"
+    const val resetPasswordLink = "auth.resetPasswordLink"
     const val newPassword = "auth.newPassword"
     const val newPasswordPlaceholder = "auth.newPasswordPlaceholder"
     const val verificationCode = "auth.verificationCode"
@@ -227,6 +227,14 @@ object Auth {
     const val couldNotSendCode = "auth.couldNotSendCode"
     const val couldNotCreateAccount = "auth.couldNotCreateAccount"
     const val couldNotResetPassword = "auth.couldNotResetPassword"
+    const val errorEmailAlreadyExists = "auth.errorEmailAlreadyExists"
+    const val errorInvalidVerificationCode = "auth.errorInvalidVerificationCode"
+    const val errorCodeCooldown = "auth.errorCodeCooldown"
+    const val errorCodeRateLimited = "auth.errorCodeRateLimited"
+    const val errorEmailSendFailed = "auth.errorEmailSendFailed"
+    const val errorEmailSignupDisabled = "auth.errorEmailSignupDisabled"
+    const val errorPasswordResetDisabled = "auth.errorPasswordResetDisabled"
+    const val errorTooManyCodeAttempts = "auth.errorTooManyCodeAttempts"
 }
 
 private fun putAuthEn0(m: MutableMap<String, List<Node>>) {
@@ -437,7 +445,7 @@ private fun putAuthEn1(m: MutableMap<String, List<Node>>) {
 
 private fun putAuthEn2(m: MutableMap<String, List<Node>>) {
     m["auth.forgotPassword"] = listOf(Node.Text("Forgot password?"))
-    m["auth.nameOptional"] = listOf(Node.Text("Name (optional)"))
+    m["auth.resetPasswordLink"] = listOf(Node.Text("Reset password"))
     m["auth.newPassword"] = listOf(Node.Text("New password"))
     m["auth.newPasswordPlaceholder"] = listOf(Node.Text("At least 6 characters"))
     m["auth.verificationCode"] = listOf(Node.Text("Verification code"))
@@ -459,9 +467,17 @@ private fun putAuthEn2(m: MutableMap<String, List<Node>>) {
     m["auth.couldNotSendCode"] = listOf(Node.Text("Couldn't send verification code"))
     m["auth.couldNotCreateAccount"] = listOf(Node.Text("Couldn't create account"))
     m["auth.couldNotResetPassword"] = listOf(Node.Text("Couldn't reset password"))
+    m["auth.errorEmailAlreadyExists"] = listOf(Node.Text("An account with this email address already exists."))
+    m["auth.errorInvalidVerificationCode"] = listOf(Node.Text("Invalid or expired verification code. Check the 6-digit code or request a new one."))
+    m["auth.errorCodeCooldown"] = listOf(Node.Text("A verification code was just sent. Check your inbox or wait a minute before requesting another."))
+    m["auth.errorCodeRateLimited"] = listOf(Node.Text("Too many verification codes were requested for this email. Wait a while, then try again."))
+    m["auth.errorEmailSendFailed"] = listOf(Node.Text("Couldn't send the verification email right now. Try again in a moment."))
+    m["auth.errorEmailSignupDisabled"] = listOf(Node.Text("Email sign-up is not enabled on this server."))
+    m["auth.errorPasswordResetDisabled"] = listOf(Node.Text("Password reset by email is not available on this server."))
+    m["auth.errorTooManyCodeAttempts"] = listOf(Node.Text("Too many attempts. Wait a few minutes, then try again."))
 }
 
-internal val authEn: Map<String, List<Node>> = buildMap(223) {
+internal val authEn: Map<String, List<Node>> = buildMap(231) {
     putAuthEn0(this)
     putAuthEn1(this)
     putAuthEn2(this)
@@ -675,7 +691,7 @@ private fun putAuthZhHans1(m: MutableMap<String, List<Node>>) {
 
 private fun putAuthZhHans2(m: MutableMap<String, List<Node>>) {
     m["auth.forgotPassword"] = listOf(Node.Text("忘记密码？"))
-    m["auth.nameOptional"] = listOf(Node.Text("姓名（可选）"))
+    m["auth.resetPasswordLink"] = listOf(Node.Text("重置密码"))
     m["auth.newPassword"] = listOf(Node.Text("新密码"))
     m["auth.newPasswordPlaceholder"] = listOf(Node.Text("至少 6 个字符"))
     m["auth.verificationCode"] = listOf(Node.Text("验证码"))
@@ -697,9 +713,17 @@ private fun putAuthZhHans2(m: MutableMap<String, List<Node>>) {
     m["auth.couldNotSendCode"] = listOf(Node.Text("无法发送验证码"))
     m["auth.couldNotCreateAccount"] = listOf(Node.Text("无法创建账号"))
     m["auth.couldNotResetPassword"] = listOf(Node.Text("无法重置密码"))
+    m["auth.errorEmailAlreadyExists"] = listOf(Node.Text("该邮箱已注册账号。"))
+    m["auth.errorInvalidVerificationCode"] = listOf(Node.Text("验证码无效或已过期，请核对 6 位验证码或重新发送。"))
+    m["auth.errorCodeCooldown"] = listOf(Node.Text("验证码刚刚发送，请查收邮件或等待一分钟后再重发。"))
+    m["auth.errorCodeRateLimited"] = listOf(Node.Text("该邮箱请求验证码过于频繁，请稍后再试。"))
+    m["auth.errorEmailSendFailed"] = listOf(Node.Text("暂时无法发送验证邮件，请稍后重试。"))
+    m["auth.errorEmailSignupDisabled"] = listOf(Node.Text("此服务器未开启邮箱注册。"))
+    m["auth.errorPasswordResetDisabled"] = listOf(Node.Text("此服务器未启用邮箱重置密码。"))
+    m["auth.errorTooManyCodeAttempts"] = listOf(Node.Text("尝试次数过多，请几分钟后再试。"))
 }
 
-internal val authZhHans: Map<String, List<Node>> = buildMap(223) {
+internal val authZhHans: Map<String, List<Node>> = buildMap(231) {
     putAuthZhHans0(this)
     putAuthZhHans1(this)
     putAuthZhHans2(this)

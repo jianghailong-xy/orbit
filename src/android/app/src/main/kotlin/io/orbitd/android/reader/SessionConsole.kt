@@ -9,6 +9,7 @@ import io.orbitd.android.composer.CursorRuntime
 import io.orbitd.android.composer.DraftTarget
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.composer.ProviderOption
+import io.orbitd.android.composer.sendEndpoint
 import io.orbitd.android.composer.threeTries
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.ClaudeRegion
@@ -23,6 +24,7 @@ import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.accountSnapshotReported
 import io.orbitd.android.management.cursorUsageLimit
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.tasks.resolvedRunState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -461,6 +463,37 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
             reloadRetryState()
         }
     }
+
+    /** The failure card's switch to another engine, once confirmed: the message that failed goes out again there, or the platform's
+     * continue when its turn had already done work ([continues]; web `switchEngine`). A refusal is said on the card. */
+    fun switchEngine(target: EngineSwitchTarget, continues: Boolean) {
+        if (retryInFlight) return
+        retryInFlight = true; retryError = null
+        scope.launch {
+            try {
+                val identity = EngineSwitch.identity(target)
+                if (continues) management.post("sessions/$sessionId/resume", JsonObject(identity + buildJsonObject {
+                    put("clientTurnId", java.util.UUID.randomUUID().toString()); put("content", AutoRetryLogic.continueMessage); put("kind", "message")
+                })) else management.post("sessions/$sessionId/retry-message", identity)
+                takenOver = null
+                composer.engineSwitched()
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (e: Exception) {
+                takenOver = io.orbitd.android.tasks.TaskRunHandoff.readConflict(e, l10n)
+                if (takenOver == null) retryError = directoryError(e, l10n)
+            } finally { retryInFlight = false }
+            reloadRetryState()
+        }
+    }
+
+    /** Whether an unsettled `antigravity-steps-incomplete` notice can offer Continue right now (web `stepsIncompleteContinue`,
+     * OrbitApp `canContinueIncompleteSteps`): the session is at rest and accepts a turn or resume. */
+    val canContinueIncompleteSteps: Boolean
+        get() {
+            val current = detail ?: return true
+            return resolvedRunState(current) !in setOf("RUNNING", "QUEUED") &&
+                runCatching { sendEndpoint(current) }.isSuccess
+        }
 }
 
 internal val LocalSessionConsole = staticCompositionLocalOf<SessionConsole?> { null }

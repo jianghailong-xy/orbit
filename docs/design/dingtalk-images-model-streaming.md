@@ -13,7 +13,7 @@ while they are written, and pictures sent to the bot. They are built and release
 |---|---|---|
 | A. Images | A picture sent to the bot reaches the session, as in Feishu | Small |
 | B. Model | Settings has "Model for new sessions" for the bot | Medium |
-| C. Streaming | In a direct chat a card shows the reply while it is written; the reply itself still comes as a message. Off by default | Medium |
+| C. Live status & replies | In direct chats and groups, incoming messages get a thinking reaction and a live AI Card that shows status and evolves in place into the reply. On by default | Medium |
 
 ## 1. What happens today
 
@@ -112,20 +112,18 @@ separate fix, and does not wait for this design.
 **Checks:** a spec for each of: unset is as today; set is what the session gets, model included; a null model; a model the key does not offer is
 refused at save; a removed key is refused in the chat; a group session; a web test for the row.
 
-## 4. Part C: streamed replies
+## 4. Part C: live status and in-place card replies
 
-**Built 2026-12-31, off by default** (migration 2541, `dingtalk/dingtalk-progress.ts`). §4.5 is still open: it is answered on the owner's own
-organization with the switch on, and the default stays off until then.
+**Upgraded 2027-01-02, on by default** (migrations 2541 and 2552, `dingtalk/dingtalk-progress.ts` and `dingtalk/dingtalk-outbox.ts`).
 
-### 4.1 What the owner sees
+### 4.1 What people see
 
-With "Show replies as they are written" on, in the direct chat only: when the first words of a reply arrive, the bot posts a card with the
-session's title and the words so far, and redraws it while the agent writes. When the turn ends the card says "Finished. The reply is sent as
-a message.", and the reply arrives as it does today.
+With "Show live status and replies" on (the default), in both direct chats and groups:
 
-So there are two items in the chat, the card and the message. Revision 1 turned the card into the reply. Both reviewers showed how that loses or
-doubles replies (§7), and the repair would touch the outbox's rules for crashes, retries and quotes. With the card as progress only,
-**the reply's path does not change at all**: nothing that goes wrong with a card can lose, delay or repeat a reply.
+1. As soon as an inbound message starts or continues a turn, the bot attaches DingTalk's built-in thinking reaction (`2659900`) to the user's message via `POST /v1.0/robot/emotion/reply`.
+2. The bot delivers one silent AI Card (`notificationOff: true`, `dtv1.card//im_robot.<staffId>` in direct chats and `dtv1.card//im_group.<openConversationId>` in groups) and redraws it with exponential backoff through thinking, desensitized tool-category counts, permission-approval waits, and streamed partial text. In groups, tool inputs, current step labels and Orbit links are never shown.
+3. When the turn finishes (or fails), `DingTalkOutboxService` draws the finished reply (or failure notice) directly onto that same AI Card via idempotent `finishCard` (`outUpdateId: "final"`, `flowStatus: "FINISH"`) and recalls the thinking reaction via `POST /v1.0/robot/emotion/recall` — leaving a single bot bubble in the chat (no separate "Started a new session" message and no duplicate plain message).
+4. If card creation was refused (for example, `AICard.Instance.Write` is not granted yet), or if the final reply exceeds `MAX_FINAL_CARD_BYTES` (12,000 bytes), `DingTalkOutboxService` automatically falls back to sending the full plain message (`sendToUser` / `sendToGroup`) so no reply is ever lost or truncated.
 
 ### 4.2 Which API
 
@@ -146,7 +144,7 @@ already turned down.
    before the first word, the watcher opens its stream again. In the first real test (2026-12-31) it did not, and one of two replies had no card.
 2. It adds up `text_delta` that name its turn. At an `assistant` event the text so far stays on the card until new words come. When the turn is
    started over, it begins again.
-3. At the first words it writes a `dingtalk_message` row with `posted_at` set, then creates the card, and puts the card's `carrierId` on the row. So quoting the
+3. At the first `thinking_delta`, `thinking` or words, whichever comes first, it writes a `dingtalk_message` row with `posted_at` set, then creates the card, and puts the card's `carrierId` on the row. So quoting the
    card continues the session, and rule 4 of Bot §5 counts the card even when no answer came. The row is deleted only when DingTalk proved that it
    made no card. It is never left without `posted_at`: a process that died then would keep the chat from having a current session.
 4. It redraws the card as §4.4 allows, one call at a time, so an older text can never overwrite a newer one, and moves `posted_at` along.
@@ -156,16 +154,16 @@ already turned down.
    above it. The closing call waits for its turn to call DingTalk, as a reply does.
    The line is the same for a stopped or failed turn, with "Any reply" for "The reply", since the watcher does not know which it was.
 
-**Limits.** At most 50 watchers per process. One that has seen no text of its turn for 10 minutes stops, so a message that waits longer
+**Limits.** At most 50 watchers per process. One that has seen no text or thinking of its turn for 10 minutes stops, so a message that waits longer
 behind another turn gets no card. One ends after an hour in any case. A card that is already out then closes with "Still working. The reply is sent as a message." Without a watcher there is simply no card.
 
 **When no card appears, although it is on.**
 
 - A runner on plain HTTPS sends partial text only to the apiserver it posts to (`publishBatch`). With several apiservers, the watcher may be on
   another one and sees nothing. Runners on the link reach every apiserver.
-- The process stopped between the message and the first words, for example at a deploy.
+- The process stopped between the message and the first thought or words, for example at a deploy.
 
-**A known blemish.** If the process stops while a card is out, the card keeps its last text and "Writing…" for good. The reply still comes.
+**A known blemish.** If the process stops while a card is out, the card keeps its last text and "Writing…", or "Thinking…", for good. The reply still comes.
 
 **Sub-agents.** The runner marks a sub-agent's `assistant` text with `parentToolUseId`, but not its `text_delta` (`claude.go`). Claude Code 2.1.358 sends
 none (one real run with a sub-agent, 2026-12-31), so the runner is unchanged. The watcher leaves out any that are marked.
@@ -175,7 +173,7 @@ none (one real run with a sub-agent, 2026-12-31), so the runner is unchanged. Th
 A standard organization has 10,000 calls a month for all its apps, and cards are not on the list of exempt calls. In S0 none had counted after 15
 hours, in one organization (F1, Bot §7.1). So:
 
-- Redraw after 1, 2, 4 and 8 seconds, then every 15 seconds, only when the text changed, and at most 20 times per reply. With the create, the
+- Redraw after 1, 2, 4 and 8 seconds, then every 15 seconds, only when the text changed (thinking alone redraws nothing), and at most 20 times per reply. With the create, the
   closing line and the reply itself that is at most 23 calls, or about 430 of the longest replies a month if every call counts.
 - A redraw that is refused, or that the limiter would make wait, is dropped and not retried: the next one carries all the text. The limiter gets a
   way to ask without waiting, which lets the card's calls through only while less than half of the app's and the deployment's calls of that second are used, so

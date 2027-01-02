@@ -13,7 +13,10 @@ import {
   LANDING_SERVING_WORK_SELECT,
   landingBranchesFor,
   mainBranchOf,
+  RUN_LINE_SELECT,
+  runIntegrationRef,
   taskLanding,
+  WORKSPACE_CODEBASE_SELECT,
   type LandingBranches,
   type LandingReceiptFacts,
 } from '../projects/project-criterion-landing';
@@ -22,7 +25,7 @@ import { doneTaskLandingWork } from '../projects/project-integration-job';
 import { automaticAuthorizationRefusal } from '../projects/project-promotion';
 import { changedFileCount, mergeTargetOf } from '../sessions/session-move';
 import { heldFilter } from '../common/session-release';
-import { readTaskCommitEvidence } from './task-codeless';
+import { readTaskCommitEvidence } from './task-commit-evidence';
 import type { DependentRelease } from './tasks.service';
 
 /**
@@ -196,8 +199,9 @@ async function readBranch(
       branchMerged: true,
       mergeTarget: true,
       mergeTargets: true,
-      workspace: { select: { defaultMergeTarget: true } },
-      task: { select: { projectId: true } },
+      sourceCodebaseId: true,
+      workspace: { select: { defaultMergeTarget: true, ...WORKSPACE_CODEBASE_SELECT } },
+      task: { select: { projectId: true, project: { select: RUN_LINE_SELECT } } },
     },
   });
   if (!session?.branch) return null;
@@ -223,7 +227,7 @@ async function readBranch(
       receipts,
       branches: landingBranchesFor(codebase),
       branchMerged: session.branchMerged,
-      judgedAgainst: mergeTargetOf(session, session.workspace?.defaultMergeTarget, codebase?.integrationRef),
+      judgedAgainst: mergeTargetOf(session, session.workspace?.defaultMergeTarget, runIntegrationRef(session)),
     }),
   };
 }

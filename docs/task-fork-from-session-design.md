@@ -139,6 +139,10 @@ its card, or never created). A declined card or a refused create deletes the ref
 
 ## 3. Codeless: isolated, but no branch unless something changed
 
+> **Superseded on 2027-01-02.** The `codeless` declaration is gone: a task run always gets its own branch, and whether
+> there is anything to land is read from its commits (docs/project-source-contract.md v1.6). The runs that started
+> without a branch before then are still claimed and finished as described here until none is left.
+
 A `codeless` task declares that it produces no code. Two ways to stop it leaving an empty branch:
 
 - **B1: no worktree.** Pass `noWorktree` for codeless task runs, as mention conversations do. The run happens in

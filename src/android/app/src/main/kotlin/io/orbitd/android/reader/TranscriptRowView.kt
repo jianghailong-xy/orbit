@@ -320,7 +320,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             else -> l10n.t(Sessions.displayInterrupted)
         }
         "error", "auth_error" -> l10n.t(Sessions.transcriptFindError)
-        "notice", "diagnostic", "auth_settled" -> l10n.t(Sessions.transcriptNotice)
+        "notice", "diagnostic", "auth_settled", EngineSwitch.ROW -> l10n.t(Sessions.transcriptNotice)
         "auto_retry" -> EngineErrors.autoRetryTitle(shown.fields.string("variant") == "quota", shown.body(), l10n)
         else -> event.type.replace('_', ' ').replaceFirstChar(Char::uppercase)
     }
@@ -499,7 +499,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             } else QuestionFoldedLines(questions, outcome, Modifier.clickable(onClickLabel = l10n.t(Sessions.transcriptShowOptions)) { questionOpen = true })
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (error) TextButton(onClick = { loadFull(reveal = false) }) { Text(l10n.t(Sessions.transcriptFullOutputFailed)) }
-        } else if (event.type in setOf("error", "notice", "diagnostic", "auto_retry", "auth_settled")) {
+        } else if (event.type in setOf("error", "notice", "diagnostic", "auto_retry", "auth_settled", EngineSwitch.ROW)) {
             EngineLine(shown)
             if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(l10n.t(if (error) Sessions.transcriptFullMessageFailed else Sessions.transcriptReadFullMessage)) }
         } else if (event.type == "thinking") {
@@ -643,9 +643,21 @@ private fun EngineLine(event: RunEvent) {
     when (event.type) {
         "error" -> ToolFailureSummary.parse(text)?.let { ToolFailureCard(text, it) }
             ?: GlyphLine("⚠", StoredWords.line(text, l10n), MaterialTheme.colorScheme.error, MaterialTheme.typography.bodyLarge)
-        // An account switch the conversation has moved past is history, muted with the sign-in failure it came with.
-        "notice" -> GlyphLine("⚠", StoredWords.line(text, l10n), if (event.fields["settled"] == JsonPrimitive(true)) MaterialTheme.colorScheme.onSurfaceVariant
-            else LocalOrbitColors.current.needsYou, MaterialTheme.typography.labelLarge)
+        // An account switch or incomplete-steps notice the conversation has moved past is history, muted; while unsettled,
+        // incomplete-steps offers Continue.
+        "notice" -> {
+            val settled = event.fields["settled"] == JsonPrimitive(true)
+            val line = StoredWords.line(text, l10n)
+            val tone = if (settled) MaterialTheme.colorScheme.onSurfaceVariant else LocalOrbitColors.current.needsYou
+            val console = LocalSessionConsole.current
+            if (!settled && event.fields["stepsIncomplete"] == JsonPrimitive(true) && console != null && console.canContinueIncompleteSteps) {
+                StepsIncompleteNoticeLine(line, tone, console)
+            } else {
+                GlyphLine("⚠", line, tone, MaterialTheme.typography.labelLarge)
+            }
+        }
+        EngineSwitch.ROW -> SelectionContainer { Text(EngineSwitch.line(event.fields, l10n).orEmpty(), Modifier.testTag("engine-switch-line"),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         "auth_settled" -> SettledAuthLine(text, event.fields["resolved"] == JsonPrimitive(true))
         "diagnostic" -> {
             val line: @Composable () -> Unit = {
@@ -682,6 +694,31 @@ private fun DiagnosticLine(label: String, text: String, repeats: Int) {
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
         }
         if (repeats > 1) Text("×$repeats", Modifier.alignByBaseline(), color = warning.copy(alpha = 0.7f), style = small)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StepsIncompleteNoticeLine(text: String, color: Color, console: SessionConsole) {
+    val l10n = LocalOrbitL10n.current
+    val scope = rememberCoroutineScope()
+    val composer by console.composer.state.collectAsState()
+    val enabled = !console.retryInFlight && !composer.busy && !composer.waiting && composer.draft.pending == null
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.align(Alignment.CenterVertically)) {
+            GlyphLine("⚠", text, color, MaterialTheme.typography.labelLarge)
+        }
+        OutlinedButton(
+            enabled = enabled,
+            onClick = { scope.launch { console.composer.sendMessage(AutoRetryLogic.continueMessage) } },
+            modifier = Modifier.align(Alignment.CenterVertically).testTag("steps-incomplete:continue"),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Text(l10n.t(Sessions.transcriptContinue), style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 

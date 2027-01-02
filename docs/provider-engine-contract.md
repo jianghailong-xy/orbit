@@ -33,7 +33,7 @@ Cursor 一行的依据写在行里；§7 的回填和改写是 T2、T4 当时的
 
 - 列：`session.engine TEXT NULL`，Prisma `engine String?`。约束 `session_engine_check`：`engine IS NULL OR engine IN ('claude','codex','kimi','antigravity','opencode','dsh','cursor','grok','pi')`（0414 建，0426 加入 `cursor`，2227 加入 `grok`，2309 加入 `pi`）。schema 里所有 provider/engine 列都是 TEXT，没有枚举类型，这一列也一样。
 - 含义：产生（或即将产生）这个会话 `runtimeSessionId` 的 engine。新代码在 INSERT 时写入。
-- 不可改：`BEFORE UPDATE OF "engine"` 触发器 `session_engine_immutable` 在 `OLD.engine IS NOT NULL AND NEW.engine IS DISTINCT FROM OLD.engine` 时报 `check_violation`（约束名 `session_engine_immutable`）。从 NULL 写成某个值是允许的（回填、首次领取补写）。
+- 不可改：`BEFORE UPDATE OF "engine"` 触发器 `session_engine_immutable` 在 `OLD.engine IS NOT NULL AND NEW.engine IS DISTINCT FROM OLD.engine` 时报 `check_violation`（约束名 `session_engine_immutable`）。从 NULL 写成某个值是允许的（回填、首次领取补写）。2551 起有一个例外：同一条 UPDATE 让 `runtime_session_id` 为 NULL 且 `seed_from_record` 非 NULL 时可以改，新 engine 从 Orbit 的记录开始自己的对话（`docs/limit-engine-switch-design.md`）。
 - 可空期间 NULL 只有两种来源：旧 API 副本写入的行（它不认识这一列），以及回填无法确定的行（§7.1 的 `UNRESOLVED`）。
   - 读到 NULL 时按旧规则推导（§5.4），结果只用于本次判断。
   - 新副本领取 NULL 行时写回推导结果。领取语句选行时还算不出它，所以在同一事务里紧接一条 `UPDATE "session" SET "engine" = $derived WHERE "id" = $id AND "engine" IS NULL`，`$derived` 由 `legacySessionEngine`（§5.4）算出。这样一个会话最晚在其 runtime 第一次运行时就有了记录的 engine。
@@ -307,7 +307,7 @@ export function isEngineCompatible(engine: string, credential: EngineCredential)
 #### 会话 resume、PATCH config、retry-message
 
 - engine 固定为 `session.engine`，`resolveProviderSwitch` 改为以下规则：
-  - 请求带 `engine` 且不等于会话 engine：返回 `ENGINE_IMMUTABLE`。
+  - 请求带 `engine` 且不等于会话 engine：返回 `ENGINE_IMMUTABLE`。resume 和 retry-message 另带 `switchEngine: true` 时例外，按 `docs/limit-engine-switch-design.md` §2 换 engine。
   - 只带 provider（包括旧客户端）就是切换凭据：按 §3.1 解析目标后，校验与会话 engine 兼容；不兼容返回 `PROVIDER_ENGINE_INCOMPATIBLE`。现在的 `a ${from} session cannot switch to a provider that runs on ${to}` 随之退役。
   - 别名目标只取它的 key，不取别名的 engine。旧编码同 §3.3。
   - 账号部分（`accountOnProviderSwitch`）只在目标是 runner 登录时适用，文案不变。

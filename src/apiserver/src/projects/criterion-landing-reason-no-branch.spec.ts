@@ -14,7 +14,7 @@ import { doneReadiness, type DoneState, type DoneStateCriterion } from './projec
  * branch reads NO_BRANCH when it reported changes, stays delivery in the landing fold, and an
  * unmet criterion is reported once — unsatisfied — never also unlanded.
  *
- * Since revision 42 (§12.15 P-M3) no label decides it: the `codeless` flag is not read, and work that
+ * Since revision 42 (§12.15 P-M3) no label decides it, and work that
  * ran no branch and reported nothing delivered no commit, so it has nothing to land.
  */
 
@@ -50,9 +50,9 @@ test('committed work with a mismatched workspace repository and no delivery hold
     sessions: [work],
     project: { codebases: [{ canonicalRepoUrl: 'https://github.com/jianghailong-xy/orbit' }] },
   });
-  const codeTasks = Array.from({ length: 4 }, (_, index) => ({ ...elsewhere, id: `code-${index}`, codeless: false }));
-  const codeless = { ...servingTask('codeless', { sessions: [] }), codeless: true };
-  const criteria = [...codeTasks, codeless].map((task) => {
+  const codeTasks = Array.from({ length: 4 }, (_, index) => ({ ...elsewhere, id: `code-${index}` }));
+  const ranNothing = servingTask('ran-nothing', { sessions: [] });
+  const criteria = [...codeTasks, ranNothing].map((task) => {
     const { landing, reason } = read([task]);
     return { definitionId: task.id, satisfied: true, landing, landingReason: reason,
       independence: 'INDEPENDENT' as const, conflicts: [], remedy: null };
@@ -101,7 +101,7 @@ test('work that ran no branch and reported nothing has nothing to land (P-M3)', 
   assert.deepEqual(
     read([servingTask('t1', { sessions: [{ ...quiet, isolationStatus: 'worktree' }] })]),
     { landing: 'LANDED', reason: 'NOTHING_TO_LAND' },
-    'a detached checkout that never made a branch (a codeless run that changed nothing) is the same');
+    'a detached checkout that never made a branch (its run changed nothing) is the same');
   assert.deepEqual(
     read([servingTask('t1', { sessions: [quiet], mergeReceipts: [{ result: 'MERGED', targetBranch: 'x', sourceSha: null, createdAt: new Date(0), detail: null, targetShaAfter: null }] as never })]),
     { landing: 'UNKNOWN', reason: 'NO_RECEIPT' },

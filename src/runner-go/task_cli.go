@@ -260,9 +260,6 @@ Options:
   --criterion-key KEY         Which of the PROJECT's acceptance criteria this work serves — a
                               key from project_get. Required of a project's judgment session,
                               optional for everybody else
-  --codeless[=BOOL]           This work produces no code (a rollout, a walkthrough, research):
-                              it resolves no source and its run gets a checkout with
-                              no branch until it has something to commit (see below)
   --completion-criterion EXECUTABLE|VERIFICATION|EVIDENCE_JUDGMENT|OWNER_CONFIRMED
 				              Required for every runner-created task; EVIDENCE_JUDGMENT must be explicit.
 				              OWNER_CONFIRMED is confirmed only by the account owner in the app, never by an agent
@@ -328,12 +325,6 @@ call was never made, and months later the control loop dispatched the abandoned 
 because nothing structured said it had been replaced. Refused if the predecessor is still open,
 belongs to another project or another owner, or has already been replaced (only one attempt can
 take over from another, so two racing replacements produce one winner and one error).
-
---codeless declares that this task produces no code — a rollout, a walkthrough, a verification,
-research — even though its project is bound to a codebase. It resolves no source and its run gets
-a checkout with no branch until it has something to commit. It does not decide landing: Orbit
-measures whether work lands from its commits. Declaring it here needs no reason; turning an existing task codeless later is 'orbit task update --codeless
---codeless-reason TEXT', which is refused for a task that already has commits of its own.
 
 --project-id files the new task under a project you own — what a coordinator wants when the
 work it is creating belongs to the goal it was given. The id is the one in
@@ -458,7 +449,7 @@ Usage:
 
 JSON is an array of task objects (or {"tasks": [...]}), each taking the same fields
 as 'orbit task create': title (required), description, assigneeId, projectId, fixesOpenItemId, handoff,
-parentTaskId, verifiesTaskId, acceptanceCriteria, codeless, completionCriterion,
+parentTaskId, verifiesTaskId, acceptanceCriteria, completionCriterion,
 completionCriterionOverrideReason, ownerConfirmationReason, ownerConfirmationReasonNote, acceptanceCommand,
 acceptanceExpectedExitCode, dueDate, runAt, startWhen, engine, provider, model, modelHint, modelHintReason, dependsOnTaskIds, attachmentIds,
 autoRunWhenReady, completionPolicy. Nothing is written unless every item is valid.
@@ -701,12 +692,6 @@ Options:
                               is how work declared against wording that has since moved is
                               brought back up to date
   --clear-criterion-key       Take the declaration back; the task stays, the relation goes
-  --codeless[=BOOL]           Declare (or, =false, take back) that this task produces no code,
-                              so it resolves no source and its run gets a checkout with no branch
-                              until it has something to commit; it does not decide landing.
-                              Declaring it needs --codeless-reason, and is refused for a task with commits of its own
-  --codeless-reason TEXT      Why this task produces no code; required with --codeless, and
-                              stored on the task beside the declaration
   --completion-criterion EXECUTABLE|VERIFICATION|EVIDENCE_JUDGMENT
                               Replace the task's one normal completion criterion
   --completion-criterion-override-reason TEXT
@@ -785,14 +770,6 @@ Undeclared, the same move is refused PROJECT_SCOPE_MISMATCH. The account owner n
 §4 R1 lets them move a task directly, from a terminal outside any Orbit session.
 
 --model-hint: ` + taskModelHintDescription + `
-
---codeless turns an existing task into one that produces no code: it resolves no source and its
-run gets a checkout with no branch until it has something to commit. It does not decide landing:
-Orbit measures that from commits. It needs --codeless-reason in the same call (stored
-on the task, and returned by task get as codelessReason), and it is refused outright for a task
-that already has commits of its own — a merge that moved a target, or a work session that
-reported changes on its branch: that work lands. --codeless=false takes the declaration back
-and needs no reason.
 
 --run-at sets or moves the task's one-time scheduled start and --clear-run-at cancels it; passing
 neither leaves the schedule as it is. The schedule means what it means on 'orbit task create': not
@@ -1643,6 +1620,14 @@ func cliTaskAttributionRead(args []string, out io.Writer) error {
 	return writeCLIRawJSON(out, raw, *jsonOut)
 }
 
+// retiredCodelessFlags still takes --codeless and --codeless-reason, which Orbit no longer reads, so a
+// script or a running agent that passes them is not refused. No help names them. They go one release after
+// the one that retired them.
+func retiredCodelessFlags(fs *flag.FlagSet) {
+	fs.Bool("codeless", false, "no longer used")
+	fs.String("codeless-reason", "", "no longer used")
+}
+
 func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	fs := newCLIFlagSet("orbit task create")
 	title := fs.String("title", "", "task title")
@@ -1662,7 +1647,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	acceptanceCriteria := fs.String("acceptance-criteria", "", "what would settle that this task is done")
 	acceptanceCriteriaFile := fs.String("acceptance-criteria-file", "", "read the acceptance criteria from stdin (-)")
 	criterionKey := fs.String("criterion-key", "", "which of the project's acceptance criteria this work serves")
-	codeless := fs.Bool("codeless", false, "this work produces no code, so it resolves no source and its run gets a checkout with no branch until it has something to commit")
+	retiredCodelessFlags(fs)
 	completionCriterion := fs.String("completion-criterion", "", "completion criterion (EXECUTABLE|VERIFICATION|EVIDENCE_JUDGMENT)")
 	completionCriterionOverrideReason := fs.String("completion-criterion-override-reason", "", "why this task keeps a criterion after TASK_CRITERION_SHAPE_ADVICE")
 	ownerConfirmationReason := fs.String("owner-confirmation-reason", "", "why only the account owner can settle this OWNER_CONFIRMED task (DEPLOY|IRREVERSIBLE|OWNER_DEVICE_OR_ACCOUNT|OWNER_TRADE_OFF)")
@@ -1803,11 +1788,6 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 			return fmt.Errorf("--criterion-key cannot be empty")
 		}
 		body["criterionKey"] = *criterionKey
-	}
-	// Only sent when passed, so a create that does not mention it is byte-for-byte the request it
-	// was before the flag existed, and `--codeless=false` says the default out loud.
-	if flagWasSet(fs, "codeless") {
-		body["codeless"] = *codeless
 	}
 	// The server checks the parent against the projectId sent on THIS request and never infers one
 	// from the parent, so a subtask of a project's task has to name both. Same present-only rule as
@@ -2430,8 +2410,7 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 	clearAcceptanceCriteria := fs.Bool("clear-acceptance-criteria", false, "leave the task with no acceptance criteria")
 	criterionKey := fs.String("criterion-key", "", "declare or correct which of the project's acceptance criteria this task serves")
 	clearCriterionKey := fs.Bool("clear-criterion-key", false, "take back this task's criterion declaration")
-	codeless := fs.Bool("codeless", false, "declare (or, =false, take back) that this task produces no code")
-	codelessReason := fs.String("codeless-reason", "", "why this task produces no code (required with --codeless)")
+	retiredCodelessFlags(fs)
 	completionCriterion := fs.String("completion-criterion", "", "replace the completion criterion (EXECUTABLE|VERIFICATION|EVIDENCE_JUDGMENT)")
 	completionCriterionOverrideReason := fs.String("completion-criterion-override-reason", "", "why this edit changes the completion criterion")
 	ownerConfirmationReason := fs.String("owner-confirmation-reason", "", "replace why only the account owner can settle this OWNER_CONFIRMED task (DEPLOY|IRREVERSIBLE|OWNER_DEVICE_OR_ACCOUNT|OWNER_TRADE_OFF)")
@@ -2542,9 +2521,6 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 	}
 	if *clearCriterionKey && flagWasSet(fs, "criterion-key") {
 		return fmt.Errorf("--clear-criterion-key and --criterion-key cannot be used together")
-	}
-	if flagWasSet(fs, "codeless-reason") && !flagWasSet(fs, "codeless") {
-		return fmt.Errorf("--codeless-reason explains --codeless; pass them together")
 	}
 	if *clearExecutableAcceptance && flagWasSet(fs, "acceptance-command") {
 		return fmt.Errorf("--clear-executable-acceptance and --acceptance-command cannot be used together")
@@ -2733,18 +2709,6 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 		}
 		body["criterionKey"] = *criterionKey
 	}
-	// SR5's declaration on the edit door. The reason is refused locally when blank, for the same
-	// reason --criterion-key is; whether one is REQUIRED is the server's to say, since only it knows
-	// whether this call changes anything — re-sending what the task has, or taking it back, needs none.
-	if flagWasSet(fs, "codeless") {
-		body["codeless"] = *codeless
-	}
-	if flagWasSet(fs, "codeless-reason") {
-		if strings.TrimSpace(*codelessReason) == "" {
-			return fmt.Errorf("--codeless-reason cannot be blank")
-		}
-		body["codelessReason"] = strings.TrimSpace(*codelessReason)
-	}
 	if flagWasSet(fs, "completion-criterion") {
 		body["completionCriterion"] = *completionCriterion
 	}
@@ -2851,7 +2815,7 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 			return fmt.Errorf("--terminal-reason must be one of SUPERSEDED, ABANDONED")
 		}
 	}
-	if len(body) == 0 {
+	if len(body) == 0 && !flagWasSet(fs, "codeless") && !flagWasSet(fs, "codeless-reason") {
 		return fmt.Errorf("no fields to update")
 	}
 	if err := requireMoveRequestNamesItsDestination(body); err != nil {

@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
+import { offProjectCodebase } from '../projects/session-source';
+import { pinsRevision } from '../projects/source-selector';
 import type { TaskCompletionCriterionValue } from './task-completion-criterion';
 
 /**
@@ -17,6 +19,7 @@ export const TASK_DELIVERY_SELECT = {
       integrationStartedAt: true,
       integrationRef: true,
       remoteName: true,
+      canonicalRepoUrl: true,
     },
   },
 } satisfies Prisma.ProjectSelect;
@@ -100,31 +103,47 @@ interface TaskDeliveryBinding {
   integrationStartedAt: Date | null;
   integrationRef: string;
   remoteName: string;
+  canonicalRepoUrl: string;
 }
 
 /**
- * O-L3 (§10.5): the sentence that tells a run how this project's work reaches its line — always on an
- * AGENT_PUSH project (a MAIN line, so the line's branch is the upstream), and on a PLATFORM one once
- * it has started integrating. Null for everything else: no project or binding, a PLATFORM line not
- * started yet, a codeless task, and a foreman's or a verifier's run, neither of which delivers the
- * work.
+ * The binding whose line this task's run delivers to, or null when its brief says nothing about one: no
+ * project or binding, a PLATFORM line not started yet, a foreman's, a verifier's or an Agent check's run,
+ * none of which delivers the work, and a run off the project's codebase, whose commits the line never takes
+ * (`offProjectCodebase`; a task that names a commit there is on it, as `decideSessionSource` reads it).
  */
-function taskDeliverySentence(task: {
-  codeless?: boolean | null;
-  isForeman?: boolean;
-  verifiesTaskId?: string | null;
-  project?: { codebases?: readonly TaskDeliveryBinding[] } | null;
-}): string | null {
-  const binding = task.project?.codebases?.[0];
-  if (!binding || task.codeless || task.isForeman === true || task.verifiesTaskId != null) return null;
+export async function taskRunDelivery(
+  db: Pick<Prisma.TransactionClient, 'workspace' | 'projectCriterionConfirmation'>,
+  task: {
+    id: string;
+    assigneeId: string | null;
+    isForeman?: boolean;
+    verifiesTaskId?: string | null;
+    pinnedRevision: string | null;
+    project: { codebases: readonly TaskDeliveryBinding[] } | null;
+  },
+): Promise<TaskDeliveryBinding | null> {
+  const binding = task.project?.codebases[0];
+  if (!binding || (binding.deliveryMode !== 'AGENT_PUSH' && !binding.integrationStartedAt)
+    || task.isForeman === true || task.verifiesTaskId != null) return null;
+  const [offCodebase, check] = await Promise.all([
+    pinsRevision(task.pinnedRevision) ? null : offProjectCodebase(db, task.assigneeId, binding),
+    db.projectCriterionConfirmation.findFirst({ where: { checkTaskId: task.id }, select: { id: true } }),
+  ]);
+  return offCodebase || check ? null : binding;
+}
+
+/**
+ * O-L3 (§10.5): the sentence that tells a run how this project's work reaches its line — on an AGENT_PUSH
+ * project (a MAIN line, so the line's branch is the upstream), and on a PLATFORM one once it has started
+ * integrating. It speaks of commits the run may not make: what a task produces is measured, never declared.
+ */
+function taskDeliverySentence(binding: TaskDeliveryBinding): string {
   const branch = branchName(binding.integrationRef);
-  if (binding.deliveryMode === 'AGENT_PUSH') {
-    return `This project delivers by pushing to ${branch}. Push your commits to `
-      + `${binding.remoteName}/${branch} before you finish — Orbit checks that they are there.`;
-  }
-  return binding.integrationStartedAt
-    ? `Do not push to ${branch}. Orbit lands your branch after your work is accepted.`
-    : null;
+  return binding.deliveryMode === 'AGENT_PUSH'
+    ? `This project delivers by pushing to ${branch}. If you make commits, push them to `
+      + `${binding.remoteName}/${branch} before you finish — Orbit checks that they are there.`
+    : `Do not push to ${branch}. If you make commits, Orbit lands your branch after your work is accepted.`;
 }
 
 /**
@@ -132,7 +151,7 @@ function taskDeliverySentence(task: {
  * prove a card says what the run was handed. In a module of its own so that rebuilding it does not
  * import `TasksService`: the turn cards are read inside `SessionsService` (sessions/turn-cards.ts),
  * and a TasksService loaded while SessionsService is still being defined would record an undefined
- * constructor dependency.
+ * constructor dependency. `delivery` is `taskRunDelivery`'s answer for the same task.
  */
 export function buildTaskExecutionPrompt(task: {
   id: string;
@@ -148,13 +167,11 @@ export function buildTaskExecutionPrompt(task: {
   isForeman?: boolean;
   verifiesTaskId?: string | null;
   list?: { instructions?: string | null } | null;
-  codeless?: boolean | null;
-  project?: { instructions?: string | null; codebases?: readonly TaskDeliveryBinding[] } | null;
-}): string {
+  project?: { instructions?: string | null } | null;
+}, delivery: TaskDeliveryBinding | null = null): string {
   const systemRun = task.isForeman === true || task.verifiesTaskId != null;
   const instructions = systemRun ? undefined : task.list?.instructions?.trim();
   const projectInstructions = systemRun ? undefined : task.project?.instructions?.trim();
-  const delivery = taskDeliverySentence(task);
   // What would PROVE this task done, handed to the run that has to argue it is. It used to be
   // left out, which asked every run to answer "am I finished?" against criteria it had to go and
   // fetch with `task_get` — so a run that did not fetch them answered against the description
@@ -190,7 +207,7 @@ export function buildTaskExecutionPrompt(task: {
       ? `Project instructions (the same for every task in this project):\n${projectInstructions}\n\n`
       : '') +
     // Where the work goes once it is done; a project's instructions that say otherwise give way to it.
-    (delivery ? `${delivery}\n\n` : '') +
+    (delivery ? `${taskDeliverySentence(delivery)}\n\n` : '') +
     // The wiki's dossier cuts the brief at this heading (`TASK_BOILERPLATE` in wiki/wiki-dossier.ts):
     // reworded here, it has to be reworded there too.
     `Follow these steps:\n` +

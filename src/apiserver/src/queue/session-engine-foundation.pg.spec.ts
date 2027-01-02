@@ -344,11 +344,11 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
       (error: { code?: string; constraint?: string }) =>
         error.code === '23514' && error.constraint === 'session_engine_immutable',
     );
-    await assert.rejects(() => raw('UPDATE "session" SET engine = NULL WHERE id = $1', [recorded]), /never changes/);
+    await assert.rejects(() => raw('UPDATE "session" SET engine = NULL WHERE id = $1', [recorded]), /changes only with a new conversation/);
     assert.equal(await raw('UPDATE "session" SET engine = $2 WHERE id = $1', [recorded, AgentProvider.CODEX]), 1, 'the same value is no change');
     const missing = await session(at, 'gone-key');
     assert.equal(await raw('UPDATE "session" SET engine = $2 WHERE id = $1', [missing, AgentProvider.KIMI]), 1);
-    await assert.rejects(() => raw('UPDATE "session" SET engine = $2 WHERE id = $1', [missing, AgentProvider.CLAUDE]), /never changes/);
+    await assert.rejects(() => raw('UPDATE "session" SET engine = $2 WHERE id = $1', [missing, AgentProvider.CLAUDE]), /changes only with a new conversation/);
     // Only the six engines, on either table.
     const unrecorded = await session(at, 'gone-key');
     await assert.rejects(() => raw('UPDATE "session" SET engine = $2 WHERE id = $1', [unrecorded, 'gpt']), /session_engine_check/);

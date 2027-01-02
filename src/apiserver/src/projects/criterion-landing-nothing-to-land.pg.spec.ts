@@ -1,72 +1,50 @@
 /**
  * Work that has nothing to land stops holding its criterion off LANDED — on the runner's own
  * measurement, or because it ran no branch at all — and nothing else lets it out (project-close redo,
- * D1). Since revision 42 (§12.15 P-M3) the `codeless` declaration is stored but no longer lets
- * anything out.
+ * D1; §12.15 P-M3).
  *
  * WHAT THIS IS FOR
  * ----------------
  * On 2026-10-01 project 34WzvgkHWbY1VwXmSPUZi met all ten of its criteria and could not be derived
  * done: criterion 10's rollout task committed nothing, so no receipt could ever put its work on main.
- * Two facts were missing, and this file pins both:
- *
- *  - `codeless` (SR5's escape hatch, 0231) was a column no door wrote. task_create, each
- *    task_create_batch item and task_update now take it — at creation for free, on an existing task
- *    only with a reason (`task.codeless_reason`, 0346) and never for a task with commits of its own.
- *  - The line's NOTHING_TO_LAND was let out of the roll-up only where the project branch WAS main
- *    (`target_sha_before = upstream_sha`), which a project branch stops being after its first landing.
- *    The runner now measures whether the empty tip is an ancestor of main and reports it
- *    (`source_on_upstream`, 0346); that measurement is the only fact the answer is let out on.
+ * The line's NOTHING_TO_LAND was let out of the roll-up only where the project branch WAS main
+ * (`target_sha_before = upstream_sha`), which a project branch stops being after its first landing.
+ * The runner now measures whether the empty tip is an ancestor of main and reports it
+ * (`source_on_upstream`, 0346); that measurement is the only fact the answer is let out on.
  *
  * THE CASES
  * ---------
- *  (1) a task created codeless — through task_create and through a batch item — that ran no branch
- *      does not hold LANDED: it delivered no commit;
- *  (2) a task that ran a branch, declared codeless afterwards: refused without a reason, then stored
- *      with one, and taking the declaration back clears it. Since revision 42 (§12.15 P-M3) the
- *      declaration decides nothing about landing: the criterion reads the same before and after;
- *  (3) a task with commits of its own — a merge that moved a target, or a session that reported work —
- *      cannot be declared codeless, and the refusal writes nothing;
+ *  (1) a task that ran no branch — filed through task_create or as a batch item — does not hold
+ *      LANDED: it delivered no commit;
+ *  (2) a task that ran a branch nothing has measured holds it;
  *  (4) NOTHING_TO_LAND with the tip measured ON main, on a line AHEAD of main: LANDED;
  *  (5) NOTHING_TO_LAND with the tip measured OFF main: still withheld;
  *  (6) NOTHING_TO_LAND with no measurement (an older runner), even on a line AT main: still withheld —
  *      the old inference is no longer read for this answer;
  *  (7) the two the measurement must not release: a task whose empty retry was handed to the line while
  *      its work sat on another branch, and a task whose session died and never finished;
- *  (8) `project_request_start`'s ready check warns about a criterion served only by work that looks
- *      codeless and does not say so, and stops once it says so;
- *  (9) end to end: the owner has confirmed, the one thing withholding DONE is a task's landing that
- *      Orbit never measured, and declaring it codeless no longer lets the project be recorded done
- *      (§12.15 P-M3) — only a measurement or a receipt does.
+ *  (8) end to end: the owner has confirmed, and the one thing withholding DONE is a task's landing that
+ *      Orbit never measured.
  *
  * Every fact is produced the way the product produces it: tasks through `TasksService` (the service
  * both the user API and the runner API call), DONE through 0193/0230's fence, a merge an agent made
  * itself through `MergeReceiptService.record`, the line's answers through its queue — queued by
- * `enqueueForDoneTask`, claimed off the heartbeat and answered by the result the runner posts — and
- * the start request through the runner's own door. What a case chooses is the ANSWER: whether one
+ * `enqueueForDoneTask`, claimed off the heartbeat and answered by the result the runner posts. What a case chooses is the ANSWER: whether one
  * commit contains another is a repository's fact, measured in `src/runner-go/integrate.go`.
  *
- *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/criterion-landing-codeless.pg.spec.ts
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/criterion-landing-nothing-to-land.pg.spec.ts
  */
 import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { HttpException } from '@nestjs/common';
 import {
   Prisma,
   RunnerStatus,
-  SessionDispatchOrigin,
   type PrismaClient,
 } from '@prisma/client';
-import { RunStatus } from '@orbit/shared';
-import type {
-  IntegrationJobResultRequest,
-  ProjectStartFinding,
-  ProjectStartRequestBody,
-  ProjectStartRequestFiled,
-} from '@orbit/shared';
+import type { IntegrationJobResultRequest } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -74,7 +52,6 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { QueueService } from '../queue/queue.service';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
-import { RunnerProjectsController } from '../runner-api/runner-projects.controller';
 import { MergeReceiptService } from '../sessions/merge-receipt.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from '../tasks/tasks.service';
@@ -87,7 +64,6 @@ import { criteriaFromDefinitions } from './project-acceptance';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { readDerivedProjectDone } from './project-done-derived';
 import { INTEGRATION_JOB_CLAIM, enqueueForDoneTask } from './project-integration-job';
-import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectsService } from './projects.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -114,9 +90,6 @@ const NOTHING_TO_LAND_ON_A_LINE_AHEAD = {
   upstreamSha: UPSTREAM_TIP,
 } as const;
 
-/** What a reason looks like when a coordinator gives one. */
-const REASON = 'it deploys and walks the release through; it commits nothing';
-
 /** One criterion as the outward read states it, narrowed to what this spec reads. */
 interface StatedCriterion {
   text: string;
@@ -134,17 +107,7 @@ interface Finish {
   changedFiles?: unknown[];
 }
 
-interface Refusal {
-  status: number;
-  body: {
-    code?: string;
-    reasonField?: string;
-    evidence?: Array<{ kind: string; branch: string }>;
-    findings?: ProjectStartFinding[];
-  };
-}
-
-test('work with nothing to land stops holding its criterion — on a declaration or a measurement, '
+test('work with nothing to land stops holding its criterion — with no branch or on a measurement, '
   + 'and on nothing else', { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
   const url = URL!;
   assertCoordinatorPgUrlIsIsolated(url);
@@ -164,7 +127,6 @@ test('work with nothing to land stops holding its criterion — on a declaration
   const sessions = new SessionsService(db, queue, realtime);
   const acceptance = new ProjectAcceptanceService(db, sessions);
   const projects = new ProjectsService(db, acceptance, sessions);
-  const openItems = new ProjectOpenItemService(db, sessions);
   /**
    * The router both post-commit edges sit behind, answering with nothing: what a write WAKES is
    * another unit's question. It is here for the guard the deliveries share, which is also what
@@ -189,20 +151,11 @@ test('work with nothing to land stops holding its criterion — on a declaration
   const receipts = new MergeReceiptService(db, completionInputs);
   // The heartbeat's half of the line's queue: what a runner claims and reports back on.
   const jobs = new IntegrationJobRelay(db);
-  // The runner's door `project_request_start` reaches. It spends no orchestration credential.
-  const door = new RunnerProjectsController(
-    projects,
-    acceptance,
-    {} as never,
-    { assert: async () => assert.fail('a start request spends no orchestration credential') } as never,
-    openItems,
-  );
-
   const ownerId = randomUUID();
   await prisma.user.create({
     data: {
       id: ownerId,
-      email: `codeless-${ownerId}@criterion-landing.invalid`,
+      email: `nothing-to-land-${ownerId}@criterion-landing.invalid`,
       name: 'The account owner',
       passwordHash: 'x',
     },
@@ -233,7 +186,7 @@ test('work with nothing to land stops holding its criterion — on a declaration
       name: 'the workspace the line is worked in',
       enabled: true,
       repoUrl: 'ssh://git@example.invalid/the-project',
-      workDir: '/srv/criterion-landing-codeless',
+      workDir: '/srv/criterion-landing-nothing-to-land',
     },
   });
   await reconcileMachineFromWorkspace(prisma, workspaceId);
@@ -281,13 +234,11 @@ test('work with nothing to land stops holding its criterion — on a declaration
   }
 
   /** One finished task serving a criterion, filed through task_create's service. */
-  async function settledTask(projectId: string, title: string, criterionKey: string | null,
-    declaration: { codeless?: boolean } = {}) {
+  async function settledTask(projectId: string, title: string, criterionKey: string) {
     const task = await tasks.create(ownerId, {
       title,
       projectId,
-      ...(criterionKey ? { criterionKey } : {}),
-      ...declaration,
+      criterionKey,
       completionCriterion: 'EXECUTABLE',
       acceptanceCommand: 'true',
       acceptanceExpectedExitCode: 0,
@@ -388,15 +339,6 @@ test('work with nothing to land stops holding its criterion — on a declaration
     return item.landing;
   }
 
-  /** The declaration as the row holds it, read with SQL. */
-  async function declarationOf(taskId: string) {
-    const { rows } = await sql.query<{ codeless: boolean; codeless_reason: string | null }>(
-      `SELECT "codeless", "codeless_reason" FROM "task" WHERE "id" = $1::uuid`, [taskId],
-    );
-    assert.equal(rows.length, 1);
-    return { codeless: rows[0]!.codeless, reason: rows[0]!.codeless_reason };
-  }
-
   /** The line's answers about one task, read with SQL. */
   async function jobsOf(taskId: string) {
     const { rows } = await sql.query<{
@@ -410,130 +352,48 @@ test('work with nothing to land stops holding its criterion — on a declaration
     return rows;
   }
 
-  async function refused(action: () => Promise<unknown>): Promise<Refusal> {
-    try {
-      await action();
-    } catch (error) {
-      assert.ok(error instanceof HttpException, `expected an HttpException, got ${String(error)}`);
-      return { status: error.getStatus(), body: error.getResponse() as Refusal['body'] };
-    }
-    return assert.fail('the call was expected to be refused and was not');
-  }
-
   // ════ the landing project: every criterion two pieces on main and one piece in question ════════
 
   const projectId = await projectOnALine('The project whose last task commits nothing');
-  const CREATED_CODELESS = '(1) one piece was created codeless, at task_create and in a batch';
-  const DECLARED_LATER = '(2) one piece ran a branch, committed nothing, and is declared codeless later';
+  const RAN_NO_BRANCH = '(1) two pieces ran no branch, one filed by task_create and one in a batch';
+  const UNMEASURED = '(2) one piece ran a branch nobody has measured';
   const MEASURED_ON_MAIN = '(4) one piece was answered NOTHING_TO_LAND, its tip measured on main';
   const MEASURED_OFF_MAIN = '(5) one piece was answered NOTHING_TO_LAND, its tip measured off main';
   const NOT_MEASURED = '(6) one piece was answered NOTHING_TO_LAND by a runner that measured nothing';
   const WORK_ELSEWHERE = '(7a) one piece’s empty retry went to the line while its work sat elsewhere';
   const SESSION_DIED = '(7b) one piece’s session died and never finished';
   const [
-    createdCodelessAt, declaredLaterAt, measuredOnMainAt, measuredOffMainAt, notMeasuredAt,
+    ranNoBranchAt, unmeasuredAt, measuredOnMainAt, measuredOffMainAt, notMeasuredAt,
     workElsewhereAt, sessionDiedAt,
   ] = await stateCriteria(projectId, [
-    CREATED_CODELESS, DECLARED_LATER, MEASURED_ON_MAIN, MEASURED_OFF_MAIN, NOT_MEASURED,
+    RAN_NO_BRANCH, UNMEASURED, MEASURED_ON_MAIN, MEASURED_OFF_MAIN, NOT_MEASURED,
     WORK_ELSEWHERE, SESSION_DIED,
   ]);
 
-  // ═══ (1) created codeless ═════════════════════════════════════════════════════════════════════
-  await t.test('(1) a task created codeless — single or batch — does not hold its criterion off LANDED',
+  // ═══ (1) no branch at all ═════════════════════════════════════════════════════════════════════
+  await t.test('(1) a task that ran no branch — single or batch — does not hold its criterion off LANDED',
     async () => {
-      await twoPiecesOnMain(projectId, createdCodelessAt.key, 'created');
-      const single = await settledTask(projectId, 'roll it out', createdCodelessAt.key, { codeless: true });
+      await twoPiecesOnMain(projectId, ranNoBranchAt.key, 'created');
+      await settledTask(projectId, 'roll it out', ranNoBranchAt.key);
       const [batched] = await tasks.createMany(ownerId, {
         tasks: [{
-          title: 'walk the release through', projectId, criterionKey: createdCodelessAt.key, codeless: true,
+          title: 'walk the release through', projectId, criterionKey: ranNoBranchAt.key,
           completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0,
         }],
       } as never) as Array<{ id: string }>;
       await settleExecutable(batched.id);
-
-      for (const taskId of [single, batched.id]) {
-        assert.deepEqual(await declarationOf(taskId), { codeless: true, reason: null },
-          'declared where the task was created, which needs no reason');
-      }
-      assert.equal(await landingOf(projectId, CREATED_CODELESS), 'LANDED',
-        'the two pieces with commits are on main, and the two that declare they produce no code take '
-          + 'no part in the conjunction: neither will ever have a commit to land');
+      assert.equal(await landingOf(projectId, RAN_NO_BRANCH), 'LANDED',
+        'the two pieces with commits are on main, and the two that ran no branch take no part in the '
+          + 'conjunction: neither will ever have a commit to land');
     });
 
-  // ═══ (2) declared codeless later ══════════════════════════════════════════════════════════════
-  await twoPiecesOnMain(projectId, declaredLaterAt.key, 'declared');
-  const rollout = await settledTask(projectId, 'roll it out (filed without the declaration)', declaredLaterAt.key);
-  // It ran a branch, as every task in a code project does, and its finalize reported nothing on it.
-  await workSession(rollout, 'orbit/rollout-ran-a-branch');
-
-  await t.test('(2a) declaring an existing task codeless is refused without a reason, and writes nothing',
-    async () => {
-      assert.equal(await landingOf(projectId, DECLARED_LATER), 'UNKNOWN',
-        'before the declaration nothing says where this task’s work is: the criterion cannot land');
-      for (const codelessReason of [undefined, '', '   ']) {
-        const refusal = await refused(() => tasks.update(ownerId, rollout, {
-          codeless: true, ...(codelessReason === undefined ? {} : { codelessReason }),
-        } as never));
-        assert.equal(refusal.status, 400);
-        assert.equal(refusal.body.code, 'TASK_CODELESS_REASON_REQUIRED');
-        assert.equal(refusal.body.reasonField, 'codelessReason');
-      }
-      assert.deepEqual(await declarationOf(rollout), { codeless: false, reason: null },
-        'a refused declaration leaves the row exactly as it was');
-    });
-
-  await t.test('(2b) with a reason it is declared and stored, and the criterion reads as before', async () => {
-    await tasks.update(ownerId, rollout, { codeless: true, codelessReason: `  ${REASON}  ` } as never);
-    assert.deepEqual(await declarationOf(rollout), { codeless: true, reason: REASON },
-      'the reason is stored beside the declaration, trimmed');
-    assert.equal(await landingOf(projectId, DECLARED_LATER), 'UNKNOWN',
-      'the declaration decides nothing about landing (§12.15 P-M3): the rollout ran a branch and '
-        + 'nothing has measured what is on it');
-
-    // Re-sending what the task already has changes nothing, and is not asked why.
-    await tasks.update(ownerId, rollout, { codeless: true } as never);
-    assert.deepEqual(await declarationOf(rollout), { codeless: true, reason: REASON });
+  // ═══ (2) a branch nothing measured ════════════════════════════════════════════════════════════
+  await t.test('(2) a task that ran a branch nothing has measured holds its criterion off LANDED', async () => {
+    await twoPiecesOnMain(projectId, unmeasuredAt.key, 'unmeasured');
+    const rollout = await settledTask(projectId, 'roll it out, on a branch', unmeasuredAt.key);
+    await workSession(rollout, 'orbit/rollout-ran-a-branch');
+    assert.equal(await landingOf(projectId, UNMEASURED), 'UNKNOWN', 'nothing says where this task’s work is');
   });
-
-  await t.test('(2c) taking the declaration back puts the task back in the roll-up, and clears the '
-    + 'reason', async () => {
-    await tasks.update(ownerId, rollout, { codeless: false } as never);
-    assert.deepEqual(await declarationOf(rollout), { codeless: false, reason: null },
-      'a reason left behind would be explaining a declaration the task no longer makes');
-    assert.equal(await landingOf(projectId, DECLARED_LATER), 'UNKNOWN');
-    // ...and it is the edit door's to make again, at the same price — still deciding nothing.
-    await tasks.update(ownerId, rollout, { codeless: true, codelessReason: REASON } as never);
-    assert.equal(await landingOf(projectId, DECLARED_LATER), 'UNKNOWN');
-  });
-
-  // ═══ (3) a task with commits of its own cannot be declared codeless ══════════════════════════
-  await t.test('(3) a task with commits of its own is refused the declaration, and nothing is written',
-    async () => {
-      // One whose branch an agent merged into main itself: a target MOVED with its work.
-      const merged = await settledTask(projectId, 'the work an agent merged itself', null);
-      const mergedSession = await workSession(merged, 'orbit/merged-by-hand');
-      await mergeRecorded(mergedSession, {
-        result: 'MERGED', sourceSha: sha('e'), targetBranch: 'main',
-        targetShaBefore: sha('0'), targetShaAfter: sha('e'),
-      });
-      // One whose session reported changes on its branch when it finished, landed nowhere yet.
-      const worked = await settledTask(projectId, 'the work whose session reported changes', null);
-      await workSession(worked, 'orbit/reported-work', { changedFiles: [{ path: 'src/the-change.ts' }] });
-
-      for (const [taskId, kind, branch] of [
-        [merged, 'MERGE_MOVED_A_TARGET', 'orbit/merged-by-hand'],
-        [worked, 'SESSION_REPORTED_WORK', 'orbit/reported-work'],
-      ] as const) {
-        const refusal = await refused(() => tasks.update(ownerId, taskId,
-          { codeless: true, codelessReason: REASON } as never));
-        assert.equal(refusal.status, 409);
-        assert.equal(refusal.body.code, 'TASK_CODELESS_HAS_COMMITS');
-        assert.deepEqual(refusal.body.evidence, [{ kind, branch }],
-          'the refusal names what says the task has commits of its own');
-        assert.deepEqual(await declarationOf(taskId), { codeless: false, reason: null },
-          'and writes nothing: the task stays in its criterion’s landing conjunction');
-      }
-    });
 
   // ═══ (4) NOTHING_TO_LAND, measured on main ═══════════════════════════════════════════════════
   await t.test('(4) NOTHING_TO_LAND whose tip the runner measured on main does not hold LANDED, on a '
@@ -623,99 +483,12 @@ test('work with nothing to land stops holding its criterion — on a declaration
       'a branch whose session never finished is not handed to the line: it may still grow');
     assert.deepEqual(await jobsOf(died), []);
     assert.equal(await landingOf(projectId, SESSION_DIED), 'UNKNOWN',
-      'no answer, no measurement, no declaration: nothing lets this task out, and no session or task '
+      'no answer and no measurement: nothing lets this task out, and no session or task '
         + 'status stands in for one');
   });
 
-  // ═══ (8) the ready check ═════════════════════════════════════════════════════════════════════
-  await t.test('(8) the start request warns about a criterion served only by work that looks codeless '
-    + 'and does not say so', async () => {
-    // A project nobody has started, coordinated from a parked conversation.
-    const coordinatorSessionId = randomUUID();
-    await prisma.session.create({
-      data: {
-        id: coordinatorSessionId,
-        ownerId,
-        creatorId: ownerId,
-        workspaceId,
-        assignedRunnerId: runnerId,
-        title: 'the coordinator',
-        prompt: 'coordinate',
-        provider: 'claude',
-        turnState: null,
-        dispatchOrigin: SessionDispatchOrigin.USER,
-        startedAt: new Date(),
-        runtimeSessionId: randomUUID(),
-      },
-    });
-    await prisma.conversationTurn.create({
-      data: {
-        sessionId: coordinatorSessionId,
-        seq: 1,
-        clientTurnId: SessionsService.initialTurnClientId(coordinatorSessionId),
-        kind: 'message',
-        content: 'coordinate',
-        status: 'ANSWERED',
-      },
-    });
-    const planned = randomUUID();
-    await prisma.project.create({
-      data: {
-        id: planned,
-        ownerId,
-        title: 'The project about to be started',
-        coordinatorWorkspaceId: workspaceId,
-        coordinatorSessionId,
-      },
-    });
-    await prisma.projectRuntime.upsert({ where: { projectId: planned }, create: { projectId: planned }, update: {} });
-    const ROLLOUT = 'it is live, and the owner has walked it through';
-    const MIXED = 'the screen exists, and its screenshots match the mock-ups';
-    const DECLARED = 'the research is written up';
-    const [rolloutAt, mixedAt, declaredAt] = await stateCriteria(planned, [ROLLOUT, MIXED, DECLARED]);
-
-    async function planTask(title: string, criterionKey: string, declaration: Record<string, unknown>) {
-      return (await tasks.create(ownerId, {
-        title, projectId: planned, criterionKey, assigneeId: workspaceId, ...declaration,
-      } as never)).id;
-    }
-    // Criterion 1: only a rollout, confirmed by the owner, that does not declare codeless — the
-    // shape of 2026-10-01's criterion 10.
-    const rolloutTask = await planTask('roll it out', rolloutAt.key, { completionCriterion: 'OWNER_CONFIRMED' });
-    // Criterion 2: a judged screenshot review BESIDE the code it reviews — not "only" codeless work.
-    await planTask('review the screenshots', mixedAt.key, { completionCriterion: 'EVIDENCE_JUDGMENT' });
-    await planTask('build the screen', mixedAt.key,
-      { completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0 });
-    // Criterion 3: judged work with no command that already says it produces no code.
-    await planTask('write the research up', declaredAt.key,
-      { completionCriterion: 'EVIDENCE_JUDGMENT', codeless: true });
-
-    const ask = (why: string) => door.requestStart(runner, coordinatorSessionId, planned, {
-      line: 'MAIN', maxConcurrentTasks: 2, mergeCheckCommand: null, why,
-    } satisfies ProjectStartRequestBody as never) as Promise<ProjectStartRequestFiled>;
-
-    const first = await ask('the plan is written and every criterion is served');
-    assert.equal(first.state, 'OPEN', 'a warning does not refuse the request');
-    // P-M2: the codeless-look warning is gone; nothing is warned about the shape of the work.
-    assert.deepEqual(
-      first.warnings.filter((finding) => finding.code === 'START_CRITERION_CODELESS_UNDECLARED'), [],
-      `no codeless warning is produced: ${JSON.stringify(first.warnings)}`,
-    );
-    assert.ok(rolloutTask);
-
-    // The coordinator declares it, and asks again: the warning is gone.
-    await tasks.update(ownerId, rolloutTask, { codeless: true, codelessReason: REASON } as never);
-    const again = await ask('the rollout now says it produces no code');
-    assert.equal(again.state, 'OPEN');
-    assert.deepEqual(
-      again.warnings.filter((finding) => finding.code === 'START_CRITERION_CODELESS_UNDECLARED'), [],
-      'every criterion now has either code to land or a declaration that it has none',
-    );
-  });
-
-  // ═══ (9) end to end: the project is recorded done by Orbit ═══════════════════════════════════
-  await t.test('(9) declaring the unmeasured task codeless no longer derives the confirmed project done',
-    async () => {
+  // ═══ (8) end to end: an unmeasured landing keeps the project open ═════════════════════════════
+  await t.test('(8) a confirmed project waits for the one task whose landing nothing measured', async () => {
     const shipped = await projectOnALine('The project whose rollout committed nothing');
     const [only] = await stateCriteria(shipped, ['it is built, and it is live']);
     const built = await settledTask(shipped, 'build it', only.key);
@@ -731,13 +504,9 @@ test('work with nothing to land stops holding its criterion — on a declaration
     assert.deepEqual(before.withheld, ['CRITERION_UNLANDED'],
       'every criterion is met and confirmed: the unmeasured task’s landing is the only thing left');
 
-    await tasks.update(ownerId, live, { codeless: true, codelessReason: REASON } as never);
-
     const { rows } = await sql.query<{ status: string; done_by: string | null }>(
       `SELECT "status"::text, "done_by" FROM "project" WHERE "id" = $1::uuid`, [shipped],
     );
-    assert.deepEqual(rows, [{ status: 'OPEN', done_by: null }],
-      'the declaration decides nothing about landing (§12.15 P-M3), so the projection still withholds it');
-    assert.deepEqual((await readDerivedProjectDone(db, ownerId, shipped)).withheld, ['CRITERION_UNLANDED']);
+    assert.deepEqual(rows, [{ status: 'OPEN', done_by: null }]);
   });
 });

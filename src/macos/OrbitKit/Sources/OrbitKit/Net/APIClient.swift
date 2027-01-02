@@ -695,9 +695,11 @@ public final class APIClient: @unchecked Sendable {
     /// derives one from the failed message, so a second press — a double tap, a response lost and sent
     /// again — is the turn already queued (criterion 19). Web parity: `resendSessionRetryMessage`.
     public func resendRetryMessage(sessionID: String, provider: String? = nil,
-                                   account: String? = nil, model: String? = nil) async throws -> TurnAccepted {
+                                   account: String? = nil, model: String? = nil,
+                                   engine: String? = nil, switchEngine: Bool? = nil) async throws -> TurnAccepted {
         try await post("sessions/\(sessionID)/retry-message",
-                       body: RetryResendRequest(provider: provider, account: account, model: model))
+                       body: RetryResendRequest(provider: provider, account: account, model: model,
+                                                engine: engine, switchEngine: switchEngine))
     }
 
     /// Turn off / put back the retry a spent quota or a transient provider error armed on this

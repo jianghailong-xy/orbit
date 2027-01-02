@@ -207,8 +207,8 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await visit('/');
 
     expect(hrefOf('Sign in')).toEqual(['/login']);
-    expect(hrefOf('Get started')).toEqual(['/login']);
-    expect(hrefOf('Start on the web')).toEqual(['/login', '/login']);
+    expect(hrefOf('Get started')).toEqual(['/login?mode=signup']);
+    expect(hrefOf('Start on the web')).toEqual(['/login?mode=signup', '/login?mode=signup']);
     expect(hrefOf('Pricing')).toEqual(['#pricing', '#pricing']);
     expect(hrefOf('Docs')).toEqual(['/help', '/help']);
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
@@ -244,7 +244,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await visit('/');
 
     expect(requests).toEqual([]);
-    expect(hrefOf('Start on the web')).toEqual(['/login', '/login']);
+    expect(hrefOf('Start on the web')).toEqual(['/login?mode=signup', '/login?mode=signup']);
     expect(hrefOf('Download for Mac')).toEqual(['/download', '/download']);
 
     const trigger = [...container.querySelectorAll('.home-cta button')].find((b) =>
@@ -473,9 +473,9 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).not.toContain('Request early access');
     expect(pricing!.textContent).not.toContain('Pre-1.0 pricing');
     expect(pricing!.textContent).not.toContain('after 1.0');
-    expect(hrefOf('Start for free')).toEqual(['/login']);
-    expect(hrefOf('Try Pro for $1')).toEqual(['/login']);
-    expect(hrefOf('Try Team for $1')).toEqual(['/login']);
+    expect(hrefOf('Start for free')).toEqual(['/login?mode=signup']);
+    expect(hrefOf('Try Pro for $1')).toEqual(['/login?mode=signup']);
+    expect(hrefOf('Try Team for $1')).toEqual(['/login?mode=signup']);
     expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);
   });

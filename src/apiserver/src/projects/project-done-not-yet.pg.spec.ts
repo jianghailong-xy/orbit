@@ -176,7 +176,7 @@ test('the owner sends a done request back with a note', {
     where: { projectId }, create: { projectId }, update: {},
   });
 
-  // A real criterion and a codeless DONE task make the later request_done call pass its readiness
+  // A real criterion and a DONE task that ran no branch make the later request_done call pass its readiness
   // checks without involving a runner process or a repository checkout.
   const updated = await projects.update(ownerId, projectId, {
     acceptanceCriteriaItems: [{
@@ -195,7 +195,6 @@ test('the owner sends a done request back with a note', {
     acceptanceExpectedExitCode: 0,
     autoRunWhenReady: false,
   } as never) as unknown as { id: string };
-  await prisma.task.update({ where: { id: task.id }, data: { codeless: true } });
   const settled = await sql.query(
     `UPDATE "task" SET "status" = 'DONE'
        WHERE "id" = $1::uuid AND "status" IN ('OPEN', 'IN_PROGRESS')`,
@@ -395,7 +394,6 @@ test('the owner sends a done request back with a note', {
       acceptanceExpectedExitCode: 0,
       autoRunWhenReady: false,
     } as never) as unknown as { id: string };
-    await prisma.task.update({ where: { id: followup.id }, data: { codeless: true } });
     const settled = await sql.query(
       `UPDATE "task" SET "status" = 'DONE'
          WHERE "id" = $1::uuid AND "status" IN ('OPEN', 'IN_PROGRESS')`,

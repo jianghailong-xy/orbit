@@ -176,8 +176,8 @@ test('the manual-runnable predicate carries the same clause, paused list or not'
 
 test('bulk Run skips a task in a cancelled project and names why, and runs the rest', async () => {
   const rows = [
-    { id: 'task-cancelled', project: { status: 'CANCELLED' } },
-    { id: 'task-open', project: { status: 'OPEN' } },
+    { id: 'task-cancelled', project: { status: 'CANCELLED', codebases: [] } },
+    { id: 'task-open', project: { status: 'OPEN', codebases: [] } },
     { id: 'task-loose', project: null },
   ].map((row) => ({
     ...row,

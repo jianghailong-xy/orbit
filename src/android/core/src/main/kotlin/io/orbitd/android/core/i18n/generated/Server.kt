@@ -621,6 +621,27 @@ object Server {
     const val errFeedbackLinkStoppedAdmin = "server.errFeedbackLinkStoppedAdmin"
     const val errFeedbackLinkStoppedSession = "server.errFeedbackLinkStoppedSession"
     const val errFeedbackLinkStoppedShared = "server.errFeedbackLinkStoppedShared"
+    const val dingtalkEmotionThinking = "server.dingtalkEmotionThinking"
+    const val dingtalkCardSummaryWorking = "server.dingtalkCardSummaryWorking"
+    const val dingtalkCardSummaryWriting = "server.dingtalkCardSummaryWriting"
+    const val dingtalkCardWriting = "server.dingtalkCardWriting"
+    const val dingtalkCardWaitingApprovalDirect = "server.dingtalkCardWaitingApprovalDirect"
+    const val dingtalkCardWaitingApprovalGroup = "server.dingtalkCardWaitingApprovalGroup"
+    const val dingtalkCardOverflowNote = "server.dingtalkCardOverflowNote"
+    const val dingtalkCardStopped = "server.dingtalkCardStopped"
+    const val dingtalkCardStillWorking = "server.dingtalkCardStillWorking"
+    const val dingtalkCardCurrentStep = "server.dingtalkCardCurrentStep"
+    const val dingtalkStepNowShell = "server.dingtalkStepNowShell"
+    const val dingtalkStepNowRead = "server.dingtalkStepNowRead"
+    const val dingtalkStepNowList = "server.dingtalkStepNowList"
+    const val dingtalkStepNowSearch = "server.dingtalkStepNowSearch"
+    const val dingtalkStepNowEdit = "server.dingtalkStepNowEdit"
+    const val dingtalkStepNowWrite = "server.dingtalkStepNowWrite"
+    const val dingtalkStepNowWebSearch = "server.dingtalkStepNowWebSearch"
+    const val dingtalkStepNowFetch = "server.dingtalkStepNowFetch"
+    const val dingtalkStepNowPlan = "server.dingtalkStepNowPlan"
+    const val dingtalkStepNowTool = "server.dingtalkStepNowTool"
+    const val dingtalkSpanSeconds = "server.dingtalkSpanSeconds"
 }
 
 private fun putServerEn0(m: MutableMap<String, List<Node>>) {
@@ -1259,9 +1280,30 @@ private fun putServerEn6(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackLinkStoppedAdmin"] = listOf(Node.Text("Whoever gave you this report is no longer an administrator."))
     m["server.errFeedbackLinkStoppedSession"] = listOf(Node.Text("The session this report was given to is completed or deleted."))
     m["server.errFeedbackLinkStoppedShared"] = listOf(Node.Text("This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report's page."))
+    m["server.dingtalkEmotionThinking"] = listOf(Node.Text("🤔Thinking"))
+    m["server.dingtalkCardSummaryWorking"] = listOf(Node.Arg("title"), Node.Text(": working"))
+    m["server.dingtalkCardSummaryWriting"] = listOf(Node.Arg("title"), Node.Text(": writing a reply"))
+    m["server.dingtalkCardWriting"] = listOf(Node.Text("Writing…"))
+    m["server.dingtalkCardWaitingApprovalDirect"] = listOf(Node.Text("Waiting for you to confirm permission…"))
+    m["server.dingtalkCardWaitingApprovalGroup"] = listOf(Node.Text("Waiting for the bot owner to confirm permission…"))
+    m["server.dingtalkCardOverflowNote"] = listOf(Node.Text("Finished. The full reply is sent below."))
+    m["server.dingtalkCardStopped"] = listOf(Node.Text("Stopped."))
+    m["server.dingtalkCardStillWorking"] = listOf(Node.Text("Still working. The reply will be sent as a message."))
+    m["server.dingtalkCardCurrentStep"] = listOf(Node.Text("Current: "), Node.Arg("step"))
+    m["server.dingtalkStepNowShell"] = listOf(Node.Text("running a shell command"))
+    m["server.dingtalkStepNowRead"] = listOf(Node.Text("reading files"))
+    m["server.dingtalkStepNowList"] = listOf(Node.Text("listing directory"))
+    m["server.dingtalkStepNowSearch"] = listOf(Node.Text("searching codebase"))
+    m["server.dingtalkStepNowEdit"] = listOf(Node.Text("editing files"))
+    m["server.dingtalkStepNowWrite"] = listOf(Node.Text("writing files"))
+    m["server.dingtalkStepNowWebSearch"] = listOf(Node.Text("searching the web"))
+    m["server.dingtalkStepNowFetch"] = listOf(Node.Text("fetching web page"))
+    m["server.dingtalkStepNowPlan"] = listOf(Node.Text("updating plan"))
+    m["server.dingtalkStepNowTool"] = listOf(Node.Text("using a tool"))
+    m["server.dingtalkSpanSeconds"] = listOf(Node.Arg("seconds"), Node.Text("s"))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(617) {
+internal val serverEn: Map<String, List<Node>> = buildMap(638) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1907,9 +1949,30 @@ private fun putServerZhHans6(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackLinkStoppedAdmin"] = listOf(Node.Text("把这份报告交给你的那个人已不是管理员。"))
     m["server.errFeedbackLinkStoppedSession"] = listOf(Node.Text("附上这份报告的那次会话已结束或已删除。"))
     m["server.errFeedbackLinkStoppedShared"] = listOf(Node.Text("这次会话已分享或有访客，因此无法写入报告。管理员可以在报告页面上撰写进展。"))
+    m["server.dingtalkEmotionThinking"] = listOf(Node.Text("🤔思考中"))
+    m["server.dingtalkCardSummaryWorking"] = listOf(Node.Arg("title"), Node.Text("：正在处理"))
+    m["server.dingtalkCardSummaryWriting"] = listOf(Node.Arg("title"), Node.Text("：正在撰写回复"))
+    m["server.dingtalkCardWriting"] = listOf(Node.Text("正在撰写回复…"))
+    m["server.dingtalkCardWaitingApprovalDirect"] = listOf(Node.Text("正在等待你确认操作权限…"))
+    m["server.dingtalkCardWaitingApprovalGroup"] = listOf(Node.Text("正在等待机器人的主人确认操作权限…"))
+    m["server.dingtalkCardOverflowNote"] = listOf(Node.Text("已完成，完整回复见下方消息。"))
+    m["server.dingtalkCardStopped"] = listOf(Node.Text("已停止。"))
+    m["server.dingtalkCardStillWorking"] = listOf(Node.Text("仍在处理中，完成后将以消息发送回复。"))
+    m["server.dingtalkCardCurrentStep"] = listOf(Node.Text("当前："), Node.Arg("step"))
+    m["server.dingtalkStepNowShell"] = listOf(Node.Text("运行 shell 命令"))
+    m["server.dingtalkStepNowRead"] = listOf(Node.Text("读取文件"))
+    m["server.dingtalkStepNowList"] = listOf(Node.Text("列出目录"))
+    m["server.dingtalkStepNowSearch"] = listOf(Node.Text("搜索代码"))
+    m["server.dingtalkStepNowEdit"] = listOf(Node.Text("编辑文件"))
+    m["server.dingtalkStepNowWrite"] = listOf(Node.Text("写入文件"))
+    m["server.dingtalkStepNowWebSearch"] = listOf(Node.Text("联网搜索"))
+    m["server.dingtalkStepNowFetch"] = listOf(Node.Text("读取网页"))
+    m["server.dingtalkStepNowPlan"] = listOf(Node.Text("更新计划"))
+    m["server.dingtalkStepNowTool"] = listOf(Node.Text("调用工具"))
+    m["server.dingtalkSpanSeconds"] = listOf(Node.Arg("seconds"), Node.Text(" 秒"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(617) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(638) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

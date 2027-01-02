@@ -57,22 +57,42 @@ export class AuthService {
     'too many failed sign-in attempts for this account, try again in a few minutes',
   );
 
-  async login(email: string, password: string, visitor: string, host?: string) {
+  async login(rawEmail: string, password: string, visitor: string, host?: string) {
+    const email = rawEmail.trim();
+    const accountKey = email.toLowerCase();
     // Spent before the account is read or a key derived, so attempts sent at once share one budget
-    // and an attempt past it costs nothing. The account's is keyed by the email as typed, whether or
-    // not there is such an account, so the refusal says nothing about that either.
+    // and an attempt past it costs nothing. The account's is keyed by the lowercased address, whether
+    // or not there is such an account, so mixed-case guesses share one budget and the refusal says nothing.
     this.addressAttempts.take(visitor);
-    this.accountAttempts.take(email);
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    this.accountAttempts.take(accountKey);
+    const user = await this.findLoginUser(email, accountKey);
     if (!user || !(await verifyPassword(password, user.passwordHash ?? NO_PASSWORD))) {
       throw new UnauthorizedException('invalid credentials');
     }
     this.addressAttempts.refund(visitor);
-    this.accountAttempts.refund(email);
+    this.accountAttempts.refund(accountKey);
     // Only past the password (docs/google-sign-in-design.md §5.5): that an account is disabled is said
     // to whoever holds its password, and to nobody guessing one.
     if (user.disabledAt) throw accountDisabled();
     return this.completeLogin(user, host);
+  }
+
+  private async findLoginUser(email: string, emailLower: string) {
+    const exact = await this.prisma.user.findUnique({ where: { email } });
+    if (exact) return exact;
+    if (email !== emailLower) {
+      const lowered = await this.prisma.user.findUnique({ where: { email: emailLower } });
+      if (lowered) return lowered;
+    }
+    if (typeof this.prisma.$queryRaw !== 'function') return null;
+    const matches = await this.prisma.$queryRaw<
+      Array<{ id: string; email: string; name: string; passwordHash: string | null; disabledAt: Date | null }>
+    >`
+      SELECT "id", "email", "name", "password_hash" AS "passwordHash", "disabled_at" AS "disabledAt"
+      FROM "user"
+      WHERE lower("email") = ${emailLower}
+      LIMIT 2`;
+    return matches.length === 1 ? matches[0] : null;
   }
 
   /**

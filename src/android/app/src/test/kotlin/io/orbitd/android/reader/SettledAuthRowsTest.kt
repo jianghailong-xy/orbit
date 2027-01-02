@@ -1,5 +1,7 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
@@ -42,5 +44,18 @@ class SettledAuthRowsTest {
         val rows = transcriptRows(listOf(user(1), switched(2), assistant(3, expired)))
         assertEquals(listOf("open"), authRows(rows))
         assertEquals(listOf(false), settledNotices(rows))
+    }
+
+    @Test fun incompleteStepsNoticeLocalizesAndSettlesOnceUserContinues() {
+        val incomplete = event(3, "system",
+            """{"notice":"Antigravity ended this turn with steps still in progress.","noticeKind":"antigravity-steps-incomplete","provider":"antigravity"}""")
+        val activeRows = transcriptRows(listOf(user(1), assistant(2, "Next I will invoke Fable."), incomplete))
+        val noticeEvent = activeRows.single { it.event.type == "notice" }.event
+        assertEquals(JsonPrimitive(true), noticeEvent.fields["stepsIncomplete"])
+        assertNotEquals(JsonPrimitive(true), noticeEvent.fields["settled"])
+        assertEquals("Antigravity 在步骤仍在进行中时结束了本轮。", StoredWords.line(noticeEvent.body(), OrbitL10n(UiLanguage.ZH_HANS)))
+
+        val settledRows = transcriptRows(listOf(user(1), assistant(2, "Next I will invoke Fable."), incomplete, user(4)))
+        assertEquals(listOf(true), settledNotices(settledRows))
     }
 }

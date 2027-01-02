@@ -2122,7 +2122,7 @@ export interface RunnerHeartbeatResponse {
  *  the same string. */
 export const TASK_FORK_V1 = 'task-fork/v1';
 
-/** Declared by a runner that runs a codeless task in a detached checkout and makes its branch only at finalize, when
+/** Declared by a runner that runs a task's session that has no branch in a detached checkout and makes the branch only at finalize, when
  *  the run changed something (`ClaimedSession.codelessCheckout`, docs/task-fork-from-session-design.md §3 B2). An
  *  older runner is handed the branch up front instead. runner-go asserts the same string. */
 export const CODELESS_CHECKOUT_V1 = 'codeless-checkout/v1';
@@ -4288,6 +4288,9 @@ export interface SessionHandoffSeed {
   machine?: string;
   /** The branch its work was on there; absent when it ran in that workspace's own directory. */
   branch?: string;
+  /** The engine it ran on before it was switched to this claim's, by its CLI's name. Alone, the session did not move:
+   *  its checkout is as that engine left it. */
+  engine?: string;
 }
 
 /** An interactive session atomically claimed by its assigned runner via long-poll. */
@@ -4310,7 +4313,7 @@ export interface ClaimedSession {
   branch?: string;
   moveSyncRef?: string;
   moveSyncSha?: string;
-  /** A codeless task's run with no branch yet (docs/task-fork-from-session-design.md §3 B2), sent only to a runner
+  /** A task's run with no branch yet, which the server no longer creates but still finishes (docs/task-fork-from-session-design.md §3 B2), sent only to a runner
    *  that declares `codeless-checkout/v1` and only when `branch` is absent: run in a checkout of its own, detached
    *  at the run's base (`git worktree add --detach`). At finalize, nothing changed → the checkout is removed and no
    *  branch is made; changes → `codelessBranch` is created there, committed to, and reported as the branch. */
@@ -4981,7 +4984,7 @@ export interface ReclaimSession {
   branch?: string;
   moveSyncRef?: string;
   moveSyncSha?: string;
-  /** cf. ClaimedSession.codelessCheckout: the codeless run's detached checkout is re-attached. */
+  /** cf. ClaimedSession.codelessCheckout: the branchless run's detached checkout is re-attached. */
   codelessCheckout?: boolean;
   /** cf. ClaimedSession.codelessBranch. */
   codelessBranch?: string;

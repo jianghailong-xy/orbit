@@ -485,6 +485,12 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     /** What a Retry re-sends with (RetryIdentityDto, iOS 163e67872): the provider picked here for the next turn, with its engine and
      * its account — so the re-send runs there, as a send would. Nothing picked, the body is empty and the re-send goes where the
      * session is. */
+    /** The session went on with another engine: what was held for its next turn was the engine's it left. */
+    fun engineSwitched() {
+        mutable.update { it.copy(draft = it.draft.copy(resumeConfig = JsonObject(
+            it.draft.resumeConfig - setOf("provider", "engine", "account", "model", "effort")))) }
+        launch { persist() }
+    }
     fun retryIdentity(): JsonObject = retryIdentityOf(state.value.draft.resumeConfig)
     /** The failed message again, through the retry door: the server re-sends it under a key of its own, so a second press is the
      * turn already queued. */

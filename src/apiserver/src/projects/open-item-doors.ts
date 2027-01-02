@@ -444,16 +444,6 @@ function recordLanding(holder: OpenItemDoorAssignee): OpenItemDoor {
   });
 }
 
-/** Declare the task codeless, with a reason (§1.1): it resolves no source and does not decide landing, and
- *  a `LANDING_UNOBSERVED` about it ends CODELESS. A task with commits of its own is refused
- *  `TASK_CODELESS_HAS_COMMITS`, as everywhere else. */
-function declareCodeless(holder: OpenItemDoorAssignee): OpenItemDoor {
-  return door(holder, 'task-update-codeless', 'task_update', 'MCP', 'DECIDE', ['CODELESS'], {
-    mcp: 'task_update',
-    route: '/runner/tasks/:id',
-  });
-}
-
 /**
  * §10.8's "look again": `integration_observe` queues an observation of the project's line (O-T5). The
  * coordinator asks with the tool, and the card projects it as `OBSERVE`.
@@ -647,12 +637,12 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
   if (todoType === 'LANDING_UNOBSERVED') {
     // §10.7 / §10.8: a finished task's work not seen on its line. It ends with a fact about the
     // task — the receipt that names the commit carrying the work (`merge_receipt`), the task sent
-    // back to push it (`task_reopen`), replaced, cancelled, or declared codeless — and never by
+    // back to push it (`task_reopen`), replaced or cancelled — and never by
     // hand: `open_item_resolve` refuses it (OPEN_ITEM_HAS_ITS_OWN_DOOR), so this cell has no
     // hand-close.
     doors.push(openCoordinator(assignee), openTaskSession(assignee), askOwner(assignee));
     doors.push(recordLanding(assignee), observe(assignee, 'LANDED'), ...taskRepair(assignee),
-      cancelTask(assignee, true), declareCodeless(assignee));
+      cancelTask(assignee, true));
     return doors;
   }
   if (todoType === 'LANDED_WITHOUT_CONFIRMATION') {

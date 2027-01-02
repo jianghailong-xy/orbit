@@ -871,7 +871,7 @@ export interface ProjectManualReady {
 /**
  * Where one task stands between "done" and "on main" (§2.7).
  *
- * `NOT_APPLICABLE` is the state of most rows in most projects and is not a gap: a codeless task, or
+ * `NOT_APPLICABLE` is the state of most rows in most projects and is not a gap: a task whose work took no branch, or
  * one in a project that has not started integrating, has nothing to land, and a row that said
  * "queued" about it would be describing work nobody is going to do.
  *
@@ -1035,7 +1035,7 @@ export interface ProjectIntegrationBuckets {
   /** Landed on the project's own branch and not yet on main. Always 0 on a `MAIN` line. */
   onIntegrationLine: number;
   onUpstream: number;
-  /** DONE work with nothing to land: codeless tasks, and every task of a project that has no line. */
+  /** DONE work with nothing to land: tasks whose work took no branch or committed nothing, and every task of a project that has no line. */
   doneNotIntegrated: number;
   /** Blocked tasks held by nothing but a prerequisite that is finished and not yet landed (§2.5 J9). */
   waitingForLanding: number;

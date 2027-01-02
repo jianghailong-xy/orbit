@@ -286,13 +286,16 @@ export function handoffAfterMove(
   fromMachine?: string,
 ) {
   const waiting = session.seedFromRecord != null;
-  const codeLeftNow = !fromMachine && !!sessionHandoffSeedOf(session.seedFromRecord).machine;
+  const { machine, engine, workspace } = sessionHandoffSeedOf(session.seedFromRecord);
+  // So is one an engine switch set: the code was where the session ran, and is left there now.
+  const codeLeftNow = (!fromMachine && !!machine) || (!!engine && !machine && !workspace);
   if (waiting && !codeLeftNow) return { runtimeSessionId: null };
   return {
     runtimeSessionId: null,
     seedFromRecord: {
       ...(fromMachine ? { machine: fromMachine } : session.workspace?.name ? { workspace: session.workspace.name } : {}),
       ...(session.branch ? { branch: session.branch } : {}),
+      ...(engine ? { engine } : {}),
     },
   };
 }
@@ -304,6 +307,7 @@ export function sessionHandoffSeedOf(stored: unknown): SessionHandoffSeed {
     ...(typeof seed.workspace === 'string' && seed.workspace ? { workspace: seed.workspace } : {}),
     ...(typeof seed.machine === 'string' && seed.machine ? { machine: seed.machine } : {}),
     ...(typeof seed.branch === 'string' && seed.branch ? { branch: seed.branch } : {}),
+    ...(typeof seed.engine === 'string' && seed.engine ? { engine: seed.engine } : {}),
   };
 }
 

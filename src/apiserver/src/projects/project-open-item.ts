@@ -202,8 +202,8 @@ export const OPEN_ITEM_RESOLUTIONS = [
   'JOB_MOVED_ON',
   /** The account owner pressed Accept on a `LANDED_WITHOUT_CONFIRMATION` item (§10.7, 0453). */
   'ACCEPTED',
-  /** The task a `LANDING_UNOBSERVED` item was about was declared codeless, with a reason (§10.7,
-   *  0453). */
+  /** History only: the task a `LANDING_UNOBSERVED` item was about was declared codeless, a declaration
+   *  no door takes any more (§10.7, 0453). */
   'CODELESS',
   /** The evidence revision an `EVIDENCE_UNDECIDED` item was about was decided — CONFIRM or SEND_BACK (1110). */
   'DECIDED',
@@ -1031,10 +1031,10 @@ export function openItemVisible(alias: string): Prisma.Sql {
  *    statement answers a failure with — `TASK_DONE`, `SUCCESSOR_FILED`, `TASK_CLOSED`, `RETRIED` —
  *    read off the same rows, so a failure whose task moved on is owed by nobody and an edge that
  *    missed it leaves nothing in front of anybody;
- *  - a `LANDING_UNOBSERVED` (§10.7), while its task is still DONE, not replaced, not declared
- *    codeless and still NOT_KNOWN (§1.4, `taskLandingSql`): the complement of the endings
+ *  - a `LANDING_UNOBSERVED` (§10.7), while its task is still DONE, not replaced and still
+ *    NOT_KNOWN (§1.4, `taskLandingSql`): the complement of the endings
  *    `resolveByFact` and the landing edge write — `SUCCESSOR_FILED`, `TASK_CLOSED`, `RETRIED`,
- *    `CODELESS`, `LANDED`;
+ *    `LANDED`;
  *  - an `EVIDENCE_UNDECIDED` (1110), never: the owner is no longer asked about undecided evidence
  *    (`evidenceUndecidedOwed`), so an OPEN one is nobody's and the backstop closes it `RETIRED`;
  *  - a `LANDED_WITHOUT_CONFIRMATION` (§10.7), always — until the owner presses Accept — unless its
@@ -1058,7 +1058,6 @@ export function openItemOwed(alias: string): Prisma.Sql {
          WHERE owed_task."id" = ${item}."task_id"
            AND owed_task."status" = 'DONE'
            AND owed_task."superseded_by_task_id" IS NULL
-           AND owed_task."codeless" = false
            AND ${notKnown})
       WHEN ${item}."kind" = 'LANDED_WITHOUT_CONFIRMATION' THEN (${item}."task_id" IS NULL OR EXISTS (
         SELECT 1 FROM "task" owed_task
@@ -3554,7 +3553,7 @@ const LANDING_UNOBSERVED_READING: Readonly<Record<LandingUnobservedReason, strin
  *
  * It says what was seen, and that the item ends with a fact about the task rather than by hand. Every
  * executable it names is one of this cell's own doors, read from the table like the rest of the prose:
- * the receipt that names the commit carrying the work, the send-back, the codeless declaration, the
+ * the receipt that names the commit carrying the work, the send-back, the
  * cancel and the supersession, and the hand-over and the question to the owner. Read only from columns
  * that never change, so the same key words the same text (G6).
  */
@@ -3601,9 +3600,6 @@ function landingUnobservedMessage(
           ? 'its work has to be committed on the branch it delivers'
           : `it has to push its commits to ${line}`)
         + '. The item closes, and the next DONE freezes the work again and looks for it.',
-    doors.taskUpdateMcp == null ? null
-      : `The task produces no code after all: declare it codeless with ${doors.taskUpdateMcp} (codeless: true, `
-        + 'codelessReason: why). A task with commits of its own is refused, and its commits land the ordinary way.',
     doors.taskUpdateMcp == null || doors.taskCreateMcp == null ? null
       : `The work should not land: cancel the task (${doors.taskUpdateMcp} to CANCELLED), or file a task that supersedes it `
         + `(${doors.taskCreateMcp} with supersedesTaskId).`,

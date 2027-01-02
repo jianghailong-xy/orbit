@@ -1,5 +1,11 @@
 import Foundation
 
+/// Canonical English strings and notice kinds emitted by the runner that views localize and act on.
+public enum TranscriptNotice {
+    public static let stepsIncompleteKind = "antigravity-steps-incomplete"
+    public static let stepsIncomplete = "Antigravity ended this turn with steps still in progress."
+}
+
 /// The lines the transcript's fold writes in English and keeps as text, in the reader's language: its views
 /// draw them through here. An engine's or the server's own words are themselves.
 extension OrbitL10n {
@@ -10,6 +16,7 @@ extension OrbitL10n {
         case UserBubble.notAnsweredReason: return t(OrbitL10n.Sessions.messageNotAnswered)
         case UnsentSend.closedBeforeAnswerReason: return t(OrbitL10n.Sessions.messageAppClosed)
         case RunnerUpdateNow.resumeNote: return t(OrbitL10n.Sessions.transcriptRunnerUpdateResume)
+        case TranscriptNotice.stepsIncomplete: return t(OrbitL10n.Sessions.transcriptStepsIncomplete)
         default: return withheldDiffs(line) ?? line
         }
     }

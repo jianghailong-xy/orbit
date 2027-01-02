@@ -3292,6 +3292,17 @@ object Sessions {
     const val teamMachinePrivateNotice = "sessions.teamMachinePrivateNotice"
     const val noTeamKeyAdminHelp = "sessions.noTeamKeyAdminHelp"
     const val noTeamKeyFallback = "sessions.noTeamKeyFallback"
+    const val engineSwitchFromRecord = "sessions.engineSwitchFromRecord"
+    const val engineSwitchLeft = "sessions.engineSwitchLeft"
+    const val engineSwitchTitle = "sessions.engineSwitchTitle"
+    const val engineSwitchRecord = "sessions.engineSwitchRecord"
+    const val engineSwitchFiles = "sessions.engineSwitchFiles"
+    const val engineSwitchSentTo = "sessions.engineSwitchSentTo"
+    const val engineSwitchMode = "sessions.engineSwitchMode"
+    const val engineSwitchEffort = "sessions.engineSwitchEffort"
+    const val engineSwitchConfirm = "sessions.engineSwitchConfirm"
+    const val engineSwitchLine = "sessions.engineSwitchLine"
+    const val engineSwitchOn = "sessions.engineSwitchOn"
 }
 
 private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
@@ -6679,9 +6690,20 @@ private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.teamMachinePrivateNotice"] = listOf(Node.Text("Only you can see this session in Orbit, but other members' agents on this machine could read its files."))
     m["sessions.noTeamKeyAdminHelp"] = listOf(Node.Text("An admin can add one."))
     m["sessions.noTeamKeyFallback"] = listOf(Node.Text("This session needs a team key for its engine before it can start."))
+    m["sessions.engineSwitchFromRecord"] = listOf(Node.Text("Continues from Orbit's record"))
+    m["sessions.engineSwitchLeft"] = listOf(Node.Arg("percent"), Node.Text("% left"))
+    m["sessions.engineSwitchTitle"] = listOf(Node.Text("Continue on "), Node.Arg("target"), Node.Text("?"))
+    m["sessions.engineSwitchRecord"] = listOf(Node.Arg("engine"), Node.Text(" starts a new conversation from Orbit's record of this one. Long history is summarized."))
+    m["sessions.engineSwitchFiles"] = listOf(Node.Text("Your files, branch and uncommitted changes stay as they are."))
+    m["sessions.engineSwitchSentTo"] = listOf(Node.Text("This session's history will be sent to "), Node.Arg("vendor"), Node.Text("."))
+    m["sessions.engineSwitchMode"] = listOf(Node.Text("Permission mode changes to "), Node.Arg("mode"), Node.Text("."))
+    m["sessions.engineSwitchEffort"] = listOf(Node.Text("Effort changes to "), Node.Arg("effort"), Node.Text("."))
+    m["sessions.engineSwitchConfirm"] = listOf(Node.Text("Continue"))
+    m["sessions.engineSwitchLine"] = listOf(Node.Text("Continued on "), Node.Arg("to"), Node.Text(". It ran on "), Node.Arg("from"), Node.Text(" before."))
+    m["sessions.engineSwitchOn"] = listOf(Node.Arg("engine"), Node.Text(" ("), Node.Arg("model"), Node.Text(")"))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3288) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3299) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -10102,9 +10124,20 @@ private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.teamMachinePrivateNotice"] = listOf(Node.Text("只有你能在 Orbit 中看到此会话，但这台机器上其他成员的智能体可能会读取会话文件。"))
     m["sessions.noTeamKeyAdminHelp"] = listOf(Node.Text("管理员可以添加密钥。"))
     m["sessions.noTeamKeyFallback"] = listOf(Node.Text("团队需要为此会话的引擎添加密钥，会话才能启动。"))
+    m["sessions.engineSwitchFromRecord"] = listOf(Node.Text("根据 Orbit 的记录继续"))
+    m["sessions.engineSwitchLeft"] = listOf(Node.Text("剩余 "), Node.Arg("percent"), Node.Text("%"))
+    m["sessions.engineSwitchTitle"] = listOf(Node.Text("用 "), Node.Arg("target"), Node.Text(" 继续？"))
+    m["sessions.engineSwitchRecord"] = listOf(Node.Arg("engine"), Node.Text(" 会根据 Orbit 对此会话的记录开始新对话，较长的历史会被总结。"))
+    m["sessions.engineSwitchFiles"] = listOf(Node.Text("文件、分支和未提交的更改保持不变。"))
+    m["sessions.engineSwitchSentTo"] = listOf(Node.Text("此会话的历史将发送给 "), Node.Arg("vendor"), Node.Text("。"))
+    m["sessions.engineSwitchMode"] = listOf(Node.Text("权限模式将改为“"), Node.Arg("mode"), Node.Text("”。"))
+    m["sessions.engineSwitchEffort"] = listOf(Node.Text("推理强度将改为“"), Node.Arg("effort"), Node.Text("”。"))
+    m["sessions.engineSwitchConfirm"] = listOf(Node.Text("继续"))
+    m["sessions.engineSwitchLine"] = listOf(Node.Text("已改用 "), Node.Arg("to"), Node.Text(" 继续，之前使用 "), Node.Arg("from"), Node.Text("。"))
+    m["sessions.engineSwitchOn"] = listOf(Node.Arg("engine"), Node.Text("（"), Node.Arg("model"), Node.Text("）"))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3288) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3299) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

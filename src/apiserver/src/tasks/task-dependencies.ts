@@ -554,8 +554,7 @@ export function everyPrerequisiteDoneOrRetiredSql(alias = 't'): string {
  *     first committing task wait for its landing, not for its DONE.
  *  2. **It is not code work** (§1.1 `isCodeTask`): its newest work session did not run in a
  *     worktree on a branch, or ran in a repository other than the one the project's line is bound
- *     to (revision 29, §10.5 O-L7). The `codeless` flag is not read (revision 42, §12.15 P-M3): a
- *     codeless run that changed nothing never makes a branch, and one that committed lands. A documentation prerequisite has no commit to land,
+ *     to (revision 29, §10.5 O-L7). No label on the task is read (revision 42, §12.15 P-M3). A documentation prerequisite has no commit to land,
  *     and SR27 says the same thing one contract over; work in another repository has none to land on
  *     this line.
  *  3. **A receipt says it landed** on the project's integration line or on its upstream (§1.4

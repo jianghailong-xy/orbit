@@ -576,8 +576,6 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
       title: 'a check of that work',
       projectId: world.projectId,
       verifiesTaskId: added.id,
-      codeless: true,
-      codelessReason: 'a check reads the work and commits nothing',
     } as never);
     await tasks.update(ownerId, check.id, { verdict: 'PASS' } as never);
     assert.deepEqual(await stored(world.projectId), OPEN, 'a verdict stored DONE over the press');
@@ -597,8 +595,6 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
       title: 'a check nobody ran',
       projectId: world.projectId,
       verifiesTaskId: world.plain.id,
-      codeless: true,
-      codelessReason: 'a check reads the work and commits nothing',
     } as never);
     assert.equal(await factsProve(world.projectId), false, 'a check not yet concluded holds the work');
     assert.deepEqual(await stored(world.projectId), OPEN);
@@ -668,8 +664,6 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
     const check = await otherWork(world, 'the check serving the first criterion', {
       criterionKey: world.firstKey,
       verifiesTaskId: subject.id,
-      codeless: true,
-      codelessReason: 'a check reads the work and commits nothing',
     });
     await tasks.update(ownerId, check.id, { verdict: 'PASS' } as never);
     assert.deepEqual(await stored(world.projectId), DERIVED);
@@ -767,8 +761,6 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
       title: 'the check of the plain work',
       projectId: world.projectId,
       verifiesTaskId: world.plain.id,
-      codeless: true,
-      codelessReason: 'a check reads the work and commits nothing',
     } as never);
     await tasks.update(ownerId, check.id, { verdict: 'FAIL' } as never);
     assert.deepEqual(await stored(world.projectId), OPEN, 'the check said no');
@@ -784,8 +776,6 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
       completionCriterion: 'EXECUTABLE',
       acceptanceCommand: 'true',
       acceptanceExpectedExitCode: 0,
-      codeless: true,
-      codelessReason: 'nothing to land, so its status is the only fact it has',
     });
     await tasks.update(ownerId, added.id, { title: 'new work under the first criterion, filed' } as never);
     assert.deepEqual(await stored(world.projectId), OPEN, 'it holds the criterion until it is finished');

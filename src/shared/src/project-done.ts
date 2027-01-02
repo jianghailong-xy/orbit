@@ -85,7 +85,7 @@ export interface DoneRequest {
  *   without one), and no job or receipt names it, so Orbit cannot see whether its changes reached
  *   main. Work that ran no branch and reported nothing has nothing to land (§12.15 P-M3).
  * - `CODELESS` — its work has nothing to land here: it was done in another repository. (Until revision
- *   42 a task declared codeless read this too; the flag is no longer read, §12.15 P-M3.)
+ *   42 a task declared as writing no code read this too, §12.15 P-M3.)
  */
 export type CriterionLandingReason =
   | 'IN_FLIGHT'

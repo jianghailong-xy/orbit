@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, DOWNLOAD_FILE_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
+import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, DOWNLOAD_FILE_PATH, OPEN_CONNECTION_PATH, RECALL_EMOTION_PATH, REPLY_EMOTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 
 /** `ws` as the fake uses it. Required rather than imported because the apiserver carries no typings for it. */
 interface WsSocket {
@@ -104,9 +104,10 @@ export class FakeDingTalk {
   readonly nextGroupSends: (FakeAnswer | null)[] = [];
   /** The same for making a group, with a template or without. */
   readonly nextGroups: (FakeAnswer | null)[] = [];
-  /** The same for creating a card, and for updating one. */
+  /** The same for creating a card, updating one, and attaching/recalling a message emotion. */
   readonly nextCards: (FakeAnswer | null)[] = [];
   readonly nextUpdates: (FakeAnswer | null)[] = [];
+  readonly nextEmotions: (FakeAnswer | null)[] = [];
   /** The outTrackIds of the cards it delivered. */
   readonly cards = new Set<string>();
   /** Pictures people sent, by download code: what fetching one is answered with, or the link given for it. A code that is not here has expired. */
@@ -331,9 +332,15 @@ export class FakeDingTalk {
         return this.cards.has(id) ? json(200, { success: true, result: true }) : json(400, { code: 'param.cardNotExist', message: 'no such card' });
       }
       this.cards.add(id);
+      const spaceType = String(body.openSpaceId ?? '').includes('im_group') ? 'IM_GROUP' : 'IM_ROBOT';
       return json(200, {
-        success: true, result: { outTrackId: id, deliverResults: [{ spaceType: 'IM_ROBOT', success: true, carrierId: `card-${randomBytes(4).toString('hex')}` }] },
+        success: true, result: { outTrackId: id, deliverResults: [{ spaceType, success: true, carrierId: `card-${randomBytes(4).toString('hex')}` }] },
       });
+    }
+    if ((path === REPLY_EMOTION_PATH || path === RECALL_EMOTION_PATH) && method === 'POST') {
+      if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
+      if (this.nextEmotions.length > 0) return this.nextEmotions.shift()!;
+      return json(200, { success: true });
     }
     if (path.startsWith(WEBHOOK_PATH)) {
       // No id comes back (docs/design/dingtalk-bot.md §7.1, answer 2).

@@ -179,13 +179,23 @@ http {{
         request(200, '/api/files/a%2Fb?q=1&b=2', **{'X-Orbit-Original-Host': MAIN_HOST})
         assert seen[-1][0] == '/api/files/a%2Fb?q=1&b=2'
 
+        request(200, '/api/drive/dl/secret_drive_dl_jwt', **{'X-Orbit-Original-Host': MAIN_HOST})
+        assert seen[-1][0] == '/api/drive/dl/secret_drive_dl_jwt'
+        request(200, '/api/documents/dl/secret_doc_dl_jwt?access_token=also_secret',
+                **{'X-Orbit-Original-Host': MAIN_HOST})
+        assert seen[-1][0] == '/api/documents/dl/secret_doc_dl_jwt?access_token=also_secret'
+
         vnc_upgrade = request(101, '/api/runners/r1/browser/vnc?access_token=secret_vnc_tok',
                               Upgrade='websocket', Connection='Upgrade', Origin='https://' + MAIN_HOST,
                               **{'X-Orbit-Original-Host': MAIN_HOST, **ws})
         assert vnc_upgrade['Sec-WebSocket-Accept'] == 's3pPLMBiTxaQ9kYGzzhZRbK+xOo='
         assert seen[-1][1]['Host'] == seen[-1][1]['X-Orbit-Request-Host'] == MAIN_HOST
         log_text = (tmp / 'access.log').read_text()
-        assert 'secret_vnc_tok' not in log_text and '203.0.113.8 - ' in log_text, log_text
+        for secret in ('secret_vnc_tok', 'secret_drive_dl_jwt', 'secret_doc_dl_jwt', 'also_secret'):
+            assert secret not in log_text, (secret, log_text)
+        assert '"GET /api/drive/dl/[redacted] HTTP/1.1" 200 ' in log_text, log_text
+        assert '"GET /api/documents/dl/[redacted] HTTP/1.1" 200 ' in log_text, log_text
+        assert '203.0.113.8 - ' in log_text, log_text
         print('ESA ingress, orbitd.work main site, and preview routes passed')
     finally:
         proc.terminate()

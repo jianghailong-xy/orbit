@@ -70,4 +70,23 @@ final class TranscriptSettlementTests: XCTestCase {
         XCTAssertTrue(s.auth.isEmpty)
         XCTAssertTrue(s.settledNotices.isEmpty)
     }
+
+    func testIncompleteStepsNoticeLocalizesAndSettlesAfterNextTurn() {
+        let incomplete = RunEvent(seq: 3, type: .system, payload: .object([
+            "notice": .string(TranscriptNotice.stepsIncomplete),
+            "noticeKind": .string(TranscriptNotice.stepsIncompleteKind),
+            "provider": .string("antigravity"),
+        ]))
+        var r = reduce([user(1), assistant(2, "Next I will invoke Fable."), incomplete])
+        let ids = switchIDs(r)
+        XCTAssertEqual(ids.count, 1)
+        XCTAssertTrue(TranscriptSettlement(r.state.items).settledNotices.isEmpty)
+        XCTAssertEqual(
+            OrbitL10n(.zhHans).storedLine(TranscriptNotice.stepsIncomplete),
+            "Antigravity 在步骤仍在进行中时结束了本轮。"
+        )
+
+        r.apply(user(4))
+        XCTAssertEqual(TranscriptSettlement(r.state.items).settledNotices, Set(ids))
+    }
 }

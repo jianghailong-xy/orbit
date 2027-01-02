@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import io.orbitd.android.composer.ComposerShell
 import io.orbitd.android.composer.ComposerShellTest
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,5 +110,76 @@ class SessionFailureCardTest : ComposerShellTest() {
         awaitText("The task's check failed")
         awaitText("The command exited with 1. The task expects 0.")
         assertTrue(has(hasTestTag("session-failure-card:START_IT_AGAIN")))
+    }
+
+    // Continue on another engine (docs/limit-engine-switch-design.md; web WorkspaceView.failureCard.test)
+
+    private val limit = "You've hit your session limit · resets 6:20pm (Europe/Berlin)"
+    private fun limited(codexUsed: Int, vararg events: String, canSwitch: Boolean = true) {
+        failed("PROVIDER_LIMIT", "USAGE_LIMIT", limit, *events, extra = mapOf("canSwitchEngine" to JsonPrimitive(canSwitch),
+            "provider" to JsonPrimitive("claude"), "engine" to JsonPrimitive("claude"), "permissionMode" to JsonPrimitive("auto")))
+        val later = java.time.Instant.now().plusSeconds(3600)
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"studio-mac","online":true,"status":"ONLINE",
+            "version":"0.1.230","engines":[{"engine":"claude","installed":true,"auth":"yes"},{"engine":"codex","installed":true,"auth":"yes"}],
+            "modelCatalog":{"claude":[{"value":"claude-opus-5-5","label":"Opus 5.5"}],"codex":[{"value":"gpt-6","label":"GPT-6"}]},
+            "planUsage":{"codex":{"provider":"codex","primary":{"utilization":$codexUsed,"resetsAt":"$later","windowDurationMins":300}}}}""")
+    }
+    private fun openChooser() {
+        signIn(); openSession()
+        await { has(button("Switch account or model")) }
+        compose.onNode(hasTestTag("session-failure-card:SWITCH_ACCOUNT_OR_MODEL")).performClick()
+        awaitText("Continues from Orbit's record")
+    }
+    private fun confirmSwitch(door: String): kotlinx.serialization.json.JsonObject {
+        compose.onNode(hasTestTag("session-failure-card:engine:codex")).performClick()
+        awaitText("Continue on GPT-6?")
+        awaitText("Codex starts a new conversation from Orbit's record of this one. Long history is summarized.")
+        awaitText("This session's history will be sent to OpenAI.")
+        assertFalse("the mode stays, so nothing is said of it", showsPart("Permission mode changes"))
+        compose.onNode(button("Continue")).performClick()
+        await { ComposerShell.bodies.any { it.first == "POST sessions/${ComposerShell.SESSION}/$door" } }
+        return ComposerShell.obj(ComposerShell.bodies.last { it.first == "POST sessions/${ComposerShell.SESSION}/$door" }.second)
+    }
+
+    @Test fun aLimitOffersAnotherEngineAndSendsTheFailedMessageThere() {
+        limited(29, user(1, "Ship it"), error(2, limit))
+        openChooser()
+        assertTrue(has(hasText("Codex · GPT-6")))
+        assertTrue(has(hasText("71% left")))
+        val body = confirmSwitch("retry-message")
+        assertEquals(ComposerShell.obj("""{"engine":"codex","switchEngine":true,"provider":"codex","model":"gpt-6"}"""), body)
+    }
+
+    @Test fun aTurnThatHadWorkedContinuesThere() {
+        limited(29, user(1, "Ship it"), """{"type":"tool_use","seq":2,"payload":{"id":"t1","name":"Bash","input":{"command":"ls"}}}""", error(3, limit))
+        openChooser()
+        val body = confirmSwitch("resume")
+        assertEquals(JsonPrimitive("Continue where you left off."), body["content"])
+        assertEquals(JsonPrimitive("codex"), body["engine"])
+        assertEquals(JsonPrimitive(true), body["switchEngine"])
+    }
+
+    @Test fun aSpentEngineIsListedButNotPickable() {
+        limited(100, user(1, "Ship it"), error(2, limit))
+        openChooser()
+        assertTrue(showsPart("Resets "))
+        assertTrue(has(hasTestTag("session-failure-card:engine:codex") and !isEnabled()))
+    }
+
+    @Test fun nothingIsOfferedWhereTheServerDoesNotAllowIt() {
+        limited(29, user(1, "Ship it"), error(2, limit), canSwitch = false)
+        signIn(); openSession()
+        awaitText("5-hour limit reached")
+        await { ComposerShell.calls.any { it.startsWith("GET runners") } }
+        assertFalse(has(button("Switch account or model")))
+    }
+
+    @Test fun theConversationSaysWhereItChangedEngine() {
+        fun switched(seq: Long, to: String) = io.orbitd.android.core.realtime.RunEvent("system", seq, ComposerShell.obj(
+            """{"noticeKind":"engine-switched","notice":"raw","fromEngine":"claude","toEngine":"$to","model":"gpt-6"}"""))
+        val rows = transcriptRows(listOf(switched(1, "codex"), switched(2, "later-engine"))).map { it.event }
+        assertEquals(listOf(EngineSwitch.ROW, "notice"), rows.map { it.type })
+        assertEquals("Continued on Codex (gpt-6). It ran on Claude Code before.", EngineSwitch.line(rows[0].fields))
+        assertEquals("an engine this app doesn't know keeps the event's own sentence", "raw", rows[1].body())
     }
 }

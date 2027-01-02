@@ -29,7 +29,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { QueueService } from '../queue/queue.service';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
-import { buildTaskExecutionPrompt, TASK_DELIVERY_SELECT } from '../tasks/task-execution-prompt';
+import { buildTaskExecutionPrompt, TASK_DELIVERY_SELECT, taskRunDelivery } from '../tasks/task-execution-prompt';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import {
@@ -115,10 +115,14 @@ test('a project whose folder is not a git repository lands nothing, and every re
   const view = async (projectId: string) => readProjectIntegrationView(
     db, projectId, projectIntegrationView(await readProjectCodebase(db, projectId), 600, { id: projectId, title: 'x' }),
   );
-  const brief = async (projectId: string) => buildTaskExecutionPrompt({
-    id: randomUUID(), title: 'work',
-    project: await prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: TASK_DELIVERY_SELECT }),
-  });
+  /** The brief of a task of the project run from a checkout of its repository, so that only the binding decides. */
+  const brief = async (projectId: string) => {
+    const task = {
+      id: randomUUID(), title: 'work', assigneeId: null, pinnedRevision: null,
+      project: await prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: TASK_DELIVERY_SELECT }),
+    };
+    return buildTaskExecutionPrompt(task, await taskRunDelivery(db, task));
+  };
   const notGit = async (projectId: string) =>
     projectFolderNotGit(await prisma.project.findUnique({ where: { id: projectId }, select: PROJECT_FOLDER_SELECT }));
 

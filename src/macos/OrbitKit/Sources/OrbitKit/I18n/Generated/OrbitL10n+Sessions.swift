@@ -3289,10 +3289,21 @@ extension OrbitL10n {
         public static let teamMachinePrivateNotice = "sessions.teamMachinePrivateNotice"
         public static let noTeamKeyAdminHelp = "sessions.noTeamKeyAdminHelp"
         public static let noTeamKeyFallback = "sessions.noTeamKeyFallback"
+        public static let engineSwitchFromRecord = "sessions.engineSwitchFromRecord"
+        public static let engineSwitchLeft = "sessions.engineSwitchLeft"
+        public static let engineSwitchTitle = "sessions.engineSwitchTitle"
+        public static let engineSwitchRecord = "sessions.engineSwitchRecord"
+        public static let engineSwitchFiles = "sessions.engineSwitchFiles"
+        public static let engineSwitchSentTo = "sessions.engineSwitchSentTo"
+        public static let engineSwitchMode = "sessions.engineSwitchMode"
+        public static let engineSwitchEffort = "sessions.engineSwitchEffort"
+        public static let engineSwitchConfirm = "sessions.engineSwitchConfirm"
+        public static let engineSwitchLine = "sessions.engineSwitchLine"
+        public static let engineSwitchOn = "sessions.engineSwitchOn"
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3288)
+        var m = [String: [Node]](minimumCapacity: 3299)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6714,10 +6725,21 @@ extension OrbitL10n {
         m["sessions.teamMachinePrivateNotice"] = [.text("Only you can see this session in Orbit, but other members' agents on this machine could read its files.")]
         m["sessions.noTeamKeyAdminHelp"] = [.text("An admin can add one.")]
         m["sessions.noTeamKeyFallback"] = [.text("This session needs a team key for its engine before it can start.")]
+        m["sessions.engineSwitchFromRecord"] = [.text("Continues from Orbit's record")]
+        m["sessions.engineSwitchLeft"] = [.arg("percent"), .text("% left")]
+        m["sessions.engineSwitchTitle"] = [.text("Continue on "), .arg("target"), .text("?")]
+        m["sessions.engineSwitchRecord"] = [.arg("engine"), .text(" starts a new conversation from Orbit's record of this one. Long history is summarized.")]
+        m["sessions.engineSwitchFiles"] = [.text("Your files, branch and uncommitted changes stay as they are.")]
+        m["sessions.engineSwitchSentTo"] = [.text("This session's history will be sent to "), .arg("vendor"), .text(".")]
+        m["sessions.engineSwitchMode"] = [.text("Permission mode changes to "), .arg("mode"), .text(".")]
+        m["sessions.engineSwitchEffort"] = [.text("Effort changes to "), .arg("effort"), .text(".")]
+        m["sessions.engineSwitchConfirm"] = [.text("Continue")]
+        m["sessions.engineSwitchLine"] = [.text("Continued on "), .arg("to"), .text(". It ran on "), .arg("from"), .text(" before.")]
+        m["sessions.engineSwitchOn"] = [.arg("engine"), .text(" ("), .arg("model"), .text(")")]
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3288)
+        var m = [String: [Node]](minimumCapacity: 3299)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -10139,5 +10161,16 @@ extension OrbitL10n {
         m["sessions.teamMachinePrivateNotice"] = [.text("只有你能在 Orbit 中看到此会话，但这台机器上其他成员的智能体可能会读取会话文件。")]
         m["sessions.noTeamKeyAdminHelp"] = [.text("管理员可以添加密钥。")]
         m["sessions.noTeamKeyFallback"] = [.text("团队需要为此会话的引擎添加密钥，会话才能启动。")]
+        m["sessions.engineSwitchFromRecord"] = [.text("根据 Orbit 的记录继续")]
+        m["sessions.engineSwitchLeft"] = [.text("剩余 "), .arg("percent"), .text("%")]
+        m["sessions.engineSwitchTitle"] = [.text("用 "), .arg("target"), .text(" 继续？")]
+        m["sessions.engineSwitchRecord"] = [.arg("engine"), .text(" 会根据 Orbit 对此会话的记录开始新对话，较长的历史会被总结。")]
+        m["sessions.engineSwitchFiles"] = [.text("文件、分支和未提交的更改保持不变。")]
+        m["sessions.engineSwitchSentTo"] = [.text("此会话的历史将发送给 "), .arg("vendor"), .text("。")]
+        m["sessions.engineSwitchMode"] = [.text("权限模式将改为“"), .arg("mode"), .text("”。")]
+        m["sessions.engineSwitchEffort"] = [.text("推理强度将改为“"), .arg("effort"), .text("”。")]
+        m["sessions.engineSwitchConfirm"] = [.text("继续")]
+        m["sessions.engineSwitchLine"] = [.text("已改用 "), .arg("to"), .text(" 继续，之前使用 "), .arg("from"), .text("。")]
+        m["sessions.engineSwitchOn"] = [.arg("engine"), .text("（"), .arg("model"), .text("）")]
     }
 }

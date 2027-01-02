@@ -3,7 +3,7 @@ import type { TaskStartCard, TaskStartCriterion } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { isAutomaticTaskRunToken, taskRunResumeToken } from './task-run-identity';
-import { TASK_DELIVERY_SELECT, TASK_STANDARD_SELECT, buildTaskExecutionPrompt } from './task-execution-prompt';
+import { TASK_DELIVERY_SELECT, TASK_STANDARD_SELECT, buildTaskExecutionPrompt, taskRunDelivery } from './task-execution-prompt';
 
 /**
  * The card a task run's opening turn is drawn as (`TaskStartCard`), or null for every other turn.
@@ -20,7 +20,7 @@ import { TASK_DELIVERY_SELECT, TASK_STANDARD_SELECT, buildTaskExecutionPrompt } 
  * agent was handed, never a newer description of the task than the one it read.
  */
 export async function readTaskStartCard(
-  prisma: Pick<PrismaService, 'task'>,
+  prisma: Pick<PrismaService, 'task' | 'workspace' | 'projectCriterionConfirmation'>,
   session: { id: string; taskId?: string | null; runSource?: SessionRunSource | null },
   turn: { clientTurnId: string | null; content: string | null },
 ): Promise<TaskStartCard | null> {
@@ -41,13 +41,14 @@ export async function readTaskStartCard(
       isForeman: true,
       verifiesTaskId: true,
       list: { select: { instructions: true } },
-      codeless: true,
+      assigneeId: true,
+      pinnedRevision: true,
       project: { select: { id: true, title: true, ...TASK_DELIVERY_SELECT } },
       projectId: true,
       ...TASK_STANDARD_SELECT,
     },
   });
-  if (!task || buildTaskExecutionPrompt(task) !== turn.content) return null;
+  if (!task || buildTaskExecutionPrompt(task, await taskRunDelivery(prisma, task)) !== turn.content) return null;
   // Read the way the brief reads them, so the card cannot carry a field the brief left out.
   const systemRun = task.isForeman || task.verifiesTaskId != null;
   return {

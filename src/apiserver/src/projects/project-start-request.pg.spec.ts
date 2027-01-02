@@ -22,8 +22,8 @@
  *       are about how the plan is written, which only the coordinator can change, so the stored
  *       request — what the owner's card is drawn from — carries none. Automatic left out is
  *       suggested on, the way the owner's card opens.
- *       The third, a criterion served only by work that looks codeless and does not declare it
- *       (0346), is held to its cases in `criterion-landing-codeless.pg.spec.ts`; every plan here is
+ *       The third, a criterion served only by work that looks like it writes no code,
+ *       is no longer produced (P-M2); every plan here is
  *       EXECUTABLE work, so the exact warning lists below are also its control — code work is not
  *       warned about;
  *   (3) a session that does not coordinate the project is refused 403 and files nothing — and the

@@ -432,7 +432,7 @@ function recordDoneOver(store: Store, written: Row[]) {
     .map((row) => ({
       ...row,
       servingTasks: store.task.filter((task) => task.criterionDefinitionId === row.id).map((task) => ({
-        ...servingShape(task), codeless: false, mergeReceipts: [], sessions: [], project: { codebases: [] },
+        ...servingShape(task), mergeReceipts: [], sessions: [], project: { codebases: [] },
       })),
     }));
   const projectA = () => store.project.find((row) => row.id === A)!;

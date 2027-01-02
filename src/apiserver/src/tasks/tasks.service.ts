@@ -436,7 +436,7 @@ import {
   verificationSubjectNeedsVerifierRefusal,
   type TaskCompletionCriterionValue,
 } from './task-completion-criterion';
-import { TASK_DELIVERY_SELECT, TASK_STANDARD_SELECT, buildTaskExecutionPrompt } from './task-execution-prompt';
+import { TASK_DELIVERY_SELECT, TASK_STANDARD_SELECT, buildTaskExecutionPrompt, taskRunDelivery } from './task-execution-prompt';
 import {
   MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS,
   normaliseTaskCriterionOverrideReason,
@@ -467,12 +467,6 @@ import {
   verifiersNamedBy,
 } from './verifier-write-authority';
 import { assertSessionTaskWriteHasCard, type SessionTaskWrite } from './task-write-approval';
-import {
-  normaliseCodelessReason,
-  readTaskCommitEvidence,
-  taskCodelessHasCommitsBody,
-  taskCodelessReasonRequiredBody,
-} from './task-codeless';
 import {
   assertForkCallerOnRunner,
   assertForkPlacement,
@@ -859,7 +853,7 @@ const taskPlacementSelect = {
   id: true, ownerId: true, assigneeId: true, projectId: true, forkRunnerId: true,
   engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
   title: true, description: true, acceptanceCriteria: true, acceptanceCommand: true, acceptanceExpectedExitCode: true,
-  completionCriterion: true, isForeman: true, verifiesTaskId: true, codeless: true,
+  completionCriterion: true, isForeman: true, verifiesTaskId: true, pinnedRevision: true,
   ...TASK_STANDARD_SELECT, list: { select: { instructions: true } }, project: { select: TASK_DELIVERY_SELECT },
 } satisfies Prisma.TaskSelect;
 
@@ -5123,9 +5117,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // INSERT entirely, exactly as every task written before they existed.
       criterionDefinitionId: criterionDeclaration?.criterionDefinitionId,
       criterionRevision: criterionDeclaration?.criterionRevision,
-      // SR5's declaration, made with the task: no reason is asked for a task's first statement of
-      // what it is (`task-codeless.ts`). Omitted leaves the column default, false.
-      codeless: dto.codeless,
       // SR55's five facts, in this INSERT and never again (0615's `task_fork_guard`). Absent on a task
       // that was not forked, so the columns stay out of the statement, as on every task before them.
       ...(fork ?? {}),
@@ -10683,19 +10674,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // write below). A stored change record never stops describing it, so it is not that prose.
     const clearsStaleOverrideReason = attachesVerifier
       && readTaskCriterionChange(before.completionCriterionOverrideReason) == null;
-    // The codeless door (`task-codeless.ts`): turning an existing task codeless is asked why (it does not decide landing), and refused for a task whose commits are
-    // already somewhere — those are work that has to land. Only the change is questioned: re-sending
-    // the value the task has, or taking the declaration back, writes no reason and needs none.
-    // Before the transaction, like every refusal on this path.
-    const declaresCodeless = dto.codeless === true && !before.codeless;
-    const withdrawsCodeless = dto.codeless === false && before.codeless;
-    let codelessReason: string | null = null;
-    if (declaresCodeless) {
-      codelessReason = normaliseCodelessReason(dto.codelessReason);
-      if (codelessReason == null) throw new BadRequestException(taskCodelessReasonRequiredBody());
-      const commits = await readTaskCommitEvidence(this.prisma, id);
-      if (commits.length > 0) throw new ConflictException(taskCodelessHasCommitsBody(commits));
-    }
     if (dto.assigneeId) await this.assertOwnedWorkspace(ownerId, dto.assigneeId);
     if (dto.listId) await this.assertOwnedList(ownerId, dto.listId);
     if (dto.projectId) await this.assertOwnedProject(ownerId, dto.projectId);
@@ -10892,11 +10870,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         ownerConfirmationReasonNoteAfter !== (before.ownerConfirmationReasonNote ?? null)
           ? ownerConfirmationReasonNoteAfter
           : undefined,
-      // The declaration and its reason move together: written with the reason the door above
-      // asked for, and taken back with it — a reason left on a task that lands again would be
-      // explaining a declaration it no longer makes.
-      codeless: declaresCodeless || withdrawsCodeless ? dto.codeless : undefined,
-      codelessReason: declaresCodeless ? codelessReason : withdrawsCodeless ? null : undefined,
       // Three-state like the pins above: omitted keeps the conclusion, null revokes it. Revoking is
       // a real operation rather than an undo — a subject completed by VERIFICATION_PASSED goes back
       // to OPEN on the next reconcile, which is the point of storing the verdict rather than
@@ -16894,7 +16867,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // Its runner's catalogue too: whether the run would have Auto (task-run-auto.ts).
         assignee: { select: { id: true, ...taskBindingSelect(), runner: !multiMachineReads() && { select: AUTO_RUNNER_SELECT } } },
         // How the run's work reaches its line, which the prompt says (§10.5 O-L3).
-        codeless: true,
+        assigneeId: true,
+        pinnedRevision: true,
         project: { select: TASK_DELIVERY_SELECT },
         // The standard the prompt states for its evidence (step 3).
         ...TASK_STANDARD_SELECT,
@@ -17089,7 +17063,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // A run its condition started begins by saying so (docs/condition-triggers-design.md §6.2): the firing, and that
     // it checks the condition again itself before acting. Only an automatic start of a fired condition: a person's
     // task_start ignores the condition, and so does this brief.
-    const prompt = this.buildExecutePrompt(task, auto ? task.startWhenCondition : null);
+    const prompt = await this.buildExecutePrompt(task, auto ? task.startWhenCondition : null);
     // The commit-point half of the pre-check above. A supersession — or a lock this transaction
     // cannot have — landing between them is refused by the database, and arrives here as a typed
     // marker rather than as a session. Translated so the caller sees the same 409 either way,
@@ -17490,7 +17464,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           owner = taskRouteReads(this.prisma, task.ownerId, this.now());
           reads.set(task.ownerId, owner);
         }
-        const start = await this.previewTaskMachine(owner, task, this.buildExecutePrompt(task, task.startWhenCondition));
+        const start = await this.previewTaskMachine(owner, task, await this.buildExecutePrompt(task, task.startWhenCondition));
         if (start) starts.set(task.id, start);
       }
     }
@@ -17553,7 +17527,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
     const bound = await this.prisma.projectCodebase.findFirst({
-      where: { ownerId: reads.ownerId, ...LIVE_BINDING_WHERE, project: { tasks: { some: { id: task.id, codeless: false } } } },
+      where: { ownerId: reads.ownerId, ...LIVE_BINDING_WHERE, project: { tasks: { some: { id: task.id } } } },
       select: {
         canonicalRepoUrl: true, remoteName: true, refAuthority: true, upstreamRef: true, integrationRef: true,
         project: { select: { tasks: { where: { id: task.id }, select: { pinnedRevision: true, verifiesTaskId: true } } } },
@@ -17726,8 +17700,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * byte-for-byte what it was before this layer existed, so an untouched list dispatches exactly
    * as it always did.
    */
-  private buildExecutePrompt(task: {
+  private async buildExecutePrompt(task: {
     id: string;
+    assigneeId: string | null;
     projectId?: string | null;
     criterionRevision?: number | null;
     criterionDefinition?: { id: string; text: string } | null;
@@ -17739,16 +17714,16 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     completionCriterion?: TaskCompletionCriterionValue | null;
     isForeman?: boolean;
     verifiesTaskId?: string | null;
+    pinnedRevision: string | null;
     list?: { instructions?: string | null } | null;
-    codeless?: boolean | null;
-    project?: Parameters<typeof buildTaskExecutionPrompt>[0]['project'];
-  }, condition?: Prisma.ConditionGetPayload<{ select: typeof dispatchConditionSelect }> | null): string {
+    project: (Parameters<typeof taskRunDelivery>[1]['project'] & { instructions?: string | null }) | null;
+  }, condition?: Prisma.ConditionGetPayload<{ select: typeof dispatchConditionSelect }> | null): Promise<string> {
     // Neither a foreman nor a verifier is performing the list's work — one coordinates it, the
     // other checks it — so the standing instructions, which say how that work is done, would be
     // noise at best and misdirection at worst. For a verifier it is worse than noise: handing it
     // the work procedure is the surest way to get it to do the job itself instead of judging it,
     // which launders a failure into a pass.
-    const brief = buildTaskExecutionPrompt(task);
+    const brief = buildTaskExecutionPrompt(task, await taskRunDelivery(this.prisma, task));
     if (!condition || !startWhenPermits(condition)) return brief;
     const firing = conditionStartedBlock({ ...condition, firedValue: condition.events[0]?.value ?? null });
     return `${firing}\n\n${brief}`;
@@ -17840,7 +17815,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     t: BatchRunTask,
     pressToken: string,
   ): Promise<TaskRunBatchItemPlan | { held: string }> {
-    const prompt = this.buildExecutePrompt(t);
+    const prompt = await this.buildExecutePrompt(t);
     const workspace = t.assignee!;
     const itemPlan = await this.planWorkspaceRun(
       ownerId, t, workspace, TASK_RUN_TRIGGER.batch(pressToken, t.id),

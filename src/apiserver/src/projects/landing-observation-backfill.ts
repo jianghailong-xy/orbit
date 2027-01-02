@@ -30,7 +30,7 @@ import { settleDeliveredIdentity, type DeliveredIdentitySettlement } from './pro
  * rows is guessed.
  *
  * A FROZEN EMPTY IDENTITY IS THE WHOLE ANSWER. Since revision 42 (§12.15 P-M3) a task that ran a branch
- * is code work whatever its labels say, so a codeless task finished before then is a candidate here. Its
+ * is code work whatever its labels say, so a task that was once labelled as writing no code is a candidate here. Its
  * frozen identity is what lets every reader measure it: an identity with no commit past its base, whose
  * work sessions hold nothing of their own, reads as nothing to land (`deliveredNothingOfItsOwn`) — LANDED
  * in its criterion, released for its dependents, no route queued. Left unfrozen it would read as work

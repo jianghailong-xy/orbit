@@ -18,10 +18,13 @@ import { SIGNUP_POLICIES, type SignupPolicy } from './sign-in-providers.service'
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 export class LoginDto {
+  @Transform(trimmed)
   @IsEmail()
+  @MaxLength(320)
   email!: string;
 
   @IsString()
+  @MaxLength(1024)
   password!: string;
 }
 
@@ -33,10 +36,12 @@ export class RefreshDto {
 
 export class ChangePasswordDto {
   @IsString()
+  @MaxLength(1024)
   currentPassword!: string;
 
   @IsString()
   @MinLength(6)
+  @MaxLength(1024)
   newPassword!: string;
 
   /** Also revoke every personal access token the account has (§11.3). Left out, they keep working. */

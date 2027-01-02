@@ -67,7 +67,7 @@ import { sessionReportedWork } from './landing-source-branch';
  * ---------------------------------
  * One kind of serving task breaks that conjunction and always did: work that declares it needs no
  * code. An acceptance task whose deliverable is evidence, a documentation task inside a code project
- * — SR5's escape hatch, recorded on the task itself as `codeless` — resolves no source, so it has no
+ * — in those days declared so on the task itself — resolved no source, so it had no
  * branch, and no receipt can ever put its work on `main`. A criterion demanding a landing from one
  * was demanding something that was never going to exist. On 2026-09-22 a project of 48 finished
  * tasks could not reach DONE for exactly this reason: its criterion 12 was served by two landed
@@ -75,9 +75,7 @@ import { sessionReportedWork } from './landing-source-branch';
  *
  * The declaration was the first half of the answer, and honouring it was not enough: the same
  * project went on reading ON_INTEGRATION_LINE for the same criterion afterwards. The task holding it
- * declared nothing, and then could not be made to — `codeless` was written only when a task was
- * created. (Since 0346 the edit doors write it too, with a reason, and never for a task that has
- * commits of its own.) What it has instead is a better fact, and the LINE's own: it ran a branch,
+ * declared nothing. What it has instead is a better fact, and the LINE's own: it ran a branch,
  * committed nothing to it, and when the line was handed that branch — after the session that ran it
  * had finished with it — it answered that the tip was already ON THE UPSTREAM. That answer is
  * §2.2's `ALREADY_LANDED`, it is on the task's own job row, and it says what SR27's rule says one
@@ -86,8 +84,8 @@ import { sessionReportedWork } from './landing-source-branch';
  * §2.5 J9 already exempts the very same tasks from a dependent's wait, in SR27's words: a "write the
  * docs" prerequisite must not make the task after it demand a checkpoint that was never going to
  * exist. This lane reads the same facts through `taskHasNothingToLand`, and the line's answer
- * beside it, and lets such work out of the roll-up. Since revision 42 (§12.15 P-M3) the declaration
- * itself is no longer read: what keeps such work out is that it ran no branch or committed nothing. Neither is a way round the landing judgment: a
+ * beside it, and lets such work out of the roll-up. Since revision 42 (§12.15 P-M3) no
+ * declaration is read, and since revision 51 a task cannot make one: what keeps such work out is that it ran no branch or committed nothing. Neither is a way round the landing judgment: a
  * task that ran a branch and HAS commits of its own keeps participating, whatever its newest session
  * looks like and whatever its title says, and work on the project branch keeps reading
  * ON_INTEGRATION_LINE. `taskHasNothingToLand` is the whole of what gets anything out.
@@ -234,6 +232,37 @@ export function workOnProjectRepository(
   return bound === null || repository === null || repository === bound;
 }
 
+/** What `offCodebaseReason` reads of a workspace. */
+export const WORKSPACE_CODEBASE_SELECT = {
+  source: true,
+  repoUrl: true,
+  machines: { where: { deletedAt: null }, select: { workDirIsGit: true } },
+} satisfies Prisma.WorkspaceSelect;
+
+/**
+ * Why a run in this workspace is KNOWN not to work on the project's codebase, in SR18's words, or null when
+ * it does or may (SR17's `onProjectCodebase`, v1.5). Two facts say so: every machine of the workspace was
+ * found to hold no git checkout, or the workspace names another repository. Anything unknown is null — a
+ * machine nobody probed, a workspace that names no repository — so the run is pinned or refused, never
+ * quietly started from nowhere. One git or unprobed machine is enough for null too: placement passes over
+ * the others. A GITHUB workspace's folder is its clone, whatever the last probe found.
+ */
+export function offCodebaseReason(
+  workspace: { source: string; repoUrl: string | null; machines: readonly { workDirIsGit: boolean | null }[] } | null | undefined,
+  codebase: { canonicalRepoUrl: string },
+): string | null {
+  if (!workspace) return null;
+  if (workspace.source !== 'GITHUB' && workspace.machines.length > 0
+    && workspace.machines.every((machine) => machine.workDirIsGit === false)) {
+    return "this workspace's folder is not a git checkout on any of its machines, so the run works in that folder and starts from no commit";
+  }
+  if (!workOnProjectRepository(workspace.repoUrl, codebase)) {
+    return `this workspace's repository is ${canonicalRepoUrl(workspace.repoUrl ?? '')}, not this project's `
+      + `(${codebase.canonicalRepoUrl}), so the run starts wherever the workspace already is`;
+  }
+  return null;
+}
+
 /**
  * A project's primary binding, unless its folder is not a git repository and nothing ever landed
  * through it. Such a row was made from a Repository URL naming one of the repositories inside the
@@ -254,6 +283,32 @@ export const LIVE_BINDING_WHERE = {
     ] } } } },
   ],
 } satisfies Prisma.ProjectCodebaseWhereInput;
+
+/** What `runIntegrationRef` reads of a session's task. */
+export const RUN_LINE_SELECT = {
+  codebases: {
+    where: LIVE_BINDING_WHERE,
+    select: { id: true, integrationRef: true, canonicalRepoUrl: true },
+    take: 1,
+  },
+} satisfies Prisma.ProjectSelect;
+
+/**
+ * The project line a task's run merges into by default, or null when it has none: no binding in force, or
+ * a run off the project's codebase (PSC SR44). A run pinned to this codebase is on it, whatever its
+ * workspace says now; any other is answered by its workspace, as its start was.
+ */
+export function runIntegrationRef(run: {
+  sourceCodebaseId: string | null;
+  workspace: Parameters<typeof offCodebaseReason>[0];
+  task: { project: { codebases: readonly { id: string; integrationRef: string; canonicalRepoUrl: string }[] } | null } | null;
+}): string | null {
+  const codebase = run.task?.project?.codebases[0];
+  if (!codebase) return null;
+  return run.sourceCodebaseId === codebase.id || offCodebaseReason(run.workspace, codebase) === null
+    ? codebase.integrationRef
+    : null;
+}
 
 /** What `projectFolderNotGit` reads of a project. */
 export const PROJECT_FOLDER_SELECT = {
@@ -569,8 +624,8 @@ export function taskLandingSql(alias: string): string {
  * `isCodeTask` (§1.1) as SQL: work that has a commit to land at all.
  *
  * Its newest work session ran in a worktree on a branch, in no repository known to differ from the
- * one the project's line is bound to (revision 29, §10.5 O-L7). The `codeless` flag is not read (revision 42,
- * §12.15 P-M3): a codeless task with commits lands like any other. The negation of the
+ * one the project's line is bound to (revision 29, §10.5 O-L7). No label on the task is read
+ * (revision 42, §12.15 P-M3). The negation of the
  * middle two disjuncts of `prerequisiteLandedSql`, stated positively because this asks the question
  * the other way round — that one asks "is there nothing left to wait for", this asks "is this the
  * kind of work that lands".
@@ -776,7 +831,7 @@ function frozenIdentityMeasuresNothing(task: DeliveredNothingFacts): boolean {
  * The half for an identity Orbit cannot name (owner's ruling of 2026-11-20): a DONE task whose identity
  * was never frozen because the work session that finished last reported no tip (`branch_sha`, recorded
  * from 0370 on; `readDeliveredIdentity` answers UNKNOWN) — work finished before the runner reported one,
- * and code work only since §12.15 P-M3 stopped reading the `codeless` flag. Such a task measures nothing
+ * and code work only since §12.15 P-M3 stopped reading a label. Such a task measures nothing
  * of its own when every work session has finished, holds nothing of its own (`sessionHoldsWorkOfItsOwn`),
  * and reported `changed_files` as an EMPTY list, and no receipt says a target moved with its work.
  *
@@ -1164,12 +1219,11 @@ export function lineSawNothingToLand(task: LandingServingTask): boolean {
  *
  * NO LABEL DECIDES IT (revision 42, §12.15 P-M3, P-M4)
  * ---------------------------------------------------
- * Until revision 42 the first way was a declaration: a task flagged `codeless` left the conjunction
- * whatever it did, and a project marked `non_code` read no landing at all. Both were labels, and a
- * label can disagree with the work — a codeless task with commits left work on its branch that no
- * criterion asked after. Neither is read now. A codeless run that changed nothing never makes a
- * branch (its checkout is detached until it has something to commit, design §3 B2), so it is out by
- * `ranNoBranch`; one that committed has commits, and is in like any other. A project whose tasks
+ * Until revision 42 the first way was a declaration: a task flagged as writing no code left the
+ * conjunction whatever it did, and a project marked `non_code` read no landing at all. Both were labels, and a
+ * label can disagree with the work — a flagged task with commits left work on its branch that no
+ * criterion asked after. Neither is read now. Work that ran no branch is out by
+ * `ranNoBranch`; work that committed has commits, and is in like any other. A project whose tasks
  * never ran a branch reads every criterion LANDED for the same reason, with no mark needed.
  *
  * THE LINE'S OWN ANSWER

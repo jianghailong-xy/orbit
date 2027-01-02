@@ -363,7 +363,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   session_engine_immutable: {
     class: 'guard',
-    purpose: 'Refuses changing a session\'s engine once recorded, with SQLSTATE `check_violation` on constraint `session_engine_immutable`.',
+    purpose: 'Refuses changing a session\'s engine once recorded, unless the same write clears its runtime session id and sets `seed_from_record`, with SQLSTATE `check_violation` on constraint `session_engine_immutable`.',
   },
   session_help_ask_guard: {
     class: 'guard',

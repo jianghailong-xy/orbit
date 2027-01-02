@@ -58,7 +58,6 @@ function input(overrides: {
       projectId: '00000000-0000-4000-8000-0000000000p1',
       verifiesTaskId: null,
       pinnedRevision: null,
-      codeless: false,
       attemptGeneration: 0n,
       inheritedKnownGoodSha: null,
       dependsOnTaskIds: [],
@@ -73,17 +72,12 @@ function input(overrides: {
   };
 }
 
-test("P0': no binding and codeless both resolve UNBOUND, and neither refuses", () => {
+test("P0': no binding resolves UNBOUND, and does not refuse", () => {
   // SR5. A project with no code line is not a misconfigured one — its tasks take no Git
-  // requirement at all, and a `codeless` task inside a project that HAS one is the escape hatch
-  // for the research/documentation work filed alongside the code.
+  // requirement at all.
   const unbound = resolveSource(input({ codebase: null }));
   assert.equal(unbound.state, 'UNBOUND');
   assert.equal(unbound.reason.rank, "P0'");
-
-  const optedOut = resolveSource(input({ task: { codeless: true } }));
-  assert.equal(optedOut.state, 'UNBOUND');
-  assert.equal(optedOut.reason.rank, "P0'");
 });
 
 test("P0': a run off the project's codebase resolves UNBOUND, unless the task pins a commit of it", () => {
@@ -371,10 +365,10 @@ test('PF: a forked task outside any project starts from the snapshot, SHA-valued
   );
 });
 
-test("D7 PF ∩ P0': a fork beats Legacy, for a non-project task and for a codeless one alike", () => {
+test("D7 PF ∩ P0': a fork beats Legacy, for a non-project task and for one in an unbound project alike", () => {
   // Both predicates hold: no binding, and a fork. P0' winning would start the run from whatever the
   // workspace's checkout has checked out — the one starting point the fork was filed to replace.
-  for (const task of [{ projectId: null, fork: FORK }, { codeless: true, fork: FORK }]) {
+  for (const task of [{ projectId: null, fork: FORK }, { fork: FORK }]) {
     const resolved = resolveSource(input({ codebase: null, task }));
     assert.equal(resolved.state === 'SELECTED' && resolved.selector.kind, 'SESSION_FORK');
     assert.equal(resolved.reason.rank, 'PF');
@@ -394,7 +388,7 @@ test('SR55/SR12: every retry of a forked task resolves the same snapshot, whatev
 
 test('D8: a fork in a project with a code binding is refused, never resolved by P1–P5', () => {
   // SR19's shape: P5 would be a baseline that merely looks runnable, and it would silently drop the fork.
-  for (const task of [{ fork: FORK }, { fork: FORK, codeless: true }, { fork: FORK, pinnedRevision: SHA('9') }]) {
+  for (const task of [{ fork: FORK }, { fork: FORK, pinnedRevision: SHA('9') }]) {
     assert.throws(
       () => resolveSource(input({ task })),
       (error: unknown) =>

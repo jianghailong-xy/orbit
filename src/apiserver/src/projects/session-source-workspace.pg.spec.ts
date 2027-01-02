@@ -1,10 +1,10 @@
 /**
- * Where a project task's run starts is decided from its workspace, not from a codeless mark
+ * Where a project task's run starts is decided from its workspace
  * (docs/project-source-contract.md v1.5, SR5 and P0').
  *
  * Seen on project Reforge: it was bound to a repository although its folder only holds several of them, and
- * every task was refused SOURCE_WORK_DIR_NOT_GIT until somebody marked it codeless. Each case starts a task
- * through POST /tasks/:id/execute, as Run does, and none of the tasks is codeless:
+ * every task was refused SOURCE_WORK_DIR_NOT_GIT until somebody marked it as writing no code. Each case starts a task
+ * through POST /tasks/:id/execute, as Run does:
  *
  *  (a) a project whose folder is not a git repository, with an old binding nothing landed through;
  *  (b) a workspace that names another repository;
@@ -106,7 +106,6 @@ test("a project task's run starts from what its workspace holds", { skip: !URL, 
     const reply = await execute(task.id);
     assert.ok(reply.status === 200 || reply.status === 201, reply.text);
     const after = await db.task.findUniqueOrThrow({ where: { id: task.id } });
-    assert.equal(after.codeless, false);
     assert.equal(after.dispatchRefusal, null);
     return db.session.findFirstOrThrow({ where: { taskId: task.id } });
   }
