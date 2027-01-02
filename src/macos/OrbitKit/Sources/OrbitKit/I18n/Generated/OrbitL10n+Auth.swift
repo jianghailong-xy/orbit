@@ -202,7 +202,7 @@ extension OrbitL10n {
         public static let resetPasswordSubtitle = "auth.resetPasswordSubtitle"
         public static let resetPasswordVerifySubtitle = "auth.resetPasswordVerifySubtitle"
         public static let forgotPassword = "auth.forgotPassword"
-        public static let nameOptional = "auth.nameOptional"
+        public static let resetPasswordLink = "auth.resetPasswordLink"
         public static let newPassword = "auth.newPassword"
         public static let newPasswordPlaceholder = "auth.newPasswordPlaceholder"
         public static let verificationCode = "auth.verificationCode"
@@ -224,10 +224,18 @@ extension OrbitL10n {
         public static let couldNotSendCode = "auth.couldNotSendCode"
         public static let couldNotCreateAccount = "auth.couldNotCreateAccount"
         public static let couldNotResetPassword = "auth.couldNotResetPassword"
+        public static let errorEmailAlreadyExists = "auth.errorEmailAlreadyExists"
+        public static let errorInvalidVerificationCode = "auth.errorInvalidVerificationCode"
+        public static let errorCodeCooldown = "auth.errorCodeCooldown"
+        public static let errorCodeRateLimited = "auth.errorCodeRateLimited"
+        public static let errorEmailSendFailed = "auth.errorEmailSendFailed"
+        public static let errorEmailSignupDisabled = "auth.errorEmailSignupDisabled"
+        public static let errorPasswordResetDisabled = "auth.errorPasswordResetDisabled"
+        public static let errorTooManyCodeAttempts = "auth.errorTooManyCodeAttempts"
     }
 
     static let authEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 223)
+        var m = [String: [Node]](minimumCapacity: 231)
         fillAuthEn0(&m)
         fillAuthEn1(&m)
         fillAuthEn2(&m)
@@ -442,7 +450,7 @@ extension OrbitL10n {
 
     private static func fillAuthEn2(_ m: inout [String: [Node]]) {
         m["auth.forgotPassword"] = [.text("Forgot password?")]
-        m["auth.nameOptional"] = [.text("Name (optional)")]
+        m["auth.resetPasswordLink"] = [.text("Reset password")]
         m["auth.newPassword"] = [.text("New password")]
         m["auth.newPasswordPlaceholder"] = [.text("At least 6 characters")]
         m["auth.verificationCode"] = [.text("Verification code")]
@@ -464,10 +472,18 @@ extension OrbitL10n {
         m["auth.couldNotSendCode"] = [.text("Couldn't send verification code")]
         m["auth.couldNotCreateAccount"] = [.text("Couldn't create account")]
         m["auth.couldNotResetPassword"] = [.text("Couldn't reset password")]
+        m["auth.errorEmailAlreadyExists"] = [.text("An account with this email address already exists.")]
+        m["auth.errorInvalidVerificationCode"] = [.text("Invalid or expired verification code. Check the 6-digit code or request a new one.")]
+        m["auth.errorCodeCooldown"] = [.text("A verification code was just sent. Check your inbox or wait a minute before requesting another.")]
+        m["auth.errorCodeRateLimited"] = [.text("Too many verification codes were requested for this email. Wait a while, then try again.")]
+        m["auth.errorEmailSendFailed"] = [.text("Couldn't send the verification email right now. Try again in a moment.")]
+        m["auth.errorEmailSignupDisabled"] = [.text("Email sign-up is not enabled on this server.")]
+        m["auth.errorPasswordResetDisabled"] = [.text("Password reset by email is not available on this server.")]
+        m["auth.errorTooManyCodeAttempts"] = [.text("Too many attempts. Wait a few minutes, then try again.")]
     }
 
     static let authZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 223)
+        var m = [String: [Node]](minimumCapacity: 231)
         fillAuthZhHans0(&m)
         fillAuthZhHans1(&m)
         fillAuthZhHans2(&m)
@@ -682,7 +698,7 @@ extension OrbitL10n {
 
     private static func fillAuthZhHans2(_ m: inout [String: [Node]]) {
         m["auth.forgotPassword"] = [.text("忘记密码？")]
-        m["auth.nameOptional"] = [.text("姓名（可选）")]
+        m["auth.resetPasswordLink"] = [.text("重置密码")]
         m["auth.newPassword"] = [.text("新密码")]
         m["auth.newPasswordPlaceholder"] = [.text("至少 6 个字符")]
         m["auth.verificationCode"] = [.text("验证码")]
@@ -704,5 +720,13 @@ extension OrbitL10n {
         m["auth.couldNotSendCode"] = [.text("无法发送验证码")]
         m["auth.couldNotCreateAccount"] = [.text("无法创建账号")]
         m["auth.couldNotResetPassword"] = [.text("无法重置密码")]
+        m["auth.errorEmailAlreadyExists"] = [.text("该邮箱已注册账号。")]
+        m["auth.errorInvalidVerificationCode"] = [.text("验证码无效或已过期，请核对 6 位验证码或重新发送。")]
+        m["auth.errorCodeCooldown"] = [.text("验证码刚刚发送，请查收邮件或等待一分钟后再重发。")]
+        m["auth.errorCodeRateLimited"] = [.text("该邮箱请求验证码过于频繁，请稍后再试。")]
+        m["auth.errorEmailSendFailed"] = [.text("暂时无法发送验证邮件，请稍后重试。")]
+        m["auth.errorEmailSignupDisabled"] = [.text("此服务器未开启邮箱注册。")]
+        m["auth.errorPasswordResetDisabled"] = [.text("此服务器未启用邮箱重置密码。")]
+        m["auth.errorTooManyCodeAttempts"] = [.text("尝试次数过多，请几分钟后再试。")]
     }
 }
