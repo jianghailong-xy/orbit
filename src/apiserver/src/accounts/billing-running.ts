@@ -45,7 +45,6 @@ export type BillingDepletionReason = 'CORE_HOURS' | 'BALANCE_EMPTY' | 'SPEND_CAP
 
 export const LIMIT_STOPPED_SERVICE_REASONS: readonly BillingStopReason[] = ['PLAN_LIMIT', 'PLAN_NOT_STARTED'];
 
-const PLAN_RUNNING_CORES = { FREE: 2, PRO: 32 } as const;
 const SERVICE_ACTIVE_STATES: readonly ManagedServiceState[] = [
   'AWAITING_SECRETS', 'PROVISIONING', 'DEPLOYING', 'QUEUED', 'RUNNING', 'STOPPING',
 ];
@@ -639,10 +638,6 @@ export async function canRestartLimitStoppedServicesInTx(
   ]);
   if (limitStoppedServices.length === 0) return false;
   const togetherCpu = [...activeSandboxes, ...activeServices, ...limitStoppedServices].reduce((sum, { cpu }) => sum + cpu, 0);
-  if (reading.kind !== 'TEAM') {
-    const maxCores = PLAN_RUNNING_CORES[reading.pro ? 'PRO' : 'FREE'];
-    if (togetherCpu > maxCores * 1000) return false;
-  }
   return reading.leftMillicoreMs >= BigInt(togetherCpu) * BigInt(BILLING_RESTART_SERVICE_MS);
 }
 

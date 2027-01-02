@@ -8,7 +8,6 @@ import {
   MILLICORE_MS_PER_CORE_HOUR,
   type SandboxAllowanceHold,
   SEATED_MEMBER_WHERE,
-  TEAM_RUNNING_SANDBOXES_PER_SEAT,
   teamTerms,
 } from '../accounts/allowances';
 import { BILLED } from '../accounts/billing';
@@ -372,9 +371,7 @@ async function holdOnStart(
  * Whether, while billing is off, `accountId` (or `runActorId` within it) is currently at its team sandbox limit as of `at` (§8.1):
  *   - MEMBER_CAP: the acting member has an optional monthly sandbox core-hours cap and has reached it this UTC month;
  *   - CORE_HOURS: the team's pooled UTC-month sandbox core-hours across all members has reached 200 × seats plus any
- *     overage unlocked by the account's spend cap;
- *   - RUNNING: the team already has 2 × seats sandboxes holding compute (excluding `excludeSandboxId` and sandboxes
- *     waiting on an allowance hold).
+ *     overage unlocked by the account's spend cap.
  * Personal FREE and PRO accounts return null: their sandbox limits are unchanged.
  */
 export async function sandboxAllowanceHold(
@@ -431,17 +428,6 @@ export async function sandboxAllowanceHold(
     return 'CORE_HOURS';
   }
 
-  const activeSandboxes = await tx.managedSandbox.count({
-    where: {
-      accountId: input.accountId,
-      reservedPods: { gt: 0 },
-      allowanceHold: null,
-      ...(input.excludeSandboxId ? { id: { not: input.excludeSandboxId } } : {}),
-    },
-  });
-  if (activeSandboxes >= TEAM_RUNNING_SANDBOXES_PER_SEAT * terms.seats) {
-    return 'RUNNING';
-  }
   return null;
 }
 
