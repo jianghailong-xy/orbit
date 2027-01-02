@@ -197,12 +197,15 @@ test(
     assert.equal(outbox.rows.length, 1);
     assert.equal(outbox.rows[0].kind, 'WELCOME');
 
-    // Wait briefly if EmailOutboxWorker hasn't drained the welcome email yet, or check when sent.
-    for (let i = 0; i < 40 && received.length < 2; i++) {
+    // Wait briefly if EmailOutboxWorker hasn't drained Ada's welcome email yet, or check when sent.
+    const findWelcomeMail = () =>
+      received.find((m) => m.to.includes(signupEmail) && /welcome/i.test(m.subject));
+    for (let i = 0; i < 40 && !findWelcomeMail(); i++) {
       await new Promise((r) => setTimeout(r, 250));
     }
-    if (received.length >= 2) {
-      assert.match(received[1].text, /Sign in with this email address and the password you set\./);
+    const welcomeMail = findWelcomeMail();
+    if (welcomeMail) {
+      assert.match(welcomeMail.text, /Sign in with this email address and the password you set\./);
     }
 
     // 5. Forgot password end-to-end: resets password and revokes prior refresh tokens.
