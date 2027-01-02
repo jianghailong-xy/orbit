@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { conversationProjectPage, setConversationProjectPage } from '../lib/conversationProjectPage';
+import { clearConversationFolderPage } from '../lib/workspaceListFolder';
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as listingRules from '../../../apiserver/src/sessions/session-listing';
@@ -241,6 +242,7 @@ beforeEach(() => {
   listCalls = [];
   address = '';
   setConversationProjectPage(null);
+  clearConversationFolderPage();
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
   vi.mocked(apiModule.getSessionEventPage).mockReset();

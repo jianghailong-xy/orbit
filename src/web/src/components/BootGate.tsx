@@ -24,6 +24,7 @@ import {
 } from '../lib/queries';
 import { placedByOwnFiling } from '../lib/sessionFolders';
 import { conversationListPage, readOpenFolders } from '../lib/sessionFolderPreview';
+import { keptConversationFolderPage } from '../lib/workspaceListFolder';
 import { recordAtOf } from '../lib/transcriptDeepLink';
 import { prefetchSessionSeed } from '../lib/useSessionStream';
 import { workspaceRunnerId, firstOpenableWorkspace } from '../lib/workspaceOrder';
@@ -286,8 +287,13 @@ export function BootGate({ children, opening = true }: { children: React.ReactNo
   // open in place on the workspace's list — and that is the page to warm. Warming the workspace's own list instead left the folder's rows to load after the splash.
   const [urlPage] = useState(() => new URLSearchParams(loc.search).get('folder'));
   const filed = sessionDetail.data;
-  const page = urlPage ??
-    (deep?.kind === 'session' && filed && placedByOwnFiling(filed) ? conversationListPage(filed, workspaceId) : null);
+  const keptPage = deep?.kind === 'session' ? keptConversationFolderPage(deep.id, workspaceId) : undefined;
+  const validKeptPage = keptPage && folders.isSuccess && workspaceId &&
+    !(folders.data ?? []).some((folder) => folder.workspaceId === workspaceId && folder.id === keptPage)
+    ? null : keptPage;
+  const page = urlPage ?? (validKeptPage !== undefined
+    ? validKeptPage
+    : (deep?.kind === 'session' && filed && placedByOwnFiling(filed) ? conversationListPage(filed, workspaceId) : null));
   const folderPage = page ? (routeId(page) ?? null) : null;
   const listing = !!workspaceId && (folderPage !== null ||
     (folders.data ?? []).some((folder) => folder.workspaceId === workspaceId) || (projects.data?.length ?? 0) > 0);
