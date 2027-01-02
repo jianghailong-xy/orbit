@@ -97,6 +97,14 @@ final class EngineSwitchTests: XCTestCase {
         XCTAssertFalse(EngineSwitch.offered(canSwitch: nil, failure: "PROVIDER_LIMIT"))
     }
 
+    func testIsNotOfferedWhereOrbitsOwnModelsStoppedTheSession() {
+        // The last two come with paying, and have no card in this app.
+        for code in OrbitModelsStop.allCases.map(\.rawValue) + ["ORBIT_MODELS_BALANCE_EMPTY", "ORBIT_MODELS_MONTHLY_LIMIT"] {
+            XCTAssertFalse(EngineSwitch.offered(canSwitch: true, failure: "PROVIDER_LIMIT", code: code), code)
+        }
+        XCTAssertTrue(EngineSwitch.offered(canSwitch: true, failure: "PROVIDER_LIMIT", code: "USAGE_LIMIT"))
+    }
+
     func testTheConfirmationNamesTheModeAndEffortOnlyWhereTheyChange() throws {
         let target = try XCTUnwrap(targets(codex(29)).first)
         XCTAssertEqual(EngineSwitch.message(target, mode: nil, effort: nil).components(separatedBy: "\n\n"), [

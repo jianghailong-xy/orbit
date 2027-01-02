@@ -572,7 +572,8 @@ final class ConsoleModel {
     var engineSwitchTargets: [EngineSwitchTarget] {
         guard sessionStatus == .failed,
               EngineSwitch.offered(canSwitch: worktree.detail?.canSwitchEngine,
-                                   failure: sessionFailureReason?.class) else { return [] }
+                                   failure: sessionFailureReason?.class,
+                                   code: sessionFailureReason?.code) else { return [] }
         return EngineSwitch.targets(current: engine, sources: choiceSources, automaticOn: automaticOffered)
     }
 

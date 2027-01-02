@@ -191,6 +191,17 @@ class SessionFailureCardTest : ComposerShellTest() {
         assertEquals(emptyList<EngineSwitchTarget>(), EngineSwitch.targets(detail, "claude", ComposerCatalog(signedOut, listOf(alone)), 0))
     }
 
+    @Test fun aSessionOrbitsOwnModelsStoppedIsOfferedNoOtherEngine() {
+        val catalog = ComposerCatalog(ComposerShell.obj("""{"id":"r","engines":[{"engine":"claude","installed":true,"auth":"yes"},{"engine":"opencode","installed":true}]}"""), emptyList())
+        fun offered(code: String) = EngineSwitch.targets(ComposerShell.obj(
+            """{"canSwitchEngine":true,"failureReason":{"class":"PROVIDER_LIMIT","code":"$code"}}"""), "opencode", catalog, 0).map { it.engine }
+        assertEquals(listOf("claude"), offered("USAGE_LIMIT"))
+        // The last two come with paying, and have no card in this app.
+        (OrbitModels.STOP_CODES + listOf("ORBIT_MODELS_BALANCE_EMPTY", "ORBIT_MODELS_MONTHLY_LIMIT")).forEach {
+            assertEquals(it, emptyList<String>(), offered(it))
+        }
+    }
+
     @Test fun theConversationSaysWhereItChangedEngine() {
         fun switched(seq: Long, to: String) = io.orbitd.android.core.realtime.RunEvent("system", seq, ComposerShell.obj(
             """{"noticeKind":"engine-switched","notice":"raw","fromEngine":"claude","toEngine":"$to","model":"gpt-6"}"""))
