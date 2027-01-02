@@ -90,7 +90,7 @@ public enum EngineSwitch {
 
     // MARK: the words
 
-    /// A row: "Codex CLI · GPT-5.6 Sol", then what is left there.
+    /// A row: "Codex · GPT-5.6 Sol", then what is left there.
     public static func title(_ target: EngineSwitchTarget, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         "\(ProviderEngines.cliName(target.engine)) · \(ComposerWords(l10n).model(target.modelLabel))"
     }
