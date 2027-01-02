@@ -17,6 +17,8 @@ export interface AuthMethods {
   password: true;
   google: boolean;
   googleSignup: boolean;
+  emailSignup?: boolean;
+  passwordReset?: boolean;
 }
 
 export const authMethodsQuery = () =>

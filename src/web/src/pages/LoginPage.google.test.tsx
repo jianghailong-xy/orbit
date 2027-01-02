@@ -202,7 +202,7 @@ describe('the Continue with Google button', () => {
     methods = on(true);
     await open('/login');
 
-    expect(requests).toEqual([]);
+    expect(requests.map((request) => request.url)).toEqual(['/api/auth/methods']);
     expect(googleButton()).toBeUndefined();
     expect(signupLine()).toBeUndefined();
     expect(container.querySelector('.login-or')).toBeNull();

@@ -190,7 +190,7 @@ describe('the Continue with Apple button', () => {
     methods = ok({ password: true, google: true, googleSignup: true, apple: true, appleWeb: true, appleSignup: true });
     await open('/login');
 
-    expect(requests.map((request) => request.url)).toEqual([]);
+    expect(requests.map((request) => request.url)).toEqual(['/api/auth/methods']);
     expect(container.querySelector('input[type="password"]')).toBeTruthy();
     expect(container.querySelector('.login-or')).toBeNull();
     expect(appleButton()).toBeUndefined();
