@@ -195,6 +195,38 @@ object Auth {
     const val deleteDataWhatKeptTitle = "auth.deleteDataWhatKeptTitle"
     const val deleteDataWhatKeptBody = "auth.deleteDataWhatKeptBody"
     const val deleteDataFooter = "auth.deleteDataFooter"
+    const val pageTitleSignUp = "auth.pageTitleSignUp"
+    const val pageTitleResetPassword = "auth.pageTitleResetPassword"
+    const val createAccountTitle = "auth.createAccountTitle"
+    const val createAccountSubtitle = "auth.createAccountSubtitle"
+    const val verifyEmailTitle = "auth.verifyEmailTitle"
+    const val verifyEmailSubtitle = "auth.verifyEmailSubtitle"
+    const val resetPasswordTitle = "auth.resetPasswordTitle"
+    const val resetPasswordSubtitle = "auth.resetPasswordSubtitle"
+    const val resetPasswordVerifySubtitle = "auth.resetPasswordVerifySubtitle"
+    const val forgotPassword = "auth.forgotPassword"
+    const val nameOptional = "auth.nameOptional"
+    const val newPassword = "auth.newPassword"
+    const val newPasswordPlaceholder = "auth.newPasswordPlaceholder"
+    const val verificationCode = "auth.verificationCode"
+    const val verificationCodePlaceholder = "auth.verificationCodePlaceholder"
+    const val sendVerificationCode = "auth.sendVerificationCode"
+    const val sendingVerificationCode = "auth.sendingVerificationCode"
+    const val createAccountButton = "auth.createAccountButton"
+    const val creatingAccount = "auth.creatingAccount"
+    const val sendResetCode = "auth.sendResetCode"
+    const val resetPasswordButton = "auth.resetPasswordButton"
+    const val resettingPassword = "auth.resettingPassword"
+    const val resendCode = "auth.resendCode"
+    const val resendCodeIn = "auth.resendCodeIn"
+    const val changeEmail = "auth.changeEmail"
+    const val haveAccountPrompt = "auth.haveAccountPrompt"
+    const val newToOrbitPrompt = "auth.newToOrbitPrompt"
+    const val createAccountLink = "auth.createAccountLink"
+    const val backToSignIn = "auth.backToSignIn"
+    const val couldNotSendCode = "auth.couldNotSendCode"
+    const val couldNotCreateAccount = "auth.couldNotCreateAccount"
+    const val couldNotResetPassword = "auth.couldNotResetPassword"
 }
 
 private fun putAuthEn0(m: MutableMap<String, List<Node>>) {
@@ -392,11 +424,47 @@ private fun putAuthEn1(m: MutableMap<String, List<Node>>) {
     m["auth.deleteDataWhatKeptTitle"] = listOf(Node.Text("What is kept"))
     m["auth.deleteDataWhatKeptBody"] = listOf(Node.Text("Your account itself and the email address you sign in with, which we need to let you sign in. Also records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleted data cannot be restored."))
     m["auth.deleteDataFooter"] = listOf(Node.Text("To delete your account and all of its data instead, see "), Node.Tag(0, listOf(Node.Text("Delete your account"))), Node.Text(". Our "), Node.Tag(1, listOf(Node.Text("Privacy Policy"))), Node.Text(" explains what we collect and why."))
+    m["auth.pageTitleSignUp"] = listOf(Node.Text("Create account — Orbit"))
+    m["auth.pageTitleResetPassword"] = listOf(Node.Text("Reset password — Orbit"))
+    m["auth.createAccountTitle"] = listOf(Node.Text("Create your account"))
+    m["auth.createAccountSubtitle"] = listOf(Node.Text("Verify your email to get started with Orbit"))
+    m["auth.verifyEmailTitle"] = listOf(Node.Text("Check your email"))
+    m["auth.verifyEmailSubtitle"] = listOf(Node.Text("Enter the 6-digit code sent to "), Node.Arg("email"))
+    m["auth.resetPasswordTitle"] = listOf(Node.Text("Reset your password"))
+    m["auth.resetPasswordSubtitle"] = listOf(Node.Text("We'll send a 6-digit verification code to your email"))
+    m["auth.resetPasswordVerifySubtitle"] = listOf(Node.Text("If an account uses "), Node.Arg("email"), Node.Text(", we sent a 6-digit code"))
 }
 
-internal val authEn: Map<String, List<Node>> = buildMap(191) {
+private fun putAuthEn2(m: MutableMap<String, List<Node>>) {
+    m["auth.forgotPassword"] = listOf(Node.Text("Forgot password?"))
+    m["auth.nameOptional"] = listOf(Node.Text("Name (optional)"))
+    m["auth.newPassword"] = listOf(Node.Text("New password"))
+    m["auth.newPasswordPlaceholder"] = listOf(Node.Text("At least 6 characters"))
+    m["auth.verificationCode"] = listOf(Node.Text("Verification code"))
+    m["auth.verificationCodePlaceholder"] = listOf(Node.Text("6-digit code"))
+    m["auth.sendVerificationCode"] = listOf(Node.Text("Send verification code"))
+    m["auth.sendingVerificationCode"] = listOf(Node.Text("Sending code…"))
+    m["auth.createAccountButton"] = listOf(Node.Text("Create account"))
+    m["auth.creatingAccount"] = listOf(Node.Text("Creating account…"))
+    m["auth.sendResetCode"] = listOf(Node.Text("Send reset code"))
+    m["auth.resetPasswordButton"] = listOf(Node.Text("Reset password & sign in"))
+    m["auth.resettingPassword"] = listOf(Node.Text("Resetting password…"))
+    m["auth.resendCode"] = listOf(Node.Text("Resend code"))
+    m["auth.resendCodeIn"] = listOf(Node.Text("Resend code in "), Node.Arg("seconds"), Node.Text("s"))
+    m["auth.changeEmail"] = listOf(Node.Text("Use a different email"))
+    m["auth.haveAccountPrompt"] = listOf(Node.Text("Already have an account?"))
+    m["auth.newToOrbitPrompt"] = listOf(Node.Text("New to Orbit?"))
+    m["auth.createAccountLink"] = listOf(Node.Text("Create an account"))
+    m["auth.backToSignIn"] = listOf(Node.Text("Back to sign in"))
+    m["auth.couldNotSendCode"] = listOf(Node.Text("Couldn't send verification code"))
+    m["auth.couldNotCreateAccount"] = listOf(Node.Text("Couldn't create account"))
+    m["auth.couldNotResetPassword"] = listOf(Node.Text("Couldn't reset password"))
+}
+
+internal val authEn: Map<String, List<Node>> = buildMap(223) {
     putAuthEn0(this)
     putAuthEn1(this)
+    putAuthEn2(this)
 }
 
 private fun putAuthZhHans0(m: MutableMap<String, List<Node>>) {
@@ -594,9 +662,45 @@ private fun putAuthZhHans1(m: MutableMap<String, List<Node>>) {
     m["auth.deleteDataWhatKeptTitle"] = listOf(Node.Text("将保留哪些内容"))
     m["auth.deleteDataWhatKeptBody"] = listOf(Node.Text("你的账号本身及用于登录的邮箱地址，以及依法必须保留的记录和有限期备份。已删除的数据无法恢复。"))
     m["auth.deleteDataFooter"] = listOf(Node.Text("若想删除整个账号及全部数据，请参阅"), Node.Tag(0, listOf(Node.Text("删除你的账号"))), Node.Text("。请参阅我们的"), Node.Tag(1, listOf(Node.Text("隐私政策"))), Node.Text("了解我们收集哪些数据及用途。"))
+    m["auth.pageTitleSignUp"] = listOf(Node.Text("创建账号 — Orbit"))
+    m["auth.pageTitleResetPassword"] = listOf(Node.Text("重置密码 — Orbit"))
+    m["auth.createAccountTitle"] = listOf(Node.Text("创建你的账号"))
+    m["auth.createAccountSubtitle"] = listOf(Node.Text("验证邮箱以开始使用 Orbit"))
+    m["auth.verifyEmailTitle"] = listOf(Node.Text("查收验证邮件"))
+    m["auth.verifyEmailSubtitle"] = listOf(Node.Text("输入发送至 "), Node.Arg("email"), Node.Text(" 的 6 位验证码"))
+    m["auth.resetPasswordTitle"] = listOf(Node.Text("重置密码"))
+    m["auth.resetPasswordSubtitle"] = listOf(Node.Text("我们将向你的邮箱发送 6 位验证码"))
+    m["auth.resetPasswordVerifySubtitle"] = listOf(Node.Text("如果 "), Node.Arg("email"), Node.Text(" 已注册账号，我们已发送 6 位验证码"))
 }
 
-internal val authZhHans: Map<String, List<Node>> = buildMap(191) {
+private fun putAuthZhHans2(m: MutableMap<String, List<Node>>) {
+    m["auth.forgotPassword"] = listOf(Node.Text("忘记密码？"))
+    m["auth.nameOptional"] = listOf(Node.Text("姓名（可选）"))
+    m["auth.newPassword"] = listOf(Node.Text("新密码"))
+    m["auth.newPasswordPlaceholder"] = listOf(Node.Text("至少 6 个字符"))
+    m["auth.verificationCode"] = listOf(Node.Text("验证码"))
+    m["auth.verificationCodePlaceholder"] = listOf(Node.Text("6 位数字验证码"))
+    m["auth.sendVerificationCode"] = listOf(Node.Text("发送验证码"))
+    m["auth.sendingVerificationCode"] = listOf(Node.Text("正在发送验证码…"))
+    m["auth.createAccountButton"] = listOf(Node.Text("创建账号"))
+    m["auth.creatingAccount"] = listOf(Node.Text("正在创建账号…"))
+    m["auth.sendResetCode"] = listOf(Node.Text("发送重置验证码"))
+    m["auth.resetPasswordButton"] = listOf(Node.Text("重置密码并登录"))
+    m["auth.resettingPassword"] = listOf(Node.Text("正在重置密码…"))
+    m["auth.resendCode"] = listOf(Node.Text("重新发送验证码"))
+    m["auth.resendCodeIn"] = listOf(Node.Arg("seconds"), Node.Text(" 秒后可重发"))
+    m["auth.changeEmail"] = listOf(Node.Text("更换邮箱"))
+    m["auth.haveAccountPrompt"] = listOf(Node.Text("已有账号？"))
+    m["auth.newToOrbitPrompt"] = listOf(Node.Text("首次使用 Orbit？"))
+    m["auth.createAccountLink"] = listOf(Node.Text("创建账号"))
+    m["auth.backToSignIn"] = listOf(Node.Text("返回登录"))
+    m["auth.couldNotSendCode"] = listOf(Node.Text("无法发送验证码"))
+    m["auth.couldNotCreateAccount"] = listOf(Node.Text("无法创建账号"))
+    m["auth.couldNotResetPassword"] = listOf(Node.Text("无法重置密码"))
+}
+
+internal val authZhHans: Map<String, List<Node>> = buildMap(223) {
     putAuthZhHans0(this)
     putAuthZhHans1(this)
+    putAuthZhHans2(this)
 }

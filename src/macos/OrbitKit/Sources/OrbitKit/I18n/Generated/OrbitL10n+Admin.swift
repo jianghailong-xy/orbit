@@ -118,6 +118,14 @@ extension OrbitL10n {
         public static let signInOpenSignupWarning = "admin.signInOpenSignupWarning"
         public static let signInIncompleteWarning = "admin.signInIncompleteWarning"
         public static let signInSecretUnreadableWarning = "admin.signInSecretUnreadableWarning"
+        public static let signInEmailTitle = "admin.signInEmailTitle"
+        public static let signInAllowEmailSignup = "admin.signInAllowEmailSignup"
+        public static let signInAllowEmailSignupDesc = "admin.signInAllowEmailSignupDesc"
+        public static let signInEmailPasswordResetTitle = "admin.signInEmailPasswordResetTitle"
+        public static let signInEmailPasswordResetOnDesc = "admin.signInEmailPasswordResetOnDesc"
+        public static let signInEmailPasswordResetOffDesc = "admin.signInEmailPasswordResetOffDesc"
+        public static let signInEmailOpenSignupWarning = "admin.signInEmailOpenSignupWarning"
+        public static let signInEmailChannelOffWarning = "admin.signInEmailChannelOffWarning"
         public static let copy = "admin.copy"
         public static let emailDesc = "admin.emailDesc"
         public static let emailLoadError = "admin.emailLoadError"
@@ -654,7 +662,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 650)
+        var m = [String: [Node]](minimumCapacity: 658)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -786,6 +794,14 @@ extension OrbitL10n {
         m["admin.signInOpenSignupWarning"] = [.text("Any Google account can create an account on this server: its first sign-in opens a member account with no password.")]
         m["admin.signInIncompleteWarning"] = [.text("Google sign-in stays off until both the client ID and the client secret are saved.")]
         m["admin.signInSecretUnreadableWarning"] = [.text("The saved client secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed. Google sign-in is not working: paste the client secret again and save.")]
+        m["admin.signInEmailTitle"] = [.text("Email & password")]
+        m["admin.signInAllowEmailSignup"] = [.text("Allow email sign-up")]
+        m["admin.signInAllowEmailSignupDesc"] = [.text("Visitors on the web login page can create a member account after verifying their email with a 6-digit code.")]
+        m["admin.signInEmailPasswordResetTitle"] = [.text("Forgot password")]
+        m["admin.signInEmailPasswordResetOnDesc"] = [.text("Enabled automatically while outgoing email is on: existing accounts can reset their password with a 6-digit email code.")]
+        m["admin.signInEmailPasswordResetOffDesc"] = [.text("Unavailable until outgoing email is turned on in Admin → Email.")]
+        m["admin.signInEmailOpenSignupWarning"] = [.text("Anyone who can receive email can create a member account on this server.")]
+        m["admin.signInEmailChannelOffWarning"] = [.text("Outgoing email is off. Turn on Resend in Admin → Email so verification and password reset codes can be sent.")]
         m["admin.copy"] = [.text("Copy")]
         m["admin.emailDesc"] = [.text("Email this server sends, through Resend.")]
         m["admin.emailLoadError"] = [.text("Couldn’t load the email settings: "), .arg("error")]
@@ -861,6 +877,9 @@ extension OrbitL10n {
         m["admin.modelTiersSwitchOffToast"] = [.arg("title"), .text(" is off")]
         m["admin.modelTiersSwitchErrorTitle"] = [.text("Couldn’t change "), .arg("title")]
         m["admin.modelTiersSwitchErrorStillOff"] = [.arg("error"), .text(". It is still off.")]
+    }
+
+    private static func fillAdminEn2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchErrorStillOn"] = [.arg("error"), .text(". It is still on.")]
         m["admin.modelTiersAdaptiveOffNotice"] = [.text("Adaptive tiers is off. Orbit isn’t judging runs; routing uses the table as it stands.")]
         m["admin.modelTiersSwitchEnabledTitle"] = [.text("Adaptive tiers")]
@@ -869,9 +888,6 @@ extension OrbitL10n {
         m["admin.modelTiersSwitchEnabledOff"] = [.text("Routing uses the table as it stands.")]
         m["admin.modelTiersSwitchTrialsTitle"] = [.text("Tier trials")]
         m["admin.modelTiersSwitchTrialsDesc"] = [.text("Tries a model one tier above its top on 1 in 10 eligible tasks of that tier.")]
-    }
-
-    private static func fillAdminEn2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchTrialsOn"] = [.text("Orbit may try a model one tier above its top again.")]
         m["admin.modelTiersSwitchTrialsOff"] = [.text("No new trial runs. What the evidence already supports is still applied.")]
         m["admin.modelTiersSwitchExplorationTitle"] = [.text("Own-tier exploration")]
@@ -964,6 +980,9 @@ extension OrbitL10n {
         m["admin.modelTiersListMore"] = [.arg("head"), .text(" and "), .arg("last")]
         m["admin.modelTiersNotJudgedYet"] = [.text("Not judged yet")]
         m["admin.modelTiersFirstCheckHint"] = [.text("The first check runs within a day of deployment")]
+    }
+
+    private static func fillAdminEn3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSinceDay"] = [.text("since "), .arg("date")]
         m["admin.modelTiersRunsStillOpen"] = [.plural("count", ["one": [.text("1 run still open")], "other": [.arg("count"), .text(" runs still open")]])]
         m["admin.modelTiersQueuePos"] = [.arg("pos"), .text(" in tier "), .arg("size"), .text("’s queue")]
@@ -972,9 +991,6 @@ extension OrbitL10n {
         m["admin.modelTiersOfCount"] = [.arg("a"), .text(" of "), .arg("b")]
         m["admin.modelTiersStandingWorseSay"] = [.text("Below the other tier "), .arg("size"), .text(" models: "), .arg("passes"), .text(" of "), .arg("samples"), .text(" first runs passed")]
         m["admin.modelTiersNotInQueue"] = [.text("not in the queue")]
-    }
-
-    private static func fillAdminEn3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersStandingShareSay"] = [.text("Holds its own: "), .arg("passes"), .text(" of "), .arg("samples"), .text(" first runs passed")]
         m["admin.modelTiersInShareSince"] = [.text("in the share "), .arg("since")]
         m["admin.modelTiersNeedsRunsSay"] = [.arg("counted"), .text(" of the "), .arg("min"), .text(" first runs it needs")]
@@ -1067,6 +1083,9 @@ extension OrbitL10n {
         m["admin.modelTiersAccOther"] = [.text("other acceptance")]
         m["admin.modelTiersSrcHint"] = [.text("coordinator’s hint")]
         m["admin.modelTiersSrcRule"] = [.text("task rule")]
+    }
+
+    private static func fillAdminEn4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSrcDefault"] = [.text("mode minimum")]
         m["admin.modelTiersSrcEscalate"] = [.text("escalation")]
         m["admin.modelTiersSrcUnknown"] = [.text("tier source not recorded")]
@@ -1075,9 +1094,6 @@ extension OrbitL10n {
         m["admin.modelTiersNumControlArm"] = [.text("Control arm")]
         m["admin.modelTiersNumOtherModels"] = [.text("Other tier "), .arg("tier"), .text(" models")]
         m["admin.modelTiersNumDifference"] = [.text("Difference")]
-    }
-
-    private static func fillAdminEn4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersNumPoints"] = [.arg("points"), .text(" points")]
         m["admin.modelTiersNumBounds"] = [.text(" · one-sided "), .arg("level"), .text(" % bounds "), .arg("lower"), .text(" to "), .arg("upper")]
         m["admin.modelTiersNumMargin"] = [.text(" · margin "), .arg("margin"), .text(" points")]
@@ -1170,6 +1186,9 @@ extension OrbitL10n {
         m["admin.usersColSignIn"] = [.text("Sign-in")]
         m["admin.usersColStatus"] = [.text("Status")]
         m["admin.usersColDrive"] = [.text("Drive")]
+    }
+
+    private static func fillAdminEn5(_ m: inout [String: [Node]]) {
         m["admin.usersColSandbox"] = [.text("Sandbox")]
         m["admin.usersColSandboxMonth"] = [.text("Sandbox ("), .arg("month"), .text(")")]
         m["admin.usersSandboxTooltip"] = [.arg("hours"), .text(" in "), .arg("month")]
@@ -1178,9 +1197,6 @@ extension OrbitL10n {
         m["admin.usersColLastActive"] = [.text("Last active")]
         m["admin.usersColCreated"] = [.text("Created")]
         m["admin.usersCreateButton"] = [.text("Create")]
-    }
-
-    private static func fillAdminEn5(_ m: inout [String: [Node]]) {
         m["admin.usersFieldEmail"] = [.text("Email")]
         m["admin.usersFieldName"] = [.text("Name")]
         m["admin.usersFieldNameOptional"] = [.text("Name (optional)")]
@@ -1273,6 +1289,9 @@ extension OrbitL10n {
         m["admin.userFeedbackSender"] = [.text("Sender")]
         m["admin.userFeedbackFrom"] = [.text("from")]
         m["admin.userFeedbackNewReply"] = [.text("New reply")]
+    }
+
+    private static func fillAdminEn6(_ m: inout [String: [Node]]) {
         m["admin.userFeedbackSeen"] = [.arg("name"), .text(" has read up to here")]
         m["admin.userFeedbackNotSeen"] = [.arg("name"), .text(" hasn’t read it yet")]
         m["admin.navBilling"] = [.text("Billing")]
@@ -1281,9 +1300,6 @@ extension OrbitL10n {
         m["admin.billingSearchPlaceholder"] = [.text("Search by name or email")]
         m["admin.billingSearchAria"] = [.text("Search billing accounts")]
         m["admin.billingEmpty"] = [.text("No open accounts.")]
-    }
-
-    private static func fillAdminEn6(_ m: inout [String: [Node]]) {
         m["admin.billingNoMatches"] = [.text("No accounts match “"), .arg("query"), .text("”.")]
         m["admin.billingColAccount"] = [.text("Account")]
         m["admin.billingColPlan"] = [.text("Plan")]
@@ -1337,7 +1353,7 @@ extension OrbitL10n {
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 650)
+        var m = [String: [Node]](minimumCapacity: 658)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1469,6 +1485,14 @@ extension OrbitL10n {
         m["admin.signInOpenSignupWarning"] = [.text("任何 Google 账号都可以在此服务器上创建账号：首次登录将创建一个无密码的成员账号。")]
         m["admin.signInIncompleteWarning"] = [.text("同时保存客户端 ID 和客户端密钥后，Google 登录才会开启。")]
         m["admin.signInSecretUnreadableWarning"] = [.text("已保存的客户端密钥无法解密，通常是因为 PROVIDER_SECRET_KEY 已更改。Google 登录当前不可用：请重新粘贴客户端密钥并保存。")]
+        m["admin.signInEmailTitle"] = [.text("邮箱与密码")]
+        m["admin.signInAllowEmailSignup"] = [.text("允许邮箱注册")]
+        m["admin.signInAllowEmailSignupDesc"] = [.text("访客可在网页登录页通过 6 位邮箱验证码创建成员账号。")]
+        m["admin.signInEmailPasswordResetTitle"] = [.text("忘记密码")]
+        m["admin.signInEmailPasswordResetOnDesc"] = [.text("发信通道开启时自动启用：已有账号可通过 6 位邮箱验证码重置密码。")]
+        m["admin.signInEmailPasswordResetOffDesc"] = [.text("需先在「管理 → 邮件」中开启发信通道后才可用。")]
+        m["admin.signInEmailOpenSignupWarning"] = [.text("任何能接收邮件的人都可以在此服务器上创建成员账号。")]
+        m["admin.signInEmailChannelOffWarning"] = [.text("发信通道未开启。请在「管理 → 邮件」中启用 Resend，以便发送注册和重置密码验证码。")]
         m["admin.copy"] = [.text("复制")]
         m["admin.emailDesc"] = [.text("此服务器通过 Resend 发送的邮件。")]
         m["admin.emailLoadError"] = [.text("无法加载邮件设置："), .arg("error")]
@@ -1544,6 +1568,9 @@ extension OrbitL10n {
         m["admin.modelTiersSwitchOffToast"] = [.arg("title"), .text("已关闭")]
         m["admin.modelTiersSwitchErrorTitle"] = [.text("无法更改"), .arg("title")]
         m["admin.modelTiersSwitchErrorStillOff"] = [.arg("error"), .text("。当前仍为关闭状态。")]
+    }
+
+    private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchErrorStillOn"] = [.arg("error"), .text("。当前仍为开启状态。")]
         m["admin.modelTiersAdaptiveOffNotice"] = [.text("自适应分级已关闭。Orbit 不会评估运行结果，路由将直接按当前分级表执行。")]
         m["admin.modelTiersSwitchEnabledTitle"] = [.text("自适应分级")]
@@ -1552,9 +1579,6 @@ extension OrbitL10n {
         m["admin.modelTiersSwitchEnabledOff"] = [.text("路由将直接按当前分级表执行。")]
         m["admin.modelTiersSwitchTrialsTitle"] = [.text("升档试用")]
         m["admin.modelTiersSwitchTrialsDesc"] = [.text("对符合条件的任务按十分之一比例，尝试让模型承担高一档的任务。")]
-    }
-
-    private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchTrialsOn"] = [.text("Orbit 将恢复高一档的升档试用。")]
         m["admin.modelTiersSwitchTrialsOff"] = [.text("不再发起新的试用运行；已有充分证据支持的调整仍会生效。")]
         m["admin.modelTiersSwitchExplorationTitle"] = [.text("同档探索")]
@@ -1647,6 +1671,9 @@ extension OrbitL10n {
         m["admin.modelTiersListMore"] = [.arg("head"), .text(" 和 "), .arg("last")]
         m["admin.modelTiersNotJudgedYet"] = [.text("尚未评估")]
         m["admin.modelTiersFirstCheckHint"] = [.text("首次检查将在部署后一天内运行")]
+    }
+
+    private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSinceDay"] = [.text("自 "), .arg("date"), .text(" 起")]
         m["admin.modelTiersRunsStillOpen"] = [.plural("count", ["one": [.text("1 次运行仍在进行")], "other": [.arg("count"), .text(" 次运行仍在进行")]])]
         m["admin.modelTiersQueuePos"] = [.arg("size"), .text(" 档队列第 "), .arg("pos"), .text(" 位")]
@@ -1655,9 +1682,6 @@ extension OrbitL10n {
         m["admin.modelTiersOfCount"] = [.arg("a"), .text(" / "), .arg("b")]
         m["admin.modelTiersStandingWorseSay"] = [.text("弱于其他 "), .arg("size"), .text(" 档模型："), .arg("passes"), .text(" / "), .arg("samples"), .text(" 次首次运行通过")]
         m["admin.modelTiersNotInQueue"] = [.text("不在探索队列中")]
-    }
-
-    private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersStandingShareSay"] = [.text("表现达标："), .arg("passes"), .text(" / "), .arg("samples"), .text(" 次首次运行通过")]
         m["admin.modelTiersInShareSince"] = [.text("自 "), .arg("since"), .text(" 保持达标")]
         m["admin.modelTiersNeedsRunsSay"] = [.text("已累计 "), .arg("counted"), .text(" / "), .arg("min"), .text(" 次所需首次运行")]
@@ -1750,6 +1774,9 @@ extension OrbitL10n {
         m["admin.modelTiersAccOther"] = [.text("其他验收方式")]
         m["admin.modelTiersSrcHint"] = [.text("协调员建议")]
         m["admin.modelTiersSrcRule"] = [.text("任务规则")]
+    }
+
+    private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSrcDefault"] = [.text("模式最低档")]
         m["admin.modelTiersSrcEscalate"] = [.text("失败升级")]
         m["admin.modelTiersSrcUnknown"] = [.text("未记录分级来源")]
@@ -1758,9 +1785,6 @@ extension OrbitL10n {
         m["admin.modelTiersNumControlArm"] = [.text("对照组")]
         m["admin.modelTiersNumOtherModels"] = [.text("其他 "), .arg("tier"), .text(" 档模型")]
         m["admin.modelTiersNumDifference"] = [.text("差值")]
-    }
-
-    private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersNumPoints"] = [.arg("points"), .text(" 个百分点")]
         m["admin.modelTiersNumBounds"] = [.text(" · 单侧 "), .arg("level"), .text("% 置信区间 "), .arg("lower"), .text(" 至 "), .arg("upper")]
         m["admin.modelTiersNumMargin"] = [.text(" · 容差 "), .arg("margin"), .text(" 个百分点")]
@@ -1853,6 +1877,9 @@ extension OrbitL10n {
         m["admin.usersColSignIn"] = [.text("登录方式")]
         m["admin.usersColStatus"] = [.text("状态")]
         m["admin.usersColDrive"] = [.text("网盘")]
+    }
+
+    private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
         m["admin.usersColSandbox"] = [.text("沙箱")]
         m["admin.usersColSandboxMonth"] = [.text("沙箱（"), .arg("month"), .text("）")]
         m["admin.usersSandboxTooltip"] = [.arg("month"), .text(" 共 "), .arg("hours")]
@@ -1861,9 +1888,6 @@ extension OrbitL10n {
         m["admin.usersColLastActive"] = [.text("最近活跃")]
         m["admin.usersColCreated"] = [.text("创建时间")]
         m["admin.usersCreateButton"] = [.text("创建")]
-    }
-
-    private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
         m["admin.usersFieldEmail"] = [.text("邮箱")]
         m["admin.usersFieldName"] = [.text("姓名")]
         m["admin.usersFieldNameOptional"] = [.text("姓名（可选）")]
@@ -1956,6 +1980,9 @@ extension OrbitL10n {
         m["admin.userFeedbackSender"] = [.text("提交人")]
         m["admin.userFeedbackFrom"] = [.text("来自")]
         m["admin.userFeedbackNewReply"] = [.text("新回复")]
+    }
+
+    private static func fillAdminZhHans6(_ m: inout [String: [Node]]) {
         m["admin.userFeedbackSeen"] = [.arg("name"), .text(" 看到这里")]
         m["admin.userFeedbackNotSeen"] = [.arg("name"), .text(" 还没看")]
         m["admin.navBilling"] = [.text("账单")]
@@ -1964,9 +1991,6 @@ extension OrbitL10n {
         m["admin.billingSearchPlaceholder"] = [.text("按名称或邮箱搜索")]
         m["admin.billingSearchAria"] = [.text("搜索账单账号")]
         m["admin.billingEmpty"] = [.text("没有开放账号。")]
-    }
-
-    private static func fillAdminZhHans6(_ m: inout [String: [Node]]) {
         m["admin.billingNoMatches"] = [.text("没有匹配“"), .arg("query"), .text("”的账号。")]
         m["admin.billingColAccount"] = [.text("账号")]
         m["admin.billingColPlan"] = [.text("方案")]

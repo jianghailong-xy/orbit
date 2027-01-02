@@ -4425,7 +4425,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2547_team_cloud_machine',
       // 2548 widens billing_limit_record_said_chk so `asked` may also say REGISTERED_RUNNER. Catalog only: no row is written,
       // and no task, preserved relation, trigger, function or DONE fence is named.
-      '2548_billing_registered_runner_limit'],
+      '2548_billing_registered_runner_limit',
+      // 2549 adds the standalone email_verification_code table and widens sign_in_provider_provider_chk to include `email`.
+      // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2549_email_signup_and_reset'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
