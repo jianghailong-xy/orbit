@@ -109,6 +109,10 @@ enum Board {
         if let bundle = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: bundle)
         }
+        // The Keychain is not in that home: an earlier launch's token is still there, and AppModel would start signed in
+        // with it. MainView then does its first reads on stores that `walk`'s own sign-in replaces, and the sidebar stays
+        // without Drive (and Settings without Storage) on every launch but the first. Start signed out (AppModel's `signedInKey`).
+        UserDefaults.standard.set(false, forKey: "orbit.wasSignedIn")
     }
 
     struct Seed {
@@ -461,13 +465,8 @@ enum Board {
         // Profile is the identity row on top (task 35CVXGwW, after the web's 12fb613cb4): its name sits 42 pt under
         // the field's middle (161 against 119 at 1100×720), above where a group's first row is found.
         let identityY = fieldY + 42
-        var at: CGFloat?
-        for attempt in 0..<10 {
-            if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
-            at = inked(window, x: 40...240, y: (rowY - 8)...(rowY + 8)) ? rowY
-                : inked(window, x: 40...240, y: (identityY - 8)...(identityY + 8)) ? identityY : nil
-            if at != nil { break }
-        }
+        let at: CGFloat? = inked(window, x: 40...240, y: (rowY - 8)...(rowY + 8)) ? rowY
+            : inked(window, x: 40...240, y: (identityY - 8)...(identityY + 8)) ? identityY : nil
         let found = at != nil
         if let at {
             trackedClick(window, x: 90, yFromTop: at)
