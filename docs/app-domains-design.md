@@ -324,11 +324,20 @@ example.com ─A→ entry (certificate, HTTPS redirect, limits) ─HTTPS→ apps
   that gives it means asking every owner to change a record.
 - **Watched**: the entry answering from outside, certificates that end within 14 days, and its traffic.
 
-Where it runs. The owner asked on 2027-01-02 whether the production server's own address will do.
+Where it runs: on **wikova** (217.216.108.220), which the owner offered on 2027-01-02. Seen there that day, read-only:
+
+- It has a fixed public address, 8 processors with a load of about 2, 17 GB of memory available, and nothing on port 443.
+- Production does not depend on it: the private network's hub is production itself. It does hold the wikova site and Orbit's
+  QA stack, which an attack on a customer's domain would reach. Its disk is 82% full; the entry needs very little.
+- **Port 80 belongs to the wikova site, which answers any name with its own page.** `http://example.com` would show wikova.
+  Before the first domain, that web server has to send names it does not know to HTTPS. Certificates
+  need only port 443 (TLS-ALPN-01). A second address for the machine would avoid sharing the port.
+
+What it was chosen over:
 
 | Way | For | Against |
 | --- | --- | --- |
-| **Another server of ours with a fixed public address** (recommended, if one fits) | Apart from production; nothing new to rent; certificates on one disk | One machine: while it is down, so are these domains. It has to stay for years |
+| **Another server of ours with a fixed public address** (wikova) | Apart from production; nothing new to rent; certificates on one disk | One machine: while it is down, so are these domains. It has to stay for years |
 | Production, a second address | Port 443 of the runners is not touched | Shares machine and line: an attack on a customer's domain reaches Orbit |
 | Production, the address it has | No address to add | As above. And 443 there is the runner link, so a switch by name would stand in front of every runner; 80 is closed |
 | Fly.io, two machines and an address of our own | A lost machine is replaced behind the same address. About $10 a month and $0.02 to $0.04 for a GB in most regions | A new provider. The two machines need one shared store for certificates: a disk there belongs to one machine, and a challenge can reach the one that did not ask |
@@ -491,4 +500,4 @@ Where they disagreed:
 | D5 | Guidance for the owner's DNS provider? | Yes (§4.9) |
 | D6 | The lab before anything is built? | Yes (§8.1) |
 | D7 | Bare domains whose DNS is not at Cloudflare? | **Yes** (2027-01-02), against the recommendation to send them to `www`. They go through an entry of Orbit's own (§6.5) |
-| D8 | Where does the entry run? | **Open.** Recommended: another server of ours with a fixed public address, if one fits; else Fly.io (§6.5) |
+| D8 | Where does the entry run? | On wikova, which the owner offered on 2027-01-02, once tests 9 to 16 pass there (§6.5) |
