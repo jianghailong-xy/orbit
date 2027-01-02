@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-Hans"><meta charset="utf-8"><title>Create a team on iPhone: before and proposed</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#e9ebef;font-family:"SF Pro Text",-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif;width:1980px;-webkit-font-smoothing:antialiased}
+#board{display:flex;gap:44px;padding:44px;width:1980px}
+figure{width:440px}figcaption{font-size:20px;font-weight:600;color:#1f2329;margin-bottom:16px}
+.ph{--bg:#fff;--t1:#000;--t2:rgba(60,60,67,.66);--ph:rgba(60,60,67,.36);--fill:#f1f1f4;--brand:#3370ff;--kb:#dfe1e6;--key:#fff;--glass:#fff;--edge:rgba(0,0,0,.07);--offbg:#e9e9ec;--offt:rgba(60,60,67,.36);
+ width:440px;height:956px;background:var(--bg);color:var(--t1);border-radius:54px;overflow:hidden;position:relative;box-shadow:0 10px 36px rgba(20,30,50,.14)}
+.dark{--bg:#000;--t1:#fff;--t2:rgba(235,235,245,.64);--ph:rgba(235,235,245,.34);--fill:#1c1c1e;--brand:#5b8cff;--kb:#1f1f21;--key:#4a4a4d;--glass:#1c1c1e;--edge:rgba(255,255,255,.12);--offbg:#1f1f22;--offt:rgba(235,235,245,.34)}
+.st{position:absolute;top:21px;left:70px;right:46px;display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:600}
+.st svg{display:block}
+.x{position:absolute;top:66px;left:20px;width:44px;height:44px;border-radius:50%;background:var(--glass);border:.5px solid var(--edge);box-shadow:0 2px 12px rgba(0,0,0,.08);display:grid;place-items:center}
+.main{position:absolute;top:122px;left:24px;right:24px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.mark{width:76px;height:76px;border-radius:21px;display:grid;place-items:center;background:var(--fill);color:var(--ph);font-size:36px;font-weight:600}
+h1{font-size:24px;line-height:30px;font-weight:700;margin-top:18px}
+.lead{font-size:16px;line-height:22px;color:var(--t2);margin-top:6px}
+.field{width:100%;height:52px;border-radius:14px;background:var(--fill);margin-top:26px;display:flex;align-items:center;padding:0 14px 0 16px;font-size:17px;text-align:left}
+.caret{width:2px;height:22px;border-radius:1px;background:var(--brand)}
+.field .p{color:var(--ph);margin-left:1px}.field .clr{margin-left:auto;color:var(--ph)}
+.facts{width:100%;margin-top:20px;display:grid;gap:12px;text-align:left;font-size:15px;line-height:20px;color:var(--t2)}
+.facts div{display:flex;gap:8px}.facts svg{flex:none;width:18px}
+.go{position:absolute;left:24px;right:24px;bottom:348px;height:50px;border-radius:25px;display:grid;place-items:center;font-size:17px;font-weight:600;background:var(--brand);color:#fff}
+.go.off{background:var(--offbg);color:var(--offt)}
+.kb{position:absolute;left:0;right:0;bottom:0;height:336px;background:var(--kb);border-radius:26px 26px 0 0;padding:50px 6px 0}
+.sug{position:absolute;top:14px;left:24px;right:24px;display:flex;gap:30px;font-size:18px}
+.r{display:flex;gap:6px;justify-content:center;margin-bottom:11px}
+.k{height:43px;width:37.4px;border-radius:9px;background:var(--key);display:grid;place-items:center;font-size:22px;box-shadow:0 1px 0 rgba(0,0,0,.12)}
+.k.s{font-size:16px}.hb{position:absolute;bottom:8px;left:148px;width:144px;height:5px;border-radius:3px;background:var(--t1)}
+/* before: as in the screenshot, in points */
+.old .ox{position:absolute;top:77px;left:23px}
+.old .b{position:absolute;left:24px}
+.old .pill{position:absolute;top:352px;height:50px;border-radius:25px;background:#e9e9ea;display:grid;place-items:center;font-size:17px}
+</style>
+<div id="board"></div>
+<script>
+const s=(p,z=24,w=1.8)=>`<svg width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const X=s('<path d="M5 5l14 14M19 5L5 19"/>',20,2.2),
+ P=s('<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9.6" r="3.2"/><path d="M5.8 19c1-3 3.400-4.300 6.200-4.300s5.200 1.300 6.200 4.300"/>',20),
+ L=s('<rect x="5" y="10.500" width="14" height="10" rx="2.600"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/>',20),
+ T=`<svg width="44" height="44" viewBox="0 0 24 24" fill="currentColor"><circle cx="8.600" cy="8" r="3.500"/><path d="M1.800 18.600c0-3.700 3-5.900 6.800-5.900s6.800 2.200 6.800 5.900c0 .6-.4.9-1 .9H2.800c-.6 0-1-.3-1-.9z"/><circle cx="16.800" cy="8.900" r="2.800"/><path d="M15.700 13.300c3.700-.5 6.700 1.500 6.700 4.900 0 .5-.3.800-.9.800h-4.600c.2-2.400-.1-4.200-1.200-5.700z"/></svg>`,
+ C='<svg class="clr" width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M7 7l6 6M13 7l-6 6" stroke="var(--fill)" stroke-width="1.700" stroke-linecap="round"/></svg>';
+const st=`<div class="st"><span>4:30</span><svg width="92" height="16" viewBox="0 0 92 16" fill="currentColor"><rect y="10" width="4" height="5" rx="1"/><rect x="6" y="7.500" width="4" height="7.500" rx="1"/><rect x="12" y="4" width="4" height="11" rx="1"/><rect x="18" y="1" width="4" height="14" rx="1" opacity=".3"/><path d="M31 6a13 13 0 0 1 18 0M34.500 9.700a8 8 0 0 1 11 0" fill="none" stroke="currentColor" stroke-width="2.500"/><circle cx="40" cy="13" r="2"/><rect x="60" y="1" width="28" height="14" rx="4.500" opacity=".3"/><path d="M64.500 1H83v14H64.500A4.500 4.500 0 0 1 60 10.500v-5A4.500 4.500 0 0 1 64.500 1z"/><rect x="89.500" y="6" width="2" height="4" rx="1" opacity=".4"/></svg></div>`;
+const row=a=>`<div class="r">${[...a].map(k=>`<span class="k">${k}</span>`).join('')}</div>`;
+const kb=`<div class="kb"><div class="sug"></div>${row('qwertyuiop')}${row('asdfghjkl')}<div class="r"><span class="k s" style="width:50px">⇧</span>${[...'zxcvbnm'].map(k=>`<span class="k">${k}</span>`).join('')}<span class="k s" style="width:50px">⌫</span></div><div class="r"><span class="k s" style="width:104px">123</span><span class="k s" style="width:208px">空格</span><span class="k s" style="width:104px">完成</span></div></div><div class="hb"></div>`;
+// TeamAccounts.palette / colorIndex
+const PAL=['#2563eb','#7c3aed','#be185d','#4d7c0f','#b45309','#0369a1','#a21caf','#0f8a7e'];
+const color=n=>PAL[new TextEncoder().encode(n.trim().toLowerCase()).reduce((h,b)=>Math.imul(h^b,0x01000193)>>>0,0x811c9dc5)%8];
+const now=(name,dark)=>`<div class="ph ${dark?'dark':''}">${st}<div class="x">${X}</div><div class="main">
+<div class="mark" ${name?`style="background:${color(name)};color:#fff"`:''}>${name?[...name][0]:T}</div>
+<h1>创建团队</h1><p class="lead">和其他人一起使用同样的项目、工作区和机器。</p>
+<div class="field">${name?`${name}<i class="caret" style="margin-left:2px"></i>${C}`:'<i class="caret"></i><span class="p">团队名称</span>'}</div>
+<div class="facts"><div>${P}<span>你自己的账号保持不变，团队里没有人能看到它。</span></div><div>${L}<span>你在团队里创建的内容，在你分享之前只有你能看到。</span></div></div></div>
+<div class="go ${name?'':'off'}">创建团队</div>${kb}</div>`;
+const old=`<div class="ph old">${st}<div class="ox" style="color:#8a8a8e">${s('<path d="M4 4l16 16M20 4L4 20"/>',15,2.800)}</div>
+<div class="b" style="top:113px;font-size:21px;font-weight:700">创建团队</div><div class="b" style="top:144px;font-size:16px;color:var(--t2)">和其他人一起使用同样的项目、工作区和机器。</div>
+<div class="b" style="top:181px;font-size:15px;font-weight:500">团队名称</div>
+<div class="b" style="top:210px;width:34px;height:34px;border:1px dashed #bbb;border-radius:9px"></div>
+<div class="b" style="top:210px;left:68px;width:348px;height:34px;border:.5px solid #ccc;border-radius:6px;padding:4px 7px;font-size:17px;color:var(--ph)">团队名称</div>
+<div class="b" style="top:262px;width:392px;height:72px;border-radius:12px;background:#f3f3f4;padding:12px 14px;font-size:15px;line-height:25px;color:var(--t2);letter-spacing:-.1px;white-space:nowrap">你自己的账号保持不变，团队里没有人能看到它。<br>你在团队里创建的内容，在你分享之前只有你能看到。</div>
+<div class="pill" style="left:24px;width:108px;color:var(--ph)">创建团队</div><div class="pill" style="left:142px;width:74px;color:var(--brand)">取消</div><div class="hb"></div></div>`;
+document.getElementById('board').innerHTML=[['现在',old],['新版 · 刚打开',now('')],['新版 · 输入名称后',now('产品设计组')],['新版 · 深色',now('产品设计组',1)]].map(([c,h])=>`<figure><figcaption>${c}</figcaption>${h}</figure>`).join('');
+</script></html>
