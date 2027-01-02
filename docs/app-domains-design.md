@@ -1,6 +1,6 @@
 # Your own domain on an app: design
 
-Status: revision 7 (2027-01-02), after the lab (§8.1) and a third review (§10). The owner decided §11 on 2026-12-31 and asked for bare domains and for guidance at the
+Status: revision 8 (2027-01-02), after both labs (§8.1) and a third review (§10). The owner decided §11 on 2026-12-31 and asked for bare domains and for guidance at the
 DNS provider. On 2027-01-02 they decided that a bare domain must work with its DNS at any provider (§4.8, §6.5). Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1, 2 and 6.
 Nothing is built.
 Boards: `docs/mocks/app-domains/`. It replaces §3 of
@@ -310,11 +310,15 @@ example.com ─A→ entry (certificate, HTTPS redirect, limits) ─HTTPS→ apps
   that all other listeners blank. `authorize` accepts it only for a name whose row allows that path.
 - **If the entry is broken into**, its holder sees the traffic of the domains on it, including what visitors type. They
   reach no private app, no `orbitd.app` name and no Orbit sign-in.
-- **Certificates.** Caddy gets and renews them from Let's Encrypt and keeps them on its disk. Before it asks for one it asks
-  Orbit, which answers **from the row in the database** and never looks at DNS for it: a handshake can name anything,
-  and a flood of invented names must not become a flood of lookups. The CAA check of §4.2 names Let's Encrypt here.
-- **If Orbit does not answer**, names that have a certificate must go on working. Both reviewers doubt that Caddy does
-  this after a restart. If test 11 fails, the entry keeps the last list of allowed names on its disk and answers from it.
+- **Certificates.** Caddy gets and renews them from Let's Encrypt and keeps them on its disk. Before it uses or asks for
+  one it asks whether the name is allowed. **A small program beside it answers, not Orbit.** It fetches the list of
+  allowed names from Orbit every 10 seconds, keeps the last one on its disk and answers from that. The lab showed why:
+  asked directly, Caddy took every site down when it restarted while Orbit did not answer, certificates on disk or not,
+  and each invented name became a question to Orbit.
+- Orbit puts a name on the list when its records are right, and opens it (§4.2) after the next fetch. The CAA check of §4.2
+  names Let's Encrypt here and comes first: a refused certificate leaves the visitor's connection hanging.
+- **The visitor's address.** Cloudflare overwrites `CF-Connecting-IP` with the entry's. The gateway must replace it with the
+  one the entry hands on, as the ESA listener does.
 - **At Cloudflare**, all these sites arrive under one name and from one address. `apps-entry.orbitd.app` needs the cache
   bypass (or one site's file could be served on another) and no bot challenge.
 - **What is lost.** Cloudflare's protection does not stand in front of it. A large attack on one such domain can take down all
@@ -329,9 +333,8 @@ Where it runs: on **wikova** (217.216.108.220), which the owner offered on 2027-
 - It has a fixed public address, 8 processors with a load of about 2, 17 GB of memory available, and nothing on port 443.
 - Production does not depend on it: the private network's hub is production itself. It does hold the wikova site and Orbit's
   QA stack, which an attack on a customer's domain would reach. Its disk is 82% full; the entry needs very little.
-- **Port 80 belongs to the wikova site, which answers any name with its own page.** `http://example.com` would show wikova.
-  Before the first domain, that web server has to send names it does not know to HTTPS. Certificates
-  need only port 443 (TLS-ALPN-01). A second address for the machine would avoid sharing the port.
+- The wikova site had port 80. The owner moved it to 8088 the same day, so the entry has both 80 and 443 and redirects plain
+  HTTP itself.
 
 What it was chosen over:
 
@@ -414,7 +417,7 @@ same as for the name at Alibaba Cloud. What Cloudflare sells for this is apex pr
 is an address and certificates of our own beside Cloudflare, which gives up its protection in front of those apps.
 The owner chose the second on 2027-01-02 (§6.5).
 
-**Still to test**, on a machine for the entry, before anything is built:
+**The second lab**, on 2027-01-02, for the entry:
 
 | # | Question | Passes when |
 | --- | --- | --- |
@@ -427,11 +430,27 @@ The owner chose the second on 2027-01-02 (§6.5).
 | 15 | Two domains ask for the same file path; many requests through the entry | Each gets its own file; no challenge from Cloudflare |
 | 16 | DNS moves to Cloudflare and back; a second A or an AAAA record stays; a CAA record forbids Let's Encrypt | The site stays up where the records allow it, and the row names the cause where not |
 
+Caddy 2.11.9 ran on wikova. A tunnel of the lab's own led to stand-ins for the gateway, Orbit and the app, so
+production's gateway had no part in it. `news-less.com` had nothing but an A record and the TXT record.
+
+| # | Result |
+| --- | --- |
+| 9 | Passed. The first visit got its certificate and the page in 9 seconds, the next took 0.35. Plain HTTP redirects with its path. The app receives the right Host, visitor address and `https`. Also passed for a name whose DNS is not at Cloudflare (`sslip.io`). Not tried: a bare domain at Alibaba Cloud itself; the entry sees only the A record |
+| 10 | Passed: a WebSocket, five events one second apart, 60 MB up. 110 MB is refused with 413 by Cloudflare, whose limit holds for Orbit addresses too |
+| 11 | **Failed with Caddy asking Orbit**, passed with the program beside it: both restarted while Orbit was away, every site opened. A certificate made to fall due then was renewed |
+| 12 | Passed with that program: 120 invented names, no question to Orbit (before: one each). A removed name gets 404 at once from Orbit's answer and no certificate after a restart |
+| 13 | Passed: certificates and list deleted, sites back in 7 to 11 seconds each. Let's Encrypt allows five new certificates a week for one name, so this is for emergencies |
+| 14 | Passed, all refused: 403 without the secret or with a wrong one, 400 for an Orbit domain or no visitor address, 404 for a name on the other path, 421 for another Host than the handshake's. Forged headers from a visitor are dropped |
+| 15 | Passed: no file from a cache (the rule for `*.orbitd.app` covers this name), and 800 requests, 20 at a time, without a challenge. Real volume is not known |
+| 16 | In part. A CAA record for another issuer: refused, with the reason in Caddy's log. A wrong AAAA record: **the certificate came all the same**, so only Orbit's own look at the records finds it. Moving the name servers was not tried |
+
+The entry used 13 MB of memory and its helper 16. Everything of this lab was removed.
+
 ### 8.2 After it
 
 1. **First version**: §3, web and agent tools together, with a help article. Before the first domain is added: the cache
-   rule for every name, `X-Forwarded-Proto` and the HTTPS redirect (§6.1). Names with a prefix and bare names at
-   Cloudflare do not wait for the entry; it follows as its own step, after tests 9 to 16.
+   rule for every name, `X-Forwarded-Proto` and the HTTPS redirect (§6.1). The entry is a step of its own beside the
+   other names, and neither waits for the other.
 2. **If asked for**: `www` paired with a bare domain, several names on an app, moving a live site with no gap, adding the
    record by one press at providers that support Domain Connect.
 
@@ -477,6 +496,7 @@ On the first of these, both proposed keeping private apps on the domain, with mo
 | "Live" can be wrong for a name behind Cloudflare's proxy | Should fix | Should fix | §4.2 |
 | When `via` changes, and what becomes of `cloudflare_id` | Should fix | Should fix | §4.8, §6.4 |
 | The certificate question must not look at DNS | Should fix | Should fix | §6.5 |
+| Sites go down if the entry restarts while Orbit is away | Should fix | | Confirmed in the lab; §6.5 |
 | More tests | Yes | Yes | 11, 12, 14 to 16 |
 
 Where they disagreed:
@@ -500,4 +520,4 @@ Where they disagreed:
 | D5 | Guidance for the owner's DNS provider? | Yes (§4.9) |
 | D6 | The lab before anything is built? | Yes (§8.1) |
 | D7 | Bare domains whose DNS is not at Cloudflare? | **Yes** (2027-01-02), against the recommendation to send them to `www`. They go through an entry of Orbit's own (§6.5) |
-| D8 | Where does the entry run? | On wikova, which the owner offered on 2027-01-02, once tests 9 to 16 pass there (§6.5) |
+| D8 | Where does the entry run? | On wikova, which the owner offered on 2027-01-02, tested there the same day (§8.1) |
