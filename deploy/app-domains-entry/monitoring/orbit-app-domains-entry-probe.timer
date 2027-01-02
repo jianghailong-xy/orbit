@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Orbit bare-domain entry outside probe every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=orbit-app-domains-entry-probe.service
+
+[Install]
+WantedBy=timers.target
