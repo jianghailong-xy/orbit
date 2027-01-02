@@ -126,7 +126,7 @@ export function retryClone(workspaceId: string): Promise<{ id: string; cloneStat
 
 /** `https://github.com/<owner>/<name>.git` → `owner/name`; null for anything else. */
 export function githubRepositoryOf(repoUrl: string | null | undefined): string | null {
-  const match = repoUrl ? /^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(repoUrl) : null;
+  const match = repoUrl ? /^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(repoUrl) : null;
   return match ? match[1]! : null;
 }
 

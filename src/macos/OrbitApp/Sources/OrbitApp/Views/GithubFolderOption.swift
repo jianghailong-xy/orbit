@@ -322,7 +322,7 @@ struct GithubFolderOption: View {
         } else if let probed {
             if let error = probed.error, !error.isEmpty {
                 SetupVerdict(error, tone: .bad)
-            } else if probed.exists {
+            } else if !MachineSetup.githubFolderUsable(probed, fullName: repo?.fullName ?? "") {
                 SetupVerdict(MachineSetupCopy.setupGithubFolderExists(machine: machine, l10n: l10n), tone: .bad)
             }
         } else if answer?.question == question {

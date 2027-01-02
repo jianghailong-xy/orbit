@@ -14,8 +14,10 @@ final class GithubWorkspaceTests: XCTestCase {
     private let repo = GithubRepository(id: 42, fullName: "orbit-labs/orbit-web", private: true, defaultBranch: "main",
                                         installationId: 7, pushedAt: "2026-11-16T10:00:00Z")
 
-    private func probe(exists: Bool, error: String? = nil) -> DirProbe {
-        DirProbe(path: "/Users/ada/orbit-repos/orbit-web", exists: exists, isDir: exists, error: error)
+    private func probe(exists: Bool, isGit: Bool = false, repoUrl: String? = nil, inUse: Bool? = nil,
+                       error: String? = nil) -> DirProbe {
+        DirProbe(path: "/Users/ada/orbit-repos/orbit-web", exists: exists, isDir: exists, isGit: isGit,
+                 repoUrl: repoUrl, inUse: inUse, error: error)
     }
 
     // MARK: the machine
@@ -50,19 +52,29 @@ final class GithubWorkspaceTests: XCTestCase {
         XCTAssertEqual(MachineSetup.cloneRef(typed: " release/1 ", defaultBranch: "main"), "release/1")
     }
 
-    func testOnlyAFolderTheMachineSaysIsFreeCanBeClonedInto() {
+    func testOnlyAFolderTheMachineSaysIsFreeOrSameRepoCanBeClonedInto() {
         let root = "/Users/ada/orbit-repos"
         XCTAssertNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root, probe: nil), "not answered yet")
-        XCTAssertNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root, probe: probe(exists: true)))
+        XCTAssertNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root, probe: probe(exists: true)),
+                     "non-git folder cannot be reused")
+        XCTAssertNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root,
+                                             probe: probe(exists: true, isGit: true, repoUrl: "https://github.com/other/orbit-web.git")),
+                     "another repository's clone cannot be reused")
+        XCTAssertNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root,
+                                             probe: probe(exists: true, isGit: true, repoUrl: "https://github.com/orbit-labs/orbit-web.git", inUse: true)),
+                     "a checkout still used by an active workspace cannot be reused")
         XCTAssertNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root,
                                              probe: probe(exists: false, error: "permission denied")))
         XCTAssertNil(MachineSetup.githubPick(repo, name: "../x", ref: nil, reposRoot: root, probe: probe(exists: false)))
         XCTAssertNotNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root, probe: nil, queued: true),
                         "provisioning Orbit Cloud accepts a clone before it can probe")
-        let picked = MachineSetup.githubPick(repo, name: "orbit-web", ref: "dev", reposRoot: root, probe: probe(exists: false))
-        XCTAssertEqual(picked, .github(GithubPick(repoId: 42, repository: "orbit-labs/orbit-web", isPrivate: true,
-                                                  defaultBranch: "main", ref: "dev", name: "orbit-web",
-                                                  path: "/Users/ada/orbit-repos/orbit-web")))
+        let expected = PickedFolder.github(GithubPick(repoId: 42, repository: "orbit-labs/orbit-web", isPrivate: true,
+                                                      defaultBranch: "main", ref: "dev", name: "orbit-web",
+                                                      path: "/Users/ada/orbit-repos/orbit-web"))
+        XCTAssertEqual(MachineSetup.githubPick(repo, name: "orbit-web", ref: "dev", reposRoot: root, probe: probe(exists: false)), expected)
+        XCTAssertEqual(MachineSetup.githubPick(repo, name: "orbit-web", ref: "dev", reposRoot: root,
+                                               probe: probe(exists: true, isGit: true, repoUrl: "https://github.com/Orbit-Labs/Orbit-Web.git")),
+                       expected, "a deleted workspace's leftover clone of the same repository is reused")
     }
 
     func testAPickIsSentAsNewWorkspaceGithubAndSaysTheBoardsLines() throws {
