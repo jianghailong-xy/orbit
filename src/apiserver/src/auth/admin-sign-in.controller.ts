@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { AdminRoleGuard } from '../users/admin-role.guard';
-import { UpdateGoogleSignInDto } from './dto';
+import { UpdateEmailSignInDto, UpdateGoogleSignInDto } from './dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden } from './pat-scope.decorator';
 import { SignInProvidersService } from './sign-in-providers.service';
@@ -30,5 +30,17 @@ export class AdminSignInController {
   @Reads('actorId')
   updateGoogle(@CurrentUser() admin: AuthUser, @Body() dto: UpdateGoogleSignInDto) {
     return this.signIn.updateGoogle(admin.actorId, dto);
+  }
+
+  @Get('email')
+  @ReadsNeither()
+  email() {
+    return this.signIn.emailSettings();
+  }
+
+  @Put('email')
+  @Reads('actorId')
+  updateEmail(@CurrentUser() admin: AuthUser, @Body() dto: UpdateEmailSignInDto) {
+    return this.signIn.updateEmail(admin.actorId, dto);
   }
 }

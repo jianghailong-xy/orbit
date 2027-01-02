@@ -13,6 +13,7 @@ import { serverTranslator } from '../common/server-locale';
 /** How the account signs in, which picks the sign-in line (§3.4 item 2). */
 export type WelcomeSignIn =
   | { kind: 'GOOGLE_SIGNUP' }
+  | { kind: 'EMAIL_SIGNUP' }
   | { kind: 'ADMIN_PASSWORD'; admin: string }
   | { kind: 'ADMIN_PASSWORDLESS'; admin: string };
 
@@ -78,6 +79,8 @@ function signInLine(signIn: WelcomeSignIn, locale: UiLanguage): string {
   switch (signIn.kind) {
     case 'GOOGLE_SIGNUP':
       return t('server.emailWelcomeSignInGoogle');
+    case 'EMAIL_SIGNUP':
+      return t('server.emailWelcomeSignInEmail');
     case 'ADMIN_PASSWORD':
       return t('server.emailWelcomeSignInAdminPassword', { admin: signIn.admin });
     case 'ADMIN_PASSWORDLESS':

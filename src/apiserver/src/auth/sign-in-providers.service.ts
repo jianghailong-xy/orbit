@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import type { SignInProvider } from '@prisma/client';
+import { isEmailChannelOn } from '../email/email-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
 import { appleSignInConfig } from './apple-sign-in';
 
-/** The one sign-in provider there is besides the password (docs/google-sign-in-design.md §2). */
+/** Sign-in providers configured in `sign_in_provider` (docs/google-sign-in-design.md §2; `email` added in 2549). */
 export const GOOGLE = 'google';
+export const EMAIL_SIGN_IN = 'email';
 
 /**
  * Who may sign in with Google (§5.6): only accounts that already exist, the default, or any Google
@@ -26,6 +28,20 @@ export interface SignInMethods {
   appleWeb: boolean;
   /** Sign in with Apple is on and creates an account for an Apple ID that has none (APPLE_SIGN_IN_SIGNUP=open). */
   appleSignup: boolean;
+  /** Self-service email + password sign-up is switched on AND outgoing email is on. */
+  emailSignup: boolean;
+  /** Self-service password reset by email verification code is available (outgoing email is on). */
+  passwordReset: boolean;
+}
+
+/** `GET` and `PUT /admin/sign-in/email`: the self-service email sign-up switch and whether outgoing email is ready. */
+export interface EmailSignInSettings {
+  allowSignup: boolean;
+  emailChannelOn: boolean;
+}
+
+export interface EmailSignInChange {
+  allowSignup: boolean;
 }
 
 /** `GET` and `PUT /admin/sign-in/google`. Says whether a secret is saved, never what it is. */
@@ -107,6 +123,10 @@ export class SignInProvidersService {
     return this.prisma.signInProvider.findUnique({ where: { provider: GOOGLE } });
   }
 
+  private email(): Promise<SignInProvider | null> {
+    return this.prisma.signInProvider.findUnique({ where: { provider: EMAIL_SIGN_IN } });
+  }
+
   async methods(): Promise<SignInMethods> {
     const appleConfig = appleSignInConfig();
     const apple = {
@@ -114,9 +134,45 @@ export class SignInProvidersService {
       appleWeb: appleConfig?.webClientId !== null && appleConfig !== null,
       appleSignup: appleConfig?.signup ?? false,
     };
-    const row = await this.google();
-    if (!googleIsOn(row)) return { password: true, google: false, googleSignup: false, ...apple };
-    return { password: true, google: true, googleSignup: row.signupPolicy === 'OPEN', ...apple };
+    const [row, emailRow, emailOn] = await Promise.all([
+      this.google(),
+      this.email(),
+      isEmailChannelOn(this.prisma),
+    ]);
+    const emailMethods = {
+      emailSignup: emailOn && Boolean(emailRow?.enabled && emailRow.signupPolicy === 'OPEN'),
+      passwordReset: emailOn,
+    };
+    if (!googleIsOn(row)) return { password: true, google: false, googleSignup: false, ...apple, ...emailMethods };
+    return { password: true, google: true, googleSignup: row.signupPolicy === 'OPEN', ...apple, ...emailMethods };
+  }
+
+  async emailSettings(): Promise<EmailSignInSettings> {
+    const [row, emailChannelOn] = await Promise.all([this.email(), isEmailChannelOn(this.prisma)]);
+    return {
+      allowSignup: Boolean(row?.enabled && row.signupPolicy === 'OPEN'),
+      emailChannelOn,
+    };
+  }
+
+  async updateEmail(adminId: string, change: EmailSignInChange): Promise<EmailSignInSettings> {
+    const fields = {
+      enabled: change.allowSignup,
+      clientId: '',
+      clientSecretEnc: '',
+      signupPolicy: change.allowSignup ? 'OPEN' : 'EXISTING_ACCOUNTS',
+      updatedById: adminId,
+    };
+    const row = await this.prisma.signInProvider.upsert({
+      where: { provider: EMAIL_SIGN_IN },
+      create: { provider: EMAIL_SIGN_IN, ...fields },
+      update: fields,
+    });
+    const emailChannelOn = await isEmailChannelOn(this.prisma);
+    return {
+      allowSignup: Boolean(row.enabled && row.signupPolicy === 'OPEN'),
+      emailChannelOn,
+    };
   }
 
   async googleSettings(): Promise<GoogleSignInSettings> {

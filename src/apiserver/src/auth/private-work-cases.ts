@@ -385,6 +385,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /admin/model-tiers',
       'GET /admin/model-tiers/:id/history',
       'GET /admin/sign-in/google',
+      'GET /admin/sign-in/email',
       'GET /admin/email',
       'GET /admin/teams',
       'GET /admin/users',
