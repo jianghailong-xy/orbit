@@ -70,9 +70,38 @@ final class TeamPhoneLayoutTests: XCTestCase {
         try await pump(1.5)
         XCTAssertTrue(labels().contains { $0.text == "Create team" }, "\(labels().map(\.text))")
         try picture("create-team")
-        try press("Cancel")
+        try press("Close")
         try await pump(1.5)
         XCTAssertFalse(labels().contains { $0.text == "Create team" })
+    }
+
+    /// From the Settings sheet, which closes under the page: the name has the keyboard, and the action stands above it.
+    func testCreatingATeamFromTheSettingsSheetStartsWithTheName() async throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let app = try await app(accounts: [Self.own])
+            try await show(Color.clear.settingsSheet(app).teamPages(app), in: app, scheme: scheme)
+            app.nav.openSettings()
+            try await pump(2)
+            XCTAssertTrue(app.settingsPresented)
+            app.open(.create)
+            try await pump(3.5)
+            let name = try XCTUnwrap(nameField(), "no field")
+            XCTAssertTrue(name.isFirstResponder, "the name has the keyboard")
+            try picture("create-team-empty-\(scheme == .dark ? "dark" : "light")")
+            name.insertText("Harbor")
+            try await pump(1)
+            let read = labels()
+            XCTAssertTrue(read.contains { $0.text == "Clear" }, "\(read.map(\.text))")
+            let send = try XCTUnwrap(read.first { $0.text == "Create team" }, "\(read.map(\.text))")
+            XCTAssertFalse(send.element.accessibilityTraits.contains(.notEnabled))
+            XCTAssertGreaterThan(send.frame.width, 300)
+            try picture("create-team-named-\(scheme == .dark ? "dark" : "light")")
+        }
+    }
+
+    private func nameField() -> UITextField? {
+        func find(_ view: UIView) -> UITextField? { view as? UITextField ?? view.subviews.lazy.compactMap(find).first }
+        return window.flatMap(find)
     }
 
     func testANewTeamIsSetUpAndPeopleAreInvited() async throws {

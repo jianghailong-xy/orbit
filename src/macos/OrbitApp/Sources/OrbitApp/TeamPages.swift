@@ -135,14 +135,17 @@ private struct TeamPageFrame<Content: View>: View {
     @Environment(\.l10n) private var l10n
     let back: () -> Void
     var centred = false
+    /// The close button on a round ground of its own, as iOS 26 draws a bar's.
+    var closeOnGlass = false
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Button(action: back) {
-                    Image(systemName: "xmark").font(.orbitControl.weight(.medium)).foregroundStyle(.secondary)
+                    Image(systemName: "xmark").font(.orbitControl.weight(.medium)).foregroundStyle(closeOnGlass ? .primary : .secondary)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .modifier(RoundGlass(on: closeOnGlass))
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
@@ -150,7 +153,7 @@ private struct TeamPageFrame<Content: View>: View {
                 .accessibilityIdentifier("team-page-close")
                 Spacer()
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, closeOnGlass ? 20 : 8)
             ScrollView {
                 VStack(alignment: centred ? .center : .leading, spacing: 18) { content }
                     .frame(maxWidth: centred ? 400 : 560, alignment: centred ? .center : .leading)
@@ -161,6 +164,24 @@ private struct TeamPageFrame<Content: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+    }
+}
+
+private struct RoundGlass: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if !on {
+            content
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            content.background(Color(uiColor: .tertiarySystemFill), in: Circle())
+        }
+        #else
+        content
+        #endif
     }
 }
 
@@ -367,6 +388,9 @@ private struct CreateTeamPage: View {
     private var ready: Bool { !trimmed.isEmpty && trimmed.count <= 80 && !busy }
 
     var body: some View {
+        #if os(iOS)
+        phone
+        #else
         TeamPageFrame(back: back) {
             TeamPageTitle(title: l10n.t(OrbitL10n.Settings.teamCreateTitle), lead: l10n.t(OrbitL10n.Settings.teamCreateLead))
             VStack(alignment: .leading, spacing: 8) {
@@ -398,7 +422,102 @@ private struct CreateTeamPage: View {
             .controlSize(.large)
         }
         .onAppear { focused = true }
+        #endif
     }
+
+    #if os(iOS)
+    /// The mark as the team will wear it over its name, and one action that stays above the keyboard
+    /// (docs/mocks/team-create/ios-create.html).
+    private var phone: some View {
+        TeamPageFrame(back: back, centred: true, closeOnGlass: true) {
+            VStack(spacing: 0) {
+                mark
+                VStack(spacing: 6) {
+                    Text(l10n.t(OrbitL10n.Settings.teamCreateTitle)).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                    Text(l10n.t(OrbitL10n.Settings.teamCreateLead)).font(.orbitProse).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 18)
+                field.padding(.top, 26)
+                VStack(alignment: .leading, spacing: 12) {
+                    fact("person.crop.circle", OrbitL10n.Settings.teamCreateOwnStays)
+                    fact("lock", OrbitL10n.Settings.teamCreatePrivate)
+                    if let failure { TeamProblem(title: l10n.t(OrbitL10n.Settings.teamCreateFailed), detail: failure) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 20)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button(action: create) {
+                BusyLabel(title: l10n.t(OrbitL10n.Settings.teamCreateAction), busy: busy)
+                    .fontWeight(.semibold).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+            .disabled(!ready)
+            .accessibilityIdentifier("create-team-send")
+            .frame(maxWidth: 400)
+            .padding(.horizontal, 24).padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(Color(uiColor: .systemBackground))
+        }
+        .task {
+            // Opened from Settings, the sheet is still closing and takes the keyboard with it: ask until it is ours.
+            for _ in 0..<10 {
+                focused = true
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
+            }
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        if trimmed.isEmpty {
+            Image(systemName: "person.2.fill").font(.title).foregroundStyle(.tertiary)
+                .frame(width: 76, height: 76)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 76 * 0.27, style: .continuous))
+                .accessibilityHidden(true)
+        } else {
+            AccountMark(account: AccountSummary(id: "", kind: .team, name: trimmed), size: 76)
+        }
+    }
+
+    private var field: some View {
+        HStack(spacing: 8) {
+            TextField(l10n.t(OrbitL10n.Settings.teamCreateName), text: $name)
+                .font(.orbitControl)
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit(create)
+                .accessibilityIdentifier("team-name")
+            if !name.isEmpty {
+                Button { name = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.clear))
+                .padding(.trailing, -12)
+            }
+        }
+        .disabled(busy)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+    }
+
+    private func fact(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).frame(width: 18).accessibilityHidden(true)
+            Text(l10n.t(text)).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.orbitSubtext)
+        .foregroundStyle(.secondary)
+    }
+    #endif
 
     private func back() { _ = model.teamPages.popLast() }
 
