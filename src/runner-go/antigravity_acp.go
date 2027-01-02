@@ -42,12 +42,14 @@ import (
 )
 
 const (
-	agyACPBootstrapTimeout   = 45 * time.Second
-	agyACPOpenSessionTimeout = 60 * time.Second
-	agyACPConfigTimeout      = 20 * time.Second
-	agyACPSteerQueueDepth    = 32
-	agyACPAuthRequiredErr    = -32000
-	agyACPNotFoundErr        = -32002
+	agyACPBootstrapTimeout           = 45 * time.Second
+	agyACPOpenSessionTimeout         = 60 * time.Second
+	agyACPConfigTimeout              = 20 * time.Second
+	agyACPSteerQueueDepth            = 32
+	agyACPAuthRequiredErr            = -32000
+	agyACPNotFoundErr                = -32002
+	noticeAntigravityStepsIncomplete = "antigravity-steps-incomplete"
+	antigravityStepsIncompleteNotice = "Antigravity ended this turn with steps still in progress."
 )
 
 var (
@@ -597,10 +599,13 @@ type agyACPActiveTurn struct {
 	pendingSteer *agyACPSteer
 	steersSeen   map[string]bool
 
-	acknowledged bool
-	thinkingBuf  strings.Builder
-	textBuf      strings.Builder
-	allText      strings.Builder
+	acknowledged    bool
+	thinkingBuf     strings.Builder
+	textBuf         strings.Builder
+	allText         strings.Builder
+	lastSegmentText strings.Builder
+	stepsInProgress bool
+	pauseAfterSteps bool
 
 	toolsOpen    map[string]bool
 	toolsOrder   []string
@@ -1503,6 +1508,7 @@ func (d *agyACPDriver) handlePromptSettled(settled agyACPPromptSettled) {
 			d.settleHandoff(turn, true)
 			d.flushThinking(turn)
 			d.flushAssistantText(turn)
+			turn.lastSegmentText.Reset()
 			turn.addUsage(parsed.Usage)
 			turn.ownerReqID = steer.reqID
 			turn.pendingSteer = nil
@@ -1557,6 +1563,7 @@ func (d *agyACPDriver) carryOnPastRefusal(turn *agyACPActiveTurn, settled agyACP
 	d.settleHandoff(turn, true)
 	d.flushThinking(turn)
 	d.flushAssistantText(turn)
+	turn.lastSegmentText.Reset()
 	turn.addUsage(parsed.Usage)
 	turn.refusalCarries++
 	turn.ownerReqID = reqID
@@ -1604,6 +1611,7 @@ func (d *agyACPDriver) handleUpdate(params map[string]interface{}) {
 		}
 		turn.textBuf.WriteString(text)
 		turn.allText.WriteString(text)
+		turn.lastSegmentText.WriteString(text)
 		d.emit(evTextDelta, map[string]interface{}{"text": text})
 	case "tool_call", "tool_call_update":
 		d.flushThinking(turn)
@@ -1687,8 +1695,15 @@ func (d *agyACPDriver) handleToolUpdate(turn *agyACPActiveTurn, upd map[string]i
 	if !turn.toolsOpen[toolID] {
 		turn.toolsOpen[toolID] = true
 		turn.toolsOrder = append(turn.toolsOrder, toolID)
+		turn.lastSegmentText.Reset()
 		name, input := canonicalAgyTool(rawName, rawInput)
 		turn.toolsInfo[toolID] = agyACPToolInfo{id: toolID, rawName: rawName, name: name, input: input, rawInput: rawInput}
+		if rawName == "update_steps" {
+			turn.stepsInProgress = agyStepsInProgress(rawInput)
+			turn.pauseAfterSteps = false
+		} else if turn.stepsInProgress && agyToolMayPauseTurn(rawName, name, input) {
+			turn.pauseAfterSteps = true
+		}
 		d.emit(evToolUse, map[string]interface{}{"id": toolID, "name": name, "input": input})
 	}
 	status := strings.ToLower(firstString(upd, "status"))
@@ -1701,6 +1716,16 @@ func (d *agyACPDriver) handleToolUpdate(turn *agyACPActiveTurn, upd map[string]i
 		if refused {
 			content = reason
 			isError = true
+		}
+		info := turn.toolsInfo[toolID]
+		if info.rawName == "update_steps" {
+			if isError {
+				turn.stepsInProgress = false
+			} else if rawInput != nil {
+				turn.stepsInProgress = agyStepsInProgress(rawInput)
+			}
+		} else if turn.stepsInProgress && !turn.pauseAfterSteps && !isError && agyToolOutputPausesTurn(info.name, content) {
+			turn.pauseAfterSteps = true
 		}
 		d.emit(evToolResult, map[string]interface{}{
 			"toolUseId": toolID,
@@ -2078,9 +2103,11 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	d.settleHandoff(turn, status == stSucceeded)
 
 	// Close any tool call left open when the turn ended early.
+	unanswered := false
 	unansweredText := agyUnansweredToolText(status)
 	for _, toolID := range turn.toolsOrder {
 		if !turn.toolsDone[toolID] {
+			unanswered = true
 			turn.toolsDone[toolID] = true
 			content := unansweredText
 			turn.permMu.Lock()
@@ -2104,6 +2131,14 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 		d.emit(evError, payload)
 	}
 	d.refusedConfig = nil
+
+	if d.shouldEmitStepsIncompleteNotice(turn, status, unanswered) {
+		d.emit(evSystem, map[string]interface{}{
+			"notice":     antigravityStepsIncompleteNotice,
+			"noticeKind": noticeAntigravityStepsIncomplete,
+			"provider":   providerAntigravity,
+		})
+	}
 
 	numTurns := 1
 	if turn.ownerReqID == "" {
@@ -2152,6 +2187,230 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	}
 	d.turn = nil
 	d.setTurn("")
+}
+
+func (d *agyACPDriver) shouldEmitStepsIncompleteNotice(turn *agyACPActiveTurn, status string, unanswered bool) bool {
+	if status != stSucceeded || unanswered || !turn.stepsInProgress || turn.pauseAfterSteps || turn.refusalCarries > 0 {
+		return false
+	}
+	if d.job != nil {
+		mode := strings.TrimSpace(d.job.Agent.PermissionMode)
+		if mode == "plan" || mode == "dontAsk" {
+			return false
+		}
+	}
+	turn.permMu.Lock()
+	refused := len(turn.refusedTools) > 0 || len(turn.unasked) > 0
+	turn.permMu.Unlock()
+	if refused {
+		return false
+	}
+	return !agyTextAsksQuestion(turn.lastSegmentText.String())
+}
+
+func agyStepsInProgress(rawInput interface{}) bool {
+	rows, _ := mapValue(rawInput)["steps"].([]interface{})
+	for _, row := range rows {
+		if strings.EqualFold(strings.TrimSpace(firstString(mapValue(row), "status")), "in_progress") {
+			return true
+		}
+	}
+	return false
+}
+
+func agyToolMayPauseTurn(rawName, canonicalName string, input interface{}) bool {
+	switch rawName {
+	case "ask_question", "schedule", "invoke_subagent", "send_message", "run_workflow", "swarm":
+		return true
+	}
+	if tool, ok := strings.CutPrefix(canonicalName, "mcp__orbit__"); ok {
+		return !agyOrbitToolStaysInTurn(tool, mapValue(input))
+	}
+	if canonicalName == "Bash" {
+		return agyBashRunsPausingOrbitCLI(firstString(mapValue(input), "command"))
+	}
+	return false
+}
+
+func agyOrbitToolStaysInTurn(tool string, args map[string]interface{}) bool {
+	if strings.HasSuffix(tool, "_get") || strings.HasSuffix(tool, "_list") || strings.HasSuffix(tool, "_search") {
+		return true
+	}
+	switch tool {
+	case "guide", "wiki_read", "session_turns", "task_labels", "task_attribution", "task_dependency_graph",
+		"project_crossings", "project_merge_evidence", "merge_receipt", "merge_receipts", "browser_status",
+		"bg_output", "runner_engine_install_status", "integration_observe", "file_fetch", "subagent_rate":
+		return true
+	case "task_create_batch":
+		return getBool(args, "dryRun")
+	case "delegate":
+		return !getBool(args, "background")
+	}
+	return false
+}
+
+func agyBashRunsPausingOrbitCLI(command string) bool {
+	for _, clause := range agySplitShellClauses(command) {
+		words := agyShellWords(clause)
+		for len(words) > 0 {
+			w := words[0]
+			if w == "env" || (strings.Contains(w, "=") && !strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "/")) {
+				words = words[1:]
+				continue
+			}
+			break
+		}
+		if len(words) < 2 {
+			continue
+		}
+		base := filepath.Base(words[0])
+		if base != "orbit" && base != "orbit.exe" {
+			continue
+		}
+		entry, ok := cliPlanEntry(words[1:])
+		if !ok {
+			continue
+		}
+		rest := words[1+len(entry.argv):]
+		if wantsHelp(rest) || cliPlanPreview(entry.tool, rest) {
+			continue
+		}
+		if entry.tool == "delegate" {
+			if set, bg, valid := cliBoolFlag(rest, "background"); set && valid && bg {
+				return true
+			}
+			continue
+		}
+		if !agyOrbitToolStaysInTurn(entry.tool, nil) {
+			return true
+		}
+	}
+	return false
+}
+
+func agySplitShellClauses(command string) []string {
+	var clauses []string
+	var cur strings.Builder
+	var quote byte
+	escaped := false
+	flush := func() {
+		if s := strings.TrimSpace(cur.String()); s != "" {
+			clauses = append(clauses, s)
+		}
+		cur.Reset()
+	}
+	for i := 0; i < len(command); i++ {
+		ch := command[i]
+		if escaped {
+			cur.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if ch == '\\' && quote != '\'' {
+			cur.WriteByte(ch)
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			}
+			cur.WriteByte(ch)
+			continue
+		}
+		switch ch {
+		case '\'', '"':
+			quote = ch
+			cur.WriteByte(ch)
+		case ';', '\n', '\r', '|', '&':
+			flush()
+		default:
+			cur.WriteByte(ch)
+		}
+	}
+	flush()
+	return clauses
+}
+
+func agyShellWords(clause string) []string {
+	var words []string
+	var cur strings.Builder
+	hasToken := false
+	var quote byte
+	escaped := false
+	for i := 0; i < len(clause); i++ {
+		ch := clause[i]
+		if escaped {
+			cur.WriteByte(ch)
+			hasToken = true
+			escaped = false
+			continue
+		}
+		if ch == '\\' && quote != '\'' {
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			} else {
+				cur.WriteByte(ch)
+			}
+			hasToken = true
+			continue
+		}
+		switch ch {
+		case '\'', '"':
+			quote = ch
+			hasToken = true
+		case ' ', '\t':
+			if hasToken {
+				words = append(words, cur.String())
+				cur.Reset()
+				hasToken = false
+			}
+		default:
+			cur.WriteByte(ch)
+			hasToken = true
+		}
+	}
+	if hasToken {
+		words = append(words, cur.String())
+	}
+	return words
+}
+
+func agyToolOutputPausesTurn(canonicalName, content string) bool {
+	switch canonicalName {
+	case "Bash":
+		return strings.Contains(content, "Tool is running as a background task with task id:")
+	case "mcp__orbit__delegate":
+		return agyDelegateStillRunning(content)
+	}
+	return false
+}
+
+func agyDelegateStillRunning(content string) bool {
+	idx := strings.IndexByte(content, '{')
+	if idx < 0 {
+		return false
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(content[idx:])), &payload); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(firstString(payload, "status")), "running")
+}
+
+func agyTextAsksQuestion(text string) bool {
+	const trailing = " \t\r*_`)]\"'”’）】"
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimRight(strings.TrimSpace(line), trailing)
+		if strings.HasSuffix(trimmed, "?") || strings.HasSuffix(trimmed, "？") {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *agyACPDriver) processExited() {
