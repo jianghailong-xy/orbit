@@ -197,8 +197,8 @@ describe('the Continue with Google button', () => {
     expect(googleButton()!.compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('is not offered on orbitd.work even when the server has Google sign-in on', async () => {
-    vi.stubGlobal('location', new URL('https://orbitd.work/login'));
+  it.each(['orbitd.work', 'www.orbitd.work'])('is not offered on %s even when the server has Google sign-in on', async (host) => {
+    vi.stubGlobal('location', new URL(`https://${host}/login`));
     methods = on(true);
     await open('/login');
 

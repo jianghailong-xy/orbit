@@ -185,8 +185,8 @@ describe('the Continue with Apple button', () => {
     expect(signupLine()?.textContent).toBe('New to Orbit? Continue with Apple or Google to create an account.');
   });
 
-  it('hides both Apple and Google sign-in on orbitd.work', async () => {
-    vi.stubGlobal('location', new URL('https://orbitd.work/login'));
+  it.each(['orbitd.work', 'www.orbitd.work'])('hides both Apple and Google sign-in on %s', async (host) => {
+    vi.stubGlobal('location', new URL(`https://${host}/login`));
     methods = ok({ password: true, google: true, googleSignup: true, apple: true, appleWeb: true, appleSignup: true });
     await open('/login');
 
@@ -200,7 +200,7 @@ describe('the Continue with Apple button', () => {
     expect(container.textContent).not.toContain('Google');
   });
 
-  it.each(['orbitd.io', 'www.orbitd.work', 'orbitd.work.example'])(
+  it.each(['orbitd.io', 'sub.orbitd.work', 'orbitd.work.example'])(
     'still offers Apple and Google on %s when enabled',
     async (host) => {
       vi.stubGlobal('location', new URL(`https://${host}/login`));

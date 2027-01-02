@@ -51,6 +51,7 @@ import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { runnerInstallCommandUnix, runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
+import { isOrbitdWorkHost } from '../lib/uiLanguage';
 import { AppleMark } from './LoginPage';
 import './HomePage.css';
 
@@ -1858,7 +1859,7 @@ const teamEarlyAccessMailto = (t: HomeTranslator) => `mailto:jianghailong.rd@gma
  * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
 export function HomePage({
-  currency = typeof window !== 'undefined' && window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD',
+  currency = typeof window !== 'undefined' && isOrbitdWorkHost(window.location.hostname) ? 'CNY' : 'USD',
 }: { currency?: 'USD' | 'CNY' }) {
   const seo = homeSeo(currency);
   return (

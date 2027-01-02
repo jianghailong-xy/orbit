@@ -20,6 +20,7 @@ import {
 } from '../lib/googleSignIn';
 import { useLocale, type Translator } from '../lib/locale';
 import { servesPublicHome } from '../lib/publicHome';
+import { isOrbitdWorkHost } from '../lib/uiLanguage';
 import './LoginPage.css';
 
 interface AuthResponse {
@@ -111,7 +112,7 @@ export function LoginPage() {
     return () => window.clearInterval(timer);
   }, [cooldown > 0]);
 
-  const hideThirdPartySignIn = typeof location !== 'undefined' && location.hostname === 'orbitd.work';
+  const hideThirdPartySignIn = isOrbitdWorkHost();
 
   useEffect(() => {
     let live = true;

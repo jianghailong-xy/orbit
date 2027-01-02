@@ -86,7 +86,8 @@ export class AuthService {
   async completeLogin(user: { id: string; email: string; name: string }, host?: string) {
     const issued = await this.tokenFor(user.id, user.email, user.name);
     // Only the gateway-preserved Host counts. A local or unknown host leaves the first real login eligible.
-    const signupSite = host?.toLowerCase().replace(/:443$/, '');
+    const rawHost = host?.toLowerCase().replace(/:443$/, '');
+    const signupSite = rawHost === 'www.orbitd.work' ? 'orbitd.work' : rawHost;
     if (signupSite === 'orbitd.work' || signupSite === 'orbitd.io') {
       await this.prisma.user.updateMany({ where: { id: user.id, signupSite: null }, data: { signupSite } });
     }

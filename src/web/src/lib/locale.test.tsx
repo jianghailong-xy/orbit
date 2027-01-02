@@ -150,8 +150,8 @@ describe('LocaleProvider and settingValueLabel', () => {
     expect(container!.querySelector('[data-testid="pref"]')?.textContent).toBe('system');
   });
 
-  it('defaults to Chinese before sign-in on orbitd.work', async () => {
-    vi.stubGlobal('location', new URL('https://orbitd.work/login'));
+  it.each(['orbitd.work', 'www.orbitd.work'])('defaults to Chinese before sign-in on %s', async (host) => {
+    vi.stubGlobal('location', new URL(`https://${host}/login`));
     localStorage.removeItem('orbit_token');
     await mount();
     expect(document.documentElement.lang).toBe('zh-Hans');

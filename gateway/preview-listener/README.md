@@ -87,7 +87,7 @@ and its `trusted-proxies/cloudflare.conf` are already installed. If the tunnel I
 
    | Header | Value |
    | --- | --- |
-   | `X-Orbit-Original-Host` | Original lowercase hostname without a port: `orbitd.work`, or one label under `orbitd.cn` |
+   | `X-Orbit-Original-Host` | Original lowercase hostname without a port: `orbitd.work`, `www.orbitd.work`, or one label under `orbitd.cn` |
    | `X-Orbit-Client-IP` | Single visitor IPv4 or IPv6 address from ESA's connection metadata |
    | `X-Orbit-ESA-Key` | Independent random 64-character hex secret shared with the gateway |
 

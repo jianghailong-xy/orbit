@@ -54,8 +54,8 @@ function renderHome() {
 }
 
 describe('homepage language and pricing', () => {
-  it('shows Simplified Chinese and RMB in live and prerendered pages only on orbitd.work', () => {
-    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+  it.each(['orbitd.work', 'www.orbitd.work'])('shows Simplified Chinese and RMB in live and prerendered pages on %s', (host) => {
+    vi.stubGlobal('location', new URL(`https://${host}/`));
     renderHome();
     const { bodyHtml, headHtml } = renderHomeDocument('1.0.0', 'CNY');
     const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
@@ -114,7 +114,7 @@ describe('homepage language and pricing', () => {
     }
   });
 
-  it.each(['orbitd.io', 'orbitd.work.example', 'www.orbitd.work'])('keeps English and USD on %s', (host) => {
+  it.each(['orbitd.io', 'orbitd.work.example', 'sub.orbitd.work'])('keeps English and USD on %s', (host) => {
     vi.stubGlobal('location', new URL(`https://${host}/`));
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-CN']);
     renderHome();
