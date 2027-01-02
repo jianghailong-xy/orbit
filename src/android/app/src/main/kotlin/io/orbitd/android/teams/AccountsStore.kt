@@ -29,6 +29,7 @@ import io.orbitd.android.core.teams.MoveRequest
 import io.orbitd.android.core.teams.PushAsMe
 import io.orbitd.android.core.teams.PushAsMeAnswer
 import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.core.teams.TeamInvitation
 import io.orbitd.android.core.teams.TeamJoinRequest
 import io.orbitd.android.core.teams.TeamLink
@@ -100,6 +101,8 @@ data class AccountsState(
     val manages: Boolean get() = role >= AccountRole.ADMIN
     /** Whether the reader may start and change work here: everybody but a team's viewer. */
     val mayWork: Boolean get() = role >= AccountRole.MEMBER
+    /** Whether the reader may pause or resume a project (`assertInCharge` on the server). */
+    fun mayDecide(standing: WorkStanding?) = TeamAccounts.mayDecide(standing, role, reader)
     val waitingElsewhere: Int get() = TeamAccounts.others(all, current).sumOf { it.waiting }
     /** Whether the way to the accounts says something is waiting there: in another, or somebody to let in, or an invitation. */
     val calls: Boolean get() = waitingElsewhere > 0 || (current?.joinRequests ?: 0) > 0 || myInvites.isNotEmpty()

@@ -23,6 +23,8 @@ import { Button } from './ui/Button';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
 import './ui/Typography.css';
+import { useMayWork } from '../lib/accounts';
+import { useAnswersToAnother } from './accounts/WorkInCharge';
 import { useLocale } from '../lib/locale';
 import { t as englishT, type createTranslator } from '@orbit/shared';
 
@@ -81,6 +83,7 @@ export function ProjectReadyToRun({
   limit?: number;
 }) {
   const { t } = useLocale();
+  const mayRun = useMayWork() && !useAnswersToAnother();
   const ready = useQuery(projectReadyToRunQuery(projectId, limit));
   const data = ready.data;
   const items = Array.isArray(data?.items) ? data.items : [];
@@ -154,12 +157,13 @@ export function ProjectReadyToRun({
                   key={item.taskId}
                   projectId={projectId}
                   item={item}
+                  mayRun={mayRun}
                 />
               ))}
             </ol>
           )}
 
-          {items.length > 0 ? (
+          {mayRun && items.length > 0 ? (
             <span className="orbit-typography orbit-typography-secondary" style={{ fontSize: 12 }}>
               {queueHelp(data.readyCount, activeCount, t)}
             </span>
@@ -206,9 +210,11 @@ const RUN_STATE_WORD = {
 function ReadyTaskRow({
   projectId,
   item,
+  mayRun,
 }: {
   projectId: string;
   item: ProjectReadyToRunItem;
+  mayRun: boolean;
 }) {
   const { t } = useLocale();
   const qc = useQueryClient();
@@ -283,7 +289,7 @@ function ReadyTaskRow({
         {impact}
       </span>
 
-      {runState === 'READY' ? (
+      {mayRun && runState === 'READY' ? (
         <Button
           className="project-ready-action"
           variant="primary"

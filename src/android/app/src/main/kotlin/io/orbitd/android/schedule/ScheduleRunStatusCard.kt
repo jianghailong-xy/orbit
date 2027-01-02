@@ -19,6 +19,7 @@ import io.orbitd.android.core.schedule.ScheduleRunStatusKind
 import io.orbitd.android.core.schedule.ScheduleRunView
 import io.orbitd.android.directory.QueuedCapacity
 import io.orbitd.android.directory.QueuedGate
+import io.orbitd.android.teams.LocalAccounts
 import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -105,13 +106,14 @@ internal fun ScheduleRunStatusCard(
 
         val buttonShape = RoundedCornerShape(10.dp)
         val buttonPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp)
+        val mayWork = LocalAccounts.current.mayWork
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             when (kind) {
-                ScheduleRunStatusKind.DIDNT_RUN -> Button(
+                ScheduleRunStatusKind.DIDNT_RUN -> if (mayWork) Button(
                     onClick = { press { store.runNow(run.scheduleId, openRun) } },
                     modifier = Modifier.weight(1f), enabled = !busy, shape = buttonShape, contentPadding = buttonPadding,
                 ) { Text(l10n.t(Actions.runNow)) }
-                ScheduleRunStatusKind.QUEUED_FULL -> OutlinedButton(
+                ScheduleRunStatusKind.QUEUED_FULL -> if (mayWork) OutlinedButton(
                     onClick = { press { store.cancelRun(run, sessionId) } },
                     modifier = Modifier.weight(1f), enabled = !busy, shape = buttonShape, contentPadding = buttonPadding,
                 ) { Text(l10n.t(Actions.cancelRun)) }

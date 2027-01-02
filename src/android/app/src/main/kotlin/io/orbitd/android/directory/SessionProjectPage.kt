@@ -38,6 +38,7 @@ import io.orbitd.android.R
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
@@ -365,7 +366,9 @@ internal fun ProjectRowMenu(row: SessionProjectRow, fresh: Boolean, view: Sessio
         RowContextMenuItem(SessionProjectCopy.openSession(l10n), R.drawable.ic_chat, enabled = session != null) { close(); session?.let(openSession) }
         RowContextMenuItem(SessionProjectCopy.sessions(l10n), R.drawable.ic_sessions, enabled = true) { close(); openSessions() }
         RowContextMenuItem(SessionProjectCopy.openProject(l10n), R.drawable.ic_grid, enabled = true) { close(); openProject() }
-        val group = ProjectRowActions.menuGroup(row, view, LocalAccounts.current.mayWork)
+        val accounts = LocalAccounts.current
+        val mayDecide = accounts.mayDecide(row.standing)
+        val group = ProjectRowActions.menuGroup(row, view, accounts.mayWork, mayDecide)
         if (group.isNotEmpty()) {
             RowContextMenuDivider()
             val coordinator = row.coordinator
@@ -427,7 +430,10 @@ internal fun SwipeableProjectRow(row: SessionProjectRow, view: SessionView, fres
     )
     CircleSwipeRow(
         id = row.projectId,
-        leading = ProjectRowActions.swipeRight(row, view, LocalAccounts.current.mayWork).map(::toSwipeAction),
+        leading = run {
+            val accounts = LocalAccounts.current
+            ProjectRowActions.swipeRight(row, view, accounts.mayWork, accounts.mayDecide(row.standing)).map(::toSwipeAction)
+        },
         trailing = ProjectRowActions.swipeLeft(row).map(::toSwipeAction),
         leadingFullSwipe = ProjectRowActions.fullSwipeFires,
         modifier = Modifier.testTag("project-swipe:${row.projectId}"),
@@ -893,8 +899,8 @@ internal fun PausedLine(project: JsonObject?, now: Instant, resume: (String, Pro
             if (!pause.fusePaused) Text(ProjectPauseCopy.pausedDetail(0, l10n), Modifier.padding(start = 15.dp),
                 style = MaterialTheme.typography.labelMedium, color = muted)
         }
-        // The server refuses a team's viewer both resumes.
-        if (LocalAccounts.current.mayWork) Button(onClick = {
+        val accounts = LocalAccounts.current
+        if (accounts.mayWork && accounts.mayDecide(WorkStanding.of(project))) Button(onClick = {
             resuming = true
             scope.launch { try { resume(project?.text("title").orEmpty(), pause).join() } finally { resuming = false } }
         }, enabled = !resuming, modifier = Modifier.fillMaxWidth().testTag("project-sessions-resume")) {

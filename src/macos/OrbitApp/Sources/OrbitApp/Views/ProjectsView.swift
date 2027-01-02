@@ -2542,7 +2542,8 @@ struct ProjectDetailView: View {
                               folderNotGit: Bool = false, now: Date) -> some View {
         let paused = document.pausedAt != nil
         return VStack(alignment: .leading, spacing: 4) {
-            if model.accounts.mayWork {
+            if model.accounts.mayWork, model.accounts.mayDecide(standing: model.projectWork(document.id)?.standing,
+                                                               reader: model.accounts.reader(model.user)) {
                 Button(paused ? RunSettings.resume : RunSettings.pause) {
                     Task { notice = await store.setPaused(!paused) }
                 }

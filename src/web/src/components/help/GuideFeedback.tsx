@@ -115,6 +115,18 @@ export function GuideFeedbackView({ askId, card, pageLabel, superseded }: {
     );
   }
   if (draft.closed) return null;
+  if (!mayWork) {
+    return (
+      <div className="guide-card guide-feedback" data-guide-feedback="offered">
+        <div className="guide-card-head">
+          <span>{t('common.feedbackHead')}</span>
+          <span className="guide-card-tag">{t('common.feedbackDrafted')}</span>
+        </div>
+        <div className="guide-feedback-to">{t('common.feedbackSentLine', { kind: kindName(draft.feedback), title: draft.title })}</div>
+        <FeedbackReport report={draft.report} />
+      </div>
+    );
+  }
   if (superseded && !draft.opened) {
     return (
       <div className="guide-feedback-earlier" data-guide-feedback="earlier">

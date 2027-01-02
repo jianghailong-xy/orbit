@@ -928,7 +928,7 @@ import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useMayWork
 import { useListScope, type ListScope } from '../lib/listScope';
 import { waitsOnAnother, type Visibility } from '../lib/teamAccount';
 import { PageAccountChip } from './accounts/AccountMark';
-import { AnsweredBy, answersToMe, useDeciderOf, useRowWaitsOn, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
+import { AnsweredBy, answersToMe, useDeciderOf, useMayDecide, useRowWaitsOn, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
 import { AudiencePill, MineTeam, useNewWorkVisibility, WorkMark } from './accounts/WorkVisibility';
 
 // The queue's types live with the stream that keeps the queue (lib/useSessionStream); the modules
@@ -2608,7 +2608,8 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   const { t } = useLocale();
   const copy = sessionProjectCopy(t);
   const coordinator = s.coordinator;
-  const stateAction = projectStateAction(s, view, useMayWork());
+  const mayPause = useMayWork() && useMayDecide(s);
+  const stateAction = projectStateAction(s, view, mayPause);
   const runStateAction = (): void => {
     if (stateAction) actions.current.projectState(s, stateAction);
   };

@@ -115,13 +115,15 @@ struct ScheduledRunNowOffer: View {
                         .font(.orbitSubtext.weight(.semibold))
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    Button(action: press) {
-                        Label(l10n.t(ScheduledChatCopy.runNow), systemImage: "play.fill")
+                    if app.accounts.mayWork {
+                        Button(action: press) {
+                            Label(l10n.t(ScheduledChatCopy.runNow), systemImage: "play.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(busy || done)
+                        .accessibilityIdentifier("scheduled-run-now-button")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(busy || done)
-                    .accessibilityIdentifier("scheduled-run-now-button")
                 }
                 if done {
                     HStack(spacing: 4) {

@@ -46,6 +46,7 @@ import {
 import { projectPromotionQuery } from '../lib/queries';
 import { cardAgo } from '../lib/cardAgo';
 import { useMayWork } from '../lib/accounts';
+import { useAnswersToAnother } from './accounts/WorkInCharge';
 import { useLocale } from '../lib/locale';
 import { MainBranchSelect } from './MainBranchSelect';
 import { START_MAX_CONCURRENT_TASKS } from './StartProjectCard';
@@ -340,7 +341,7 @@ export function ProjectRunSettings({
   });
 
   const paused = Boolean(project.pausedAt);
-  const mayWork = useMayWork();
+  const mayChange = useMayWork() && !useAnswersToAnother();
   const head = (
     <header className="project-open-items-head">
       <span className="project-open-items-title">{t('projects.startHowItRuns')}</span>
@@ -777,7 +778,7 @@ export function ProjectRunSettings({
       </div>
 
       <div className="project-integration-setting-actions">
-        <Button
+        {mayChange && <Button
           variant="primary"
           size="small"
           disabled={!dirty || !complete}
@@ -785,8 +786,8 @@ export function ProjectRunSettings({
           onClick={() => save.mutate(writes)}
         >
           {t('common.save')}
-        </Button>
-        {mayWork && <Button
+        </Button>}
+        {mayChange && <Button
           size="small"
           className="project-run-pause"
           loading={move.isPending}

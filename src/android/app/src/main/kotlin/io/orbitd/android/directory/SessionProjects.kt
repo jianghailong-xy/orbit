@@ -16,6 +16,7 @@ import io.orbitd.android.projects.ProjectTime
 import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.realtime.PagePolls
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.watch.WatchSessionSummary
 import io.orbitd.android.watch.watchKey
 import java.text.Collator
@@ -87,6 +88,8 @@ data class SessionProjectRow(
     val listedAt: String? = null,
     /** The coordinator was released by a failure: with a retry armed, or with none (web `coordinatorDown`). */
     val coordinatorDown: CoordinatorDown? = null,
+    /** Who is in charge of it, in a team only — from the sidebar read. */
+    val standing: WorkStanding? = null,
 ) {
     /** Which pause the second line says (design §4.2 2a, 2b; a coordinator that ended), or null when it says something else. */
     enum class PauseLine { DAILY_LIMIT, COORDINATOR_ENDED, OWNER }
@@ -334,7 +337,7 @@ object SessionProjectGrouping {
                     else -> null }, selected, target, counts,
                 if (summary != null) summary.obj("buckets")?.number("running") ?: 0 else runningCount, pause, ProjectPause.started(summary),
                 if (selected === pauseSaid) pauseLineKind else null,
-                latest.listedAt ?: latest.createdAt, coordinatorDown)
+                latest.listedAt ?: latest.createdAt, coordinatorDown, WorkStanding.of(summary))
         }
         val entries = (loose.map { SessionProjectEntry.Session(it) } + rows.map { SessionProjectEntry.Project(it) })
             .map { it to instant(it.listedAt ?: it.createdAt) }
@@ -756,21 +759,22 @@ object ProjectRowActions {
 
     /** The state change: Complete for a finished project in Open, Resume for a paused one, Pause for a started one that runs; none for
      * a project nobody has started, which opens a card and spends money, so it stays in the conversation. Nor a Pause or Resume for
-     * a team's viewer ([mayWork] false), whom the server refuses both. */
-    fun stateAction(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true): ProjectRowAction? = when {
+     * a team's viewer or a member not in charge, whom the server refuses both. */
+    fun stateAction(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true, mayDecide: Boolean = true): ProjectRowAction? = when {
         row.offersComplete(view) -> ProjectRowAction.COMPLETE
         row.status != "OPEN" -> null
-        row.pause.paused -> ProjectRowAction.RESUME.takeIf { mayWork }
-        row.started -> ProjectRowAction.PAUSE.takeIf { mayWork }
+        row.pause.paused -> ProjectRowAction.RESUME.takeIf { mayWork && mayDecide }
+        row.started -> ProjectRowAction.PAUSE.takeIf { mayWork && mayDecide }
         else -> null
     }
     private fun pin(row: SessionProjectRow) = row.coordinator?.let { if (it.pinnedAt != null) ProjectRowAction.UNPIN else ProjectRowAction.PIN }
 
-    fun swipeRight(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true) = listOfNotNull(stateAction(row, view, mayWork), pin(row))
+    fun swipeRight(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true, mayDecide: Boolean = true) =
+        listOfNotNull(stateAction(row, view, mayWork, mayDecide), pin(row))
     fun swipeLeft(row: SessionProjectRow) = listOfNotNull(if (row.coordinator != null) ProjectRowAction.MOVE else null)
     /** The long press's Pin and Move group, led by Pause or Resume; Complete leads the whole menu apart, as before. */
-    fun menuGroup(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true) =
-        listOfNotNull(stateAction(row, view, mayWork)?.takeIf { it != ProjectRowAction.COMPLETE }, pin(row), if (row.coordinator != null) ProjectRowAction.MOVE else null)
+    fun menuGroup(row: SessionProjectRow, view: SessionView, mayWork: Boolean = true, mayDecide: Boolean = true) =
+        listOfNotNull(stateAction(row, view, mayWork, mayDecide)?.takeIf { it != ProjectRowAction.COMPLETE }, pin(row), if (row.coordinator != null) ProjectRowAction.MOVE else null)
 }
 
 /** A write this device made to a project the rail draws (Pause, Resume) reads the sidebar again at once, rather than waiting on the

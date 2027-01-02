@@ -215,6 +215,13 @@ public enum TeamAccounts {
             : CardDecider(userId: standing.responsibleId, you: reader.isYou(standing.responsibleId))
     }
 
+    /// Whether this reader may pause or resume a project (`assertInCharge` on the server).
+    public static func mayDecide(standing: WorkStanding?, role: AccountRole, reader: Reader?) -> Bool {
+        guard role > .viewer else { return false }
+        guard let decider = decider(of: standing, role: role, reader: reader) else { return true }
+        return decider.you
+    }
+
     /// The head of a card that waits for somebody else, in place of "Waiting on you".
     public static func waitingOn(_ decider: CardDecider, reader: Reader?) -> String {
         "Waiting on \(decider.admins ? "an admin" : decider.userId.flatMap { reader?.name($0) } ?? "nobody yet")"

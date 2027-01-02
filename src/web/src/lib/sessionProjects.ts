@@ -18,6 +18,7 @@ import { promotionInFlight } from './listBudget';
 import { elapsedLabel, type SidebarProject } from './projectAttention';
 import { DEFAULT_MAIN_BRANCH, mainBranchName } from './projectStart';
 import type { SessionListView } from './queries';
+import type { Visibility, WorkAccess } from './teamAccount';
 import { sessionFolderListing, type FolderSessionReadings, type SessionFolderRow } from './sessionFolders';
 import { compareListed, type GroupableSession } from './sessionGrouping';
 import { drawnAsOpen, sessionLifecycleStateOf } from './sessionState';
@@ -41,7 +42,7 @@ export interface SessionProjectLine {
   glyph?: 'pause';
 }
 
-export interface SessionProjectRow<T> extends GroupableSession {
+export interface SessionProjectRow<T> extends GroupableSession, WorkAccess {
   projectId: string;
   title: string;
   status: SessionProjectMembership['projectStatus'];
@@ -847,5 +848,8 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     runningCount: summary?.buckets.running ?? motions.filter((motion) => motion === 'spinner').length,
     startedAt: summary?.startedAt ?? null,
     pause,
+    visibility: summary?.visibility as Visibility | undefined,
+    responsibleId: summary?.responsibleId,
+    handedOverToOwners: summary?.handedOverToOwners,
   };
 }

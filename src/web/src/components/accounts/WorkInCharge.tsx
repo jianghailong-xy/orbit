@@ -145,6 +145,12 @@ export function useDeciderOf(work: WorkAccess | null | undefined): Decider | und
     : { userId: responsibleId ?? null, admins: false, you: isMe(responsibleId) };
 }
 
+/** Whether this person may press what the person in charge decides (`assertInCharge` on the server). */
+export function useMayDecide(work: WorkAccess | null | undefined): boolean {
+  const decider = useDeciderOf(work);
+  return !decider || decider.you;
+}
+
 /** Whom a task's confirmation waits for, where that is not the reader. Null where it is, and in a personal account. */
 export function useConfirmationWaitsOn(work: WorkAccess | null | undefined): string | null {
   const { t } = useLocale();

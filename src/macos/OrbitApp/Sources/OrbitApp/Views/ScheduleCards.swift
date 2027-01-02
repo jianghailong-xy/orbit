@@ -453,6 +453,7 @@ struct ScheduleRunStripView: View {
 ///   * ④ Started on try N: why this try stopped; Open the run, to the session the run went on in.
 struct ScheduleRunStatusCardView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var appModel
     /// The four doors the card offers; the owner of the card says what each does (and answers a refusal's sentence).
     enum Door { case runNow, openSchedule, cancelRun, openRun }
 
@@ -486,7 +487,9 @@ struct ScheduleRunStatusCardView: View {
                 if let gaveUp = text.gaveUp { meta(gaveUp) }
                 if let next = text.next { meta(next) }
                 doors {
-                    door(l10n.t(A.runNow), primary: true) { await perform(.runNow) }
+                    if appModel.accounts.mayWork {
+                        door(l10n.t(A.runNow), primary: true) { await perform(.runNow) }
+                    }
                     door(l10n.t(A.openSchedule)) { await perform(.openSchedule) }
                 }
             case .queuedFull:
@@ -496,7 +499,9 @@ struct ScheduleRunStatusCardView: View {
                     body(text.body)
                     meta(text.waited)
                     doors {
-                        door(l10n.t(A.cancelRun)) { await perform(.cancelRun) }
+                        if appModel.accounts.mayWork {
+                            door(l10n.t(A.cancelRun)) { await perform(.cancelRun) }
+                        }
                         door(l10n.t(A.openSchedule)) { await perform(.openSchedule) }
                     }
                 }

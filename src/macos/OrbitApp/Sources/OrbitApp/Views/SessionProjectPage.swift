@@ -340,6 +340,10 @@ struct SessionProjectListRow: View {
         SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
     }
 
+    private var mayDecide: Bool {
+        app.accounts.mayDecide(standing: row.standing, reader: app.accounts.reader(app.user))
+    }
+
     /// The sessions the app holds, for the row's line and its target.
     private var held: [Session] { app.sessions + (app.agents?.allSessions ?? []) }
 
@@ -349,7 +353,7 @@ struct SessionProjectListRow: View {
         } else if let coordinator = row.coordinator {
             SessionListRow(
                 subject: coordinator, navigation: navigation, onOpen: onTap,
-                leading: row.leadingActions(in: view, mayWork: app.accounts.mayWork).map { swipeAction($0, coordinator) },
+                leading: row.leadingActions(in: view, mayWork: app.accounts.mayWork, mayDecide: mayDecide).map { swipeAction($0, coordinator) },
                 trailing: row.trailingActions().map { swipeAction($0, coordinator) },
                 leadingFullSwipe: SessionProjectRow.allowsFullSwipe,
                 draggable: navigation == .selection && SessionFolderDrag.draggable(
@@ -501,7 +505,7 @@ struct SessionProjectListRow: View {
         Button(action: onProject) { Label(SessionProjectCopy.Words(l10n).openProject, systemImage: "square.grid.2x2") }
         if let pin, let coordinator = row.coordinator {
             Divider()
-            ForEach(row.menuGroup(in: view, mayWork: app.accounts.mayWork), id: \.self) { action in
+            ForEach(row.menuGroup(in: view, mayWork: app.accounts.mayWork, mayDecide: mayDecide), id: \.self) { action in
                 switch action {
                 case .pin: pin.menuItem
                 case .move:
@@ -555,7 +559,8 @@ extension SessionProjectListRow {
         if let coordinator = row.coordinator {
             let pin = SessionRowAction.pin(coordinator, in: app)
             var tail: [OrbitMenuNode] = []
-            for action in row.menuGroup(in: view, mayWork: app.accounts.mayWork) {
+            let mayDecide = app.accounts.mayDecide(standing: row.standing, reader: app.accounts.reader(app.user))
+            for action in row.menuGroup(in: view, mayWork: app.accounts.mayWork, mayDecide: mayDecide) {
                 switch action {
                 case .pin:
                     tail.append(.action(OrbitMenuAction(pin.title, systemImage: pin.systemImage, disabled: !pin.isEnabled, action: pin.perform)))
@@ -1175,7 +1180,7 @@ struct SessionProjectPage: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                if app.accounts.mayWork {
+                if app.accounts.mayWork, app.accounts.mayDecide(standing: project?.standing, reader: app.accounts.reader(app.user)) {
                     Button { resume(project, calls: calls) } label: {
                         Text(SessionProjectCopy.Words(l10n).resume).font(.orbitLabel.weight(.semibold))
                             .frame(maxWidth: .infinity)

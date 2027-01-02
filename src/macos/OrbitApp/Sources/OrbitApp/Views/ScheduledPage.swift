@@ -1073,7 +1073,9 @@ extension ScheduleDetailPanel {
                     }
                 }
                 HStack(spacing: DetailLook.doorGap) {
-                    doorButton(l10n.t(SC.Actions.runNow), prominent: true) { await scheduled.runNow(s.id) }
+                    if model.accounts.mayWork {
+                        doorButton(l10n.t(SC.Actions.runNow), prominent: true) { await scheduled.runNow(s.id) }
+                    }
                     if model.accounts.mayWork {
                         if s.state == "PAUSED" || s.state == "HELD" {
                             doorButton(l10n.t(SC.Actions.resume)) { await scheduled.resume(s.id) }
@@ -1081,17 +1083,20 @@ extension ScheduleDetailPanel {
                             doorButton(l10n.t(SC.Actions.pause)) { await scheduled.pause(s.id) }
                         }
                     }
-                    doorButton(l10n.t(SC.Actions.change)) {
-                        #if os(macOS)
-                        // The column is the schedule's change conversation (docs/mocks/schedule-run-session/02).
-                        scheduled.inspectedID = s.id
-                        #else
-                        scheduled.inspectedID = nil
-                        model.openChangeConversation(for: s)
-                        #endif
+                    if model.accounts.mayWork {
+                        doorButton(l10n.t(SC.Actions.change)) {
+                            #if os(macOS)
+                            // The column is the schedule's change conversation (docs/mocks/schedule-run-session/02).
+                            scheduled.inspectedID = s.id
+                            #else
+                            scheduled.inspectedID = nil
+                            model.openChangeConversation(for: s)
+                            #endif
+                        }
                     }
                     #if os(macOS)
                     // The web inspector's ⋯ beside Change…: Rename…, and Delete, which asks first.
+                    if model.accounts.mayWork {
                     OrbitMenu(align: .trailing, minWidth: 180) {
                         OrbitMenuSection {
                             OrbitMenuAction(l10n.t(SC.Actions.rename), systemImage: "pencil") {
@@ -1115,6 +1120,7 @@ extension ScheduleDetailPanel {
                     }
                     .fixedSize()
                     .accessibilityLabel(l10n.t(OrbitL10n.Projects.startMore))
+                    }
                     #endif
                 }
                 .disabled(busy)

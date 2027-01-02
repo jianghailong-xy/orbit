@@ -312,18 +312,21 @@ private fun MenuItem(titleKey: String, icon: Int, tag: String, danger: Boolean =
 private fun ColumnScope.ScheduleRowMenu(s: ScheduleView, lastSession: String?, menu: ScheduleMenu, dismiss: () -> Unit) {
     fun pick(press: () -> Unit) { dismiss(); press() }
     val resumes = s.state == "PAUSED" || s.state == "HELD"
+    val mayWork = LocalAccounts.current.mayWork
     // A held schedule's Run now is refused until it is resumed (SCHEDULE_HELD).
-    if (s.state != "HELD") MenuItem(SC.Actions.runNow, R.drawable.ic_bolt, "schedule-menu-run-now") { pick { menu.runNow(s) } }
+    if (mayWork && s.state != "HELD") MenuItem(SC.Actions.runNow, R.drawable.ic_bolt, "schedule-menu-run-now") { pick { menu.runNow(s) } }
     // The server refuses a team's viewer the pause and the resume.
-    if (LocalAccounts.current.mayWork) MenuItem(if (resumes) SC.Actions.resume else SC.Actions.pause, if (resumes) R.drawable.ic_play else R.drawable.ic_pause,
+    if (mayWork) MenuItem(if (resumes) SC.Actions.resume else SC.Actions.pause, if (resumes) R.drawable.ic_play else R.drawable.ic_pause,
         "schedule-menu-toggle") { pick { menu.toggle(s) } }
-    MenuItem(SC.Actions.rename, R.drawable.ic_edit, "schedule-menu-rename") { pick { menu.rename(s) } }
-    MenuItem(SC.Actions.change, R.drawable.ic_sessions, "schedule-menu-change") { pick { menu.change(s) } }
+    if (mayWork) MenuItem(SC.Actions.rename, R.drawable.ic_edit, "schedule-menu-rename") { pick { menu.rename(s) } }
+    if (mayWork) MenuItem(SC.Actions.change, R.drawable.ic_sessions, "schedule-menu-change") { pick { menu.change(s) } }
     lastSession?.let { session ->
         MenuItem(SC.Actions.openLastRun, R.drawable.ic_arrow_forward, "schedule-menu-open-last-run") { pick { menu.openLastRun(session) } }
     }
-    OrbitMenuDivider()
-    MenuItem(SC.Actions.delete, R.drawable.ic_trash, "schedule-menu-delete", danger = true) { pick { menu.delete(s) } }
+    if (mayWork) {
+        OrbitMenuDivider()
+        MenuItem(SC.Actions.delete, R.drawable.ic_trash, "schedule-menu-delete", danger = true) { pick { menu.delete(s) } }
+    }
 }
 
 /** Rename… (§8.4, board schedule-rename 01-board-2; the iPhone's alert): one field holding the current name, selected,
@@ -661,13 +664,14 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
                 lastLine?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             fun door(press: suspend () -> Unit) { busy = true; scope.launch { press(); busy = false } }
+            val mayWork = LocalAccounts.current.mayWork
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DoorButton(l10n.t(SC.Actions.runNow), Modifier.weight(1f), prominent = true, enabled = !busy) { door { store.runNow(s.id) } }
+                if (mayWork) DoorButton(l10n.t(SC.Actions.runNow), Modifier.weight(1f), prominent = true, enabled = !busy) { door { store.runNow(s.id) } }
                 // The server refuses a team's viewer the pause and the resume.
-                if (!LocalAccounts.current.mayWork) Unit
+                if (!mayWork) Unit
                 else if (s.state == "PAUSED" || s.state == "HELD") DoorButton(l10n.t(SC.Actions.resume), Modifier.weight(1f), enabled = !busy) { door { store.resume(s.id) } }
                 else DoorButton(l10n.t(SC.Actions.pause), Modifier.weight(1f), enabled = !busy) { door { store.pause(s.id) } }
-                DoorButton(l10n.t(SC.Actions.change), Modifier.weight(1f), enabled = !busy) { change(s) }
+                if (mayWork) DoorButton(l10n.t(SC.Actions.change), Modifier.weight(1f), enabled = !busy) { change(s) }
             }
             state.errorText?.let { Text(it, color = scheduleRed(), style = MaterialTheme.typography.bodySmall) }
             Section(l10n.t(SC.Inspector.whatWasAsked)) { Text(s.intent, style = MaterialTheme.typography.bodyMedium) }

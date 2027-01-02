@@ -39,6 +39,8 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
     public let started: Bool
     /// How the project is paused, or nil. The daily limit wins when both hold (design §4.2).
     public let pause: SessionProjectPause?
+    /// Who is in charge of it, in a team only.
+    public var standing: WorkStanding? = nil
 
     public var id: String { projectId }
 
@@ -50,16 +52,16 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
 
     /// The row's one state action (§4.3): Complete for a finished project in Open; otherwise, for a
     /// started OPEN one, Pause or — when paused either way — Resume. None for one not started, and neither
-    /// Pause nor Resume for a team's viewer (`mayWork` false), whom the server refuses both.
-    public func stateAction(in view: SessionView, mayWork: Bool = true) -> SessionProjectRowAction? {
+    /// Pause nor Resume for a team's viewer or a member not in charge, whom `assertInCharge` refuses.
+    public func stateAction(in view: SessionView, mayWork: Bool = true, mayDecide: Bool = true) -> SessionProjectRowAction? {
         if offersComplete(in: view) { return .complete }
-        guard mayWork, status == .open, started else { return nil }
+        guard mayWork, mayDecide, status == .open, started else { return nil }
         return pause == nil ? .pause : .resume
     }
 
     /// A swipe right, first slot outermost: the state action, then Pin (a coordinator's).
-    public func leadingActions(in view: SessionView, mayWork: Bool = true) -> [SessionProjectRowAction] {
-        [stateAction(in: view, mayWork: mayWork)].compactMap { $0 } + (coordinator == nil ? [] : [.pin])
+    public func leadingActions(in view: SessionView, mayWork: Bool = true, mayDecide: Bool = true) -> [SessionProjectRowAction] {
+        [stateAction(in: view, mayWork: mayWork, mayDecide: mayDecide)].compactMap { $0 } + (coordinator == nil ? [] : [.pin])
     }
 
     /// A swipe left.
@@ -70,8 +72,8 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
 
     /// The Pin and Move group of the long-press menu, state action first. Complete leads the whole
     /// menu instead, so it is not here.
-    public func menuGroup(in view: SessionView, mayWork: Bool = true) -> [SessionProjectRowAction] {
-        let state = stateAction(in: view, mayWork: mayWork).flatMap { $0 == .complete ? nil : $0 }
+    public func menuGroup(in view: SessionView, mayWork: Bool = true, mayDecide: Bool = true) -> [SessionProjectRowAction] {
+        let state = stateAction(in: view, mayWork: mayWork, mayDecide: mayDecide).flatMap { $0 == .complete ? nil : $0 }
         return [state].compactMap { $0 } + (coordinator == nil ? [] : [.pin, .move])
     }
 
@@ -488,7 +490,7 @@ public enum SessionProjectGrouping {
             coordinatorDown: coordinatorDown,
             line: selectedLine, target: target, taskCounts: summary?.taskCounts,
             runningCount: summary?.buckets.running ?? runningCount,
-            started: summary?.started == true, pause: SessionProjectPause(summary))
+            started: summary?.started == true, pause: SessionProjectPause(summary), standing: summary?.standing)
     }
 
     static func instant(_ iso: String?) -> TimeInterval {

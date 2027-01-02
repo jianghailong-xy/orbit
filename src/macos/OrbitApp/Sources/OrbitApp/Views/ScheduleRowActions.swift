@@ -45,11 +45,11 @@ struct ScheduleRowActions {
                     Task { await scheduled.pause(s.id) }
                 }
             // A held schedule's Run now is refused until it is resumed (SCHEDULE_HELD).
-            let runNow: RowSwipeAction? = held ? nil
+            let runNow: RowSwipeAction? = held || !mayWork ? nil
                 : RowSwipeAction(title: l10n.t(SC.Actions.runNow), systemImage: "bolt.fill", tint: .blue) {
                     Task { await scheduled.runNow(s.id) }
                 }
-            let change = RowSwipeAction(title: l10n.t(SC.Actions.change), systemImage: "bubble.left.fill", tint: .indigo) {
+            let change: RowSwipeAction? = mayWork ? RowSwipeAction(title: l10n.t(SC.Actions.change), systemImage: "bubble.left.fill", tint: .indigo) {
                 #if os(macOS)
                 // The Mac's column is the schedule's change conversation (docs/mocks/schedule-run-session/02).
                 model.openSchedule(s.id)
@@ -57,12 +57,12 @@ struct ScheduleRowActions {
                 scheduled.inspectedID = nil
                 model.openChangeConversation(for: s)
                 #endif
-            }
+            } : nil
             // In the long-press / right-click menu only: the swipes stay Pause / Resume and Delete / Change….
-            let rename = RowSwipeAction(title: l10n.t(SC.Actions.rename), systemImage: "pencil", tint: .gray) {
+            let rename: RowSwipeAction? = mayWork ? RowSwipeAction(title: l10n.t(SC.Actions.rename), systemImage: "pencil", tint: .gray) {
                 askRename(s)
-            }
-            let delete = Self.delete(l10n) { askDelete(s) }
+            } : nil
+            let delete: RowSwipeAction? = mayWork ? Self.delete(l10n) { askDelete(s) } : nil
             let lastSession = (scheduled.detail(s.id)?.lastRun ?? s.lastRun)?.sessionId
             let openLastRun = lastSession.map { session in
                 RowSwipeAction(title: l10n.t(SC.Actions.openLastRun), systemImage: "arrow.up.right", tint: .blue) {
@@ -72,8 +72,8 @@ struct ScheduleRowActions {
             leading = [toggle, runNow].compactMap { $0 }
             // The full swipe is Pause / Resume's alone: without it, it would reach Run now.
             leadingFullSwipe = mayWork
-            trailing = [delete, change]
-            menu = [[runNow, toggle, rename, change, openLastRun].compactMap { $0 }, [delete]]
+            trailing = [delete, change].compactMap { $0 }
+            menu = [[runNow, toggle, rename, change, openLastRun].compactMap { $0 }, [delete].compactMap { $0 }]
         case .run(let s, let run):
             let underWay = ["QUEUED", "RUNNING", "AWAITING_APPROVAL"].contains(run.state)
             let openRun = run.sessionId.map { session in

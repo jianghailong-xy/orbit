@@ -72,6 +72,7 @@ import { Button } from './ui/Button';
 import { useDecisionCardKeys } from './CardHotkey';
 import { CardKeyMark, CardKeyTip } from './CardKey';
 import { useScheduleChatHost } from '../lib/scheduleChatHost';
+import { useMayWork } from '../lib/accounts';
 import { useLocale } from '../lib/locale';
 import type { TranscriptInsert } from './Transcript';
 import './Scheduled.css';
@@ -637,6 +638,7 @@ export interface ScheduleRunStatusNames {
  */
 export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession; names: ScheduleRunStatusNames }): JSX.Element | null {
   const { t } = useLocale();
+  const mayWork = useMayWork();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const now = useMinuteNow();
@@ -674,9 +676,11 @@ export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession;
         {text.gaveUp ? <div className="sched-run-meta is-gave-up">{text.gaveUp}</div> : null}
         {text.next ? <div className="sched-run-meta">{text.next}</div> : null}
         <div className="sched-run-doors">
-          <Button className="sched-run-door" variant="primary" disabled={runNow.isPending} onClick={() => runNow.mutate()}>
-            {t(RS.actions.runNow)}
-          </Button>
+          {mayWork && (
+            <Button className="sched-run-door" variant="primary" disabled={runNow.isPending} onClick={() => runNow.mutate()}>
+              {t(RS.actions.runNow)}
+            </Button>
+          )}
           {openSchedule}
         </div>
         {errorLine}
@@ -699,9 +703,11 @@ export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession;
         <p className="sched-run-body">{capacityHeldRunText(gate, names.runner, t)}</p>
         <div className="sched-run-meta">{text.waited}</div>
         <div className="sched-run-doors">
-          <Button className="sched-run-door" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
-            {t(RS.actions.cancelRun)}
-          </Button>
+          {mayWork && (
+            <Button className="sched-run-door" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              {t(RS.actions.cancelRun)}
+            </Button>
+          )}
           {openSchedule}
         </div>
         {errorLine}

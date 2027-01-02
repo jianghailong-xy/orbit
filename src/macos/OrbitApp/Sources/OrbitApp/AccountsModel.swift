@@ -61,6 +61,10 @@ final class AccountsModel {
     var manages: Bool { role >= .admin }
     /// Whether the reader may start and change work here: everybody but a team's viewer.
     var mayWork: Bool { role >= .member }
+    /// Whether the reader may pause or resume a project (`assertInCharge` on the server).
+    func mayDecide(standing: WorkStanding?, reader: TeamAccounts.Reader?) -> Bool {
+        TeamAccounts.mayDecide(standing: standing, role: role, reader: reader)
+    }
     /// What an empty Team list says; nil on Mine, and in the reader's own account.
     func nothingShared(_ noun: String, in scope: WorkScope) -> String? {
         scope == .team ? team.map { TeamAccounts.nothingShared(noun, team: $0.name) } : nil

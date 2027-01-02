@@ -436,10 +436,12 @@ struct ScheduleNotStartedCard: View {
             .font(.orbitScheduleBody).lineSpacing(3)
             .padding(.top, 10)
             HStack(spacing: 10) {
-                door(l10n.t(SC.Actions.runNow), prominent: true) {
-                    let (_, started) = await scheduled?.runNowRun(s.id) ?? (nil, nil)
-                    // The column becomes that run's session (02 ⑤).
-                    if let started { model.showScheduleRun(s.id, runID: started.id) }
+                if model.accounts.mayWork {
+                    door(l10n.t(SC.Actions.runNow), prominent: true) {
+                        let (_, started) = await scheduled?.runNowRun(s.id) ?? (nil, nil)
+                        // The column becomes that run's session (02 ⑤).
+                        if let started { model.showScheduleRun(s.id, runID: started.id) }
+                    }
                 }
                 if model.accounts.mayWork {
                     if s.state == "PAUSED" || s.state == "HELD" {

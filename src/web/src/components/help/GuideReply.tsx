@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { USER_FEEDBACK_NOTE_CHARS, type GuideReplyCard, type GuideReplyReport } from '@orbit/shared';
 import { helpAskQuery, sendGuideReply } from '../../lib/help/helpAsk';
+import { useMayWork } from '../../lib/accounts';
 import { useLocale } from '../../lib/locale';
 import { useGuide } from '../../lib/guide';
 import { clockTime } from './clockTime';
@@ -22,6 +23,7 @@ export function GuideReplyView({ askId, card, superseded }: {
   superseded: boolean;
 }) {
   const { t, resolved } = useLocale();
+  const mayWork = useMayWork();
   const qc = useQueryClient();
   const guide = useGuide();
   const [draft, setDraft] = useState<Edits>(() => kept.get(card.id) ?? { note: card.note, picked: null, editing: false, closed: false, opened: false });
@@ -67,6 +69,18 @@ export function GuideReplyView({ askId, card, superseded }: {
       <div className="guide-feedback-earlier" data-guide-reply="earlier">
         <span>{t('common.feedbackEarlierDraft')}</span>
         <button type="button" className="guide-card-link" onClick={() => edit({ opened: true })}>{t('common.feedbackEarlierShow')}</button>
+      </div>
+    );
+  }
+  if (!mayWork) {
+    return (
+      <div className="guide-card guide-feedback" data-guide-reply="offered">
+        <div className="guide-card-head">
+          <span>{t('common.feedbackReplyHead')}</span>
+          <span className="guide-card-tag">{t('common.feedbackDrafted')}</span>
+        </div>
+        {report && <span className="guide-card-note">{t('common.feedbackReplyAbout', { title: report.title })}</span>}
+        <div className="guide-reply-note">{draft.note}</div>
       </div>
     );
   }

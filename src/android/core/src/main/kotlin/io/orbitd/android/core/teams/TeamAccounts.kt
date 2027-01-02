@@ -178,6 +178,13 @@ object TeamAccounts {
             else CardDecider(standing.responsibleId, you = reader.isYou(standing.responsibleId))
     }
 
+    /** Whether this reader may pause or resume a project (`assertInCharge` on the server). */
+    fun mayDecide(standing: WorkStanding?, role: AccountRole, reader: Reader?): Boolean {
+        if (role <= AccountRole.VIEWER) return false
+        val decider = decider(standing, role, reader) ?: return true
+        return decider.you
+    }
+
     /** The head of a card that waits for somebody else, in place of "Waiting on you". */
     fun waitingOn(decider: CardDecider, reader: Reader?): String =
         "Waiting on ${if (decider.admins) "an admin" else decider.userId?.let { reader?.name(it) } ?: "nobody yet"}"

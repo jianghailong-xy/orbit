@@ -31,6 +31,7 @@ import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.chat.*
 import io.orbitd.android.composer.ChatDoor
 import io.orbitd.android.composer.ComposerApi
@@ -365,7 +366,7 @@ fun ScheduledRunNowCard(card: RunNowCard, store: ScheduledStore, open: (String) 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(card.title, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Button(onClick = {
+            if (LocalAccounts.current.mayWork) Button(onClick = {
                 busy = true
                 scope.launch {
                     said = store.runNow(card.scheduleId) { run = it }
