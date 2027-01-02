@@ -73,8 +73,7 @@ The exhausted model writes no handoff note, because it cannot answer. The record
 
 - The model's hidden reasoning, full tool outputs, and images sent earlier. Files on disk can be read again.
 - "Always allow" answers given to the old engine.
-- Shells and subagents the old engine ran inside its own process. Orbit `delegate` runs are sessions of their own and
-  report to the same session id.
+- Background work. The limit ended it with the run, before the switch, as it does today.
 
 ### 5. Going back
 
@@ -106,7 +105,7 @@ Not offered: Drive and wiki chats, and landing sessions, whose engine is the pla
 - Each ordered pair of Claude, Codex and Antigravity: limit mid-task, switch, and the new model names the goal, the
   files changed and the next step without asking. Uncommitted edits are untouched.
 - Done 2027-01-02: Claude Code 2.1.358 resumed a transcript rebuilt from another engine's tool calls, and answered from it.
-- A `bg_run` job running when the limit stopped the session: the switch itself stops nothing, but whether the job
-  outlives the failed run, and where its wake goes, is not verified yet.
+- Background work, read from the code 2027-01-02: none is left to carry over. The run a limit fails ends like any other
+  (`bgTailer.stopAll`): SubAgents and services are stopped, and jobs are waited for up to the drain's cap, then killed.
 - Every reader of `session.engine` that looks back at old turns (usage, ratings, wiki) is right for a session with two
   engines.
