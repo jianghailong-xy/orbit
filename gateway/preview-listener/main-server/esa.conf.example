@@ -1,0 +1,5 @@
+# Only the ESA ingress connects here, forwarding main-site hosts such as orbitd.work.
+listen 127.0.0.1:18084;
+set_real_ip_from 127.0.0.1;
+real_ip_header CF-Connecting-IP;
+absolute_redirect off;

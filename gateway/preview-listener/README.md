@@ -5,11 +5,14 @@ An optional virtual server for `*.PREVIEW_DOMAIN` (`docs/cloud-services-design.m
 `/api/preview/authorize` before proxying to the `orbit-preview-edge` NodePort on the k3s node.
 
 Nothing uses it by itself. A deployment that does not mount this directory is unchanged: `gateway/nginx.conf` includes
-it via one glob (`include /etc/nginx/preview-listener/http/*.conf;`), which matches nothing where nothing is mounted.
+it via two globs (`include /etc/nginx/preview-listener/main-server/*.conf;` and `include /etc/nginx/preview-listener/http/*.conf;`), which match nothing where nothing is mounted.
 
 | File | What it is |
 | --- | --- |
 | `http/preview.conf.example` | The `limit_req_zone`s, WebSocket upgrade map, and `*.PREVIEW_DOMAIN` server blocks. Render to `http/preview.conf`. |
+| `http/esa.conf.example` | Fixed `cn-origin.orbitd.app` ingress over the tunnel network for `orbitd.work` and `*.orbitd.cn`. Copy to `http/esa.conf`. |
+| `server/esa.conf.example` | Loopback listener (`127.0.0.1:18082`) on the preview server for `*.orbitd.cn`. Copy to `server/esa.conf`. |
+| `main-server/esa.conf.example` | Loopback listener (`127.0.0.1:18084`) on the main Orbit server for `orbitd.work`. Copy to `main-server/esa.conf`. |
 | `trusted-proxies/cloudflare.conf.example` | Optional Cloudflare ranges and `real_ip_header`, also the source for the apiserver's `TRUSTED_PROXIES`. Copy to `trusted-proxies/cloudflare.conf` only where Cloudflare connects to the gateway's published port. |
 | `trusted-proxies/tunnel.conf.example` | The same for a Cloudflare tunnel: trusts cloudflared's one fixed address. Copy to the same `trusted-proxies/cloudflare.conf` instead ([Behind a Cloudflare tunnel](#behind-a-cloudflare-tunnel)). |
 | `tunnel.compose.yml` | The Compose file that fixes that address, on a network only cloudflared and the gateway share. |
@@ -71,21 +74,27 @@ and its `trusted-proxies/cloudflare.conf` are already installed. If the tunnel I
 `10.251.7.3`, update both references in `http/esa.conf` and the trust file to the same fixed IP.
 
 1. Route `cn-origin.orbitd.app` through cloudflared to `http://gateway:80`, keeping that Host.
-   Set ESA's HTTPS origin address, SNI and Host to `cn-origin.orbitd.app`. Serve `*.orbitd.cn`
-   over HTTPS. Both providers must bypass caching, preserve cookies, query strings, Origin and
-   WebSocket upgrades, and pass redirects back to the browser. Disable origin redirect following.
-2. Configure ESA to **overwrite** the following request headers on every origin request, including
-   `/.orbit/*`. Never append to client input. Restrict the secret to this origin.
+   Set ESA's HTTPS origin address, SNI and Host to `cn-origin.orbitd.app` for both `*.orbitd.cn`
+   and `orbitd.work`. Serve both domains over HTTPS. Cloudflare must bypass caching on
+   `cn-origin.orbitd.app`; ESA must bypass caching on `*.orbitd.cn` and respect origin
+   `Cache-Control` (or bypass caching on `/` and `/api/*`) on `orbitd.work`. Both providers must
+   preserve cookies, query strings, Origin and WebSocket upgrades, and pass redirects back to the
+   browser. Disable origin redirect following.
+2. Configure ESA to **overwrite** the following request headers on every origin request for both
+   `*.orbitd.cn` (including `/.orbit/*`) and `orbitd.work`. Never append to client input. Restrict
+   the secret to this origin.
 
    | Header | Value |
    | --- | --- |
-   | `X-Orbit-Original-Host` | Original lowercase hostname, one label under `orbitd.cn`, without a port |
+   | `X-Orbit-Original-Host` | Original lowercase hostname without a port: `orbitd.work`, or one label under `orbitd.cn` |
    | `X-Orbit-Client-IP` | Single visitor IPv4 or IPv6 address from ESA's connection metadata |
    | `X-Orbit-ESA-Key` | Independent random 64-character hex secret shared with the gateway |
 
 3. Save the secret in the mounted listener directory. Use a password manager to generate and retain it.
    The following Bash commands read it without echoing it. Keep `nginx -T` output private because it
-   includes the key. Run from the deployment root after rendering the current preview listener.
+   includes the key. Run from the deployment root after rendering the current preview listener (note:
+   because `gateway/nginx.conf` is a single-file bind mount, recreate `gateway` first when upgrading
+   from a release before `main-server/*.conf` was included).
 
    ```bash
    (
@@ -98,6 +107,8 @@ and its `trusted-proxies/cloudflare.conf` are already installed. If the tunnel I
      [[ $key =~ ^[0-9a-fA-F]{64}$ ]] || exit 1
      printf 'set $orbit_esa_key %s;\n' "$key" > esa-key.inc
      chmod 600 esa-key.inc
+     mkdir -p main-server
+     cp main-server/esa.conf.example main-server/esa.conf
      cp server/esa.conf.example server/esa.conf
      cp http/esa.conf.example http/esa.conf
      docker exec orbit-gateway nginx -t
@@ -105,22 +116,29 @@ and its `trusted-proxies/cloudflare.conf` are already installed. If the tunnel I
    )
    ```
 
-The exact origin listener checks the tunnel peer and secret before forwarding to `127.0.0.1:18082`.
-Leave this port unpublished. It reuses the normal preview authorization, rate limits and edge target
-with the restored hostname and visitor IP. The three ESA headers are stripped before forwarding.
+The exact origin listener checks the tunnel peer and secret before forwarding `*.orbitd.cn` to
+`127.0.0.1:18082` (the preview listener) and `orbitd.work` to `127.0.0.1:18084` (the main Orbit
+server). Leave both ports unpublished. Preview traffic reuses the normal preview authorization,
+rate limits and edge target; `orbitd.work` traffic reaches `orbit-web` and `apiserver` with
+`Host: orbitd.work` and the restored visitor IP, so `GET /` serves the Simplified Chinese
+prerendered `/home-cny.html` directly without an English flash and first sign-ins record
+`signupSite = 'orbitd.work'`. The three ESA headers are stripped before forwarding.
 The API returns `.cn` links for `orbitd.work` accounts automatically. Existing `.app` links keep working.
 
 **Verification.** Run `python3 scripts/runner-link/gateway-esa-check.py` with nginx on PATH on an
-isolated Linux host (loopback ports 18080–18083). This uses stand-in API and edge servers.
-On the live path, verify that direct access to the fixed origin without a key returns 403,
-then open the same private preview through each domain. The alias should challenge through
+isolated Linux host (loopback ports 18080–18084). This uses stand-in web, API and edge servers.
+On the live path, verify that direct access to the fixed origin without a key returns 403, that
+`curl -sS https://orbitd.work/` returns `<html lang="zh-Hans"` and `canonical` `https://orbitd.work/`
+without running JavaScript while `https://orbitd.io/` still returns `<html lang="en"`, and open
+the same private preview through `*.orbitd.app` and `*.orbitd.cn`. The alias should challenge through
 `https://orbitd.work` and each hostname must require its own grant. Check a public service,
 a WebSocket upgrade to 101, and distinct visitor IPs from two networks. A 403 from the ingress
 indicates a peer or key mismatch. A 400 indicates a missing or invalid original host or visitor IP.
 
-**Rollback.** Move `http/esa.conf` and `server/esa.conf` out of the `*.conf` globs, then test and
-reload nginx. This disables the fixed origin. The API will continue returning `.cn` links for
-work accounts, so keep the existing `.app` addresses available during recovery.
+**Rollback.** Point `orbitd.work` in ESA back to `orbitd.io`, move `http/esa.conf`, `server/esa.conf`
+and `main-server/esa.conf` out of the `*.conf` globs, then test and reload nginx. This disables the
+fixed origin. The API will continue returning `.cn` links for work accounts, so keep the existing
+`.app` addresses available during recovery.
 
 ## Custom domains
 
