@@ -1,6 +1,15 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { HelpAskMarker, HelpAskOutcome, HelpAskPage } from '@orbit/shared';
+import {
+  HELP_ASK_GUIDE_FLOWS,
+  HELP_ASK_GUIDE_STEPS,
+  type HelpAskGuideContext,
+  type HelpAskGuideFlow,
+  type HelpAskGuideStep,
+  type HelpAskMarker,
+  type HelpAskOutcome,
+  type HelpAskPage,
+} from '@orbit/shared';
 import { isSessionGenerating } from '../common/session-generating';
 import { releaseWasFailure, type ReleaseFailureFacts } from '../common/session-release';
 import { turnStateOf, type TurnStateFacts } from '../sessions/session-turn-state';
@@ -48,6 +57,33 @@ export function readHelpAskPage(value: unknown): HelpAskPage | null {
 export function readPageOrNull(value: unknown): ReturnType<typeof readHelpAskPage> {
   try {
     return readHelpAskPage(value);
+  } catch {
+    return null;
+  }
+}
+
+/** Closed-set validation for the active onboarding step sent from /guide or /get-started (no free text). */
+export function readHelpAskGuide(value: unknown): HelpAskGuideContext | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new BadRequestException('guide must be { flow, step }');
+  }
+  const { flow, step } = value as Record<string, unknown>;
+  if (!(HELP_ASK_GUIDE_FLOWS as readonly unknown[]).includes(flow)) {
+    throw new BadRequestException(`guide.flow must be one of ${HELP_ASK_GUIDE_FLOWS.join(', ')}`);
+  }
+  if (!(HELP_ASK_GUIDE_STEPS as readonly unknown[]).includes(step)) {
+    throw new BadRequestException(`guide.step must be one of ${HELP_ASK_GUIDE_STEPS.join(', ')}`);
+  }
+  if (flow === 'personal' && step !== 'model' && step !== 'workspace') {
+    throw new BadRequestException('guide.step for personal onboarding must be model or workspace');
+  }
+  return { flow: flow as HelpAskGuideFlow, step: step as HelpAskGuideStep };
+}
+
+export function readGuideOrNull(value: unknown): HelpAskGuideContext | null {
+  try {
+    return readHelpAskGuide(value);
   } catch {
     return null;
   }

@@ -21,7 +21,9 @@
  *   7. a Send feedback card made in the team is O's alone to read and send, with images of O's own and none of the team's.
  *      It is no task; the instance's admin reads it with O as its sender, and an ADMIN of the team does not;
  *   8. an update on a report is marked read by the person who sent it while they are a VIEWER of the team they act in,
- *      and by nobody else there; sending a report stays closed to a VIEWER.
+ *      and by nobody else there; sending a report stays closed to a VIEWER;
+ *   9. team Get started step context and team setup progress reach the prompt on ask and follow-up without leaking
+ *      private work or admin-only invite counts to non-admins, and invalid step enums are refused with 400.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -379,5 +381,58 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
     // The report's own Send stays closed to a VIEWER, as every other write of the Ask does.
     const again = await api(v, 'POST', door, { feedback: 'bug', title: 'x', report: 'x', includePage: false, attachmentIds: [] });
     assert.deepEqual([again.status, again.json?.code], [403, 'TEAM_ROLE_REQUIRED'], again.text);
+  });
+
+  await t.test('9. team Get started step context and setup facts update across follow-ups and enforce role and enum bounds', async () => {
+    for (const bad of [{ flow: 'team', step: 'custom-step' }, { flow: 'personal', step: 'invite' }, 'invite']) {
+      assert.equal((await api(o, 'POST', '/help/ask', { content: 'Can I skip this step?', guide: bad })).status, 400);
+    }
+
+    const created = await api(o, 'POST', '/help/ask', {
+      content: '这一步是否可以跳过',
+      page: { route: '/get-started', label: '开始使用', errors: [] },
+      guide: { flow: 'team', step: 'invite' },
+    });
+    assert.equal(created.status, 201, created.text);
+    const askId = toUuid(created.json.id);
+    await settled(o, askId);
+    const firstPrompt = promptOf(deepSeek.calls.at(-1)!);
+    assert.match(firstPrompt, /<orbit_onboarding_step>[\s\S]*Step 3 of 4: Invite people to the team \(orbit:\/get-started#invite\)/);
+    assert.ok(firstPrompt.includes(`"workspaces":[{"id":"${pub(workspaceId)}","name":"team workspace"}]`), firstPrompt);
+    // Private sessions exist in the team, so hasSharedWork stays false until work is shared with the team.
+    assert.ok(firstPrompt.includes('"hasWorkspace":true,"memberCount":3,"pendingInvites":0,"pendingJoinRequests":0,"hasSharedWork":false'), firstPrompt);
+
+    assert.equal(
+      (await api(o, 'POST', `/help/ask/${pub(askId)}/messages`, { content: 'bad', guide: { flow: 'team', step: 'bogus' } })).status,
+      400,
+    );
+
+    const switched = await api(o, 'POST', `/help/ask/${pub(askId)}/messages`, {
+      content: '那第 1 步呢？',
+      guide: { flow: 'team', step: 'model' },
+    });
+    assert.equal(switched.status, 201, switched.text);
+    await settled(o, askId);
+    const secondPrompt = promptOf(deepSeek.calls.at(-1)!);
+    assert.match(secondPrompt, /<orbit_onboarding_step>[\s\S]*Step 1 of 4: Connect a model for the team \(orbit:\/get-started#model\)/);
+
+    const elsewhere = await api(o, 'POST', `/help/ask/${pub(askId)}/messages`, { content: '从问题列表继续追问' });
+    assert.equal(elsewhere.status, 201, elsewhere.text);
+    await settled(o, askId);
+    const thirdPrompt = promptOf(deepSeek.calls.at(-1)!);
+    assert.doesNotMatch(thirdPrompt, /<orbit_onboarding_step>/);
+    assert.ok(thirdPrompt.includes('"kind":"TEAM"'));
+
+    // A non-admin MEMBER claiming team Get started gets no onboarding-step prompt and no pending invite/request counts.
+    const memberAsk = await api(n, 'POST', '/help/ask', {
+      content: 'Can I skip this?',
+      guide: { flow: 'team', step: 'invite' },
+    });
+    assert.equal(memberAsk.status, 201, memberAsk.text);
+    await settled(n, toUuid(memberAsk.json.id));
+    const memberPrompt = promptOf(deepSeek.calls.at(-1)!);
+    assert.doesNotMatch(memberPrompt, /<orbit_onboarding_step>/);
+    assert.doesNotMatch(memberPrompt, /"pendingInvites"/);
+    assert.doesNotMatch(memberPrompt, /"pendingJoinRequests"/);
   });
 });
