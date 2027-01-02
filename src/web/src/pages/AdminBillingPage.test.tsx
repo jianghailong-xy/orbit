@@ -656,4 +656,68 @@ describe('AdminBillingPage', () => {
     expect(dEndT.textContent).not.toContain('will end now');
     expect(dEndT.querySelectorAll('.admin-billing-dialog-footer button')).toHaveLength(1);
   });
+
+  it('disables confirm and sends no second request while re-reading the list after a lost answer', async () => {
+    // 1. Start dialog: hold list re-read open
+    await open();
+    const startBtn = [...container!.querySelectorAll('tr[data-account-id="acc-free-new"] button')]
+      .find((b) => b.textContent === 'Start plan…')!;
+    await click(startBtn);
+    const dStart = dialog();
+
+    let resolveStartRefresh!: (rows: AdminBillingAccountView[]) => void;
+    let startCalls = 0;
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/billing' && !opts?.method) {
+        return new Promise((resolve) => { resolveStartRefresh = resolve; });
+      }
+      if (path === '/admin/accounts/acc-free-new/plan' && opts?.method === 'POST') {
+        startCalls += 1;
+        throw new TypeError('Failed to fetch');
+      }
+      throw new Error(`Unexpected: ${opts?.method ?? 'GET'} ${path}`);
+    });
+
+    const startSubmit = dStart.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    await click(startSubmit);
+    expect(startCalls).toBe(1);
+    expect(startSubmit.disabled).toBe(true);
+    await click(startSubmit);
+    expect(startCalls).toBe(1);
+
+    await act(async () => { resolveStartRefresh(structuredClone(accounts)); });
+    await settle();
+    expect(startSubmit.disabled).toBe(false);
+    await click([...dStart.querySelectorAll('.admin-billing-dialog-footer button')].find((b) => b.textContent === 'Close')!);
+
+    // 2. End dialog: hold list re-read open
+    const endBtn = [...container!.querySelectorAll('tr[data-account-id="acc-pro-usd"] button')]
+      .find((b) => b.textContent === 'End plan…')!;
+    await click(endBtn);
+    const dEnd = dialog();
+
+    let resolveEndRefresh!: (rows: AdminBillingAccountView[]) => void;
+    let endCalls = 0;
+    vi.mocked(api).mockImplementation(async (path, opts) => {
+      if (path === '/admin/accounts/billing' && !opts?.method) {
+        return new Promise((resolve) => { resolveEndRefresh = resolve; });
+      }
+      if (path === '/admin/accounts/acc-pro-usd/plan' && opts?.method === 'DELETE') {
+        endCalls += 1;
+        throw new TypeError('Failed to fetch');
+      }
+      throw new Error(`Unexpected: ${opts?.method ?? 'GET'} ${path}`);
+    });
+
+    const endConfirm = [...dEnd.querySelectorAll<HTMLButtonElement>('.admin-billing-dialog-footer button')][1];
+    await click(endConfirm);
+    expect(endCalls).toBe(1);
+    expect(endConfirm.disabled).toBe(true);
+    await click(endConfirm);
+    expect(endCalls).toBe(1);
+
+    await act(async () => { resolveEndRefresh(structuredClone(accounts)); });
+    await settle();
+    expect(endConfirm.disabled).toBe(false);
+  });
 });

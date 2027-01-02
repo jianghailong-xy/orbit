@@ -566,6 +566,7 @@ export function StartPlanDialog({
   const seatsInvalid = plan === 'TEAM' && (submitAttempted || seatsInput.trim() !== '') && seats === null;
   const alreadyStarted = account.plan === 'PRO' || account.plan === 'TEAM';
   const currentPlanText = planLabel(account.plan, t);
+  const refreshing = unknownResult && refreshState === 'refreshing';
 
   const start = useMutation({
     retry: false,
@@ -599,7 +600,7 @@ export function StartPlanDialog({
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (inFlightRef.current || start.isPending || alreadyStarted) return;
+    if (inFlightRef.current || start.isPending || refreshing || alreadyStarted) return;
     setSubmitAttempted(true);
     if (plan === 'TEAM' && seats === null) return;
     setServerError(null);
@@ -627,7 +628,7 @@ export function StartPlanDialog({
               variant="primary"
               type="submit"
               form="admin-billing-start-plan-form"
-              disabled={start.isPending}
+              disabled={start.isPending || refreshing}
               loading={start.isPending}
             >
               {t('admin.billingStartSubmit', { plan: planName })}
@@ -733,6 +734,7 @@ export function EndPlanDialog({
   const [serverError, setServerError] = useState<string | null>(null);
   const [unknownResult, setUnknownResult] = useState(false);
   const [refreshState, setRefreshState] = useState<RefreshState>('idle');
+  const refreshing = unknownResult && refreshState === 'refreshing';
   const inFlightRef = useRef(false);
 
   const end = useMutation({
@@ -765,7 +767,7 @@ export function EndPlanDialog({
   });
 
   const handleConfirm = () => {
-    if (inFlightRef.current || end.isPending || alreadyEnded) return;
+    if (inFlightRef.current || end.isPending || refreshing || alreadyEnded) return;
     setServerError(null);
     setUnknownResult(false);
     setRefreshState('idle');
@@ -792,7 +794,7 @@ export function EndPlanDialog({
               variant="primary"
               danger
               onClick={handleConfirm}
-              disabled={end.isPending}
+              disabled={end.isPending || refreshing}
               loading={end.isPending}
             >
               {t('admin.billingEndSubmit', { plan: planName })}
