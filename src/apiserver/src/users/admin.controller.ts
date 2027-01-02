@@ -143,7 +143,7 @@ export class AdminController {
     const accounts = new Map(this.driveQuota
       ? (await this.prisma.account.findMany({
           where: { kind: 'PERSONAL' },
-          select: { id: true, driveQuotaBytes: true, driveQuotaUnlimited: true },
+          select: { id: true, kind: true, ...BILLED, driveQuotaBytes: true, driveQuotaUnlimited: true },
         })).map((account) => [account.id, account] as const)
       : []);
     return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccount, emailOutbox, ...user }) => ({
@@ -340,7 +340,7 @@ export class AdminController {
       driveQuotaBytes: dto.mode === 'CUSTOM' ? BigInt(dto.bytes!) : null,
       driveQuotaUnlimited: dto.mode === 'UNLIMITED',
     };
-    const select = { driveQuotaBytes: true, driveQuotaUnlimited: true } as const;
+    const select = { kind: true, ...BILLED, driveQuotaBytes: true, driveQuotaUnlimited: true } as const;
     const account = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { id }, select: { email: true } });
       // The user's PERSONAL account, whose id is the user's.

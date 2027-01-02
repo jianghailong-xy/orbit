@@ -1,7 +1,9 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { PLAN_DRIVE_BYTES } from '@orbit/shared';
 import type { AccountKind } from '@prisma/client';
 import { noPlanReason, planEnded, planNotStarted, SEATED_MEMBER_WHERE, TEAM_DRIVE_BYTES_PER_SEAT, teamTerms } from '../accounts/allowances';
-import { BILLED, type Billed } from '../accounts/billing';
+import { BILLED, type Billed, currentPeriod } from '../accounts/billing';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DriveUsageStore } from './drive-usage.service';
@@ -64,7 +66,7 @@ export class DriveQuotaService {
     return this.files.config.accountQuotaBytes ?? null;
   }
 
-  /** The quota an account's row says, with the limit that applies; for TEAM, DEFAULT is 1 TiB × seats (§8.1), 0 while its plan has not started. */
+  /** The quota an account's row says, with the limit that applies; for TEAM, DEFAULT is 1 TiB × seats (§8.1), 0 while its plan has not started; for PERSONAL with billing on, 50 GiB on Free and 500 GiB on Pro. */
   quotaOf(
     account:
       | {
@@ -77,10 +79,14 @@ export class DriveQuotaService {
         }
       | null
       | undefined,
+    at: Date = new Date(),
   ): DriveQuota {
+    const pro = account?.kind !== 'TEAM' && billingEnabled() && currentPeriod(account?.billing, at)?.plan === 'PRO';
     const defaultBytes = account?.kind === 'TEAM'
-      ? TEAM_DRIVE_BYTES_PER_SEAT * teamTerms({ seats: account.seats, billing: account.billing }, account.seatedMembers ?? 1).seats
-      : this.defaultBytes;
+      ? TEAM_DRIVE_BYTES_PER_SEAT * teamTerms({ seats: account.seats, billing: account.billing }, account.seatedMembers ?? 1, at).seats
+      : billingEnabled()
+        ? (pro ? PLAN_DRIVE_BYTES.PRO : PLAN_DRIVE_BYTES.FREE)
+        : this.defaultBytes;
     if (account?.driveQuotaUnlimited) return { mode: 'UNLIMITED', customBytes: null, limitBytes: null, defaultBytes };
     if (account && account.driveQuotaBytes !== null) {
       const bytes = Number(account.driveQuotaBytes);
@@ -94,8 +100,9 @@ export class DriveQuotaService {
     return (await this.readLimit(ownerId)).limit;
   }
 
-  /** The limit, and why the team has no plan where that is what makes it what it is. */
-  private async readLimit(ownerId: string): Promise<{ limit: number | null; noPlan: string | null }> {
+  /** The limit, the enforced write ceiling (`enforcedLimit`), and why the team has no plan where that is what makes it 0. */
+  private async readLimit(ownerId: string): Promise<{ limit: number | null; enforcedLimit: number | null; noPlan: string | null }> {
+    const at = new Date();
     const account = await this.prisma.account.findUnique({
       where: { id: ownerId },
       select: {
@@ -107,9 +114,15 @@ export class DriveQuotaService {
         _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
       },
     });
-    const { limitBytes, mode } = this.quotaOf(account && { ...account, seatedMembers: account._count.members });
-    const noPlan = mode === 'DEFAULT' && account !== null && planNotStarted(account);
-    return { limit: limitBytes, noPlan: noPlan ? noPlanReason(planEnded(account)) : null };
+    const { limitBytes, mode } = this.quotaOf(account && { ...account, seatedMembers: account._count.members }, at);
+    const noPlan = mode === 'DEFAULT' && account !== null && planNotStarted(account, at);
+    // In record-only mode (`ORBIT_BILLING_LIMITS=record`), personal DEFAULT quotas unlock Pro's 500 GiB without
+    // newly refusing Free writes beyond what `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` already enforces.
+    const pro = account?.kind !== 'TEAM' && billingEnabled() && currentPeriod(account?.billing, at)?.plan === 'PRO';
+    const enforcedLimit = mode === 'DEFAULT' && account?.kind !== 'TEAM' && billingEnabled() && !billingLimitsEnforced()
+      ? (this.defaultBytes === null ? null : pro ? Math.max(this.defaultBytes, PLAN_DRIVE_BYTES.PRO) : this.defaultBytes)
+      : limitBytes;
+    return { limit: limitBytes, enforcedLimit, noPlan: noPlan ? noPlanReason(planEnded(account)) : null };
   }
 
   /**
@@ -156,7 +169,7 @@ export class DriveQuotaService {
    */
   async assertRoom(ownerId: string, addBytes: number, sha256?: string, openBytes = 0): Promise<void> {
     if (addBytes <= 0) return;
-    const { limit, noPlan } = await this.readLimit(ownerId);
+    const { enforcedLimit: limit, noPlan } = await this.readLimit(ownerId);
     if (limit === null) return;
     if ((await this.usedBytes(ownerId)) + openBytes + addBytes <= limit) return;
     const used = await this.usedBytes(ownerId, true);

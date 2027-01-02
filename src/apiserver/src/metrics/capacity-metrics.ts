@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { PLAN_DRIVE_BYTES } from '@orbit/shared';
 import { ManagedSandboxState, Prisma, type PrismaClient } from '@prisma/client';
 
 import { billingEnabled } from '../accounts/billing-switch';
@@ -398,6 +399,11 @@ const PAID_SEATS = Prisma.sql`COALESCE((
    ORDER BY p.starts_at DESC LIMIT 1
 ), 0)`;
 
+const PERSONAL_BILLING_QUOTA = Prisma.sql`CASE WHEN EXISTS (
+  SELECT 1 FROM billing_account b JOIN billing_period p ON p.billing_account_id = b.id
+   WHERE b.account_id = ac.id AND p.plan = 'PRO' AND (p.renews OR p.ends_at > now())
+) THEN ${BigInt(PLAN_DRIVE_BYTES.PRO)} ELSE ${BigInt(PLAN_DRIVE_BYTES.FREE)} END`;
+
 /** Open accounts against the quota that applies to each (DriveQuotaService.quotaOf), from the stored Drive figure. */
 async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | undefined): Promise<CapacityGauges['drive']> {
   const [row] = await db.$queryRaw<Array<{ at_80: number; at_100: number; max_ratio: number }>>(Prisma.sql`
@@ -413,7 +419,7 @@ async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | un
            SELECT CASE WHEN ac.drive_quota_unlimited THEN NULL
                        WHEN ac.drive_quota_bytes IS NOT NULL THEN ac.drive_quota_bytes
                        WHEN ac.kind = 'TEAM' THEN ${billingEnabled() ? PAID_SEATS : SET_SEATS}::bigint * (1024::bigint * 1024 * 1024 * 1024)
-                       ELSE ${defaultQuotaBytes ?? null}::bigint END AS quota) q
+                       ELSE ${billingEnabled() ? PERSONAL_BILLING_QUOTA : Prisma.sql`${defaultQuotaBytes ?? null}::bigint`} END AS quota) q
          WHERE u.closed_at IS NULL AND ac.closed_at IS NULL AND q.quota > 0
       ) a`);
   return { accountsAt80: Number(row?.at_80 ?? 0), accountsAt100: Number(row?.at_100 ?? 0), maxUsageRatio: Number(row?.max_ratio ?? 0) };
