@@ -105,6 +105,16 @@ final class SessionProjectPauseTests: XCTestCase {
         XCTAssertEqual(r.menuGroup(in: .open, mayWork: false), [.pin, .move])
     }
 
+    /// `assertInCharge` refuses a member who is not responsible: only Pin and Move stay on the row.
+    func testAMemberNotInChargeGetsNoPauseOrResume() throws {
+        var r = try row(pausedAt: ago(120))
+        r.standing = WorkStanding(visibility: .team, requestedById: "other", responsibleId: "other", handedOverToOwners: false)
+        XCTAssertEqual(r.leadingActions(in: .open, mayWork: true, mayDecide: false), [.pin])
+        XCTAssertEqual(r.menuGroup(in: .open, mayWork: true, mayDecide: false), [.pin, .move])
+        r = try row()
+        XCTAssertEqual(r.leadingActions(in: .open, mayWork: true, mayDecide: false), [.pin])
+    }
+
     /// Every place the apps draw a project's Pause or its Resume asks the reader's role in the account.
     func testEveryPauseAndResumeInTheAppsAsksTheReadersRole() throws {
         var root = URL(fileURLWithPath: #filePath)
@@ -115,14 +125,13 @@ final class SessionProjectPauseTests: XCTestCase {
         func count(_ text: String, in source: String) -> Int { source.components(separatedBy: text).count - 1 }
 
         let row = try source("SessionProjectPage.swift")
-        XCTAssertEqual(count("row.leadingActions(in: view, mayWork: app.accounts.mayWork)", in: row), 1, "the swipe")
-        XCTAssertEqual(count("row.menuGroup(in: view, mayWork: app.accounts.mayWork)", in: row), 2, "the menu, and the Mac's")
-        XCTAssertEqual(count("Actions(in: view)", in: row) + count("menuGroup(in: view)", in: row), 0)
-        XCTAssertTrue(row.contains("if app.accounts.mayWork {\n                    Button { resume(project, calls: calls) }"), "the sessions page")
+        XCTAssertEqual(count("mayDecide: mayDecide)", in: row), 3, "swipe, menu, and Mac menu nodes")
+        XCTAssertEqual(count("mayDecide(standing: project?.standing", in: row), 1, "the sessions page resume")
+        XCTAssertEqual(count("Actions(in: view)", in: row) + count("menuGroup(in: view, mayWork:", in: row), 0)
 
         let project = try source("ProjectsView.swift")
-        XCTAssertTrue(project.contains("if model.accounts.mayWork {\n                Button(paused ? RunSettings.resume : RunSettings.pause) {"),
-                      "How it runs")
+        XCTAssertTrue(project.contains("model.accounts.mayDecide(standing: model.projectWork(document.id)?.standing"),
+                      "How it runs pause")
         XCTAssertEqual(count("ProjectPage.primaryAction(row, mayWork: model.accounts.mayWork)", in: project), 1, "Open items")
         XCTAssertEqual(count("ProjectPage.primaryAction(", in: project), 1)
 

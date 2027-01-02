@@ -359,6 +359,15 @@ final class TeamAccountsCopyTests: XCTestCase {
         XCTAssertEqual(TeamAccounts.successors(meis, reader: reader).map(\.shownName), ["Hailong"])
     }
 
+    func testWhoMayPauseOrResumeAProject() {
+        let meis = WorkStanding(visibility: .team, responsibleId: mei)
+        let mine = WorkStanding(visibility: .team, responsibleId: me)
+        XCTAssertFalse(TeamAccounts.mayDecide(standing: meis, role: .viewer, reader: reader))
+        XCTAssertFalse(TeamAccounts.mayDecide(standing: meis, role: .member, reader: reader))
+        XCTAssertTrue(TeamAccounts.mayDecide(standing: mine, role: .member, reader: reader))
+        XCTAssertTrue(TeamAccounts.mayDecide(standing: nil, role: .member, reader: reader), "personal account")
+    }
+
     func testTheWorkASessionGoesBy() throws {
         let work = { (json: String) in
             WorkRef(try JSONDecoder().decode(Session.self, from: Data("{\"id\":\"s\",\"title\":\"S\",\"status\":\"RUNNING\"\(json)}".utf8)))

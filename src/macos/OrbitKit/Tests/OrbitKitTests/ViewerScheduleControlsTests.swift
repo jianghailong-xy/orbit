@@ -14,6 +14,7 @@ final class ViewerScheduleControlsTests: XCTestCase {
         let row = try source("ScheduleRowActions.swift")
         XCTAssertTrue(row.contains("let mayWork = model.accounts.mayWork\n"))
         XCTAssertTrue(row.contains("let toggle: RowSwipeAction? = !mayWork ? nil\n"))
+        XCTAssertTrue(row.contains("let runNow: RowSwipeAction? = held || !mayWork ? nil\n"))
         XCTAssertTrue(row.contains("leading = [toggle, runNow].compactMap { $0 }"))
         XCTAssertTrue(row.contains("menu = [[runNow, toggle, rename, change, openLastRun].compactMap { $0 }, [delete]]"))
         XCTAssertTrue(row.contains("leadingFullSwipe = mayWork\n"), "a full swipe must not reach Run now in the toggle's place")
@@ -37,6 +38,7 @@ final class ViewerScheduleControlsTests: XCTestCase {
 
     func testTheWaitingCardsLeaveItOutForAViewer() throws {
         let cards = try source("ScheduleCards.swift")
+        XCTAssertTrue(cards.contains("if appModel.accounts.mayWork {\n                        door(l10n.t(A.runNow), primary: true)"), "a run that did not start")
         XCTAssertTrue(cards.contains("if appModel.accounts.mayWork {\n                    secondary(l10n.t(SC.Actions.pauseSchedule))"), "a failure's card")
         XCTAssertTrue(cards.contains("if appModel.accounts.mayWork {\n                    secondary(l10n.t(SC.Actions.resume))"), "a held schedule's card")
         XCTAssertEqual(count("scheduled?.pause(", in: cards), 1)

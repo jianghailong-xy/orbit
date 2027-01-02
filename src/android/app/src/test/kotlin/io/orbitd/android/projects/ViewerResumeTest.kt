@@ -78,6 +78,19 @@ class ViewerResumeTest {
             pause = ProjectPause.of(project), listedAt = "2026-12-31T08:00:00Z")
     }
 
+    @Test fun memberNotInChargeIsNotOfferedPauseOnHowItRuns() {
+        val doc = j("""{"id":"p1","title":"Launch","status":"OPEN","startedAt":"2026-12-01T00:00:00Z","visibility":"TEAM",
+            "responsibleId":"u2","handedOverToOwners":false}""")
+        compose.runOnUiThread { compose.activity.setContent {
+            CompositionLocalProvider(LocalAccounts provides accountsAs(AccountRole.MEMBER)) { OrbitTheme(darkTheme = false) {
+                RunSettingsSection(ProjectPageState().apply { integration = j("""{"line":"MAIN","upstreamRef":"main"}""") },
+                    doc, now, true, {}, {}, {})
+            } }
+        } }
+        compose.waitForIdle()
+        offers("MEMBER not in charge", "project-pause", false)
+    }
+
     @Test fun howItRunsOffersPauseAndResumeProject() {
         val settings = listOf(
             "not a repository" to { ProjectPageState().apply { integration = j("""{"folderNotGit":true,"deliveryMode":"PLATFORM"}""") } },

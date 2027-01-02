@@ -61,6 +61,15 @@ class TeamAccountsTest {
         assertEquals(CardDecider(admins = true, you = true), CardDecider.of(json("""{"decider":{"userId":null,"admins":true,"you":true}}""")))
     }
 
+    @Test fun whoMayPauseOrResumeAProject() {
+        val meis = WorkStanding(WorkVisibility.TEAM, responsibleId = mei)
+        val mine = WorkStanding(WorkVisibility.TEAM, responsibleId = me)
+        assertFalse(TeamAccounts.mayDecide(meis, AccountRole.VIEWER, reader))
+        assertFalse(TeamAccounts.mayDecide(meis, AccountRole.MEMBER, reader))
+        assertTrue(TeamAccounts.mayDecide(mine, AccountRole.MEMBER, reader))
+        assertTrue(TeamAccounts.mayDecide(null, AccountRole.MEMBER, reader))
+    }
+
     @Test fun whatAnotherMemberIsAskedIsNotAskedOfTheReader() {
         fun row(person: String, more: String = "") = AccountReader.forReader(
             json("""{"id":"s","pendingApprovals":1,"ownerItems":[{"kind":"MERGE"}],"waitingOn":"PERSON","visibility":"TEAM","responsibleId":"$person"$more}"""), me)

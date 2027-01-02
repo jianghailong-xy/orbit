@@ -480,6 +480,14 @@ describe('project row Pause / Resume (design §4.2 2a/2b, §4.3)', () => {
     expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'completed')).toBeNull();
   });
 
+  it('carries who is in charge from the sidebar onto each row', () => {
+    const other = '0190a000-0000-7000-8000-000000000002';
+    const row = rowOf({ startedAt: started, visibility: 'TEAM', responsibleId: other, handedOverToOwners: false });
+    expect(row.visibility).toBe('TEAM');
+    expect(row.responsibleId).toBe(other);
+    expect(row.handedOverToOwners).toBe(false);
+  });
+
   it('leaves Pause and Resume, and nothing else, out for a team’s viewer', () => {
     expect(projectStateAction(rowOf({ startedAt: started }), 'open', false)).toBeNull();
     expect(projectStateAction(rowOf({ startedAt: started, pausedAt: ago(120), pausedReason: 'OWNER' }), 'open', false)).toBeNull();
