@@ -275,6 +275,16 @@ async function modelUse(db: Reads, where: Prisma.OrbitModelUsageWhereInput, at: 
 export const availableBalance = async (db: Reads, accountId: string, at: Date = new Date()): Promise<AvailableBalance> =>
   (await readBalance(db, accountId, at)).balance;
 
+/**
+ * The same, with what its `extraMillicoreMs` would be before what is held for requests to Orbit models still running, and
+ * had they never been used. A hold is mostly given back, and neither it nor its end is a payment: the emails about compute
+ * running out tell them apart (billing-running.ts). Both are `extraMillicoreMs` for an account that never paid for models.
+ */
+export async function balanceBesideModels(db: Reads, accountId: string, at: Date) {
+  const { balance, unheldMillicoreMs, unusedMillicoreMs } = await readBalance(db, accountId, at);
+  return { balance, unheldMillicoreMs, unusedMillicoreMs };
+}
+
 async function readBalance(db: Reads, accountId: string, at: Date) {
   const billing = await db.billingAccount.findUnique({
     where: { accountId },
@@ -284,7 +294,8 @@ async function readBalance(db: Reads, accountId: string, at: Date) {
     },
   });
   const nothing = { usage: null, extraMillicoreMs: 0n, extraStopsAt: null };
-  if (!billing) return { balance: { currency: null, balanceMicros: 0n, availableMicros: 0n, ...nothing }, billing, period: null, heldMicros: 0n };
+  const none = { unheldMillicoreMs: 0n, unusedMillicoreMs: 0n };
+  if (!billing) return { balance: { currency: null, balanceMicros: 0n, availableMicros: 0n, ...nothing }, billing, period: null, heldMicros: 0n, ...none };
   const { id: billingAccountId, currency, spendCapMicros } = billing;
 
   // In one statement, after the periods: a charge written meanwhile is then in the balance and off what is not charged, or in neither.
@@ -306,17 +317,21 @@ async function readBalance(db: Reads, accountId: string, at: Date) {
     availableMicros -= usage.extraCostMicros + sumOf(entries.filter(({ periodId }) => periodId !== null && periodId === period.id));
     if (period.endsAt > at) current = { period, usage };
   }
-  if (!current) return { balance: { currency, balanceMicros, availableMicros, ...nothing }, billing, period: null, heldMicros: models.held };
+  if (!current) return { balance: { currency, balanceMicros, availableMicros, ...nothing }, billing, period: null, heldMicros: models.held, ...none };
 
   const { period, usage } = current;
   const underCap = spendCapMicros === null ? availableMicros : spendCapMicros - usage.extraCostMicros;
-  const payable = underCap < availableMicros ? underCap : availableMicros;
-  const more = payable > 0n ? (payable * BigInt(MILLICORE_MS_PER_CORE_HOUR)) / period.coreHourPriceMicros : 0n;
+  const extraWith = (micros: bigint): bigint => {
+    const payable = spendCapMicros !== null && underCap < micros ? underCap : micros;
+    return usage.extra + (payable > 0n ? (payable * BigInt(MILLICORE_MS_PER_CORE_HOUR)) / period.coreHourPriceMicros : 0n);
+  };
   const granted = entries.some(({ kind }) => kind === 'GRANT' || kind === 'ADJUSTMENT');
   const extraStopsAt = spendCapMicros === 0n || !granted ? null : underCap < availableMicros ? 'CAP' as const : 'BALANCE' as const;
   return {
-    balance: { currency, balanceMicros, availableMicros, usage, extraMillicoreMs: usage.extra + more, extraStopsAt },
+    balance: { currency, balanceMicros, availableMicros, usage, extraMillicoreMs: extraWith(availableMicros), extraStopsAt },
     billing, period, heldMicros: models.held,
+    unheldMillicoreMs: extraWith(availableMicros + models.held),
+    unusedMillicoreMs: extraWith(availableMicros + models.held + models.settled),
   };
 }
 

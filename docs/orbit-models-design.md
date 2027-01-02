@@ -288,6 +288,10 @@ the owner are refused. Each change is in the account's audit log.
   (§5.3) can pass the limit or the balance, by the difference.
 - **Which one pays.** One request is paid whole from one of the two: the credit if what is left of it covers the request with
   4,000 tokens of output, else the balance. `orbit_model_usage.paid_from` says which.
+- **The emails about compute running out** (migration 2550) read the same balance, so what models took shortens the forecast, and
+  they name compute alone. Money held for a request still running is left in the forecast, and a hold that ends starts no new
+  round of them. When compute stops while the rest is held, its stop email is sent, and no other for a day unless money is
+  added or a new period begins.
 - **The daily entry** sums the settled rows paid from the balance up to a moment and stores that moment, so a missed day is
   charged by the next run, and a run beside another writes nothing twice. A request that settles later counts towards the next
   entry. The rows outlive their session, so the entries and the rows always add up to the same amount.
