@@ -113,3 +113,9 @@ scrape_configs:
   - job_name: registry
     file_sd_configs:
       - files: [/etc/prometheus/targets/registry/*.yml]
+
+  # Orbit's bare-domain entry proxy (deploy/app-domains-entry/README.md): Caddy's traffic metrics (:9102) and the
+  # allowlist helper's sync and certificate-expiry metrics (:9103), scraped over a private path.
+  - job_name: app-domains-entry
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/app-domains-entry/*.yml]
