@@ -184,6 +184,34 @@ describe('the Continue with Apple button', () => {
     await open('/login');
     expect(signupLine()?.textContent).toBe('New to Orbit? Continue with Apple or Google to create an account.');
   });
+
+  it('hides both Apple and Google sign-in on orbitd.work', async () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/login'));
+    methods = ok({ password: true, google: true, googleSignup: true, apple: true, appleWeb: true, appleSignup: true });
+    await open('/login');
+
+    expect(requests.map((request) => request.url)).toEqual([]);
+    expect(container.querySelector('input[type="password"]')).toBeTruthy();
+    expect(container.querySelector('.login-or')).toBeNull();
+    expect(appleButton()).toBeUndefined();
+    expect(googleButton()).toBeUndefined();
+    expect(signupLine()).toBeUndefined();
+    expect(container.textContent).not.toContain('Apple');
+    expect(container.textContent).not.toContain('Google');
+  });
+
+  it.each(['orbitd.io', 'www.orbitd.work', 'orbitd.work.example'])(
+    'still offers Apple and Google on %s when enabled',
+    async (host) => {
+      vi.stubGlobal('location', new URL(`https://${host}/login`));
+      methods = ok({ password: true, google: true, googleSignup: true, apple: true, appleWeb: true, appleSignup: true });
+      await open('/login');
+
+      expect(appleButton()).toBeTruthy();
+      expect(googleButton()).toBeTruthy();
+      expect(signupLine()?.textContent).toBe('New to Orbit? Continue with Apple or Google to create an account.');
+    },
+  );
 });
 
 describe('pressing Continue with Apple', () => {
