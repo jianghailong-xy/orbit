@@ -318,10 +318,11 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
             }
             // The reader's own message, drawn as its sent turn will be (iOS `UserBubbleView`), the queue's line under it.
             else -> UserTurnColumn {
-                val queuedText = turn.event.fields.text("text")
-                QueuedAttachments(turn, open, hasFollowingText = !queuedText.isNullOrBlank())
+                val extracted = io.orbitd.android.core.drive.DriveLogic.sentVideos(turn.event.fields.text("text").orEmpty())
+                val queuedText = extracted.text
+                QueuedAttachments(turn, open, driveVideos = extracted.videos, hasFollowingText = queuedText.isNotBlank())
                 val repliedTo = repliedToOf(turn.event.fields)
-                if (!queuedText.isNullOrBlank() || repliedTo != null) UserWordsBubble(queuedText.orEmpty(), null, open, repliedTo)
+                if (queuedText.isNotBlank() || repliedTo != null) UserWordsBubble(queuedText, null, open, repliedTo)
                 foot()
             }
         }
@@ -333,8 +334,16 @@ private fun SteerLine() = Text(LocalOrbitL10n.current.t(Sessions.trayStateSendin
     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun QueuedAttachments(turn: QueuedTurn, open: (String) -> Unit, hasFollowingText: Boolean = false) {
-    UserTurnAttachments(turn.event.fields.objects("attachments").mapNotNull { a ->
+private fun QueuedAttachments(
+    turn: QueuedTurn,
+    open: (String) -> Unit,
+    driveVideos: List<io.orbitd.android.core.drive.DriveLogic.SentVideoRef> = emptyList(),
+    hasFollowingText: Boolean = false,
+) {
+    val files = turn.event.fields.objects("attachments").mapNotNull { a ->
         a.text("id")?.let { id -> SentFile("orbit-attachment:$id", a.text("name"), a.text("mime")) }
-    }, open, hasFollowingText = hasFollowingText)
+    } + driveVideos.map { v ->
+        SentFile("$SENT_DRIVE_VIDEO_PREFIX${v.path}", v.name, "video/${io.orbitd.android.core.drive.DriveLogic.ext(v.name)}")
+    }
+    UserTurnAttachments(files, open, hasFollowingText = hasFollowingText)
 }

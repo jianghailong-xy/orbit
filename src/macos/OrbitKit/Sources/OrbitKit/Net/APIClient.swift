@@ -3651,6 +3651,11 @@ public final class APIClient: @unchecked Sendable {
         try await get("drive/syncs/\(id)")
     }
 
+    /// Resolve a live Drive path (such as `/6682.mov`) to its entry.
+    public func driveResolve(_ path: String) async throws -> DriveEntry {
+        try await get("drive/resolve", query: [URLQueryItem(name: "path", value: path)])
+    }
+
     /// The first `maxBytes` of a file (or one version) for a preview, or all of it when nil. Never a download.
     public func driveContent(_ id: String, version: Bool = false, maxBytes: Int? = nil) async throws -> Data {
         var req = try makeRequest("drive/\(version ? "versions" : "entries")/\(id)/content", method: "GET",

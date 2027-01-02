@@ -3039,7 +3039,6 @@ struct ComposerView: View {
         return .handled
     }
 
-    #if os(macOS)
     /// Uploads a file past the attachments' cap to the drive's root and answers its path on the agent's
     /// mount (`ConsoleModel.attachFile`); nil on a server without Drive, where such a file is refused.
     private static func driveUpload(_ drive: DriveModel?) -> ((URL) async -> String?)? {
@@ -3048,7 +3047,6 @@ struct ComposerView: View {
             await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
         }
     }
-    #endif
 
     private func pickFiles(images: Bool) {
         #if os(macOS)
@@ -3068,7 +3066,8 @@ struct ComposerView: View {
     #if os(iOS)
     /// Photos-library picks: PhotosUI hands back the original bytes (often HEIC/JPEG);
     /// `orbitPhotoUpload` turns them into an inline image under the cap before the shared attach path.
-    /// A video is too big to go inline, so it goes up to Drive instead (`attachVideo`).
+    /// Videos within the 25 MB attachment cap go out as turn attachments (`attachFile`) so every runner
+    /// and bubble receives them directly; larger ones fall back to Drive (`attachDriveVideo`).
     private func attachPhotos(_ items: [PickedMedia]) async {
         for item in items {
             if item.isVideo {
@@ -3088,28 +3087,44 @@ struct ComposerView: View {
         }
     }
 
-    /// A video from Photos: staged as a chip like any video's (first frame, tap to play) while it goes up to
-    /// the drive's root through Drive's resumable queue (it shows in Drive's Uploads); the message carries its
-    /// path on the agent's mount, as Drive's picker would type it (`ConsoleModel.attachDriveVideo`).
+    /// A video from Photos: within the 25 MB attachment cap it attaches directly to the turn like Files
+    /// and macOS picks; past the cap it uploads to Drive's root through Drive's resumable queue and
+    /// carries its Drive path in the message (`ConsoleModel.attachDriveVideo`).
     private func attachVideo(_ item: PickedMedia) async {
-        guard let drive = app.drive, drive.shown else {
-            console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoNeedsDrive)
-            return
-        }
         guard let file = try? await item.stagedForDrive() else {
             console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoUnreadable)
             return
         }
-        console.attachDriveVideo(file: file) { url in
-            await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if size > 0, size <= Attachments.maxFileBytes {
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            await console.attachFile(url: file)
+            return
         }
+        guard let toDrive = Self.driveUpload(app.drive) else {
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoNeedsDrive)
+            return
+        }
+        console.attachDriveVideo(file: file, upload: toDrive)
     }
 
     /// Document-picker files: the URLs are security-scoped, so hold access across the read that
-    /// `attachFile` does (it derives the MIME from the extension and enforces the size cap).
+    /// `attachFile` does (it derives the MIME from the extension and enforces the size cap). Files past
+    /// the 25 MB cap are copied into Drive's staging folder while scoped access is active and uploaded to Drive.
     private func attachFiles(_ urls: [URL]) async {
+        let toDrive = Self.driveUpload(app.drive)
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
+            if let toDrive,
+               let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+               size > Attachments.maxFileBytes,
+               let copy = try? DriveModel.stagingSlot().appendingPathComponent(url.lastPathComponent),
+               (try? FileManager.default.copyItem(at: url, to: copy)) != nil {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                console.attachDriveVideo(file: copy, upload: toDrive)
+                continue
+            }
             await console.attachFile(url: url)
             if scoped { url.stopAccessingSecurityScopedResource() }
         }
