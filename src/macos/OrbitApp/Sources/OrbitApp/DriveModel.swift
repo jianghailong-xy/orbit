@@ -90,6 +90,8 @@ final class DriveModel {
 
     /// The owner's uploads, as the queue has them.
     private(set) var uploads: [DriveUploadItem] = []
+    /// Files downloading from Drive on this Mac, for row/viewer progress and the transfer popover.
+    private(set) var downloads: [DriveDownloadItem] = []
     /// The agents' directory syncs, minus those whose finished rows were cleared on this Mac.
     private(set) var syncs: [DriveSync] = []
     /// Bytes a second between the last two reads of each running sync.
@@ -123,6 +125,11 @@ final class DriveModel {
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var retryTimer: Task<Void, Never>?
+    #if os(macOS)
+    @ObservationIgnored private let downloader = DriveDownloadCoordinator()
+    @ObservationIgnored private var downloadTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var cancelledDownloads: Set<String> = []
+    #endif
     private static let dismissedKey = "documents.syncs.dismissed"
 
     init(baseURL: URL, tokenStore: TokenStore) {
@@ -608,28 +615,127 @@ final class DriveModel {
         try? await api.drivePlayURL(entry.id)
     }
 
+    /// The in-flight download for `entryID` (and optional `versionID`), if any.
+    func activeDownload(for entryID: String, versionID: String? = nil) -> DriveDownloadItem? {
+        downloads.first { $0.entryID == entryID && $0.versionID == versionID && $0.state == .downloading }
+    }
+
+    /// Starts downloading `entry` in a tracked background task so UI buttons return at once and can be cancelled.
+    func startDownload(_ entry: DriveEntry, version: DriveVersion? = nil) {
+        #if os(macOS)
+        guard let id = beginDownloadRecord(entry: entry, version: version) else { return }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performDownload(id: id, entry: entry, version: version)
+            self.downloadTasks[id] = nil
+        }
+        downloadTasks[id] = task
+        #endif
+    }
+
+    /// Cancels an in-flight download or removes a failed/finished download row from the transfer popover.
+    func cancelDownload(_ id: String) {
+        #if os(macOS)
+        if downloads.contains(where: { $0.id == id && $0.state == .downloading }) {
+            cancelledDownloads.insert(id)
+            downloader.cancel(id: id)
+            downloadTasks[id]?.cancel()
+            downloadTasks[id] = nil
+        }
+        downloads.removeAll { $0.id == id }
+        #endif
+    }
+
     /// Download a file (or one version) into the Downloads folder and show it in Finder. The server mints a link that
     /// needs no login header, and the bytes stream to disk however large the file is (D12).
     func download(_ entry: DriveEntry, version: DriveVersion? = nil) async {
         #if os(macOS)
+        guard let id = beginDownloadRecord(entry: entry, version: version) else { return }
+        await performDownload(id: id, entry: entry, version: version)
+        #endif
+    }
+
+    #if os(macOS)
+    /// Synchronously records the download in `downloads` and emits the immediate start toast; returns nil if an
+    /// identical download is already running.
+    private func beginDownloadRecord(entry: DriveEntry, version: DriveVersion?) -> String? {
+        if let existing = activeDownload(for: entry.id, versionID: version?.id) {
+            toast(l10n.t(OrbitL10n.Drive.downloadingName, ["name": .text(entry.name)]),
+                  DriveLogic.downloadStatus(existing, l10n: l10n))
+            return nil
+        }
+        let id = UUID().uuidString
+        let expectedSize = version?.sizeBytes ?? entry.sizeBytes
+        let destinationName = (try? downloadsFolder().lastPathComponent) ?? "Downloads"
+        downloads.insert(
+            DriveDownloadItem(id: id, entryID: entry.id, versionID: version?.id, name: entry.name,
+                              destination: destinationName, totalBytes: expectedSize),
+            at: 0
+        )
+        toast(l10n.t(OrbitL10n.Drive.downloadingName, ["name": .text(entry.name)]),
+              expectedSize > 0 ? DriveLogic.formatSize(expectedSize) : nil)
+        return id
+    }
+
+    private func performDownload(id: String, entry: DriveEntry, version: DriveVersion?) async {
+        let expectedSize = version?.sizeBytes ?? entry.sizeBytes
         do {
             let url = try await api.driveDownloadURL(entry.id, versionID: version?.id)
-            let (temporary, response) = try await URLSession.shared.download(from: url)
+            try Task.checkCancellation()
+            let (temporary, response) = try await downloader.download(id: id, from: url) { [weak self] received, expected, rate in
+                Task { @MainActor [weak self] in
+                    self?.updateDownloadProgress(id: id, received: received, expected: expected, rate: rate)
+                }
+            }
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            try Task.checkCancellation()
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 throw APIError.http(status: http.statusCode, body: nil)
             }
             let folder = try downloadsFolder()
             let file = Self.freeName(entry.name, in: folder)
             try FileManager.default.moveItem(at: temporary, to: file)
-            try DownloadMark.apply(to: file)
+            do {
+                try DownloadMark.apply(to: file)
+            } catch {
+                try? FileManager.default.removeItem(at: file)
+                throw error
+            }
+            let actualBytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? expectedSize
+            if let idx = downloads.firstIndex(where: { $0.id == id }) {
+                let finalTotal = max(downloads[idx].totalBytes, actualBytes)
+                downloads[idx].totalBytes = finalTotal
+                downloads[idx].receivedBytes = finalTotal
+                downloads[idx].rate = nil
+                downloads[idx].state = .done
+            }
             if showsDownloadsInFinder { NSWorkspace.shared.activateFileViewerSelecting([file]) }
             toast(l10n.t(OrbitL10n.Drive.downloadedName, ["name": .text(entry.name)]),
                   l10n.t(OrbitL10n.Drive.downloadedTo, ["folder": .text(folder.lastPathComponent)]))
         } catch {
+            let wasCancelled = cancelledDownloads.remove(id) != nil
+                || error is CancellationError
+                || (error as? URLError)?.code == .cancelled
+            if wasCancelled {
+                downloads.removeAll { $0.id == id }
+                return
+            }
+            if let idx = downloads.firstIndex(where: { $0.id == id }) {
+                downloads[idx].state = .failed
+                downloads[idx].rate = nil
+                downloads[idx].error = APIClient.failureReason(error)
+            }
             failed(l10n.t(OrbitL10n.Drive.failedDownload, ["name": .text(entry.name)]), error)
         }
-        #endif
     }
+
+    private func updateDownloadProgress(id: String, received: Int, expected: Int, rate: Double?) {
+        guard let idx = downloads.firstIndex(where: { $0.id == id && $0.state == .downloading }) else { return }
+        downloads[idx].receivedBytes = received
+        if expected > 0 { downloads[idx].totalBytes = expected }
+        if let rate { downloads[idx].rate = rate }
+    }
+    #endif
 
     #if os(iOS)
     /// Download a file (or one version) for the share sheet: its bytes stream into a folder of their own under the
@@ -920,18 +1026,21 @@ final class DriveModel {
         }
     }
 
-    /// Clear the finished uploads and hide the ended syncs on this Mac.
+    /// Clear the finished uploads, downloads, and hide the ended syncs on this Mac.
     func clearFinished() {
         queue.clearFinished()
+        downloads.removeAll { $0.state != .downloading }
         for sync in allSyncs where !sync.running { dismissedSyncs.insert(sync.id) }
         UserDefaults.standard.set(Array(dismissedSyncs), forKey: Self.dismissedKey)
         publishSyncs()
     }
 
-    /// The toolbar's ring and popover have something to show: an upload not yet in, or a sync running or with
-    /// failures not yet handled. A finished sync no longer keeps it up (docs/mocks/drive-mac-android-files-native ④).
+    /// The toolbar's ring and popover have something to show: an upload or download not yet done, or a sync running or
+    /// with failures not yet handled. A finished sync no longer keeps it up (docs/mocks/drive-mac-android-files-native ④).
     var trayShown: Bool {
-        uploads.contains { $0.state != .done } || syncs.contains { $0.running || $0.needsHandling }
+        uploads.contains { $0.state != .done }
+            || downloads.contains { $0.state != .done }
+            || syncs.contains { $0.running || $0.needsHandling }
     }
 
     private func uploadsMoved() {
@@ -1085,3 +1194,143 @@ final class DriveModel {
         onToast?(message, reason.prefix(1).uppercased() + reason.dropFirst(), .error, nil)
     }
 }
+
+#if os(macOS)
+/// Streams Drive downloads to disk via `URLSessionDownloadTask` while reporting throttled byte progress and
+/// supporting per-download cancellation without buffering large files in memory.
+private final class DriveDownloadCoordinator: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private struct Entry {
+        var task: URLSessionDownloadTask?
+        var stagedURL: URL?
+        var lastReportTime: TimeInterval
+        var lastReportBytes: Int64
+        var smoothedRate: Double?
+        let onProgress: @Sendable (Int, Int, Double?) -> Void
+        var continuation: CheckedContinuation<(URL, URLResponse), Error>?
+    }
+
+    private let lock = NSLock()
+    private var entries: [Int: Entry] = [:]
+    private var tasksByID: [String: URLSessionDownloadTask] = [:]
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.default
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    func download(id: String, from url: URL,
+                  onProgress: @escaping @Sendable (Int, Int, Double?) -> Void) async throws -> (URL, URLResponse) {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(URL, URLResponse), Error>) in
+                let task = self.session.downloadTask(with: url)
+                let now = ProcessInfo.processInfo.systemUptime
+                self.lock.lock()
+                let alreadyCancelled = Task.isCancelled
+                if !alreadyCancelled {
+                    self.entries[task.taskIdentifier] = Entry(
+                        task: task,
+                        stagedURL: nil,
+                        lastReportTime: now,
+                        lastReportBytes: 0,
+                        smoothedRate: nil,
+                        onProgress: onProgress,
+                        continuation: cont
+                    )
+                    self.tasksByID[id] = task
+                }
+                self.lock.unlock()
+                if alreadyCancelled {
+                    task.cancel()
+                    cont.resume(throwing: CancellationError())
+                } else {
+                    task.resume()
+                }
+            }
+        } onCancel: {
+            self.cancel(id: id)
+        }
+    }
+
+    func cancel(id: String) {
+        lock.lock()
+        let task = tasksByID.removeValue(forKey: id)
+        lock.unlock()
+        task?.cancel()
+    }
+
+    private func cleanupTaskID(_ task: URLSessionTask) {
+        lock.lock()
+        tasksByID = tasksByID.filter { $0.value.taskIdentifier != task.taskIdentifier }
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        let now = ProcessInfo.processInfo.systemUptime
+        var report: (@Sendable (Int, Int, Double?) -> Void)?
+        var received = 0
+        var expected = 0
+        var rate: Double?
+
+        lock.lock()
+        if var entry = entries[downloadTask.taskIdentifier] {
+            let elapsed = now - entry.lastReportTime
+            let finished = totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite
+            if elapsed >= 0.1 || entry.lastReportBytes == 0 || finished {
+                if elapsed > 0 && totalBytesWritten > entry.lastReportBytes {
+                    let instant = Double(totalBytesWritten - entry.lastReportBytes) / elapsed
+                    entry.smoothedRate = entry.smoothedRate.map { $0 * 0.6 + instant * 0.4 } ?? instant
+                }
+                entry.lastReportTime = now
+                entry.lastReportBytes = totalBytesWritten
+                entries[downloadTask.taskIdentifier] = entry
+                report = entry.onProgress
+                received = Int(max(0, totalBytesWritten))
+                expected = totalBytesExpectedToWrite > 0 ? Int(totalBytesExpectedToWrite) : 0
+                rate = entry.smoothedRate
+            }
+        }
+        lock.unlock()
+
+        report?(received, expected, rate)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        // Foundation removes `location` as soon as this delegate method returns, so move it synchronously
+        // into our own staging file before `didCompleteWithError` runs.
+        let staged = FileManager.default.temporaryDirectory
+            .appendingPathComponent("orbit-drive-dl-\(UUID().uuidString).part")
+        do {
+            try FileManager.default.moveItem(at: location, to: staged)
+            lock.lock()
+            entries[downloadTask.taskIdentifier]?.stagedURL = staged
+            lock.unlock()
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        cleanupTaskID(task)
+        lock.lock()
+        let entry = entries.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        guard let entry, let cont = entry.continuation else {
+            if let staged = entry?.stagedURL { try? FileManager.default.removeItem(at: staged) }
+            return
+        }
+        if let error {
+            if let staged = entry.stagedURL { try? FileManager.default.removeItem(at: staged) }
+            cont.resume(throwing: error)
+            return
+        }
+        guard let staged = entry.stagedURL, let response = task.response else {
+            if let staged = entry.stagedURL { try? FileManager.default.removeItem(at: staged) }
+            cont.resume(throwing: APIError.invalidResponse)
+            return
+        }
+        cont.resume(returning: (staged, response))
+    }
+}
+#endif

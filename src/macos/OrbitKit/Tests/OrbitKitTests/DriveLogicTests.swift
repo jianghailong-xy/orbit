@@ -622,4 +622,29 @@ final class DriveLogicTests: XCTestCase {
         let bare = DriveEntry(id: "2", parentId: "r", kind: "FILE", name: "b", mtime: "2026-11-01T00:00:00.000Z")
         XCTAssertEqual(DriveLogic.modifiedAt(bare), "2026-11-01T00:00:00.000Z")
     }
+
+    func testDownloadTrayAndViewerButtonProgressCopy() {
+        let active = DriveDownloadItem(
+            id: "d1", entryID: "e1", name: "episode01.mkv", destination: "Downloads",
+            totalBytes: 5_600_000_000, receivedBytes: 1_400_000_000, state: .downloading, rate: 20_000_000
+        )
+        XCTAssertEqual(DriveLogic.trayTotals([], [], [active]).fraction, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(DriveLogic.trayTitle([], [], [active]), "Downloading · 1.4 GB of 5.6 GB")
+        XCTAssertEqual(DriveLogic.downloadStatus(active), "1.4 GB of 5.6 GB · 20 MB/s · about 4 min left")
+        XCTAssertEqual(DriveLogic.downloadButtonLabel(active, sizeBytes: 5_600_000_000, sized: true),
+                       "Downloading · 25%")
+        XCTAssertEqual(DriveLogic.downloadButtonLabel(nil, sizeBytes: 5_600_000_000, sized: true),
+                       "Download (5.6 GB)")
+
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(DriveLogic.trayTitle([], [], [active], l10n: zh), "正在下载 · 1.4 GB / 5.6 GB")
+        XCTAssertEqual(DriveLogic.downloadButtonLabel(active, sizeBytes: 5_600_000_000, sized: true, l10n: zh),
+                       "正在下载 · 25%")
+
+        var finished = active
+        finished.receivedBytes = 5_600_000_000
+        finished.state = .done
+        XCTAssertEqual(DriveLogic.trayTitle([], [], [finished]), "Downloaded 1 file")
+        XCTAssertEqual(DriveLogic.trayTitle([], [], [finished], l10n: zh), "已下载 1 个文件")
+    }
 }

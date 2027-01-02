@@ -561,3 +561,51 @@ public struct DriveDownloadLink: Codable, Equatable, Sendable {
     public let path: String
     public let expiresAt: String
 }
+
+/// Where a Drive file download stands on macOS.
+public enum DriveDownloadState: String, Codable, Equatable, Sendable {
+    case downloading, failed, done
+}
+
+/// One file downloading from Drive to disk, tracked for row/viewer indicators and the transfer popover.
+public struct DriveDownloadItem: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let entryID: String
+    public let versionID: String?
+    public let name: String
+    public let destination: String
+    public var totalBytes: Int
+    public var receivedBytes: Int
+    public var state: DriveDownloadState
+    public var error: String?
+    public var rate: Double?
+
+    public init(id: String, entryID: String, versionID: String? = nil, name: String, destination: String,
+                totalBytes: Int, receivedBytes: Int = 0, state: DriveDownloadState = .downloading,
+                error: String? = nil, rate: Double? = nil) {
+        self.id = id
+        self.entryID = entryID
+        self.versionID = versionID
+        self.name = name
+        self.destination = destination
+        self.totalBytes = totalBytes
+        self.receivedBytes = receivedBytes
+        self.state = state
+        self.error = error
+        self.rate = rate
+    }
+
+    /// 0…1 when total size is known; nil for indeterminate progress before total size is known.
+    public var fraction: Double? {
+        if state == .done { return 1 }
+        guard totalBytes > 0 else { return nil }
+        return min(1, Double(receivedBytes) / Double(totalBytes))
+    }
+
+    /// 0…100, for progress bars and percentage badges.
+    public var percent: Int {
+        if state == .done { return 100 }
+        guard totalBytes > 0 else { return 0 }
+        return min(100, receivedBytes * 100 / totalBytes)
+    }
+}

@@ -838,33 +838,98 @@ public enum DriveLogic {
         public var allFinished: Bool { finished == count }
     }
 
-    public static func trayTotals(_ uploads: [DriveUploadItem], _ syncs: [DriveSync]) -> TrayTotals {
+    public static func trayTotals(_ uploads: [DriveUploadItem], _ syncs: [DriveSync],
+                                  _ downloads: [DriveDownloadItem] = []) -> TrayTotals {
         TrayTotals(
-            count: uploads.count + syncs.count,
-            finished: uploads.filter { $0.state == .done }.count + syncs.filter { !$0.running }.count,
-            sentBytes: uploads.reduce(0) { $0 + ($1.state == .done ? $1.size : $1.sentBytes) } + syncs.reduce(0) { $0 + $1.bytesSent },
-            totalBytes: uploads.reduce(0) { $0 + $1.size } + syncs.reduce(0) { $0 + ($1.bytesTotal ?? 0) })
+            count: uploads.count + syncs.count + downloads.count,
+            finished: uploads.filter { $0.state == .done }.count
+                + syncs.filter { !$0.running }.count
+                + downloads.filter { $0.state != .downloading }.count,
+            sentBytes: uploads.reduce(0) { $0 + ($1.state == .done ? $1.size : $1.sentBytes) }
+                + syncs.reduce(0) { $0 + $1.bytesSent }
+                + downloads.reduce(0) { $0 + ($1.state == .done ? $1.totalBytes : $1.receivedBytes) },
+            totalBytes: uploads.reduce(0) { $0 + $1.size }
+                + syncs.reduce(0) { $0 + ($1.bytesTotal ?? 0) }
+                + downloads.reduce(0) { $0 + $1.totalBytes })
     }
 
-    /// The popover's heading: "Uploading 2 of 3 · 410 MB of 1.7 GB", or once all are in "Uploaded 3 files",
-    /// "Synced 1 folder", "Finished 3 of 3".
-    public static func trayTitle(_ uploads: [DriveUploadItem], _ syncs: [DriveSync], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let totals = trayTotals(uploads, syncs)
+    /// The popover's heading: "Uploading 2 of 3 · 410 MB of 1.7 GB", "Downloading · 340 MB of 5.6 GB", or once all are
+    /// in "Uploaded 3 files", "Downloaded 1 file", "Synced 1 folder", "Finished 3 of 3".
+    public static func trayTitle(_ uploads: [DriveUploadItem], _ syncs: [DriveSync],
+                                 _ downloads: [DriveDownloadItem] = [],
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let totals = trayTotals(uploads, syncs, downloads)
         if totals.allFinished {
-            if uploads.isEmpty { return l10n.t(OrbitL10n.Drive.traySyncedFolders, ["folders": .text(folders(syncs.count, l10n: l10n))]) }
-            if syncs.isEmpty { return l10n.t(OrbitL10n.Drive.trayUploadedFiles, ["files": .text(files(totals.finished, l10n: l10n))]) }
+            if downloads.isEmpty {
+                if uploads.isEmpty { return l10n.t(OrbitL10n.Drive.traySyncedFolders, ["folders": .text(folders(syncs.count, l10n: l10n))]) }
+                if syncs.isEmpty { return l10n.t(OrbitL10n.Drive.trayUploadedFiles, ["files": .text(files(totals.finished, l10n: l10n))]) }
+            } else if uploads.isEmpty && syncs.isEmpty && downloads.allSatisfy({ $0.state == .done }) {
+                return l10n.t(OrbitL10n.Drive.transferDoneCount, [
+                    "went": .text(l10n.t(OrbitL10n.Drive.transferDownloaded)),
+                    "files": .text(files(downloads.count, l10n: l10n)),
+                ])
+            }
             return l10n.t(OrbitL10n.Drive.trayFinishedOf, ["done": .number(totals.finished), "total": .number(totals.count)])
         }
-        let position = l10n.t(OrbitL10n.Drive.trayUploadingOf, [
-            "current": .number(min(totals.finished + 1, totals.count)),
-            "total": .number(totals.count),
-        ])
+        let position: String
+        if uploads.isEmpty && syncs.isEmpty && !downloads.isEmpty {
+            let going = l10n.t(OrbitL10n.Drive.transferDownloading)
+            position = downloads.count == 1
+                ? going
+                : l10n.t(OrbitL10n.Drive.transferGoingOf, [
+                    "going": .text(going),
+                    "position": .text(l10n.formatNumber(Double(min(totals.finished + 1, totals.count)))),
+                    "total": .text(l10n.formatNumber(Double(totals.count))),
+                ])
+        } else {
+            position = l10n.t(OrbitL10n.Drive.trayUploadingOf, [
+                "current": .number(min(totals.finished + 1, totals.count)),
+                "total": .number(totals.count),
+            ])
+        }
         guard totals.totalBytes > 0 else { return position }
         let bytes = l10n.t(OrbitL10n.Drive.bytesOf, [
             "sent": .text(formatSize(totals.sentBytes)),
             "total": .text(formatSize(totals.totalBytes)),
         ])
         return "\(position) · \(bytes)"
+    }
+
+    /// The line under a download's bar in the transfer popover.
+    public static func downloadStatus(_ download: DriveDownloadItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        switch download.state {
+        case .downloading:
+            guard download.totalBytes > 0 else {
+                if download.receivedBytes > 0 {
+                    return l10n.t(OrbitL10n.Drive.transferSoFar, ["sent": .text(formatSize(download.receivedBytes))])
+                }
+                return l10n.t(OrbitL10n.Drive.transferDownloading)
+            }
+            let sent = l10n.t(OrbitL10n.Drive.bytesOf, [
+                "sent": .text(formatSize(download.receivedBytes)),
+                "total": .text(formatSize(download.totalBytes)),
+            ])
+            let left = timeLeft(bytesLeft: max(0, download.totalBytes - download.receivedBytes), rate: download.rate, l10n: l10n)
+            return [sent, download.rate.map(rate), left].compactMap { $0 }.joined(separator: " · ")
+        case .failed:
+            return download.error ?? l10n.t(OrbitL10n.Drive.transferCouldntDownload)
+        case .done:
+            let done = l10n.t(OrbitL10n.Drive.transferDownloaded)
+            return download.totalBytes > 0 ? "\(done) · \(formatSize(download.totalBytes))" : done
+        }
+    }
+
+    /// Label for a viewer Download button, reflecting live progress while downloading.
+    public static func downloadButtonLabel(_ download: DriveDownloadItem?, sizeBytes: Int, sized: Bool,
+                                           l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let download, download.state == .downloading {
+            let lead = l10n.t(OrbitL10n.Drive.transferDownloading)
+            if download.totalBytes > 0 && download.receivedBytes > 0 {
+                return "\(lead) · \(download.percent)%"
+            }
+            return "\(lead)…"
+        }
+        return sized ? downloadSized(sizeBytes, l10n: l10n) : l10n.t(OrbitL10n.Drive.download)
     }
 
     public static func clearFinished(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.clearFinishedTitleCase) }

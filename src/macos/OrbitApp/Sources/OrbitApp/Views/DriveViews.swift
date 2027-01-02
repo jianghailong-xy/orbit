@@ -56,10 +56,9 @@ private struct DriveListColumn: View {
     @State private var paneWidth: CGFloat = 0
     /// The pane's right edge in the window: the window's width while no chat column stands beside it.
     @State private var paneMaxX: CGFloat = 0
-    /// The row under the pointer: its Download and ⋯ show (board ①②).
-    @State private var hoveredRow: String?
-    /// The rows whose Download is under way: their button turns to a spinner.
-    @State private var downloading: Set<String> = []
+    /// The row under the pointer: its Download and ⋯ show (board ①②), observed directly by each action cell so
+    /// moving across rows updates the cell inside `NSTableView` without rebuilding the whole table.
+    @State private var rowHover = DriveHoverState()
     @FocusState private var renameFocused: Bool
     /// The head's search field: a press anywhere in its box puts the caret in it, as the web's input does.
     @FocusState private var searchFocused: Bool
@@ -175,7 +174,7 @@ private struct DriveListColumn: View {
     /// The pointer's row, kept by every cell of it: a table row has no hover of its own.
     private func hoverRow(_ entry: DriveEntry) -> some View {
         Color.clear.contentShape(Rectangle()).onHover { inside in
-            if inside { hoveredRow = entry.id } else if hoveredRow == entry.id { hoveredRow = nil }
+            if inside { rowHover.rowID = entry.id } else if rowHover.rowID == entry.id { rowHover.rowID = nil }
         }
     }
 
@@ -272,11 +271,19 @@ private struct DriveListColumn: View {
             .width(min: 64, ideal: 120, max: 120)
             // The web's row end (board ②): Download on a file and ⋯, shown on the pointer's row and the selected ones.
             TableColumn("") { entry in
-                rowActions(entry)
-                    .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .trailing)
-                    .modifier(MarkedCell(marked: marked(entry)))
-                    .background { hoverRow(entry) }
-                    .opacity(dragDim(entry))
+                DriveRowActionsCell(
+                    model: model,
+                    entry: entry,
+                    hover: rowHover,
+                    onDownload: { download([entry]) },
+                    onShowTray: { showTray = true }
+                ) {
+                    rowMenu(menuIDs(entry))
+                }
+                .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .trailing)
+                .modifier(MarkedCell(marked: marked(entry)))
+                .background { hoverRow(entry) }
+                .opacity(dragDim(entry))
             }
             .width(56)
         } rows: {
@@ -384,46 +391,9 @@ private struct DriveListColumn: View {
         model.selection.contains(entry.id) ? model.selection : [entry.id]
     }
 
-    @ViewBuilder
-    private func rowActions(_ entry: DriveEntry) -> some View {
-        let busy = downloading.contains(entry.id)
-        let shown = hoveredRow == entry.id || model.selection.contains(entry.id) || busy
-        HStack(spacing: 2) {
-            if entry.isFile {
-                Button { download([entry]) } label: {
-                    Group {
-                        if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.down.to.line") }
-                    }
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .help(l10n.t(OrbitL10n.Drive.download))
-                .accessibilityLabel(l10n.t(OrbitL10n.Drive.downloadNameAria, ["name": .text(entry.name)]))
-            }
-            Menu { rowMenu(menuIDs(entry)) } label: {
-                Image(systemName: "ellipsis")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .frame(width: 26, height: 26)
-            .help(l10n.t(OrbitL10n.Drive.more))
-            .accessibilityLabel(l10n.t(OrbitL10n.Drive.moreForAria, ["name": .text(entry.name)]))
-        }
-        .foregroundStyle(.secondary)
-        .opacity(shown ? 1 : 0)
-        .allowsHitTesting(shown)
-    }
-
     private func download(_ entries: [DriveEntry]) {
-        for entry in entries where !downloading.contains(entry.id) {
-            downloading.insert(entry.id)
-            Task {
-                await model.download(entry)
-                downloading.remove(entry.id)
-            }
+        for entry in entries {
+            model.startDownload(entry)
         }
     }
 
@@ -558,9 +528,9 @@ private struct DriveListColumn: View {
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
+                let totals = DriveLogic.trayTotals(model.uploads, model.syncs, model.downloads)
                 Button { showTray.toggle() } label: {
-                    DriveProgressRing(fraction: DriveLogic.trayTotals(model.uploads, model.syncs).fraction,
-                                      finished: DriveLogic.trayTotals(model.uploads, model.syncs).allFinished)
+                    DriveProgressRing(fraction: totals.fraction, finished: totals.allFinished)
                 }
                 .buttonStyle(.plain)
                 .help(l10n.t(OrbitL10n.Drive.uploads))
@@ -875,6 +845,147 @@ private struct DriveTreeNode: View {
     }
 }
 
+@Observable
+@MainActor
+final class DriveHoverState {
+    var rowID: String?
+}
+
+private struct DriveRowHoverProbeIDKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var driveRowHoverProbeID: String? {
+        get { self[DriveRowHoverProbeIDKey.self] }
+        set { self[DriveRowHoverProbeIDKey.self] = newValue }
+    }
+}
+
+/// Dedicated cell view for a Drive row's trailing Download and ⋯ actions so Observation tracks `model.downloads`,
+/// `hover.rowID`, and `model.selection` directly inside the table cell, and the Download button renders as a real
+/// AppKit `NSButton` (`NSControl`) that `NSTableView` delivers presses to on both unselected and selected rows.
+private struct DriveRowActionsCell<MenuItems: View>: View {
+    @Environment(\.l10n) private var l10n
+    @Environment(\.driveRowHoverProbeID) private var hoverProbeID
+    let model: DriveModel
+    let entry: DriveEntry
+    let hover: DriveHoverState
+    let onDownload: () -> Void
+    let onShowTray: () -> Void
+    @ViewBuilder let menuContent: () -> MenuItems
+
+    var body: some View {
+        let active = model.activeDownload(for: entry.id)
+        let busy = active != nil
+        let hovered = hover.rowID == entry.id || hoverProbeID == entry.id
+        let shown = hovered || model.selection.contains(entry.id) || busy
+        HStack(spacing: 2) {
+            if entry.isFile {
+                DriveRowDownloadButton(
+                    fraction: active.map { $0.fraction ?? 0.08 },
+                    shown: shown,
+                    accessibilityLabel: l10n.t(OrbitL10n.Drive.downloadNameAria, ["name": .text(entry.name)])
+                ) {
+                    if busy { onShowTray() } else { onDownload() }
+                }
+                .frame(width: 26, height: 26)
+                .help(active.map { DriveLogic.downloadStatus($0, l10n: l10n) } ?? l10n.t(OrbitL10n.Drive.download))
+            }
+            Menu { menuContent() } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .frame(width: 26, height: 26)
+            .help(l10n.t(OrbitL10n.Drive.more))
+            .accessibilityLabel(l10n.t(OrbitL10n.Drive.moreForAria, ["name": .text(entry.name)]))
+        }
+        .foregroundStyle(.secondary)
+        .opacity(shown ? 1 : 0)
+        .allowsHitTesting(shown)
+    }
+}
+
+/// Real AppKit borderless `NSButton` for the Drive table's Download cell action. SwiftUI `.buttonStyle(.plain)` does
+/// not materialize an `NSControl` inside `TableCellHostingView`, causing `NSTableView.mouseDown:` to intercept clicks
+/// for row selection/drag tracking instead of firing the button. Template images also adapt automatically to selected
+/// (white-on-blue) and unselected table rows.
+private struct DriveRowDownloadButton: NSViewRepresentable {
+    /// Nil while idle (draws `arrow.down.to.line`); 0…1 while downloading (draws a template progress ring/pie).
+    let fraction: Double?
+    let shown: Bool
+    let accessibilityLabel: String
+    let action: () -> Void
+
+    final class Coordinator: NSObject {
+        var action: () -> Void
+        var renderedPercent: Int?
+        init(action: @escaping () -> Void) { self.action = action }
+        @objc func pressed() { action() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(frame: NSRect(x: 0, y: 0, width: 26, height: 26))
+        button.isBordered = false
+        button.bezelStyle = .regularSquare
+        button.setButtonType(.momentaryChange)
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.pressed)
+        button.setAccessibilityIdentifier("drive-row-download")
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.action = action
+        button.isHidden = !shown
+        button.isEnabled = shown
+        button.setAccessibilityLabel(accessibilityLabel)
+        let bucket = fraction.map { max(3, min(100, Int(($0 * 100).rounded()))) }
+        guard context.coordinator.renderedPercent != bucket || button.image == nil else { return }
+        context.coordinator.renderedPercent = bucket
+        if let bucket {
+            button.image = Self.progressTemplateImage(percent: bucket)
+        } else {
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+            let image = NSImage(systemSymbolName: "arrow.down.to.line", accessibilityDescription: accessibilityLabel)?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = true
+            button.image = image
+        }
+    }
+
+    private static func progressTemplateImage(percent: Int) -> NSImage {
+        let size = NSSize(width: 16, height: 16)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let inset = rect.insetBy(dx: 1.5, dy: 1.5)
+            NSColor.black.withAlphaComponent(0.32).setStroke()
+            let track = NSBezierPath(ovalIn: inset)
+            track.lineWidth = 1.5
+            track.stroke()
+
+            let fraction = Double(percent) / 100.0
+            let center = NSPoint(x: rect.midX, y: rect.midY)
+            let radius = min(inset.width, inset.height) / 2
+            let pie = NSBezierPath()
+            pie.move(to: center)
+            pie.appendArc(withCenter: center, radius: radius, startAngle: 90,
+                          endAngle: 90 - CGFloat(360.0 * fraction), clockwise: true)
+            pie.close()
+            NSColor.black.setFill()
+            pie.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
 /// Fits the Drive table's columns to its width whenever `key` changes (the pane's width, a column shown or hidden):
 /// the AppKit table under SwiftUI's `Table` left its columns at their first widths, so a narrower pane or a column
 /// coming back pushed Size and Modified out of sight behind a sideways scroller.
@@ -882,18 +993,48 @@ private struct DriveTableFit: NSViewRepresentable {
     let key: String
     let writerTitle: String
 
-    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+    final class ProbeView: NSView {
+        var onReady: (() -> Void)?
 
-    func updateNSView(_ view: NSView, context: Context) {
-        guard context.coordinator.key != key else { return }
-        context.coordinator.key = key
-        let writerTitle = self.writerTitle
-        DispatchQueue.main.async {
-            guard let table = Self.nearestTable(from: view) else { return }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { onReady?() }
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            if window != nil, newSize.width > 0 { onReady?() }
+        }
+    }
+
+    func makeNSView(context: Context) -> ProbeView {
+        let view = ProbeView(frame: .zero)
+        let coordinator = context.coordinator
+        view.onReady = { [weak view, weak coordinator] in
+            guard let view, let coordinator else { return }
+            Self.scheduleFit(from: view, coordinator: coordinator)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: ProbeView, context: Context) {
+        context.coordinator.requestedKey = key
+        context.coordinator.writerTitle = writerTitle
+        Self.scheduleFit(from: view, coordinator: context.coordinator)
+    }
+
+    private static func scheduleFit(from view: ProbeView, coordinator: Coordinator) {
+        DispatchQueue.main.async { [weak view, weak coordinator] in
+            guard let view, let coordinator, let table = Self.nearestTable(from: view) else { return }
+            let clip = table.enclosingScrollView?.contentView.bounds.width ?? table.frame.width
+            guard clip > 0 else { return }
+            let applied = "\(coordinator.requestedKey)-\(Int(clip))"
+            guard coordinator.appliedKey != applied else { return }
+            coordinator.appliedKey = applied
+            let writerTitle = coordinator.writerTitle
             // Name takes what the other columns leave, as the web's list; the list never scrolls sideways.
             table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
             table.enclosingScrollView?.hasHorizontalScroller = false
-            let clip = table.enclosingScrollView?.contentView.bounds.width ?? table.frame.width
             // The columns after Name start at the web's widths (Size 96, Modified 120; Last written by
             // clamp(160px, 100cqw - 528px, 340px)); SwiftUI left them at their minimums.
             for column in table.tableColumns.dropFirst() where !column.isHidden && column.maxWidth < 10_000 {
@@ -914,7 +1055,9 @@ private struct DriveTableFit: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
-        var key = ""
+        var requestedKey = ""
+        var appliedKey = ""
+        var writerTitle = ""
     }
 
     /// The table this view sits behind: of the window's tables, the one whose scroll view covers most of this view's
@@ -1189,14 +1332,24 @@ private struct DriveVideoBox: View {
     }
 
     private func card(_ title: String, _ note: String, retry: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let active = model.activeDownload(for: entry.id)
+        return VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
             Text(note).font(.orbitLabel).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 if retry { Button(DriveLogic.tryAgain(l10n)) { attempt += 1 } }
                 if let url { openIn(url) }
-                Button(DriveLogic.downloadSized(entry.sizeBytes, l10n: l10n)) { Task { await model.download(entry) } }
-                    .accessibilityIdentifier("drive-video-download")
+                Button {
+                    model.startDownload(entry)
+                } label: {
+                    HStack(spacing: 6) {
+                        if active != nil { ProgressView().controlSize(.small) }
+                        Text(DriveLogic.downloadButtonLabel(active, sizeBytes: entry.sizeBytes, sized: true, l10n: l10n))
+                            .monospacedDigit()
+                    }
+                }
+                .disabled(active != nil)
+                .accessibilityIdentifier("drive-video-download")
             }
             .controlSize(.small)
         }
@@ -1239,6 +1392,13 @@ final class DriveClickToPlay {
         guard let event = NSApp.currentEvent, event.type == .leftMouseDown || event.type == .leftMouseUp,
               event.clickCount == 1,
               event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty else { return }
+        if let contentView = event.window?.contentView,
+           let superview = contentView.superview {
+            let point = superview.convert(event.locationInWindow, from: nil)
+            if let hit = contentView.hitTest(point), Self.isRowControl(hit) {
+                return
+            }
+        }
         if event.type == .leftMouseUp { open(); return }
         let start = event.locationInWindow
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp, .leftMouseDragged]) { [weak self] next in
@@ -1257,6 +1417,22 @@ final class DriveClickToPlay {
     func disarm() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+    }
+
+    /// True when `view` is an interactive control (`NSButton`, `NSPopUpButton`, editable `NSTextField`) inside a table
+    /// cell rather than the row itself, so pressing Download or ⋯ on an unselected row never opens the viewer.
+    private static func isRowControl(_ view: NSView) -> Bool {
+        var current: NSView? = view
+        while let node = current {
+            if node is NSTableRowView || node is NSTableView { return false }
+            if let field = node as? NSTextField {
+                if field.isEditable { return true }
+            } else if node is NSControl {
+                return true
+            }
+            current = node.superview
+        }
+        return false
     }
 }
 
@@ -1388,8 +1564,18 @@ struct DriveFileViewer: View {
     }
 
     private func pill(_ entry: DriveEntry) -> some View {
-        HStack(spacing: 4) {
-            pillButton("arrow.down.to.line", l10n.t(OrbitL10n.Drive.download)) { Task { await model.download(entry) } }
+        let active = model.activeDownload(for: entry.id)
+        return HStack(spacing: 4) {
+            if let active {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white)
+                    .frame(width: 36, height: 30)
+                    .help(DriveLogic.downloadStatus(active, l10n: l10n))
+                    .accessibilityLabel(DriveLogic.downloadButtonLabel(active, sizeBytes: entry.sizeBytes, sized: false, l10n: l10n))
+            } else {
+                pillButton("arrow.down.to.line", l10n.t(OrbitL10n.Drive.download)) { model.startDownload(entry) }
+            }
             pillButton("link", l10n.t(OrbitL10n.Drive.shareLinkTitleCase)) { sharing = entry }
         }
         .padding(.horizontal, 8)
@@ -1446,6 +1632,7 @@ private struct DriveNoPreviewPage: View {
     let share: () -> Void
 
     var body: some View {
+        let active = model.activeDownload(for: entry.id)
         VStack(spacing: 6) {
             Image(systemName: DriveLogic.systemImage(entry)).font(.orbitHeroGlyph)
                 .padding(.bottom, 8)
@@ -1453,8 +1640,17 @@ private struct DriveNoPreviewPage: View {
             Text(entry.name).font(.orbitPageTitle).multilineTextAlignment(.center).textSelection(.enabled)
             Text(DriveLogic.noPreviewLine(entry, l10n: l10n)).font(.orbitListTitle).foregroundStyle(.white.opacity(0.65))
             HStack(spacing: 8) {
-                Button(l10n.t(OrbitL10n.Drive.download)) { Task { await model.download(entry) } }
-                    .buttonStyle(.bordered)
+                Button {
+                    model.startDownload(entry)
+                } label: {
+                    HStack(spacing: 6) {
+                        if active != nil { ProgressView().controlSize(.small) }
+                        Text(DriveLogic.downloadButtonLabel(active, sizeBytes: entry.sizeBytes, sized: false, l10n: l10n))
+                            .monospacedDigit()
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(active != nil)
                 Button(l10n.t(OrbitL10n.Drive.shareLinkTitleCase), action: share)
                     .buttonStyle(.borderedProminent)
             }
@@ -1797,11 +1993,14 @@ struct DriveUploadsPopover: View {
     @State private var details: DriveSync?
 
     var body: some View {
+        let totals = DriveLogic.trayTotals(model.uploads, model.syncs, model.downloads)
+        let rowCount = model.syncs.count + model.uploads.count + model.downloads.count
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(DriveLogic.trayTitle(model.uploads, model.syncs, l10n: l10n)).font(.orbitSubtext.weight(.semibold))
+                Text(DriveLogic.trayTitle(model.uploads, model.syncs, model.downloads, l10n: l10n))
+                    .font(.orbitSubtext.weight(.semibold))
                 Spacer()
-                if DriveLogic.trayTotals(model.uploads, model.syncs).finished > 0 {
+                if totals.finished > 0 {
                     Button(DriveLogic.clearFinished(l10n)) { model.clearFinished() }.buttonStyle(.link)
                 }
             }
@@ -1809,6 +2008,10 @@ struct DriveUploadsPopover: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    ForEach(model.downloads) { download in
+                        downloadRow(download)
+                        Divider()
+                    }
                     ForEach(model.syncs) { sync in
                         syncRow(sync)
                         Divider()
@@ -1819,11 +2022,43 @@ struct DriveUploadsPopover: View {
                     }
                 }
             }
-            .frame(height: min(380, CGFloat(model.syncs.count + model.uploads.count) * 78))
+            .frame(height: min(380, CGFloat(rowCount) * 78))
         }
         .frame(width: 320)
         .sheet(item: $details) { sync in DriveSyncDetailsSheet(model: model, sync: sync) }
         .accessibilityIdentifier("drive-uploads-popover")
+    }
+
+    private func downloadRow(_ download: DriveDownloadItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(download.name).font(.orbitLabel.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                Text("→ \(download.destination)").font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                switch download.state {
+                case .downloading:
+                    Button(l10n.t(OrbitL10n.Common.cancel)) { model.cancelDownload(download.id) }.buttonStyle(.link)
+                case .failed:
+                    Button(l10n.t(OrbitL10n.Drive.remove)) { model.cancelDownload(download.id) }.buttonStyle(.link)
+                case .done:
+                    Image(systemName: "checkmark").foregroundStyle(.green)
+                        .accessibilityLabel(l10n.t(OrbitL10n.Drive.transferDownloaded))
+                }
+            }
+            if download.state == .downloading {
+                if let fraction = download.fraction {
+                    ProgressView(value: fraction)
+                } else {
+                    ProgressView().progressViewStyle(.linear)
+                }
+            }
+            Text(DriveLogic.downloadStatus(download, l10n: l10n))
+                .font(.orbitMeta)
+                .monospacedDigit()
+                .foregroundStyle(download.state == .failed ? Color.red : .secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private func uploadRow(_ upload: DriveUploadItem) -> some View {
