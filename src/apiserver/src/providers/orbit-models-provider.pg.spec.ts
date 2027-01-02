@@ -4,7 +4,8 @@
  *  (1) The offer: a person with no model of their own is offered them, on their own runner and on Orbit Cloud, before
  *      OpenCode's free models. A sign-in, a key, a pool or a credential in the workspace each take the offer away, as a
  *      runner without OpenCode, a team's account and the switch turned off do.
- *  (2) Orbit Cloud: a runner with nothing signed in is READY once the person has accepted, and takes a first session.
+ *  (2) Orbit Cloud: a runner with nothing signed in is READY once the person has accepted, and takes a first session. So
+ *      it does on the Free plan with its limits enforced and both registered machines taken, at Free's size.
  *  (3) One press: after the acceptance a session that names nothing starts on them, and what its runner is handed at the
  *      claim, the reclaim and a provider switch is the gateway's address and a token, never Orbit's key.
  *  (4) Once the person connects a model of their own, the next session starts there.
@@ -27,11 +28,15 @@ import type { ManagedRunner, PrismaClient, Runner } from '@prisma/client';
 import { AgentProvider, MODEL_UNAVAILABLE, RunStatus, type ClaimedSession, type SubagentDecision } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { checkRegisteredRunnerLimit } from '../accounts/billing-limits';
+import { BILLING_ENABLED_ENV, BILLING_LIMITS_ENV } from '../accounts/billing-switch';
 import { sha256 } from '../common/crypto.util';
 import { OPENCODE_FREE_TRIAL_CLOUD_ENV } from '../free-model-trial/free-model-trial-cloud-switch';
 import { FreeModelTrialController } from '../free-model-trial/free-model-trial.controller';
+import { readReservation } from '../managed-runners/managed-runner-capacity';
 import { ManagedRunnerManager } from '../managed-runners/managed-runner-manager';
 import type { ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
+import { withCloudMachineTier } from '../managed-runners/managed-runner-size';
 import { ManagedRunnerWorker } from '../managed-runners/managed-runner-worker';
 import { ManagedRunnerService } from '../managed-runners/managed-runner.service';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -79,7 +84,7 @@ test("Orbit's own models as a provider, on real PostgreSQL", { skip: !PG_URL, co
   await verifyCoordinatorPgIdentity(sql);
   const db: PrismaClient = prismaClientFor(url);
   const prisma = db as unknown as PrismaService;
-  const saved = [ORBIT_MODELS_FLAG, ORBIT_MODELS_KEY_ENV, OPENCODE_FREE_TRIAL_CLOUD_ENV].map((name) => [name, process.env[name]] as const);
+  const saved = [ORBIT_MODELS_FLAG, ORBIT_MODELS_KEY_ENV, OPENCODE_FREE_TRIAL_CLOUD_ENV, BILLING_ENABLED_ENV, BILLING_LIMITS_ENV].map((name) => [name, process.env[name]] as const);
   process.env[ORBIT_MODELS_FLAG] = 'true';
   process.env[ORBIT_MODELS_KEY_ENV] = ORBIT_KEY;
   delete process.env[OPENCODE_FREE_TRIAL_CLOUD_ENV];
@@ -267,6 +272,39 @@ test("Orbit's own models as a provider, on real PostgreSQL", { skip: !PG_URL, co
     const first = await sessions.create(ownerId, { prompt: 'hello', title: 'first', workspaceId: at.workspaceId });
     assert.deepEqual(await sessionRow(first.id), ON_ORBIT_MODELS);
   });
+
+  for (const limits of ['record', 'enforce']) {
+    await t.test(`(2) Orbit Cloud on the Free plan, limits ${limits}: the first message goes, with both registered machines taken`, async () => {
+      process.env[BILLING_ENABLED_ENV] = 'true';
+      process.env[BILLING_LIMITS_ENV] = limits;
+      try {
+        const ownerId = await person(`cloud-free-${limits}`);
+        await machine(ownerId);
+        await machine(ownerId);
+        const third = checkRegisteredRunnerLimit(db as never, ownerId);
+        if (limits === 'enforce') await assert.rejects(third, /up to 2 registered machines/);
+        else assert.equal(await third, true, 'a third one is over the plan');
+
+        const at = await cloud(ownerId);
+        await accept(ownerId);
+        await at.beat();
+        assert.equal(await at.pass(), 'READY');
+        const mapping = await mappingOf(ownerId);
+        assert.equal(mapping.initialProvider, ORBIT_MODELS_PROVIDER_SLUG);
+        assert.equal((await withCloudMachineTier(prisma, mapping)).planTier, 'FREE');
+        assert.equal(readReservation(mapping.reservation)?.compute?.cpuMillis, 1_000, "Free's 2 cores, half of them requested");
+
+        const first = await sessions.create(ownerId, { prompt: 'hello', title: 'first', workspaceId: at.workspaceId });
+        assert.deepEqual(await sessionRow(first.id), ON_ORBIT_MODELS);
+        const claimed = await claimOn(at);
+        assert.equal(claimed.sessionId, first.id);
+        gatewayToken(claimed.agent.env);
+      } finally {
+        delete process.env[BILLING_ENABLED_ENV];
+        delete process.env[BILLING_LIMITS_ENV];
+      }
+    });
+  }
 
   await t.test("(3) a claim, a reclaim and a provider switch hand the runner the gateway and a token, never Orbit's key", async () => {
     const ownerId = await person('dispatch');
