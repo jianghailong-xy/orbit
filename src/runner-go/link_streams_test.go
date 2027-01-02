@@ -93,6 +93,20 @@ func (v *vncStandIn) accepted(t *testing.T) net.Conn {
 	}
 }
 
+// readToClose reads from a socket whose other end should be closed, and returns io.EOF once it is. It reads in
+// short turns: on Windows a read that starts just as the other end of a unix socket closes may never end, while the
+// next read says EOF at once.
+func readToClose(sock net.Conn) error {
+	var err error
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		_ = sock.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
+		if _, err = sock.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+			return err
+		}
+	}
+	return err
+}
+
 // streamRig is a link rig whose gateway offers the browser and records the stream frames the runner sends.
 type linkStreamRig struct {
 	*linkWorkRig
@@ -189,7 +203,7 @@ func TestALinkStreamBridgesTheVNCSocketBothWays(t *testing.T) {
 
 	// The gateway closes it: the socket is closed, and nothing is said back.
 	r.conn.send(&linkpb.Frame{Body: &linkpb.Frame_StreamClose{StreamClose: &linkpb.StreamClose{StreamId: streamOne, Code: linkpb.StreamCloseCode_STREAM_CLOSE_CODE_NORMAL}}})
-	if _, err := sock.Read(make([]byte, 1)); err != io.EOF {
+	if err := readToClose(sock); err != io.EOF {
 		t.Fatalf("the socket after the gateway's close: %v", err)
 	}
 	r.quiet(t, 200*time.Millisecond)
@@ -209,8 +223,7 @@ func TestALinkStreamBridgesTheVNCSocketBothWays(t *testing.T) {
 	sock = vnc.accepted(t)
 	r.next(t)
 	r.conn.drop()
-	_ = sock.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if _, err := sock.Read(make([]byte, 1)); err != io.EOF {
+	if err := readToClose(sock); err != io.EOF {
 		t.Fatalf("the socket after the connection ended: %v", err)
 	}
 }
@@ -415,8 +428,7 @@ func TestALinkStreamStartsTheBrowserForItsViewer(t *testing.T) {
 	sock := got.accepted(t)
 
 	r.conn.send(&linkpb.Frame{Body: &linkpb.Frame_StreamClose{StreamClose: &linkpb.StreamClose{StreamId: streamOne, Code: linkpb.StreamCloseCode_STREAM_CLOSE_CODE_NORMAL}}})
-	_ = sock.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if _, err := sock.Read(make([]byte, 1)); err != io.EOF {
+	if err := readToClose(sock); err != io.EOF {
 		t.Fatalf("the socket after the gateway's close: %v", err)
 	}
 	linkWaitFor(t, 5*time.Second, "the viewer to be counted out", func() bool {
