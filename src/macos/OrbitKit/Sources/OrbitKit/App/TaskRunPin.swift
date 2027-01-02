@@ -15,7 +15,7 @@ public struct TaskRunPin: Equatable, Sendable {
     /// assignee's project last ran on.
     public let assigneeEngine: String
     public let assigneeProvider: String
-    /// The key or pool an unpinned task runs on by the server's `runsWith` — what the Provider field says
+    /// The key or pool, or Orbit's own models, an unpinned task runs on by the server's `runsWith` — what the Provider field says
     /// in place of "Engine default" while no engine is pinned. Nil on an engine's own sign-in, under a
     /// pin, and from an older server.
     public let runsWithKey: String?
@@ -44,7 +44,9 @@ public struct TaskRunPin: Equatable, Sendable {
             assigneeProvider = assignee?.defaultProvider ?? "claude"
             assigneeEngine = assignee?.defaultEngine(configured: configured) ?? "claude"
         }
-        runsWithKey = pinnedEngine == nil && unpinned?.providerBuiltin == false ? unpinned?.provider : nil
+        // The server calls Orbit's models built in, and they are no engine's own sign-in.
+        let named = unpinned?.providerBuiltin == false || unpinned?.provider == OrbitModels.provider
+        runsWithKey = pinnedEngine == nil && named ? unpinned?.provider : nil
         runsWithModel = pinnedEngine == nil && pinnedProvider == nil ? unpinned?.model : nil
         runEngine = pinnedEngine
             ?? pinnedProvider.flatMap { ProviderEngines.defaultEngine(ofProvider: $0, configured: configured) }

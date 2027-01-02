@@ -433,6 +433,7 @@ export class HelpAsk {
             ...(isFailureOrigin(row.origin) ? { failedObject: readGuideFailure(row.origin) } : {}),
             account: overview.account,
             modelConnected: overview.modelConnected,
+            ...('orbitModel' in overview ? { orbitModel: overview.orbitModel } : {}),
             workspaces: overview.workspaces,
             machines: machines.machines,
             sessions: sessions.sessions,

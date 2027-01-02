@@ -83,11 +83,13 @@ export function trialOnRunner(
   runner: OwnerModels['runners'][number],
   managed: boolean,
   workspace?: { env: unknown },
+  /** Whether a managed runner is one it is offered on: the trial's Cloud switch, unless the caller has a rule of its own. */
+  onManaged = openCodeFreeTrialCloudOn(),
 ): TrialAnswer {
   const no = (reason: FreeModelTrialReason) => ({ eligible: false as const, reason });
   if (owner.real) return no(owner.real);
   if (workspace && workspaceBringsCredential(workspace.env)) return no('WORKSPACE_CREDENTIAL');
-  if (managed && !openCodeFreeTrialCloudOn()) return no('MANAGED_RUNNER');
+  if (managed && !onManaged) return no('MANAGED_RUNNER');
   // A brand-new managed runner before its first heartbeat has not reported its engines yet; the managed image ships
   // OpenCode, so treat it as available while Preparing. Once a heartbeat reports engines (an empty list included),
   // fall back strictly to the reported OpenCode state.

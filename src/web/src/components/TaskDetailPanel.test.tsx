@@ -1253,6 +1253,19 @@ describe('the task page led by the run', () => {
     expect(html).not.toContain('class="tdp-field-label">Engine');
   });
 
+  it("names Orbit's models as the provider of a task that runs on them, unpinned or pinned", () => {
+    const provider = (over: Record<string, unknown>) =>
+      /tdp-envelope-chip-label">Provider<\/span>([^<]*)/.exec(renderPanel(task(over)))?.[1];
+    const onOrbit = {
+      engine: 'opencode', provider: 'orbit-models', providerBuiltin: true, model: 'deepseek-flash', source: 'WORKSPACE', anchorSessionId: null, refusal: null,
+    };
+    expect(provider({ runsWith: onOrbit })).toBe('Orbit models');
+    expect(provider({ engine: 'opencode', provider: 'orbit-models', runsWith: { ...onOrbit, source: 'TASK_PIN' } })).toBe('Orbit models');
+    // OpenCode's own sign-in, and an engine pinned on its own, read as before.
+    expect(provider({ runsWith: { ...onOrbit, provider: 'opencode' } })).toBe('OpenCode’s own sign-in'.replace('’', '&#x27;'));
+    expect(provider({ engine: 'opencode', runsWith: onOrbit })).toBe('OpenCode’s own sign-in'.replace('’', '&#x27;'));
+  });
+
   it('says in Runs with what the server says the next run starts on, not the assignee’s last conversation', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnMount: false, retryOnMount: false } } });
     // The assignee's newest person-opened conversation was on Codex; the project's coordinator is on Claude Code.

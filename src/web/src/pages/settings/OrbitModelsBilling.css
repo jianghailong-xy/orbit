@@ -1,0 +1,12 @@
+.orbit-models-bar-fill { background: var(--brand); height: 100%; border-radius: 4px; transition: width 0.2s ease; }
+.orbit-models-bar-fill[data-full] { background: var(--warning-solid); }
+.orbit-models-renewal-bar { display: flex; height: 8px; margin: 14px 0 8px; border-radius: 4px; background: var(--fill-muted); overflow: hidden; }
+.orbit-models-renewal-kept { background: var(--text-3); opacity: 0.45; }
+.orbit-models-renewal-spendable { background: var(--brand); }
+.k-kept { --k: var(--text-3); }
+.orbit-models-dialog-body { display: grid; gap: 12px; }
+.orbit-models-dialog-label { display: grid; gap: 6px; font-size: 13.5px; font-weight: 500; color: var(--text-1); }
+.orbit-models-dialog-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.orbit-models-dialog-error { margin: 0; font-size: 13px; color: var(--danger); }
+.orbit-models-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; }
+.orbit-models-limit-notice-wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

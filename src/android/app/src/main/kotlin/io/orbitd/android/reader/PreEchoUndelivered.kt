@@ -1,6 +1,7 @@
 package io.orbitd.android.reader
 
 import io.orbitd.android.composer.CoordinatorHandoff
+import io.orbitd.android.composer.OrbitModels
 import io.orbitd.android.core.cards.AntigravityRepair
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.DshRuntime
@@ -91,6 +92,8 @@ internal fun hasOpenTranscriptRepairCard(events: List<RunEvent>, engine: String?
                 }
             }
             "error" -> {
+                // Orbit's own models stopped it: nothing retries by itself, and the failure card says why.
+                if (OrbitModels.isStop(ev.fields.string("code"))) continue
                 val msg = EngineStderr.clean(ev.fields.string("message") ?: ev.fields.string("error") ?: ev.fields.string("text") ?: "error")
                 if (ClaudeRegion.errorLine(msg) !is ClaudeRegion.ErrorLine.NotRegion) continue
                 when {
@@ -135,7 +138,7 @@ internal fun bandEngineRepair(
 /** Rules for rendering a failed pre-echo message from `GET /sessions/:id/retry-message` as an undelivered user bubble. */
 internal object PreEchoUndelivered {
     private val NON_FAILURE_SUBTYPES = setOf("success", "completed")
-    private val FAILURE_ROW_TYPES = setOf("auto_retry", "auth_error", "error")
+    private val FAILURE_ROW_TYPES = setOf("auto_retry", "auth_error", "error", "orbit_stop")
 
     fun hasFailure(
         detail: JsonObject?,

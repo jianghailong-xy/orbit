@@ -527,8 +527,9 @@ export async function sendUpstream(
 }
 
 /**
- * One request to the upstream, resolved with its answer's head; aborted if codex goes away first. With
- * `lookup`, the host's name is resolved by it alone (the address a guard already checked, gateway-upstream.ts).
+ * One request to the upstream, resolved with its answer's head; aborted if codex goes away first, unless `res` is
+ * null: the caller then stops it itself (orbit-models-gateway.service.ts). With `lookup`, the host's name is
+ * resolved by it alone (the address a guard already checked, gateway-upstream.ts).
  */
 export function exchangeUpstream(
   agent: HttpsAgent,
@@ -536,7 +537,7 @@ export function exchangeUpstream(
   url: string,
   headers: OutgoingHttpHeaders,
   body: Buffer,
-  res: Response,
+  res: Response | null,
   lookup?: LookupFunction,
 ): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
@@ -550,7 +551,7 @@ export function exchangeUpstream(
     request.on('error', reject);
     request.setTimeout(UPSTREAM_IDLE_MS, () => request.destroy(new Error('OpenAI went quiet')));
     // Codex gone (an interrupt, a dead process): stop the answer being generated for nobody.
-    res.once('close', () => {
+    res?.once('close', () => {
       if (!res.writableFinished) request.destroy();
     });
     request.end(body);

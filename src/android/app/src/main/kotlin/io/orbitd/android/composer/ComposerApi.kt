@@ -53,6 +53,11 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
         target.detail != null -> target.detail
         else -> read(listOf("workspaces", target.workspaceId)).jsonObject
     }
+    /** What a person with no model of their own is offered for a first message here ([OrbitModels.start]). */
+    internal suspend fun orbitStart(runnerId: String): OrbitStart? = OrbitModels.start(read(listOf("free-model-trial"),
+        listOf("runnerId" to runnerId, "workspaceId" to target!!.workspaceId)))
+    /** Accepts the free credit for Orbit's models. Accepting again answers the same one. */
+    suspend fun acceptOrbitCredit() { auth.request(handle, ApiRequest(listOf("orbit-models", "credit"), HttpMethod.POST)) }
     suspend fun workspaces(): List<JsonObject> = read(listOf("workspaces")).jsonArray.filterIsInstance<JsonObject>()
     /** `POST /workspaces` (a machine's setup card): the workspace made, which answers its `id`. */
     suspend fun createWorkspace(body: JsonObject): JsonObject {

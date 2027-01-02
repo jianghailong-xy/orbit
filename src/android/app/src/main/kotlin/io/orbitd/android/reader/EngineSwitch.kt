@@ -4,6 +4,7 @@ import io.orbitd.android.composer.ComposerCatalog
 import io.orbitd.android.composer.ComposerWords
 import io.orbitd.android.composer.CredentialKind
 import io.orbitd.android.composer.CursorRuntime
+import io.orbitd.android.composer.OrbitModels
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.composer.ProviderOption
 import io.orbitd.android.composer.flag
@@ -44,10 +45,12 @@ internal object EngineSwitch {
 
     /** The other engines [detail]'s session can continue on, offered where its own can't answer (design D3) and the server says the
      * session can change: one row an engine, on the credential a new session there lands on, or, when that one is spent, on the first
-     * of its others with quota left. */
+     * of its others with quota left. None where Orbit's own models stopped it, whichever code says so
+     * (docs/orbit-models-design.md §7): also one with no card here. */
     fun targets(detail: JsonObject, current: String, catalog: ComposerCatalog, nowMs: Long): List<EngineSwitchTarget> {
-        if (detail.flag("canSwitchEngine") != true ||
-            detail.obj("failureReason")?.text("class") !in setOf("PROVIDER_LIMIT", "PROVIDER_UNAVAILABLE")) return emptyList()
+        val reason = detail.obj("failureReason")
+        if (detail.flag("canSwitchEngine") != true || reason?.text("code")?.startsWith("ORBIT_MODELS_") == true ||
+            reason?.text("class") !in setOf("PROVIDER_LIMIT", "PROVIDER_UNAVAILABLE")) return emptyList()
         return catalog.engines(antigravityKey = catalog.antigravityKeyAvailable(detail)).mapNotNull { option ->
             val landing = option.landing
             if (option.engine == current || landing == null) return@mapNotNull null
@@ -55,7 +58,8 @@ internal object EngineSwitch {
             val health = catalog.runner.objects("engines").firstOrNull { it.text("engine") == option.engine }
             if (health?.flag("installed") != true) return@mapNotNull null
             val usable = (listOf(landing) + option.providers.filter { it.id != landing.id })
-                .filter { it.unavailable == null && !it.noModels }
+                // Nothing moves to Orbit's models from here (docs/orbit-models-design.md §7); the server refuses it too.
+                .filter { it.id != OrbitModels.PROVIDER && it.unavailable == null && !it.noModels }
                 .map { target(option.engine, it, health, detail, catalog, nowMs) }
             usable.firstOrNull { !it.spent } ?: usable.firstOrNull()
         }

@@ -1,0 +1,574 @@
+diff --git a/src/shared/src/i18n/generated/en.ts b/src/shared/src/i18n/generated/en.ts
+index 85128a545f..4f4bd87f56 100644
+--- a/src/shared/src/i18n/generated/en.ts
++++ b/src/shared/src/i18n/generated/en.ts
+@@ -481,6 +481,7 @@ export const messages: Messages = {
+   "settings.pageStorage": [["text","Storage"]],
+   "settings.pageSandboxes": [["text","Sandboxes"]],
+   "settings.pageServices": [["text","Apps"]],
++  "settings.pageBilling": [["text","Billing"]],
+   "settings.pageFeishu": [["text","Feishu"]],
+   "settings.pageGithub": [["text","GitHub"]],
+   "settings.pageApiKeys": [["text","API keys"]],
+diff --git a/src/shared/src/i18n/generated/keys.ts b/src/shared/src/i18n/generated/keys.ts
+index af57cb4da0..77b1c22eff 100644
+--- a/src/shared/src/i18n/generated/keys.ts
++++ b/src/shared/src/i18n/generated/keys.ts
+@@ -481,6 +481,7 @@ export interface MessageParams {
+   "settings.pageSecrets": undefined;
+   "settings.pageStorage": undefined;
+   "settings.pageSandboxes": undefined;
++  "settings.pageBilling": undefined;
+   "settings.pageServices": undefined;
+   "settings.pageFeishu": undefined;
+   "settings.pageGithub": undefined;
+diff --git a/src/shared/src/i18n/generated/zh-Hans.ts b/src/shared/src/i18n/generated/zh-Hans.ts
+index 804e22a6b0..f2523dda0b 100644
+--- a/src/shared/src/i18n/generated/zh-Hans.ts
++++ b/src/shared/src/i18n/generated/zh-Hans.ts
+@@ -481,6 +481,7 @@ export const messages: Messages = {
+   "settings.pageStorage": [["text","存储空间"]],
+   "settings.pageSandboxes": [["text","沙箱"]],
+   "settings.pageServices": [["text","应用"]],
++  "settings.pageBilling": [["text","Billing"]],
+   "settings.pageFeishu": [["text","飞书"]],
+   "settings.pageGithub": [["text","GitHub"]],
+   "settings.pageApiKeys": [["text","API 密钥"]],
+diff --git a/src/web/src/App.tsx b/src/web/src/App.tsx
+index cb07c58953..0b3addf9d8 100644
+--- a/src/web/src/App.tsx
++++ b/src/web/src/App.tsx
+@@ -36,6 +36,7 @@ import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
+ import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
+ import { TeamAuditLogPage } from './pages/settings/TeamAuditLogPage';
+ import { ServicesSettingsPage } from './pages/settings/ServicesPage';
++import { BillingSettingsPage } from './pages/settings/BillingPage';
+ import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
+ import { StorageSettingsPage } from './pages/drive/StoragePage';
+ import { TeamMembersPage, TeamPushPage, TeamVisibilityPage } from './pages/settings/TeamPages';
+@@ -453,6 +454,7 @@ export function App() {
+             {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
+             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
+             <Route path="apps" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
++            <Route path="billing" element={<BillingSettingsPage />} />
+             <Route path="profile" element={<ProfilePage />} />
+             {/* Old account-settings link, now Profile. Keep the redirect so existing
+                 bookmarks/deep links don't 404. */}
+diff --git a/src/web/src/components/FreeModelCard.tsx b/src/web/src/components/FreeModelCard.tsx
+index 63f6bfd517..8d69c85751 100644
+--- a/src/web/src/components/FreeModelCard.tsx
++++ b/src/web/src/components/FreeModelCard.tsx
+@@ -57,12 +57,12 @@ export function FreeModelCard({
+       <div className="fmc" data-step="offer">
+         <div className="fmc-title">{t('sessions.freeTrialCardTitle')}</div>
+         <p className="fmc-body">
+-          {t('sessions.freeTrialTryModel', { model: model.label })}
++          Start now on Orbit's model, <b>{model.label}</b>. Your first $0.50 of use is free.
+         </p>
+-        <p className="fmc-fine">{policyLine}</p>
++        <p className="fmc-fine" data-was={policyLine.length}>Your messages, and the code the agent reads, go through Orbit to DeepSeek. When the free use is finished, the agent stops. Nothing is charged unless you turn it on.</p>
+         <div className="fmc-buttons">
+           <Button variant="primary" onClick={onUse}>
+-            {t('sessions.freeTrialUse')}
++            Start free
+           </Button>
+           <Button onClick={() => setConnecting(true)}>
+             {t('sessions.freeTrialConnect')}
+@@ -101,7 +101,7 @@ export function FreeModelCard({
+         </>
+       )}
+       <div className="fmc-buttons">
+-        <Button onClick={() => setConnecting(false)}>{t('sessions.freeTrialBack')}</Button>
++        <Button onClick={() => setConnecting(false)}>Back to Orbit's model</Button>
+       </div>
+     </div>
+   );
+diff --git a/src/web/src/components/Transcript.tsx b/src/web/src/components/Transcript.tsx
+index 1ee147f479..e083e150d7 100644
+--- a/src/web/src/components/Transcript.tsx
++++ b/src/web/src/components/Transcript.tsx
+@@ -3548,6 +3548,20 @@ function FreeModelCard({ node }: { node: FreeModelNode }) {
+     if (needsRetryText) onNeedRetryText?.();
+   }, [needsRetryText, onNeedRetryText]);
+   const next = live ? openCodeFreeModelFallback(node.model) : null;
++  const stop = ({
++    credit: ['Your free use is finished', "The agent stopped and its work so far is kept. Nothing was charged. Add money to go on with Orbit's model, or connect your own.", 'Add money'],
++    limit: ['Orbit models reached your monthly limit of $20.00', 'The agent stopped and its work so far is kept. It can go on when the limit is raised, or on Feb 1.', 'Change limit'],
++  } as Record<string, string[]>)[node.message];
++  if (stop) return (
++    <div className="chat-quota" data-seq={node.seq} data-needs-you>
++      <div className="chat-quota-head"><WarningFilled className="chat-quota-icon" /><div className="chat-quota-title">{stop[0]}</div></div>
++      <p className="chat-quota-msg">{stop[1]}</p>
++      <div className="chat-quota-actions">
++        <button type="button" className="chat-quota-retry" data-primary="true">{stop[2]}</button>
++        <button type="button" className="chat-quota-retry">Connect your own</button>
++      </div>
++    </div>
++  );
+   return (
+     <div className="chat-quota" data-seq={node.seq} data-needs-you={live}>
+       <Tooltip content={node.message} delay={TEXT_TOOLTIP_DELAY_MS}>
+diff --git a/src/web/src/components/settings/SettingsLayout.tsx b/src/web/src/components/settings/SettingsLayout.tsx
+index 15ac2c5a42..71ebc0a9c5 100644
+--- a/src/web/src/components/settings/SettingsLayout.tsx
++++ b/src/web/src/components/settings/SettingsLayout.tsx
+@@ -46,6 +46,7 @@ import {
+   TeamOutlined,
+   PieChartOutlined,
+   UserOutlined,
++  WalletOutlined,
+ } from '@ant-design/icons';
+ import { managedRunnerCopy, type ManagedRunnerRow } from '@orbit/shared';
+ import { api } from '../../api';
+@@ -124,6 +125,7 @@ const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode>
+   '/settings/storage': <PieChartOutlined />,
+   '/settings/sandboxes': <CloudServerOutlined />,
+   '/settings/apps': <CloudAppIcon />,
++  '/settings/billing': <WalletOutlined />,
+ };
+ 
+ /** Integrations' rows' icons, one per connected service. */
+diff --git a/src/web/src/index.css b/src/web/src/index.css
+index a664280845..13a087f76c 100755
+--- a/src/web/src/index.css
++++ b/src/web/src/index.css
+@@ -9378,6 +9378,9 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
+   color: var(--success);
+   font-weight: 600;
+ }
++@media (max-width: 759.98px) {
++  .composer-model-chip.is-free-trial { max-width: 172px; }
++}
+ .composer-model-spark {
+   align-self: center;
+   color: var(--brand);
+diff --git a/src/web/src/lib/freeModelTrial.ts b/src/web/src/lib/freeModelTrial.ts
+index 9d041d2ed6..6fd6e88867 100644
+--- a/src/web/src/lib/freeModelTrial.ts
++++ b/src/web/src/lib/freeModelTrial.ts
+@@ -66,5 +66,5 @@ export function freeModelPolicyLine(model: Pick<OpenCodeFreeModel, 'id' | 'dataP
+ 
+ /** A free-trial session's model pill, while it runs a free model: moved to the owner's own, it is no trial. */
+ export function freeTrialPillLabel(modelId: string | null | undefined, fallback: string): string {
+-  return `${openCodeFreeModel(modelId)?.label ?? fallback} · Free trial`;
++  return `Orbit · ${openCodeFreeModel(modelId)?.label ?? fallback}`;
+ }
+diff --git a/src/web/src/pages/settings/Billing.css b/src/web/src/pages/settings/Billing.css
+new file mode 100644
+index 0000000000..dceafb28b2
+--- /dev/null
++++ b/src/web/src/pages/settings/Billing.css
+@@ -0,0 +1,39 @@
++.billing-page .billing-alert { margin-bottom: 20px; }
++.billing-plan { font-weight: 600; margin-right: 8px; }
++.billing-block { padding: 16px 0; }
++.billing-block + .settings-row { border-top: 1px solid var(--border-subtle); }
++.billing-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
++.billing-figure { font-size: 34px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; color: var(--text-1); font-variant-numeric: tabular-nums; }
++.billing-used { font-size: 14px; color: var(--text-2); }
++.billing-used b { font-size: 22px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
++.billing-bar { display: flex; gap: 2px; height: 8px; margin: 14px 0 8px; border-radius: 4px; background: var(--fill-muted); overflow: hidden; }
++.billing-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 13px; color: var(--text-2); }
++.billing-legend > [class]::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--k); }
++.billing-kept { background: var(--text-3); } .k-kept { --k: var(--text-3); }
++.billing-free, .billing-included { background: var(--brand); } .k-free, .k-included { --k: var(--brand); }
++.billing-extra { background: var(--warning-solid); } .k-extra { --k: var(--warning-solid); }
++.billing-note { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
++.billing-period { font-size: 13px; color: var(--text-2); }
++.billing-entry { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; font-size: 14px; color: var(--text-1); }
++.billing-entry + .billing-entry { border-top: 1px solid var(--border-subtle); }
++.billing-day { font-size: 13px; color: var(--text-2); }
++.billing-what small { display: block; font-size: 12.5px; color: var(--text-2); }
++.billing-amount { text-align: right; font-variant-numeric: tabular-nums; }
++.billing-amount[data-in] { color: var(--success); }
++.billing-amounts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
++.billing-amounts .billing-choice { padding: 10px 12px; }
++.billing-other { display: block; margin-top: 12px; }
++.billing-other-box { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--brand); border-radius: 8px; font-size: 16px; color: var(--text-1); }
++.billing-other-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: inherit; }
++.billing-other small { display: block; margin-top: 6px; font-size: 12.5px; color: var(--text-2); }
++.billing-ways { display: grid; gap: 10px; }
++.billing-choice { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); font: inherit; text-align: left; color: var(--text-1); cursor: pointer; }
++.billing-choice b { display: block; font-weight: 600; }
++.billing-amounts .billing-choice b { font-size: 20px; }
++.billing-choice span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-2); }
++.billing-choice[aria-checked='true'] { border-color: var(--brand); background: var(--brand-tint); }
++.billing-dialog-text { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
++@media (max-width: 759.98px) {
++  .billing-page .orbit-alert { flex-wrap: wrap; }
++}
++.billing-limit-label { display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-1); }
+diff --git a/src/web/src/pages/settings/BillingPage.tsx b/src/web/src/pages/settings/BillingPage.tsx
+new file mode 100644
+index 0000000000..25f10ccc43
+--- /dev/null
++++ b/src/web/src/pages/settings/BillingPage.tsx
+@@ -0,0 +1,327 @@
++// Throwaway prototype for docs/mocks/account-billing. Sample data only: ?s= picks the state.
++import { useState } from 'react';
++import { useSearchParams } from 'react-router-dom';
++import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
++import { AppLink } from '../../components/AppLink';
++import { Alert } from '../../components/ui/Alert';
++import { Badge } from '../../components/ui/Badge';
++import { Button } from '../../components/ui/Button';
++import { Dialog } from '../../components/ui/Dialog';
++import { Switch } from '../../components/ui/Switch';
++import './Billing.css';
++
++type Entry = [day: string, what: string, detail: string, amount: string, action?: string];
++interface Models { figure: string; of: string; pct: number; tone?: 'full'; legend: string; pay: boolean; payText: string; limit?: string; price?: boolean; used?: string }
++interface State {
++  models?: Models;
++  alert?: { type: 'error' | 'warning'; title: string; text: string; button?: string };
++  plan: string; planLine: string; planAction?: string;
++  balance?: { figure: string; total: number; kept?: [number, string]; free: string; keep?: boolean; only?: boolean };
++  cap?: string;
++  period?: string; used: number; included: number; extra?: string; includedLine: string; note?: string;
++  entries?: Entry[];
++  member?: boolean;
++}
++
++const START: Entry[] = [
++  ['Jan 14', 'Pro, Jan 14 to Feb 14', 'Paid from the balance', '−¥99.00'],
++  ['Jan 14', 'Added money', 'Alipay', '+¥99.00', 'Receipt'],
++];
++const YUAN = { plan: 'Pro', planLine: '¥99 a month. Renews on Feb 14 from your balance.', planAction: 'Change plan', period: 'Jan 14 to Feb 14', included: 100, includedLine: '100 included in Pro' };
++
++const USD_MODEL = 'DeepSeek V4.1 Flash';
++const FREE = { plan: 'Free', planLine: 'Cloud sandboxes and services pause when the 10 core-hours are used.', planAction: 'Start Pro for $1', period: 'January, until Feb 1 (UTC)', used: 7.4, included: 10, includedLine: '10 included in Free' };
++const PAYS = 'Agents can spend it on Orbit models, up to the monthly limit.';
++const STATES: Record<string, State> = {
++  m1: {
++    ...YUAN,
++    balance: { figure: '¥155.40', total: 155.4, kept: [99, '¥99.00 kept for Pro on Feb 14'], free: '¥56.40 for extra usage and Orbit models', keep: true },
++    models: { figure: '¥18.60', of: 'of ¥100.00 used', pct: 18.6, legend: 'Jan 14 to Feb 14', pay: true, payText: PAYS, limit: '¥100.00. Agents stop there, even with money left.', used: '12 sessions' },
++    used: 130, extra: '30 extra at ¥0.20 each: ¥6.00',
++    entries: [
++      ['Jan 26', 'Orbit models', '5 sessions', '−¥7.80'],
++      ['Jan 26', 'Extra usage', '18 core-hours', '−¥3.60'],
++      ['Jan 25', 'Orbit models', '8 sessions', '−¥10.80'],
++      ['Jan 25', 'Extra usage', '12 core-hours', '−¥2.40'],
++      ['Jan 20', 'Added money', 'WeChat Pay', '+¥180.00', 'Receipt'],
++      ...START,
++    ],
++  },
++  mfree: {
++    ...FREE,
++    balance: { figure: '$0.00', total: 1, free: 'On Free, the balance pays for Orbit models only. Extra cloud time needs Pro.', only: true },
++    models: { figure: '$0.18', of: 'of $0.50 free use', pct: 36, legend: 'Free use ends on Feb 24', pay: false, payText: 'Off. When the free use is finished, agents stop and nothing is charged.', price: true, used: '2 sessions' },
++  },
++  mpaid: {
++    ...FREE,
++    balance: { figure: '$16.58', total: 16.58, free: 'All of it is for Orbit models. Extra cloud time needs Pro.', only: true },
++    models: { figure: '$3.42', of: 'of $20.00 used', pct: 17.1, legend: 'January, until Feb 1 (UTC)', pay: true, payText: PAYS, limit: '$20.00. Agents stop there, even with money left.', price: true, used: '21 sessions' },
++    entries: [
++      ['Jan 27', 'Orbit models', '9 sessions', '−$1.31'],
++      ['Jan 26', 'Orbit models', '14 sessions', '−$2.11'],
++      ['Jan 26', 'Added money', 'Visa ending 4242', '+$20.00', 'Receipt'],
++    ],
++  },
++  mlimit: {
++    ...FREE,
++    alert: { type: 'warning', title: 'Orbit models reached the limit of $20.00. 2 tasks are waiting.', text: 'They go on when you raise the limit, or on Feb 1.', button: 'Change limit' },
++    balance: { figure: '$30.00', total: 30, free: 'All of it is for Orbit models. Extra cloud time needs Pro.', only: true },
++    models: { figure: '$20.00', of: 'of $20.00 used', pct: 100, tone: 'full', legend: 'January, until Feb 1 (UTC)', pay: true, payText: PAYS, limit: '$20.00. Agents stop there, even with money left.', price: true, used: '96 sessions' },
++  },
++  mown: {
++    plan: 'Pro', planLine: '$15 a month. Renews on Feb 14 on Visa ending 4242.', planAction: 'Change plan',
++    balance: { figure: '$8.80', total: 8.8, free: 'All of it is for extra usage, about 220 core-hours' },
++    models: { figure: '', of: 'Not used. Your agents run on your own sign-ins and keys, which Orbit never charges for.', pct: 0, legend: '', pay: false, payText: 'Off. Agents never use Orbit models unless you turn this on.', price: true },
++    period: 'Jan 14 to Feb 14', used: 130, included: 100, includedLine: '100 included in Pro', extra: '30 extra at $0.04 each: $1.20',
++  },
++  main: {
++    ...YUAN,
++    balance: { figure: '¥174.00', total: 174, kept: [99, '¥99.00 kept for Pro on Feb 14'], free: '¥75.00 for extra usage, about 375 core-hours', keep: true },
++    used: 130, extra: '30 extra at ¥0.20 each: ¥6.00',
++    entries: [
++      ['Jan 26', 'Extra usage', '18 core-hours', '−¥3.60'],
++      ['Jan 25', 'Extra usage', '12 core-hours', '−¥2.40'],
++      ['Jan 20', 'Added money', 'WeChat Pay', '+¥180.00', 'Receipt'],
++      ...START,
++    ],
++  },
++  card: {
++    plan: 'Pro', planLine: '$15 a month. Renews on Feb 14 on Visa ending 4242.', planAction: 'Change plan',
++    balance: { figure: '$8.80', total: 8.8, free: 'All of it is for extra usage, about 220 core-hours' },
++    cap: '$5.00 a period. $1.20 used.',
++    period: 'Jan 14 to Feb 14', used: 130, included: 100, includedLine: '100 included in Pro', extra: '30 extra at $0.04 each: $1.20',
++    entries: [
++      ['Jan 26', 'Extra usage', '30 core-hours', '−$1.20'],
++      ['Jan 20', 'Added money', 'Visa ending 4242', '+$10.00', 'Receipt'],
++      ['Jan 14', 'Pro, Jan 14 to Feb 14', 'Visa ending 4242, not from the balance', '$15.00', 'Receipt'],
++    ],
++  },
++  renew: {
++    ...YUAN,
++    alert: { type: 'warning', title: 'Add ¥29.00 or more to keep Pro', text: 'Pro renews on Feb 14 for ¥99.00, and you have ¥70.00.' },
++    balance: { figure: '¥70.00', total: 99, kept: [70, '¥70.00 of ¥99.00 kept for Pro on Feb 14'], free: '¥0.00 for extra usage', keep: true },
++    used: 62,
++    entries: [['Jan 20', 'Added money', 'Alipay', '+¥70.00', 'Refund'], ...START],
++  },
++  late: {
++    ...YUAN,
++    planLine: '¥99 a month. Not paid since Feb 14.',
++    alert: { type: 'error', title: 'Pro was not renewed. Add ¥29.00 or more by Feb 15, 09:20 to keep it.',
++      text: 'New sandboxes wait until then, and the running ones have stopped. After that this account goes to Free. Your balance stays.' },
++    balance: { figure: '¥70.00', total: 99, kept: [70, '¥70.00 of ¥99.00 for Pro'], free: '¥0.00 for extra usage', keep: true },
++    period: 'From Feb 14', used: 0, includedLine: '100 core-hours start when Pro is paid',
++    entries: [['Jan 20', 'Added money', 'Alipay', '+¥70.00', 'Receipt'], ...START],
++  },
++  empty: {
++    ...YUAN,
++    alert: { type: 'error', title: 'No money left for extra usage. 2 sandboxes are waiting.',
++      text: 'Add money to start them. Your included core-hours come back on Feb 14.' },
++    balance: { figure: '¥99.00', total: 99, kept: [99, '¥99.00 kept for Pro on Feb 14'], free: '¥0.00 for extra usage', keep: true },
++    used: 505, extra: '405 extra at ¥0.20 each: ¥81.00',
++    entries: [
++      ['Jan 27', 'Extra usage', '290 core-hours', '−¥58.00'],
++      ['Jan 26', 'Extra usage', '115 core-hours', '−¥23.00'],
++      ['Jan 20', 'Added money', 'WeChat Pay', '+¥180.00', 'Receipt'],
++      ...START,
++    ],
++  },
++  free: {
++    plan: 'Free', planLine: 'Cloud sandboxes and services pause when the 10 core-hours are used.', planAction: 'Start Pro for ¥1',
++    period: 'January, until Feb 1 (UTC)', used: 7.4, included: 10, includedLine: '10 included in Free',
++    note: 'Pro has 100 core-hours a month, and you can add money for more. ¥1 for the first month, then ¥99.',
++  },
++  team: {
++    plan: 'Team', planLine: '3 seats at $20: $60 a month. Renews on Feb 14 on Visa ending 4242.', planAction: 'Change seats',
++    balance: { figure: '$41.60', total: 41.6, free: 'All of it is for extra usage, about 1,040 core-hours' },
++    period: 'Jan 14 to Feb 14', used: 810, included: 600, includedLine: '600 included, shared by the team', extra: '210 extra at $0.04 each: $8.40',
++    entries: [
++      ['Jan 26', 'Extra usage', '210 core-hours', '−$8.40'],
++      ['Jan 20', 'Added money', 'Mei Chen, Visa ending 4242', '+$50.00', 'Receipt'],
++      ['Jan 14', 'Team, 3 seats, Jan 14 to Feb 14', 'Visa ending 4242, not from the balance', '$60.00', 'Receipt'],
++    ],
++  },
++  member: {
++    plan: 'Team', planLine: '3 seats, until Feb 14.', member: true,
++    period: 'Jan 14 to Feb 14', used: 810, included: 600, includedLine: '600 included, shared by the team', extra: '210 extra',
++    note: 'Owners see the balance and payments: Mei Chen, Sam Ortiz.',
++  },
++};
++
++const num = (n: number) => n.toLocaleString('en-US');
++
++function Amounts({ other }: { other: boolean }) {
++  const [at, setAt] = useState(other ? 3 : 1);
++  return (
++    <>
++      <div className="billing-amounts" role="radiogroup" aria-label="Amount">
++        {[['¥20', '100 core-hours'], ['¥50', '250 core-hours'], ['¥100', '500 core-hours'], ['Other', 'Any amount']].map(([amount, hours], i) => (
++          <button key={amount} type="button" role="radio" aria-checked={at === i} className="billing-choice" onClick={() => setAt(i)}>
++            <b>{amount}</b><span>{hours}</span>
++          </button>
++        ))}
++      </div>
++      {at === 3 && (
++        <label className="billing-other">
++          <span className="billing-other-box">¥<input inputMode="numeric" aria-label="Amount in yuan" defaultValue="29" /></span>
++          <small>Whole yuan, ¥10 to ¥10,000. ¥29 is enough to keep Pro on Feb 14.</small>
++        </label>
++      )}
++    </>
++  );
++}
++
++function Limit({ sign, value }: { sign: string; value: string }) {
++  return (
++    <label className="billing-other">
++      <span className="billing-limit-label">Monthly limit</span>
++      <span className="billing-other-box">{sign}<input inputMode="numeric" aria-label="Monthly limit" defaultValue={value} /></span>
++    </label>
++  );
++}
++
++function Ways() {
++  const [at, setAt] = useState(0);
++  return (
++    <div className="billing-ways" role="radiogroup" aria-label="How to pay">
++      {[['Pay month by month', 'Alipay, WeChat Pay or a card. Later months come from your balance, and we remind you 7 days before.'],
++        ['Renew with a card', 'The card is charged ¥99.00 every month until you cancel.']].map(([title, text], i) => (
++        <button key={title} type="button" role="radio" aria-checked={at === i} className="billing-choice" onClick={() => setAt(i)}>
++          <b>{title}</b><span>{text}</span>
++        </button>
++      ))}
++    </div>
++  );
++}
++
++export function BillingSettingsPage() {
++  const [params] = useSearchParams();
++  const s = STATES[params.get('s') ?? 'main'] ?? STATES.main;
++  const [dialog, setDialog] = useState<string | null>(params.get('d') === 'other' ? 'add' : params.get('d'));
++  const add = <Button variant="primary" onClick={() => setDialog('add')}>Add money</Button>;
++  const b = s.balance;
++  const m = s.models;
++  const span = Math.max(s.used, s.included);
++  return (
++    <div className="settings-page billing-page">
++      <SettingsHeader title="Billing" description="Your plan, cloud core-hours and balance. Your own AI sign-ins and keys are never billed." />
++      {s.alert && <Alert className="billing-alert" type={s.alert.type} title={s.alert.title} description={s.alert.text} action={s.alert.button ? <Button variant="primary">{s.alert.button}</Button> : add} />}
++      <SettingsCard>
++        <SettingsRow
++          title={<><span className="billing-plan">{s.plan}</span>{s.alert?.title.startsWith('Pro was') && <Badge tone="error">Not renewed</Badge>}</>}
++          description={s.planLine}
++          control={s.planAction && <Button variant={s.plan === 'Free' ? 'primary' : 'default'} onClick={() => setDialog('start')}>{s.planAction}</Button>}
++        />
++      </SettingsCard>
++
++      {b && (
++        <SettingsSection title="Balance">
++          <SettingsCard>
++            <div className="billing-block">
++              <div className="billing-top">
++                <div className="billing-figure">{b.figure}</div>
++                {!s.alert && add}
++              </div>
++              {b.kept && (
++                <div className="billing-bar" aria-hidden>
++                  <span className="billing-kept" style={{ width: `${(b.kept[0] / b.total) * 100}%` }} />
++                  {b.total > b.kept[0] && b.keep && s.alert == null && <span className="billing-free" style={{ flex: 1 }} />}
++                </div>
++              )}
++              <div className="billing-legend">
++                {b.kept && <span className="k-kept">{b.kept[1]}</span>}
++                <span className={b.kept ? 'k-free' : undefined}>{b.free}</span>
++              </div>
++            </div>
++            {b.kept && (
++              <SettingsRow title="Keep money for the next renewal"
++                description="Extra usage and Orbit models can't spend it. Turn this off to let agents use the whole balance."
++                control={<Switch aria-label="Keep money for the next renewal" checked onCheckedChange={() => undefined} />} />
++            )}
++            {!b.only && <SettingsRow title="Cap on extra usage" description={s.cap ?? 'None. Extra usage stops when its money runs out.'}
++              control={<Button>{s.cap ? 'Change' : 'Set cap'}</Button>} />}
++          </SettingsCard>
++        </SettingsSection>
++      )}
++
++      {m && (
++        <SettingsSection title="Orbit models" action={<span className="billing-period">{m.legend}</span>}>
++          <SettingsCard>
++            <div className="billing-block">
++              <div className="billing-used">{m.figure && <b>{m.figure}</b>} {m.of}</div>
++              {m.figure && <div className="billing-bar" style={{ marginBottom: 0 }} aria-hidden><span className={m.tone ? 'billing-extra' : 'billing-free'} style={{ width: `${m.pct}%` }} /></div>}
++            </div>
++            <SettingsRow title="Pay from the balance" description={m.payText}
++              control={<Switch aria-label="Pay from the balance" checked={m.pay} onCheckedChange={() => setDialog('on')} />} />
++            {m.limit && <SettingsRow title="Monthly limit" description={m.limit} control={<Button>Change</Button>} />}
++            {(m.pay || !m.figure) && <SettingsRow title="Continue when my own quota runs out"
++              description="Off. Work on your own subscription waits for its quota instead of moving to Orbit models."
++              control={<Switch aria-label="Continue when my own quota runs out" checked={false} disabled={!m.pay} onCheckedChange={() => undefined} />} />}
++            <SettingsRow title={USD_MODEL} control={m.used && <a href="#usage">See usage</a>}
++              description={<>{m.price && <>$0.15 input, $0.003 cached input, $0.60 output per million tokens, at all hours.{m.used && <br />}</>}{m.used}</>} />
++          </SettingsCard>
++        </SettingsSection>
++      )}
++
++      <SettingsSection title="Core-hours" action={<span className="billing-period">{s.period}</span>}>
++        <SettingsCard>
++          <div className="billing-block">
++            <div className="billing-used"><b>{num(s.used)}</b> {s.extra ? 'core-hours used' : `of ${num(s.included)} core-hours used`}</div>
++            <div className="billing-bar" aria-hidden>
++              <span className="billing-included" style={{ width: `${(Math.min(s.used, s.included) / span) * 100}%` }} />
++              {s.used > s.included && <span className="billing-extra" style={{ flex: 1 }} />}
++            </div>
++            <div className="billing-legend">
++              <span className="k-included">{s.includedLine}</span>
++              {s.extra && <span className="k-extra">{s.extra}</span>}
++            </div>
++            {s.note && <p className="billing-note">{s.note}</p>}
++          </div>
++          <SettingsRow title="Used by sandboxes and services" control={<AppLink to="/settings/sandboxes">See usage</AppLink>} />
++        </SettingsCard>
++      </SettingsSection>
++
++      {s.entries && (
++        <SettingsSection title="History">
++          <SettingsCard>
++            {s.entries.map(([day, what, detail, amount, action], i) => (
++              <div className="billing-entry" key={i}>
++                <span className="billing-day">{day}</span>
++                <span className="billing-what">{what}<small>{detail}{action && <> · <a href="#entry">{action}</a></>}</small></span>
++                <span className="billing-amount" data-in={amount.startsWith('+') || undefined}>{amount}</span>
++              </div>
++            ))}
++          </SettingsCard>
++        </SettingsSection>
++      )}
++
++      <Dialog open={dialog === 'add'} onClose={() => setDialog(null)} title="Add money" width={460}
++        footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary">Continue to payment</Button></>}>
++        <Amounts other={params.get('d') === 'other'} />
++        <p className="billing-dialog-text">Pay with Alipay, WeChat Pay or a card on the next page. Any tax is added there.</p>
++        <p className="billing-dialog-text">Refund it in full within 14 days if none of it has been used.</p>
++      </Dialog>
++      <Dialog open={dialog === 'on'} onClose={() => setDialog(null)} title="Pay for Orbit models from your balance" width={460}
++        footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary">Turn on</Button></>}>
++        <Limit sign="¥" value="100" />
++        <p className="billing-dialog-text">You have ¥75.00 to spend. The ¥99.00 for Pro on Feb 14 is not touched.</p>
++        <p className="billing-dialog-text">Agents can then use Orbit models without asking, up to the limit. Turn it off at any time.</p>
++      </Dialog>
++      <Dialog open={dialog === 'keep'} onClose={() => setDialog(null)} title="Keep going with Orbit's model" width={460}
++        footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary">Continue to payment</Button></>}>
++        <div className="billing-amounts" role="radiogroup" aria-label="Amount">
++          {['$20', '$50', '$100', 'Other'].map((amount, i) => (
++            <button key={amount} type="button" role="radio" aria-checked={i === 0} className="billing-choice"><b>{amount}</b></button>
++          ))}
++        </div>
++        <Limit sign="$" value="20" />
++        <p className="billing-dialog-text">When the payment arrives, Orbit models are paid from your balance, up to this limit, and your agent goes on.</p>
++        <p className="billing-dialog-text">On Free, the balance pays for Orbit models only. Refund it in full within 14 days if none of it has been used.</p>
++      </Dialog>
++      <Dialog open={dialog === 'start'} onClose={() => setDialog(null)} title="Start Pro" width={460}
++        footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary">Pay ¥1.00</Button></>}>
++        <Ways />
++        <p className="billing-dialog-text">¥1.00 for the first month, then ¥99.00 a month. Any tax is added on the payment page.</p>
++      </Dialog>
++    </div>
++  );
++}
+diff --git a/src/web/src/pages/settings/SandboxesPage.tsx b/src/web/src/pages/settings/SandboxesPage.tsx
+index ccbe94dc75..5de849aba8 100644
+--- a/src/web/src/pages/settings/SandboxesPage.tsx
++++ b/src/web/src/pages/settings/SandboxesPage.tsx
+@@ -8,6 +8,7 @@ import { copyText } from '../../lib/clipboard';
+ import { AppLink } from '../../components/AppLink';
+ import { SandboxOsIcon } from '../../components/SandboxOsIcon';
+ import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
++import { Alert } from '../../components/ui/Alert';
+ import { Button } from '../../components/ui/Button';
+ import { Popconfirm } from '../../components/ui/Popconfirm';
+ import { Switch } from '../../components/ui/Switch';
+@@ -254,6 +255,16 @@ export function SandboxesSettingsPage() {
+   return (
+     <div className="settings-page sandboxes-page">
+       <SettingsHeader title={t('settings.pageSandboxes')} description={t('settings.sandboxesPageDescription')} />
++      {new URLSearchParams(window.location.search).get('s') === 'low' && (
++        <Alert style={{ marginBottom: 20 }} type="warning" title="About 30 minutes of cloud time left"
++          description="When it runs out, running sandboxes stop. macOS sandboxes lose their files; Linux ones keep them."
++          action={<Button variant="primary">Add money</Button>} />
++      )}
++      {new URLSearchParams(window.location.search).get('s') === 'empty' && (
++        <Alert style={{ marginBottom: 20 }} type="error" title="No money left for extra usage. 2 sandboxes are waiting."
++          description="They start when you add money, or when your included core-hours come back on Feb 14."
++          action={<Button variant="primary">Add money</Button>} />
++      )}
+ 
+       {/* The switch, in a card of its own: whether agents may use sandboxes at all (board 05). */}
+       <SettingsCard>
+diff --git a/src/web/src/pages/settings/settingsIndex.ts b/src/web/src/pages/settings/settingsIndex.ts
+index e0801f999c..dcdc2ce179 100644
+--- a/src/web/src/pages/settings/settingsIndex.ts
++++ b/src/web/src/pages/settings/settingsIndex.ts
+@@ -38,6 +38,7 @@ export const RESOURCE_PAGES = [
+   { path: '/settings/sandboxes', label: 'Sandboxes', labelKey: 'settings.pageSandboxes' },
+   // The account's Orbit Cloud hosted services (docs/cloud-services-design.md §6).
+   { path: '/settings/apps', label: 'Apps', labelKey: 'settings.pageServices' },
++  { path: '/settings/billing', label: 'Billing', labelKey: 'settings.pageBilling' },
+ ] as const;
+ 
+ /**

@@ -1,6 +1,6 @@
 import type { AccountRole, PushAsMeAnswer, WorkVisibility } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -102,6 +102,22 @@ export class SetSpendCapDto {
   @Min(0)
   @Max(1_000_000)
   spendCapUsd!: number | null;
+}
+
+export class SetOrbitModelsDto {
+  /** Whether the balance pays for Orbit models once the free credit is used up. */
+  @IsBoolean()
+  paying!: boolean;
+
+  /** The most they may cost in a month, in the account's currency. Required while paying is on. */
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 })
+  @IsPositive()
+  monthlyLimit!: number | null;
+
+  /** Whether work goes on with Orbit models when the account's own quota runs out. */
+  @IsBoolean()
+  continueOnQuota!: boolean;
 }
 
 export class SetMemberCapDto {

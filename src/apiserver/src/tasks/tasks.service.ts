@@ -35,6 +35,7 @@ import {
   isEngine,
   keyDialect,
   PermissionMode,
+  ORBIT_MODELS_STOP_CODES,
   planUsageBlockedUntil,
   PROJECT_REOPEN_TOOL,
   planUsageReported,
@@ -361,6 +362,9 @@ import {
   type TaskRouteSubject,
 } from './task-route-decision';
 import { claimTrialByKey } from '../providers/account-health.service';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { continuesOnOrbitModels, hasOrbitModels } from '../providers/orbit-models-credit';
+import { newestStop } from './orbit-models-hold';
 import { MODEL_ROUTING_LEVELS, startingTier, type ModelRoutingHold } from './model-routing';
 import {
   TASK_MODEL_HAS_NO_AUTO,
@@ -736,6 +740,13 @@ function dispatchCredentialOf(
 }
 
 type TaskMachineStart = Awaited<ReturnType<typeof resolveWorkspaceMachineStart>>;
+
+/** What routing reads of a task (TaskRouteSubject). */
+const TASK_ROUTE_SUBJECT_SELECT = {
+  ...WORK_PEOPLE,
+  id: true, engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
+  completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true, isForeman: true,
+} as const;
 
 /** What task-run-auto.ts reads of the runner a task run would be claimed by. */
 const AUTO_RUNNER_SELECT = { name: true, displayName: true, modelCatalog: true, runtimeDefaultModels: true } as const;
@@ -10118,7 +10129,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         mayBeSweepCandidate(task)
           ? this.signInHolds(ownerId, Prisma.sql`t.id = ${task.id}::uuid`)
           : new Map<string, SignInHold>(),
-        mayBeSweepCandidate(task) ? this.accountHold(ownerId, task, routeReads, placement) : null,
+        this.shownHold(ownerId, task, routeReads, placement),
       ]);
     const dependencyState = computeDependencyState(dependencyFacts.get(id) ?? []);
     // The session facts of every run, from the function every other session payload reads
@@ -13432,11 +13443,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     for (let offset = 0; offset < taskIds.length; offset += TASK_ID_QUERY_CHUNK) {
       const chunk = await this.prisma.task.findMany({
         where: { id: { in: taskIds.slice(offset, offset + TASK_ID_QUERY_CHUNK) } },
-        select: {
-          ...WORK_PEOPLE,
-          id: true, engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
-          completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true, isForeman: true,
-        },
+        select: TASK_ROUTE_SUBJECT_SELECT,
       });
       for (const task of chunk) tasks.set(task.id, task);
     }
@@ -13609,7 +13616,29 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const until = planUsageBlockedUntil(usage, assignee.provider, now, account, model);
       if (until) blocked.set(t.id, until);
     }
+    if (orbitModelsEnabled() && blocked.size > 0) await this.releaseContinued(tasks.filter((t) => blocked.has(t.id)), blocked);
     return { blocked, blind };
+  }
+
+  /**
+   * Of the tasks a spent quota holds, those that start on Orbit models instead (task-route-decision.ts continuedRun), taken out
+   * of `blocked`: asked of the route each dispatch would plan, and only for an account whose owner allows it.
+   */
+  private async releaseContinued(held: Parameters<TasksService['quotaGate']>[0], blocked: Map<string, Date>): Promise<void> {
+    for (const ownerId of new Set(held.map((t) => t.ownerId))) {
+      if (!await continuesOnOrbitModels(this.prisma, ownerId)) continue;
+      const mine = held.filter((t) => t.ownerId === ownerId && t.assignee?.runnerId);
+      const subjects = new Map((await this.prisma.task.findMany({
+        where: { id: { in: mine.map((t) => t.id) } }, select: TASK_ROUTE_SUBJECT_SELECT,
+      })).map((task) => [task.id, task]));
+      const reads = taskRouteReads(this.prisma, ownerId, this.now());
+      for (const { id, assignee } of mine) {
+        const route = await this.routeFreshRun(
+          reads, subjects.get(id)!, { id: assignee!.workspaceId, runnerId: assignee!.runnerId!, machine: assignee!.machine }, '', undefined, true,
+        );
+        if (route && !route.hold && !route.notRouted && route.applied && route.provider === ORBIT_MODELS_PROVIDER_SLUG) blocked.delete(id);
+      }
+    }
   }
 
   /**
@@ -17381,6 +17410,29 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * The hold one task's read shows. Besides those mayHoldRun asks for, a task started by hand that has never run says what a
+   * start would be refused with for Orbit's free use, and no other hold.
+   */
+  private async shownHold(
+    ownerId: string,
+    task: Parameters<TasksService['accountHold']>[1] & Parameters<typeof mayBeSweepCandidate>[0] & { sessions?: readonly unknown[] },
+    reads: TaskRouteReads,
+    placement?: TaskMachineStart,
+  ): Promise<ModelRoutingHold | null> {
+    if (await this.mayHoldRun(task)) return this.accountHold(ownerId, task, reads, placement);
+    if (!orbitModelsEnabled() || task.sessions?.length || !mayBeSweepCandidate({ ...task, autoRunWhenReady: true })) return null;
+    const hold = await this.accountHold(ownerId, task, reads, placement);
+    return hold?.kind === 'ORBIT_MODELS_STOPPED' ? hold : null;
+  }
+
+  /** Whether the task read asks accountHold: a task the sweep starts, or one started by hand that Orbit models stopped. */
+  private async mayHoldRun(task: Parameters<typeof mayBeSweepCandidate>[0] & { id: string }): Promise<boolean> {
+    if (mayBeSweepCandidate(task)) return true;
+    return orbitModelsEnabled() && mayBeSweepCandidate({ ...task, autoRunWhenReady: true })
+      && (await newestStop(this.prisma, task.id)) !== null;
+  }
+
+  /**
    * The holds among a project's open auto-run tasks (§8 item 3), for the project's Needs you row.
    */
   async accountHolds(ownerId: string, projectId: string): Promise<Map<string, ModelRoutingHold>> {
@@ -17408,20 +17460,27 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const held = new Map<string, ModelRoutingHold>();
     if (taskIds.length === 0) return held;
     const reads = taskRouteReads(this.prisma, ownerId, this.now());
-    const [blocked] = await this.prisma.$queryRaw<Array<{ one: number }>>`
+    const [unhealthy] = await this.prisma.$queryRaw<Array<{ one: number }>>`
       SELECT 1 AS "one" FROM "account_health" WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED' LIMIT 1`;
+    // Nor does a stop of Orbit models depend on the tier asked (orbit-models-hold.ts).
+    const orbitModels = orbitModelsEnabled() && await hasOrbitModels(this.prisma, ownerId);
+    const blocked = unhealthy ?? orbitModels;
     // The account's own switch, read once. A team has none: each of its tasks goes by its responsible person's.
     const account = await reads.owner(null);
     if (!blocked && account && !modelRoutingEnabled(account)) return held;
     const ids = [...taskIds].slice(0, 50);
     const tasks = await this.prisma.task.findMany({
       where: {
-        ownerId, id: { in: ids }, status: TaskStatus.OPEN, autoRunWhenReady: true, assigneeId: { not: null },
+        ownerId, id: { in: ids }, status: TaskStatus.OPEN, assigneeId: { not: null },
+        // One started by hand is asked when Orbit models stopped it (mayHoldRun).
+        ...(orbitModels
+          ? { OR: [{ autoRunWhenReady: true }, { sessions: { some: { failureCode: { in: [...ORBIT_MODELS_STOP_CODES] } } } }] }
+          : { autoRunWhenReady: true }),
         ...(blocked ? {} : { model: null }),
       },
       select: {
         ...WORK_PEOPLE,
-        id: true, title: true, description: true, assigneeId: true, projectId: true, forkRunnerId: true, engine: true, provider: true, model: true,
+        id: true, status: true, autoRunWhenReady: true, title: true, description: true, assigneeId: true, projectId: true, forkRunnerId: true, engine: true, provider: true, model: true,
         modelHint: true, modelHintReason: true, completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true,
         isForeman: true, _count: { select: { dependedOnBy: true } },
       },
@@ -17435,6 +17494,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const ran = new Map(runs.map((run) => [run.id, run.carried]));
     const plans = new Map<string, Promise<ModelRoutingHold | null>>();
     for (const task of tasks) {
+      if (!(await this.mayHoldRun(task))) continue;
       const owner = account ?? await reads.owner(task.responsibleId);
       const routing = modelRoutingEnabled(owner);
       if (!blocked && !routing) continue;

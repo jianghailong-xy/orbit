@@ -5,6 +5,7 @@ import { AccountHealthController } from './account-health.controller';
 import { AccountHealthService } from './account-health.service';
 import { AdminModelTiersController } from './admin-model-tiers.controller';
 import { AdminModelTiersService } from './admin-model-tiers.service';
+import { AdminOrbitModelsController } from './admin-orbit-models.controller';
 import { AdminProvidersController } from './admin-providers.controller';
 import { AnthropicGatewayController } from './anthropic-gateway.controller';
 import { AnthropicGatewayService } from './anthropic-gateway.service';
@@ -21,6 +22,10 @@ import { ModelCatalogService } from './model-catalog.service';
 import { ModelTierJob } from './model-tier-job';
 import { ModelTierNotices } from './model-tier-notices';
 import { ProviderPlanUsageService } from './plan-usage.service';
+import { OrbitModelsCreditController } from './orbit-models-credit.controller';
+import { OrbitModelsGatewayController } from './orbit-models-gateway.controller';
+import { DEEPSEEK_ANTHROPIC_BASE, ORBIT_MODELS_UPSTREAM, OrbitModelsGatewayService } from './orbit-models-gateway.service';
+import { OrbitModelsHoldSweep } from './orbit-models-hold-sweep';
 import { PoolGatewayController } from './pool-gateway.controller';
 import { OPENAI_API_BASE, POOL_GATEWAY_UPSTREAM, PoolGatewayService } from './pool-gateway.service';
 import { PoolLoginGatewayService } from './pool-login-gateway.service';
@@ -35,7 +40,8 @@ import { SharedPoolsService } from './shared-pools.service';
   // For ModelTierNotices. forwardRef: PushModule reaches back here through FeishuModule and SessionsModule.
   imports: [forwardRef(() => PushModule)],
   controllers: [
-    ProvidersController, AccountHealthController, AdminProvidersController, AdminModelTiersController, SharedPoolsController, PoolGatewayController, AnthropicGatewayController,
+    ProvidersController, AccountHealthController, AdminOrbitModelsController, AdminProvidersController, AdminModelTiersController, SharedPoolsController, PoolGatewayController, AnthropicGatewayController,
+    OrbitModelsGatewayController, OrbitModelsCreditController,
   ],
   // AdminRoleGuard depends only on the global PrismaService, so provide it here too (it is
   // not exported from UsersModule) for the admin controller's @UseGuards.
@@ -70,6 +76,10 @@ import { SharedPoolsService } from './shared-pools.service';
     // Claude Code on an OpenAI key (docs/claude-engine-openai-gateway-design.md §4.1): to the key's own endpoint.
     AnthropicGatewayService,
     AnthropicLoginGatewayService,
+    // Orbit's own models (docs/orbit-models-design.md §5.2, §5.3): to DeepSeek and nowhere else.
+    OrbitModelsGatewayService,
+    OrbitModelsHoldSweep,
+    { provide: ORBIT_MODELS_UPSTREAM, useValue: DEEPSEEK_ANTHROPIC_BASE },
     // Account health (docs/routing-account-health-design.md §6): what runs taught Orbit about an account. Exported
     // for the run-end ingest that writes it and the router that reads it.
     AccountHealthService,

@@ -573,8 +573,8 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
       notice.kind === 'WARN'
       && (
         reading.unstarted
-        || reading.leftMillicoreMs <= 0n
-        || (reading.demand72hMillicoreMs !== null && reading.leftMillicoreMs > reading.demand72hMillicoreMs)
+        || reading.unheldLeftMillicoreMs <= 0n
+        || (reading.demand72hMillicoreMs !== null && reading.unheldLeftMillicoreMs > reading.demand72hMillicoreMs)
       )
     ) {
       return null;

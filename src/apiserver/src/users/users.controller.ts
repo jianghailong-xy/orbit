@@ -18,6 +18,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { orbitModelsEnabled } from '../providers/orbit-models';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { Prisma } from '@prisma/client';
@@ -133,7 +134,17 @@ export class UsersController {
     // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
     // Whether it bills: Settings › Billing is a page only where it does (docs/account-balance-design.md §6.6).
     // Whether it serves preview routes: the previews list is drawn only while it does.
-    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, previewsAvailable: this.previews?.enabled === true, servicesAvailable: this.servicesGate?.enabled === true, ...(billingEnabled() && { billingAvailable: true }), changedBy, changedByGuide };
+    // `orbitModelsAvailable` is omitted while ORBIT_MODELS_ENABLED is off so /users/me keeps its exact shape.
+    return {
+      ...asMe(account),
+      sandboxesAvailable: this.sandboxes?.available === true,
+      previewsAvailable: this.previews?.enabled === true,
+      servicesAvailable: this.servicesGate?.enabled === true,
+      ...(billingEnabled() && { billingAvailable: true }),
+      ...(orbitModelsEnabled() ? { orbitModelsAvailable: true } : {}),
+      changedBy,
+      changedByGuide,
+    };
   }
 
   /**

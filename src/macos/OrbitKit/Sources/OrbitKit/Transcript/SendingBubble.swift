@@ -36,7 +36,7 @@ extension UserBubble {
     /// Sent from here with neither the POST's answer (`turnId`) nor an echo yet: on its way, or `Not sent`.
     public var isUntaken: Bool { pending && turnId == nil && !undelivered }
     /// On its way: `Sending…`.
-    public var isSending: Bool { isUntaken && notSentReason == nil }
+    public var isSending: Bool { isUntaken && notSentReason == nil && !awaitingModel }
     /// Refused, or unanswered in time: `Not sent`, with Retry and Put back.
     public var isNotSent: Bool { isUntaken && notSentReason != nil }
     /// How strongly the message is drawn: dimmed only while it is on its way; `Not sent` is at full strength.

@@ -47,9 +47,12 @@ export const MODEL_STEP_SKIP = 'Skip for now';
 export const MODEL_STEP_USE_FREE = 'Use a free model for now';
 export const MODEL_STEP_SKIPPED = 'Skipped';
 export const MODEL_STEP_FREE = 'Free model for now';
+/** The person accepted Orbit's free credit and has no model of their own. */
+export const MODEL_STEP_ORBIT = 'Orbit’s model';
 export const MODEL_STEP_CONNECTED = 'Connected';
 export const MODEL_STEP_AFTER_SKIP = 'OK. Your workspace will ask for a model before its first task.';
 export const modelStepAfterFree = (model: string) => `OK. Your workspace’s first message will start on ${model}, the free model.`;
+export const modelStepAfterOrbit = (model: string) => `OK. Your workspace’s first message will start on Orbit’s model, ${model}.`;
 
 /** Beside it on the Orbit Cloud line while a wake is actually under way (the page asks for it when
  *  it opens, useWakeForSignIn), so a sign-in can run once it is up. */

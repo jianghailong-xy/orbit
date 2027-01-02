@@ -17,7 +17,7 @@ public protocol TranscriptPersisting: Sendable {
 public struct FileTranscriptStore: TranscriptPersisting {
     public let directory: URL
     private let maxFiles: Int
-    private static let schemaVersion = 16
+    private static let schemaVersion = 17
 
     public init(directory: URL, maxFiles: Int = 200) {
         self.directory = directory
@@ -67,6 +67,8 @@ public struct FileTranscriptStore: TranscriptPersisting {
     /// snapshots keep it as an orange notice, so re-fetch.
     /// v16: `antigravity-steps-incomplete` notices set `accountSwitch` so `TranscriptSettlement` mutes
     /// them and drops their Continue button once the conversation moves on.
+    /// v17: an `error` event with a stop code of Orbit's own models is its own card. Snapshots saved under v16
+    /// keep it as an `.error` row, so rebuild them.
     private struct Envelope: Codable { var version: Int; var reducer: TranscriptReducer }
 
     public func load(sessionID: String) -> TranscriptReducer? {

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orbit models: Settings → Billing</title>
+<style>
+  body { margin: 0; background: #eef0f3; }
+  .b-part { font: 15px/1.55 Inter, "Liberation Sans", Arial, sans-serif; color: #1f2329; width: 1600px; box-sizing: border-box; padding: 36px 40px 40px; background: #fff; margin: 0 0 24px; }
+  h2 { font-size: 26px; margin: 0 0 4px; }
+  .b-sub { color: #646a73; margin: 0 0 22px; max-width: 1200px; }
+  .b-row { display: flex; gap: 24px; align-items: flex-start; }
+  .b-row + .b-row { margin-top: 28px; }
+  .b-col { flex: 1; min-width: 0; }
+  .b-tag { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  .b-tag small { display: block; font-size: 13px; font-weight: 400; color: #646a73; }
+  .b-frame { position: relative; border: 1px solid #dee0e3; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+  .b-frame img { display: block; width: 100%; }
+  .b-pin { position: absolute; transform: translate(-50%, -50%); }
+  .b-pin, .b-n { width: 24px; height: 24px; border-radius: 50%; background: #f54a45; color: #fff; font-weight: 700; font-size: 13px; line-height: 24px; text-align: center; flex: none; }
+  .b-pin { box-shadow: 0 0 0 3px #fff; }
+  ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+  li { display: flex; gap: 10px; }
+  .b-q { border: 1px solid #dee0e3; border-radius: 12px; padding: 16px 20px; flex: 1; }
+  .b-q h3 { margin: 0 0 8px; font-size: 17px; }
+  .b-q p { margin: 6px 0; }
+  .b-rec { color: #2f6bff; font-weight: 600; }
+  .b-small { font-size: 13px; color: #646a73; margin: 20px 0 0; }
+</style>
+</head>
+<body>
+
+<section class="b-part">
+  <h2>1. Settings → Billing, with Orbit models</h2>
+  <p class="b-sub">Web, light, 1280 px wide. A Pro account billed in yuan. It adds one section to the page the owner approved on 2026-12-27 (docs/mocks/account-billing). All figures are samples, and yuan prices for models are not set. Design: docs/orbit-models-design.md §3 and §6.</p>
+  <div class="b-row">
+    <div class="b-frame" style="width:1080px;flex:none"><img src="frames/billing.png" alt=""><span class="b-pin" style="left:69.8%;top:8%">1</span><span class="b-pin" style="left:41%;top:24.6%">2</span><span class="b-pin" style="left:46%;top:50.2%">3</span><span class="b-pin" style="left:62%;top:56.7%">4</span><span class="b-pin" style="left:56%;top:62.6%">5</span><span class="b-pin" style="left:69.8%;top:69.6%">6</span><span class="b-pin" style="left:50%;top:74%">7</span></div>
+    <ul>
+      <li><span class="b-n">1</span><span>The line under the title now says that <b>your own AI sign-ins and keys are never billed</b>. It said that AI models never are.</span></li>
+      <li><span class="b-n">2</span><span><b>One balance</b> for extra cloud time and Orbit models. The money kept for the renewal is safe from both.</span></li>
+      <li><span class="b-n">3</span><span><b>Used this period</b>, against the monthly limit.</span></li>
+      <li><span class="b-n">4</span><span><b>Pay from the balance</b> is off until an owner turns it on.</span></li>
+      <li><span class="b-n">5</span><span><b>The monthly limit</b> is separate from the cap on extra usage, and always set.</span></li>
+      <li><span class="b-n">6</span><span><b>Continue when my own quota runs out:</b> off. Without it, work on a subscription never moves to a paid model.</span></li>
+      <li><span class="b-n">7</span><span><b>Each model</b> with its use. In dollars its price is here too (part 2).</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>2. A Free account</h2>
+  <p class="b-sub">Free can add money, and it pays for Orbit models only.</p>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">On the free use<small>Paying is off, so it stops at $0.50</small></p><div class="b-frame"><img src="frames/billing-free.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Paying<small>One line a day in History</small></p><div class="b-frame"><img src="frames/billing-paid.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">The monthly limit is reached<small>$30.00 is left, and it still stops</small></p><div class="b-frame"><img src="frames/billing-limit.png" alt=""></div></div>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>3. Turning it on, and people who don't need it</h2>
+  <p class="b-sub">Payment itself happens on the provider's page.</p>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">Add money, from the conversation<small>One dialog adds money, sets the limit and turns paying on</small></p><div class="b-frame"><img src="frames/dialog-keep.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Turn on, with a balance already there<small>It says how much agents could spend</small></p><div class="b-frame"><img src="frames/dialog-on.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Someone with their own models<small>The section stays, switched off, with the price</small></p><div class="b-frame"><img src="frames/billing-own.png" alt=""></div></div>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>4. Dark, phone width, and what to decide</h2>
+  <p class="b-sub">The phone frame is the web page at 390 px, not the iPhone app.</p>
+  <div class="b-row">
+    <div class="b-frame" style="width:760px;flex:none"><img src="frames/billing-dark.png" alt=""></div>
+    <div class="b-frame" style="width:300px;flex:none"><img src="frames/billing-phone.png" alt=""></div>
+    <div class="b-col" style="display:grid;gap:16px"><div class="b-q"><h3>A. One limit or two?</h3><p><span class="b-rec">A1 (recommended)</span> Two: a cap for cloud time, and a limit for models. A runaway agent cannot use up the money for both.</p><p>A2 One for everything. A shorter page, but one kind of use can block the other.</p></div><div class="b-q"><h3>B. Does adding money from the conversation turn paying on?</h3><p><span class="b-rec">B1 (recommended)</span> Yes, and the dialog says so. The person came from "free use is finished", so that is what they want.</p><p>B2 No, a separate switch afterwards. One more step, and the agent stays stopped after they have paid.</p></div></div>
+  </div>
+</section>
+</body>
+</html>

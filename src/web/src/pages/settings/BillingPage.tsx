@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import type { AccountBillingView, BillingEntryPage, BillingEntryView, BillingMoneyView } from '@orbit/shared';
+import type { AccountBillingView, BillingEntryPage, BillingEntryView, BillingMoneyView, OrbitModelsBillingView } from '@orbit/shared';
 import { api } from '../../api';
 import { AppLink } from '../../components/AppLink';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
@@ -11,6 +12,14 @@ import { meQuery } from '../../lib/queries';
 import { coreHoursNumber } from '../../lib/sandboxRows';
 import { teamMembersQuery } from '../../lib/teamAccount';
 import { billingDay, BillingNotice, holdReasonText, moneyText, noBalanceYet, useAccountBilling } from './billing';
+import {
+  OrbitModelsBalanceLegend,
+  OrbitModelsLimitDialog,
+  OrbitModelsLimitNotice,
+  OrbitModelsRenewalRow,
+  OrbitModelsSection,
+  useOrbitModelsBilling,
+} from './OrbitModelsBilling';
 import './Billing.css';
 
 const PLAN_KEY = { FREE: 'settings.billingPlanFree', PRO: 'settings.billingPlanPro', TEAM: 'settings.billingPlanTeam' } as const;
@@ -22,20 +31,40 @@ const PLAN_KEY = { FREE: 'settings.billingPlanFree', PRO: 'settings.billingPlanP
  */
 export function BillingSettingsPage() {
   const { t } = useLocale();
+  const me = useQuery(meQuery()).data;
   const billing = useAccountBilling();
   const view = billing.data;
   // Absent for whoever sees no amounts. Null before the account has a currency, which on Free is a balance of nothing.
   const money = view?.money ?? (view?.money === null && view.plan === 'FREE' ? noBalanceYet() : null);
+  const orbitEnabled = me?.orbitModelsAvailable === true && view?.money !== undefined;
+  const orbitQuery = useOrbitModelsBilling(orbitEnabled);
+  const orbit = orbitEnabled ? orbitQuery.data : undefined;
+  const [orbitDialog, setOrbitDialog] = useState<'turn-on' | 'change-limit' | null>(null);
+  const [hasModelHistory, setHasModelHistory] = useState(false);
   return (
     <div className="settings-page billing-page">
-      <SettingsHeader title={t('settings.pageBilling')} description={t('settings.billingDescription')} />
+      <SettingsHeader
+        title={t('settings.pageBilling')}
+        description={t(me?.orbitModelsAvailable === true ? 'settings.billingDescriptionOrbitModels' : 'settings.billingDescription')}
+      />
       {view ? (
         <>
+          {orbit && <OrbitModelsLimitNotice orbit={orbit} onChangeLimit={() => setOrbitDialog('change-limit')} />}
           <BillingNotice billing={view} />
           <Plan view={view} />
-          {money && <Balance view={view} money={money} />}
+          {money && <Balance view={view} money={money} orbit={orbit} orbitEnabled={orbitEnabled} />}
+          {orbit && <OrbitModelsSection orbit={orbit} onOpenDialog={setOrbitDialog} hasModelHistory={hasModelHistory} />}
           <CoreHours view={view} />
-          {money && <History />}
+          {money && <History id={orbitEnabled ? 'billing-history' : undefined} onModelEntries={orbitEnabled ? setHasModelHistory : undefined} />}
+          {orbit && orbitDialog && (
+            <OrbitModelsLimitDialog
+              key={`${orbitDialog}-${orbit.monthlyLimit ?? 'none'}`}
+              open
+              mode={orbitDialog}
+              orbit={orbit}
+              onClose={() => setOrbitDialog(null)}
+            />
+          )}
         </>
       ) : billing.isError ? (
         <SettingsCard>
@@ -80,18 +109,31 @@ function Plan({ view }: { view: AccountBillingView }) {
 }
 
 /** The balance less the usage not charged yet, what it pays for, and the cap on that. */
-function Balance({ view, money }: { view: AccountBillingView; money: BillingMoneyView }) {
+function Balance({
+  view,
+  money,
+  orbit,
+  orbitEnabled,
+}: {
+  view: AccountBillingView;
+  money: BillingMoneyView;
+  orbit?: OrbitModelsBillingView;
+  orbitEnabled: boolean;
+}) {
   const { t, resolved: locale } = useLocale();
   const { currency, available, coreHourPrice, spendCap } = money;
   const amount = (value: number) => moneyText(value, currency, locale);
   // A team without a plan has no extra usage: a balance is only kept, and one never used is not worth a word.
   if (coreHourPrice === null && available === 0) return null;
   const hours = coreHourPrice === null ? 0 : Math.floor(Math.max(0, available) / coreHourPrice + 1e-6);
+  const hasRenewalKept = Boolean(orbit && (orbit.keptForRenewal ?? 0) > 0 && orbit.renewalPlan && orbit.renewalEndsAt);
   const use = coreHourPrice === null
-    ? t('settings.billingBalanceUnused')
+    ? t(orbitEnabled ? 'settings.billingBalanceUnusedOrbitModels' : 'settings.billingBalanceUnused')
     : hours > 0
-      ? t('settings.billingBalanceHours', { hours: coreHoursNumber(hours, locale) })
-      : t('settings.billingBalanceNone');
+      ? orbitEnabled
+        ? t(hasRenewalKept ? 'settings.billingBalanceHoursKept' : 'settings.billingBalanceHoursOrbitModels', { hours: coreHoursNumber(hours, locale) })
+        : t('settings.billingBalanceHours', { hours: coreHoursNumber(hours, locale) })
+      : t(orbitEnabled ? 'settings.billingBalanceNoneOrbitModels' : 'settings.billingBalanceNone');
   return (
     <SettingsSection title={t('settings.billingBalance')}>
       <SettingsCard>
@@ -100,11 +142,15 @@ function Balance({ view, money }: { view: AccountBillingView; money: BillingMone
           {/* An account that never had a balance has nothing "left". */}
           {view.money && <div className="billing-legend">{use}</div>}
           {view.plan === 'FREE' && coreHourPrice !== null && (
-            <div className="billing-legend">{t('settings.billingBalanceFree', { price: amount(coreHourPrice) })}</div>
+            <div className="billing-legend">
+              {t(orbitEnabled ? 'settings.billingBalanceFreeOrbitModels' : 'settings.billingBalanceFree', { price: amount(coreHourPrice) })}
+            </div>
           )}
+          {hasRenewalKept && orbit && <OrbitModelsBalanceLegend orbit={orbit} currency={currency} />}
           {/* The notice above says it when it is what the account waits for. */}
           {coreHourPrice !== null && view.limit?.state !== 'EMPTY' && <p className="billing-note">{t('settings.billingRemedyBalance')}</p>}
         </div>
+        {orbit && <OrbitModelsRenewalRow orbit={orbit} />}
         {view.money && coreHourPrice !== null && (
           <SettingsRow
             title={t('settings.billingCap')}
@@ -186,7 +232,7 @@ function OwnersSee() {
   );
 }
 
-function History() {
+function History({ id, onModelEntries }: { id?: string; onModelEntries?: (has: boolean) => void }) {
   const { t } = useLocale();
   const pages = useInfiniteQuery({
     queryKey: ['account', 'billing', 'entries'] as const,
@@ -195,8 +241,12 @@ function History() {
     getNextPageParam: (page) => page.nextBefore,
   });
   const entries = pages.data?.pages.flatMap((page) => page.entries) ?? [];
+  const hasModels = entries.some((entry) => entry.kind === 'MODEL');
+  useEffect(() => {
+    onModelEntries?.(hasModels);
+  }, [hasModels, onModelEntries]);
   return (
-    <SettingsSection title={t('settings.billingHistory')}>
+    <SettingsSection id={id} title={t('settings.billingHistory')}>
       <SettingsCard>
         {pages.isError && entries.length === 0 ? (
           <SettingsRow
@@ -228,10 +278,16 @@ function Entry({ entry }: { entry: BillingEntryView }) {
     ? t('settings.billingEntryGrant')
     : entry.kind === 'ADJUSTMENT'
       ? t('settings.billingEntryAdjustment')
-      : t(adds ? 'settings.billingEntryCorrection' : 'settings.billingEntryCharge');
+      : entry.kind === 'MODEL'
+        ? t('settings.billingEntryModel')
+        : t(adds ? 'settings.billingEntryCorrection' : 'settings.billingEntryCharge');
   const detail = entry.kind === 'CHARGE'
     ? entry.coreHours !== null && t('settings.billingEntryHours', { hours: coreHoursNumber(Math.abs(entry.coreHours), locale) })
-    : entry.reason;
+    : entry.kind === 'MODEL'
+      ? (entry.sessions != null && entry.sessions > 0
+          ? t('settings.billingEntrySessions', { count: entry.sessions })
+          : entry.reason)
+      : entry.reason;
   return (
     <div className="billing-entry">
       <span className="billing-day">{billingDay(entry.at, locale)}</span>

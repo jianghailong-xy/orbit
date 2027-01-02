@@ -22,8 +22,8 @@ export const HELD_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The model gateways, by prefix: the pool gateway (`/api/gw/codex`) and the Anthropic one (`/api/gw/anthropic`)
- * forward a model's turn, streamed for as long as the model writes, under a wildcard route of their own.
+ * The model gateways, by prefix: the pool gateway (`/api/gw/codex`), the Anthropic one (`/api/gw/anthropic`) and
+ * Orbit models' (`/api/gw/models`) forward a model's turn, streamed for as long as the model writes, under a wildcard route of their own.
  */
 export const HELD_ROUTE_PREFIXES: readonly string[] = ['/api/gw/'];
 

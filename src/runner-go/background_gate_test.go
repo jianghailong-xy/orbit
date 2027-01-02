@@ -388,6 +388,9 @@ func TestBgGateAnswerAfterTheCallStartsTheJobAndWakes(t *testing.T) {
 
 	f.cards.decide(1, "ALLOWED", "")
 	awaitCondition(t, 10*time.Second, "an allowed job never ran", func() bool { return fileExists(sentinel) })
+	// The job's process can write its file before the runner has recorded its pid and its hold. The wake is sent once
+	// it has.
+	awaitCondition(t, 10*time.Second, "the answer never woke the session", func() bool { return len(f.wakesOf(status.JobID)) == 1 })
 	after, _ := f.bg.jobStatus(status.JobID)
 	if after.Status != bgStatusRunning || after.PID == 0 {
 		t.Fatalf("status once allowed = %+v", after)
@@ -395,7 +398,6 @@ func TestBgGateAnswerAfterTheCallStartsTheJobAndWakes(t *testing.T) {
 	if door := f.holds.door(status.JobID); door != "job" {
 		t.Fatalf("a job that started holds the checkout through %q", door)
 	}
-	awaitCondition(t, 10*time.Second, "the answer never woke the session", func() bool { return len(f.wakesOf(status.JobID)) == 1 })
 	wake := f.wakesOf(status.JobID)[0]
 	if wake.Trigger != bgWakeOnOutput || wake.Status != bgStatusRunning || !strings.Contains(wake.OutputExcerpt, "allowed") {
 		t.Fatalf("wake = %+v", wake)

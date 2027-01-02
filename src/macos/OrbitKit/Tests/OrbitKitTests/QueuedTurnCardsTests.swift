@@ -119,6 +119,8 @@ final class QueuedTurnCardsTests: XCTestCase {
         "opening",
         // Why a send from here is `Not sent` (`NotSentBubbleTests`): this end's, never the queue's.
         "notSentReason",
+        // A first message held until it has a model (`OrbitModelsTests`): this end's, never the queue's.
+        "awaitingModel",
     ]
 
     /// What the agent reads on such a turn: words written for it, which no card is read out of.

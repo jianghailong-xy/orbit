@@ -15,7 +15,15 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   api: vi.fn(),
 }));
-vi.mock('./help/HelpAsk', () => ({ AskConversation: () => null, NewAsk: () => null }));
+/** The step the guide's Ask is given with the next question. */
+let askStep: unknown;
+vi.mock('./help/HelpAsk', () => ({
+  AskConversation: () => null,
+  NewAsk: ({ guide }: { guide: unknown }) => {
+    askStep = guide;
+    return null;
+  },
+}));
 
 const { api } = await import('../api');
 const apiMock = vi.mocked(api);
@@ -100,5 +108,86 @@ describe('the setup-progress styling', () => {
       answer.remove();
       style.remove();
     }
+  });
+});
+
+describe("Orbit's model on step 1", () => {
+  const available = fixture.states.find(({ name }) => name === 'available')!.status;
+  const ORBIT = {
+    eligible: true, reason: null, accepted: false, provider: 'orbit-models', defaultModel: 'deepseek-flash',
+    models: [{ value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000 }],
+  };
+  let orbit: Record<string, unknown>;
+  let credits: number;
+
+  async function open(reason = 'MANAGED_RUNNER', address = '/guide') {
+    credits = 0;
+    apiMock.mockImplementation(async (path) => {
+      if (path === '/users/me') return { id: 'user-2', name: 'Ada' };
+      if (path.startsWith('/free-model-trial')) {
+        return { eligible: false, reason, consented: false, models: [], defaultModel: '', orbitModels: orbit };
+      }
+      if (path === '/orbit-models/credit') {
+        credits += 1;
+        orbit = { ...orbit, accepted: true };
+        return {};
+      }
+      return [];
+    });
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter initialEntries={[address]}>
+            <FirstRunGuide managed={{ status: available, display: managedRunnerDisplay(available)! }} runners={[]} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  }
+
+  it('offers it with its terms, and one press accepts it and opens step 2', async () => {
+    orbit = ORBIT;
+    await open();
+    const offer = container.querySelector('[data-variant="orbit"]')!;
+    expect(offer.textContent).toContain('Start on Orbit’s model, DeepSeek V4.1 Flash. Your first $0.50 of use is free.');
+    expect(offer.textContent).toContain('go through Orbit to DeepSeek');
+    await act(async () => {
+      button('Start free')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(credits).toBe(1);
+    expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('2 · A workspace');
+    expect(container.textContent).toContain('first message will start on Orbit’s model, DeepSeek V4.1 Flash.');
+  });
+
+  it('tells Ask the step that is open: the model before Start free, the workspace after it', async () => {
+    orbit = ORBIT;
+    await open();
+    expect(askStep).toEqual({ flow: 'personal', step: 'model' });
+    await act(async () => {
+      button('Start free')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(askStep).toEqual({ flow: 'personal', step: 'workspace' });
+  });
+
+  it('an address that names the model step finds the offer, and the finished step once accepted', async () => {
+    for (const [accepted, step] of [[false, 'model'], [true, 'model-done']] as const) {
+      orbit = { ...ORBIT, accepted };
+      await open('MANAGED_RUNNER', '/guide#model');
+      const lit = container.querySelector('[data-highlighted]')!;
+      expect(lit.getAttribute('data-step')).toBe(step);
+      expect(lit.textContent).toContain(accepted ? 'Orbit’s model' : 'Start free');
+    }
+  });
+
+  it('does not offer it to someone with a model', async () => {
+    orbit = { ...ORBIT, eligible: false, reason: 'MODEL_KEY' };
+    await open('MODEL_KEY');
+    expect(container.textContent).not.toContain('Start free');
+    expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('2 · A workspace');
   });
 });

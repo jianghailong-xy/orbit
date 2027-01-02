@@ -1,6 +1,7 @@
 package io.orbitd.android.reader
 
 import androidx.compose.runtime.Immutable
+import io.orbitd.android.composer.OrbitModels
 import io.orbitd.android.core.cards.BgJob
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.OwnerChatReply
@@ -255,6 +256,10 @@ internal class EngineReading(events: List<RunEvent>) {
         val switches = mutableListOf<Pair<RunEvent, String>>()
         val settledSwitches = mutableSetOf<Long>()
         val openSwitches = mutableListOf<Long>()
+        // Orbit's own models stopped the turn: the card stands until the conversation moves on (web `liveFreeModel`).
+        var openStop: RunEvent? = null
+        fun stopRow(e: RunEvent, stale: Boolean) { rows[e.seq] = e.row("orbit_stop") { put("code", e.fields.string("code")); put("text", e.body()); put("stale", stale) } }
+        fun movedOn() { openStop?.let { stopRow(it, stale = true) }; openStop = null }
         fun settleSwitches() { settledSwitches += openSwitches; openSwitches.clear() }
         fun supersede() { openAuth?.let { settledAuth.putIfAbsent(it.seq, it to false) } }
         fun authFailed(e: RunEvent, text: String) {
@@ -268,7 +273,7 @@ internal class EngineReading(events: List<RunEvent>) {
             openAuth = e
             openAuthText = text
         }
-        fun agentWorked() { openAuth?.let { settledAuth[it.seq] = it to true }; openAuth = null; openAuthText = ""; settleSwitches() }
+        fun agentWorked() { openAuth?.let { settledAuth[it.seq] = it to true }; openAuth = null; openAuthText = ""; settleSwitches(); movedOn() }
         fun retry(e: RunEvent, message: String, quota: Boolean) {
             // The same failure again, straight after the last one, is the same outage: one card, counted
             // (docs/mocks/agy-network-issue-retry). The repeat draws no row of its own.
@@ -307,7 +312,7 @@ internal class EngineReading(events: List<RunEvent>) {
             when (e.type) {
                 "tool_use" -> { e.toolId()?.let { open[it] = e.fields.string("name") ?: e.fields.string("toolName") ?: "tool" }; lastRow = e; agentWorked() }
                 "tool_result" -> { val id = e.toolId(); if (id != null) open.remove(id) else open.keys.lastOrNull()?.let { open.remove(it) } }
-                "user" -> { retries.lastOrNull()?.stale = true; lastRow = e; supersede(); settleSwitches() }
+                "user" -> { movedOn(); retries.lastOrNull()?.stale = true; lastRow = e; supersede(); settleSwitches() }
                 "assistant" -> {
                     val text = e.fields.string("text") ?: e.fields.string("content") ?: ""
                     if (!selfHealing(e, text)) {
@@ -317,7 +322,10 @@ internal class EngineReading(events: List<RunEvent>) {
                         lastRow = e
                     }
                 }
-                "error" -> {
+                "error" -> if (OrbitModels.isStop(e.fields.string("code")) && e.parent().isNullOrEmpty()) {
+                    movedOn(); retries.lastOrNull()?.stale = true
+                    openStop = e; stopRow(e, stale = false); lastRow = e
+                } else {
                     val message = e.fields.string("message") ?: e.fields.string("error") ?: e.fields.string("text") ?: "error"
                     when (val region = ClaudeRegion.errorLine(message)) {
                         ClaudeRegion.ErrorLine.Refusal -> rows[e.seq] = null

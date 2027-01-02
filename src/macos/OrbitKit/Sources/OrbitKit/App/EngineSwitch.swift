@@ -40,9 +40,11 @@ public enum EngineSwitch {
     ]
 
     /// Whether the card of a session its last turn failed offers another engine: where its own can't
-    /// answer (design D3), and the server says the session can change.
-    public static func offered(canSwitch: Bool?, failure: String?) -> Bool {
-        canSwitch == true && (failure == "PROVIDER_LIMIT" || failure == "PROVIDER_UNAVAILABLE")
+    /// answer (design D3), and the server says the session can change. Never where Orbit's own models
+    /// stopped it, whichever `code` says so (docs/orbit-models-design.md §7): also one with no card here.
+    public static func offered(canSwitch: Bool?, failure: String?, code: String? = nil) -> Bool {
+        canSwitch == true && code?.hasPrefix("ORBIT_MODELS_") != true
+            && (failure == "PROVIDER_LIMIT" || failure == "PROVIDER_UNAVAILABLE")
     }
 
     /// One row per engine other than `current` that can take a session on this runner: on the credential a
@@ -56,7 +58,8 @@ public enum EngineSwitch {
             guard let health = sources.engines?.first(where: { $0.engine == engine.slug }),
                   health.installed == true else { return nil }
             let usable = ([landing] + engine.providers.filter { $0.slug != landing.slug })
-                .filter { $0.unavailable == nil && !$0.noModels }
+                // Nothing moves to Orbit's models from here (docs/orbit-models-design.md §7); the server refuses it too.
+                .filter { $0.kind != .orbit && $0.unavailable == nil && !$0.noModels }
                 .map { target(engine.slug, on: $0, health: health, sources: sources, automaticOn: automaticOn) }
             return usable.first { !$0.spent } ?? usable.first
         }

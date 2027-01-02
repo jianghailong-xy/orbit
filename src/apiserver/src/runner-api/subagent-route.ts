@@ -4,6 +4,7 @@ import {
   antigravityBaseModel,
   credentialEngines,
   ENGINE_CLI_NAMES,
+  ORBIT_MODELS,
   type ModelQuality,
   type ModelTierEventEvidence,
   type ProviderModelTier,
@@ -15,6 +16,7 @@ import {
   type ProviderPreset,
   type ProviderPresetModel,
   type RunnerModelCatalog,
+  type SubagentCandidateTarget,
   type SubagentRunCreateRequest,
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
@@ -29,6 +31,8 @@ import type { UsageProviderRow } from '../providers/plan-usage.service';
 import { isPoolCandidate } from '../providers/pool-admission';
 import { accountModels, keyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { continuesOnOrbitModels, orbitModelsStanding } from '../providers/orbit-models-credit';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
   benchedReason,
@@ -40,7 +44,9 @@ import {
   type CatalogueMatch,
   type BuiltinModelTiers,
   type ModelRoutingLevel,
+  quotaRanOut,
   routeSubagent,
+  subagentCandidateRefusal,
   subagentEngineRows,
   type ModelRoutingEngineState,
   type ModelRoutingOptimizeFor,
@@ -214,6 +220,9 @@ export interface SubagentRouteArgs {
   /** Pool members' quota, as dispatch reads it (QueueService.accountPool); absent, every member reads unknown. */
   planUsage?: SubagentPlanUsageReader | null;
   now?: Date;
+  /** Whether the work asking runs on Orbit's own models, which alone may route to them. Absent, whether its parent does;
+   *  a remote SubAgent says so of its parent session, its `parent` here being the target workspace's default. */
+  onOrbitModels?: boolean;
   /** routeSubagent's `runnerLabel` and `strictNamedModel`, which a remote SubAgent sets. */
   runnerLabel?: string;
   strictNamedModel?: boolean;
@@ -369,7 +378,7 @@ export async function subagentRouteInput(
     definition: { model: dto.definitionModel ?? null, size: level(dto.definitionSize) },
     optimizeFor,
     parent: args.parent,
-    providers: [...builtins, ...configured.map((entry) => entry.provider)],
+    providers: [...builtins, ...configured.map((entry) => entry.provider), ...orbitModelsProvider(args.onOrbitModels ?? args.parent.provider === ORBIT_MODELS_PROVIDER_SLUG, modelTiers)],
     blockedProviders: subagentBlockedProviders(owner?.preferences),
     smartSelection: modelRoutingEnabled(owner),
     engines,
@@ -381,6 +390,46 @@ export async function subagentRouteInput(
     ...(args.runnerLabel ? { runnerLabel: args.runnerLabel } : {}),
     ...(args.strictNamedModel ? { strictNamedModel: true } : {}),
   };
+}
+
+/**
+ * Orbit's own models as routing reads them: only for work that already runs on them (docs/orbit-models-design.md §5.4),
+ * so from anywhere else they are not a candidate, even by name. Tiered as the same model is on a key of DeepSeek's.
+ */
+function orbitModelsProvider(onThem: boolean, modelTiers: readonly ModelTierRow[]): SubagentProvider[] {
+  if (!onThem || !orbitModelsEnabled()) return [];
+  const shipped = catalogModels(providerPreset('deepseek')!);
+  return [{
+    slug: ORBIT_MODELS_PROVIDER_SLUG,
+    billing: 'key',
+    inScope: true,
+    credential: { kind: 'opencode' },
+    engines: [{
+      engine: AgentProvider.OPENCODE,
+      models: keyModelRows(ORBIT_MODELS.map((model) => ({ ...model })), shipped, null, modelTiers),
+      defaultModel: ORBIT_MODELS[0].value,
+    }],
+  }];
+}
+
+/** Why such work is on Orbit models, as its reasons say it. */
+export const CONTINUED_ON_ORBIT_MODELS = "Continues on Orbit models: the account's own quota ran out";
+
+/**
+ * Orbit's own models for a SubAgent that nothing of the account's own can run (docs/orbit-models-design.md §7), or null. Only
+ * where an owner has turned "continue on Orbit models" on, only after a quota or capacity error (`failed`: the SubAgent just had
+ * one; else one is what keeps the account's providers out), and only while they answer a request. Whatever tier it asked: this
+ * is the last there is.
+ */
+export async function continuedOnOrbitModels(
+  db: Prisma.TransactionClient, args: SubagentRouteArgs, failed = false,
+): Promise<SubagentCandidateTarget | null> {
+  if (!await continuesOnOrbitModels(db, args.ownerId)) return null;
+  const input = await subagentRouteInput(db, { ...args, onOrbitModels: true });
+  if (!failed && !quotaRanOut(input)) return null;
+  if (subagentCandidateRefusal(input, ORBIT_MODELS_PROVIDER_SLUG, AgentProvider.OPENCODE)) return null;
+  if (await orbitModelsStanding(db, args.ownerId, args.now ?? new Date())) return null;
+  return { engine: AgentProvider.OPENCODE, provider: ORBIT_MODELS_PROVIDER_SLUG, model: ORBIT_MODELS[0].value, effort: null };
 }
 
 /** A configured provider (a key or an account pool) as routing reads it, with what the Tier column shows of it. */

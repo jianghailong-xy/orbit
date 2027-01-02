@@ -137,6 +137,7 @@ interface Said {
   seats?: number | null; previousSeats?: number | null; spendCapCents?: number | null; sandboxCoreHoursCap?: number | null;
   // With billing on: seats that count from the next period, and a cap in the account's own currency.
   fromNextPeriod?: boolean; spendCap?: number | null; currency?: BillingCurrency;
+  paying?: boolean; monthlyLimit?: number | null; continueOnQuota?: boolean;
 }
 
 interface Names {
@@ -227,6 +228,10 @@ const TYPES = {
   // The amount is the balance's, which only the owners see (docs/account-balance-design.md §6.5), and admins read this log.
   'team.balance_granted': ['MEMBERS', () => "added a free amount to the team's balance"],
   'team.balance_adjusted': ['MEMBERS', () => "corrected the team's balance"],
+  'team.orbit_models_changed': ['MEMBERS', (said) => `${said.paying
+    ? `set Orbit models to be paid from the balance, up to ${CURRENCY[said.currency ?? 'USD'].sign}${(said.monthlyLimit ?? 0).toFixed(2)} a month`
+    : 'set Orbit models not to be paid from the balance'}, and ${said.continueOnQuota ? 'to' : 'not to'} be used when the team's own quota runs out`,
+  'changed how Orbit models are used and paid for'],
   'team.member_cap_changed': ['MEMBERS', (said, { person }) => (said.sandboxCoreHoursCap == null
     ? `cleared the sandbox core-hours cap for ${person(said.userId)}`
     : `set the sandbox core-hours cap for ${person(said.userId)} to ${said.sandboxCoreHoursCap} core-hours`)],

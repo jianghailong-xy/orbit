@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import type { LoginEngine, OpenCodeFreeModel } from '@orbit/shared';
+import { useRef, useState } from 'react';
+import type { LoginEngine, OpenCodeFreeModel, OrbitModel } from '@orbit/shared';
 import { useLocale } from '../lib/locale';
 import {
   freeModelVendor,
 } from '../lib/freeModelTrial';
+import { ORBIT_MODELS_FREE_USE } from '../lib/orbitModels';
 import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
 import { Button } from './ui/Button';
 import { inAccount, useManagesAccount } from '../lib/accounts';
@@ -34,12 +35,9 @@ export function FreeModelCard({
   onConnecting?: (connecting: boolean) => void;
 }) {
   const { t } = useLocale();
-  const manages = useManagesAccount();
   const [connecting, setConnectingState] = useState(false);
-  const [signingIn, setSigningIn] = useState<LoginEngine | null>(null);
   const setConnecting = (next: boolean) => {
     setConnectingState(next);
-    setSigningIn(null);
     onConnecting?.(next);
   };
 
@@ -73,6 +71,117 @@ export function FreeModelCard({
   }
 
   return (
+    <ConnectStep
+      runnerId={runnerId}
+      signInEngines={signInEngines}
+      onSignedIn={onSignedIn}
+      back={t('sessions.freeTrialBack')}
+      onBack={() => setConnecting(false)}
+    />
+  );
+}
+
+/**
+ * The same card for Orbit's own model (docs/mocks/orbit-models/01-first-message), shown before the free model's. "Start
+ * free" accepts the free credit and sends the held message in one press; a refused acceptance is said here, with the
+ * message still held.
+ */
+export function OrbitModelCard({
+  model,
+  runnerId,
+  signInEngines,
+  onStart,
+  onSignedIn,
+  onConnecting,
+}: {
+  model: OrbitModel;
+  runnerId: string;
+  signInEngines: LoginEngine[];
+  /** Accepts the free credit and sends the held message; rejects when the credit was not given. */
+  onStart: () => Promise<void>;
+  onSignedIn: (engine: LoginEngine) => void;
+  onConnecting?: (connecting: boolean) => void;
+}) {
+  const { t } = useLocale();
+  const [connecting, setConnectingState] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Read at the press, before the button has drawn itself busy.
+  const pressed = useRef(false);
+  const setConnecting = (next: boolean) => {
+    setConnectingState(next);
+    onConnecting?.(next);
+  };
+  const start = async () => {
+    if (pressed.current) return;
+    pressed.current = true;
+    setStarting(true);
+    setError(null);
+    try {
+      await onStart();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      pressed.current = false;
+      setStarting(false);
+    }
+  };
+  if (connecting) {
+    return (
+      <ConnectStep
+        runnerId={runnerId}
+        signInEngines={signInEngines}
+        onSignedIn={onSignedIn}
+        back={t('sessions.orbitOfferBack')}
+        onBack={() => setConnecting(false)}
+      />
+    );
+  }
+  const [before, after] = t('sessions.orbitOfferTry', { model: '\u0000', amount: ORBIT_MODELS_FREE_USE }).split('\u0000');
+  return (
+    <div className="fmc" data-step="offer" data-offer="orbit">
+      <div className="fmc-title">{t('sessions.freeTrialCardTitle')}</div>
+      <p className="fmc-body">
+        {before}
+        <b>{model.label}</b>
+        {after}
+      </p>
+      <p className="fmc-fine">{t('sessions.orbitOfferFine')}</p>
+      {error && (
+        <p className="fmc-error" role="alert">
+          {t('sessions.orbitOfferFailed', { error })}
+        </p>
+      )}
+      <div className="fmc-buttons">
+        <Button variant="primary" loading={starting} onClick={() => void start()}>
+          {t('sessions.orbitOfferStart')}
+        </Button>
+        <Button disabled={starting} onClick={() => setConnecting(true)}>
+          {t('sessions.freeTrialConnect')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** What "Connect your own" turns either card into, with the message still held. */
+function ConnectStep({
+  runnerId,
+  signInEngines,
+  onSignedIn,
+  back,
+  onBack,
+}: {
+  runnerId: string;
+  signInEngines: LoginEngine[];
+  onSignedIn: (engine: LoginEngine) => void;
+  back: string;
+  onBack: () => void;
+}) {
+  const { t } = useLocale();
+  const manages = useManagesAccount();
+  const [signingIn, setSigningIn] = useState<LoginEngine | null>(null);
+  return (
     <div className="fmc" data-step="connect">
       <div className="fmc-title">{t('sessions.freeTrialConnectTitle')}</div>
       {signingIn ? (
@@ -101,7 +210,7 @@ export function FreeModelCard({
         </>
       )}
       <div className="fmc-buttons">
-        <Button onClick={() => setConnecting(false)}>{t('sessions.freeTrialBack')}</Button>
+        <Button onClick={onBack}>{back}</Button>
       </div>
     </div>
   );

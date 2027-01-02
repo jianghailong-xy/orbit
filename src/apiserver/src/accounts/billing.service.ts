@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy, Optional } from '@nestjs/common';
+import { ORBIT_MODELS_MAX_MONTHLY_LIMIT, type OrbitModelsBillingView } from '@orbit/shared';
 import { type AccountKind, type BillingCurrency, Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { DriveQuotaService } from '../drive/drive-quota.service';
@@ -10,7 +11,9 @@ import { planEnded, SEATED_MEMBER_WHERE, seatsInUse, TEAM_PLAN_NOT_STARTED } fro
 import {
   addedSeatMillicoreMs, BILLED, type Billed, billingView, type BillingView, MICROS, type PaidPlan, type Period, periodFrom,
 } from './billing';
-import { availableBalance, chargeDuePeriod, chargeNow, openFreePeriod, renewPeriods } from './billing-ledger';
+import {
+  accountsWithModelsDue, availableBalance, availableForModels, type AvailableForModels, chargeDueModels, chargeDuePeriod, chargeNow, openFreePeriod, renewPeriods,
+} from './billing-ledger';
 import { billingEnabled } from './billing-switch';
 
 type Tx = Prisma.TransactionClient;
@@ -21,6 +24,9 @@ export const PLAN_NOT_FOR_ACCOUNT = 'PLAN_NOT_FOR_ACCOUNT';
 export const PLAN_SEATS_REQUIRED = 'PLAN_SEATS_REQUIRED';
 export const BALANCE_CURRENCY = 'BALANCE_CURRENCY';
 export const BALANCE_NOT_EMPTY = 'BALANCE_NOT_EMPTY';
+export const ORBIT_MODELS_NO_BALANCE = 'ORBIT_MODELS_NO_BALANCE';
+export const ORBIT_MODELS_LIMIT_REQUIRED = 'ORBIT_MODELS_LIMIT_REQUIRED';
+export const ORBIT_MODELS_LIMIT_TOO_HIGH = 'ORBIT_MODELS_LIMIT_TOO_HIGH';
 
 /**
  * How often periods that ended, and days that were not charged, are looked for. A renewal that is late reads as written
@@ -31,6 +37,13 @@ const FIRST_RUN_DELAY_MS = 60 * 1000;
 
 /** A job that was off for a month has a charge to write for each day of it. */
 const CHARGE_TRANSACTION = { timeout: 60_000, maxWait: 10_000 };
+
+/** What an owner sets of Orbit models (docs/orbit-models-design.md §6.2, §7). The limit is in the account's currency. */
+export interface OrbitModelsSettings {
+  paying: boolean;
+  monthlyLimit: number | null;
+  continueOnQuota: boolean;
+}
 
 /** What an administrator is answered after changing a balance, in the account's currency. */
 export interface BalanceView {
@@ -55,8 +68,8 @@ interface Locked {
 }
 
 /**
- * What an administrator does to an account's plan and balance while billing is on, the renewal of the periods they started
- * and the charges for extra usage (docs/account-balance-design.md §3, §4, §6.1; billing-ledger.ts). Every write takes the
+ * What an administrator does to an account's plan and balance while billing is on, what an owner sets of Orbit models, the
+ * renewal of the periods and the charges for extra usage and for models (docs/account-balance-design.md §3, §4, §6.1; billing-ledger.ts). Every write takes the
  * account's row first (rank 12, common/lock-order.ts) and reads its period again under it, and (account, period start) is
  * unique, so two at once make one period. Each change is recorded in Activity with the administrator who made it; a renewal
  * and a charge are nobody's and are not recorded.
@@ -131,7 +144,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /**
    * Charges every period not closed for what is due at `at` (billing-ledger.ts#chargeDuePeriod), the oldest first and a closed
-   * account's too: its runs are there until it is erased.
+   * account's too: its runs are there until it is erased. Then every account's use of Orbit models, with a period or without.
    */
   async chargeDue(at: Date = new Date()): Promise<void> {
     if (!billingEnabled()) return;
@@ -141,16 +154,22 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
       select: { id: true, billingAccount: { select: { accountId: true } } },
     });
     for (const { id, billingAccount } of open) {
-      const accountId = billingAccount.accountId!;
-      try {
-        await withTransactionRetry(this.prisma, async (tx) => {
-          await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${accountId}::uuid FOR NO KEY UPDATE`;
-          await chargeDuePeriod(tx, accountId, id, at);
-        }, { ...loggedRetry(this.log, 'billing.charge'), transaction: CHARGE_TRANSACTION });
-      } catch (error) {
-        // This period's alone: the others are charged all the same.
-        this.log.error(`account ${accountId}: its extra usage was not charged and is tried again in an hour: ${(error as Error).message}`);
-      }
+      await this.chargeOne(billingAccount.accountId!, 'extra usage', (tx, accountId) => chargeDuePeriod(tx, accountId, id, at));
+    }
+    for (const accountId of await accountsWithModelsDue(this.prisma, at)) {
+      await this.chargeOne(accountId, 'use of Orbit models', (tx) => chargeDueModels(tx, accountId, at));
+    }
+  }
+
+  /** One charge under the account's lock. A failure is this one's alone: the others are charged all the same. */
+  private async chargeOne(accountId: string, what: string, charge: (tx: Tx, accountId: string) => Promise<void>): Promise<void> {
+    try {
+      await withTransactionRetry(this.prisma, async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${accountId}::uuid FOR NO KEY UPDATE`;
+        await charge(tx, accountId);
+      }, { ...loggedRetry(this.log, 'billing.charge'), transaction: CHARGE_TRANSACTION });
+    } catch (error) {
+      this.log.error(`account ${accountId}: its ${what} was not charged and is tried again in an hour: ${(error as Error).message}`);
     }
   }
 
@@ -170,6 +189,73 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.changePlan(accountId, (tx, account) => this.cap(tx, account, adminId, spendCap));
   }
 
+  /** What an owner reads of Orbit models. */
+  async orbitModels(accountId: string, at: Date = new Date()): Promise<OrbitModelsBillingView> {
+    return this.fullModelsView(this.prisma, accountId, await availableForModels(this.prisma, accountId, at), at);
+  }
+
+  /** What an owner sets of them: nobody else may (AccountController). */
+  setOrbitModels(accountId: string, ownerId: string, settings: OrbitModelsSettings): Promise<OrbitModelsBillingView> {
+    return this.change(accountId, async (tx, account) => {
+      await this.models(tx, account, ownerId, settings);
+      return { raised: false, view: await this.fullModelsView(tx, account.id, await availableForModels(tx, account.id, account.at), account.at) };
+    });
+  }
+
+  private async fullModelsView(
+    db: Tx | PrismaService,
+    accountId: string,
+    models: AvailableForModels | null,
+    at: Date,
+  ): Promise<OrbitModelsBillingView> {
+    const base = modelsView(models);
+    const credit = await db.orbitModelCredit.findUnique({ where: { userId: accountId } });
+    const [creditUse, sessionRows] = await Promise.all([
+      credit
+        ? db.orbitModelUsage.groupBy({
+            by: ['state'],
+            where: {
+              accountId,
+              paidFrom: 'CREDIT',
+              OR: [{ state: 'SETTLED' }, { state: 'HELD', holdExpiresAt: { gt: at } }],
+            },
+            _sum: { chargedAmount: true, heldAmount: true },
+          })
+        : Promise.resolve([]),
+      db.orbitModelUsage.groupBy({
+        by: ['sessionId'],
+        where: {
+          accountId,
+          sessionId: { not: null },
+          OR: [{ state: 'SETTLED' }, { state: 'HELD', holdExpiresAt: { gt: at } }],
+          ...(models?.paying
+            ? { paidFrom: 'BALANCE', sentAt: { gte: models.periodStartsAt, lt: models.periodEndsAt } }
+            : models
+              ? { sentAt: { gte: models.periodStartsAt, lt: models.periodEndsAt } }
+              : credit
+                ? { paidFrom: 'CREDIT' }
+                : { paidFrom: 'NONE' }),
+        },
+      }),
+    ]);
+    const creditUsedMicros = creditUse.reduce(
+      (sum, row) => sum + ((row.state === 'SETTLED' ? row._sum.chargedAmount : row._sum.heldAmount) ?? 0n),
+      0n,
+    );
+    return {
+      ...base,
+      sessions: sessionRows.length,
+      freeCredit: credit
+        ? {
+            currency: credit.currency as 'USD' | 'CNY',
+            amount: Number(credit.amount) / MICROS,
+            used: Number(creditUsedMicros) / MICROS,
+            endsAt: credit.endsAt.toISOString(),
+          }
+        : null,
+    };
+  }
+
   /** Gives an account a free amount. */
   grant(accountId: string, adminId: string, amount: number, currency: BillingCurrency, reason: string): Promise<BalanceView> {
     return this.change(accountId, (tx, account) => this.enter(tx, account, adminId, { kind: 'GRANT', amount, currency, reason }));
@@ -184,8 +270,8 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /**
    * The plan starts now, and Free's period ends, charged up to now at its own terms. A currency other than the account's starts
-   * it over with no cap: the cap was an amount in the old one. So was the balance, which an administrator therefore brings to 0
-   * first (§3.1).
+   * it over with no cap, and with paying for Orbit models off: the cap and their limit were amounts in the old one.
+   * So was the balance, which an administrator therefore brings to 0 first (§3.1).
    */
   private async start(
     tx: Tx, account: Locked, adminId: string, { plan, seats, currency }: { plan: PaidPlan; seats: number | null; currency: BillingCurrency },
@@ -204,9 +290,12 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     if (account.billing && account.billing.currency !== currency) {
       const { balanceMicros, availableMicros } = await availableBalance(tx, account.id, account.at);
       if (balanceMicros !== 0n || availableMicros !== 0n) {
+        const { heldMicros = 0n } = await availableForModels(tx, account.id, account.at) ?? {};
         throw new ConflictException({
           code: BALANCE_NOT_EMPTY,
-          message: balanceMicros === 0n
+          message: balanceMicros === 0n && heldMicros !== 0n
+            ? `Requests to Orbit models that this account's balance pays for are still running. Start a plan in ${currency} when they have ended.`
+            : balanceMicros === 0n
             ? `A run of this account's last plan was corrected, and what that changes is charged 72 hours after the plan ended. Start a plan in ${currency} after that.`
             : `This account's balance is ${Number(balanceMicros) / MICROS} ${account.billing.currency}. Adjust it to 0 before starting a plan in ${currency}.`,
         });
@@ -215,7 +304,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     const { id: billingAccountId } = !account.billing
       ? await tx.billingAccount.create({ data: { accountId: account.id, currency }, select: { id: true } })
       : account.billing.currency === currency ? account.billing
-        : await tx.billingAccount.update({ where: { id: account.billing.id }, data: { currency, spendCapMicros: null }, select: { id: true } });
+        : await tx.billingAccount.update({ where: { id: account.billing.id }, data: { currency, spendCapMicros: null, modelsPaid: false, modelsLimitMicros: null }, select: { id: true } });
     // No paid period is under way, so this is Free's, where there is one.
     await tx.billingPeriod.updateMany({ where: { billingAccountId, endsAt: { gt: account.at } }, data: { endsAt: account.at } });
     await tx.billingPeriod.create({
@@ -272,6 +361,35 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     await tx.billingAccount.update({ where: { id: before.id }, data: { spendCapMicros } });
     await this.record(tx, account, adminId, 'spend_cap_changed', { spendCap, currency: before.currency });
     return before.spendCapMicros !== null && (spendCapMicros === null || spendCapMicros > before.spendCapMicros);
+  }
+
+  /** Paying for Orbit models from the balance, its monthly limit, and going on with them when the account's own quota runs out. */
+  private async models(tx: Tx, account: Locked, ownerId: string, { paying, monthlyLimit, continueOnQuota }: OrbitModelsSettings): Promise<void> {
+    if (!account.billing) {
+      throw new ConflictException({
+        code: ORBIT_MODELS_NO_BALANCE, message: 'This account has no balance yet. An administrator of this Orbit server adds the first amount.',
+      });
+    }
+    const { id, currency } = account.billing;
+    if (paying && monthlyLimit === null) {
+      throw new BadRequestException({ code: ORBIT_MODELS_LIMIT_REQUIRED, message: 'Set a monthly limit to pay for Orbit models from the balance.' });
+    }
+    if (monthlyLimit !== null && monthlyLimit > ORBIT_MODELS_MAX_MONTHLY_LIMIT[currency]) {
+      throw new BadRequestException({
+        code: ORBIT_MODELS_LIMIT_TOO_HIGH, message: `The monthly limit for Orbit models is at most ${ORBIT_MODELS_MAX_MONTHLY_LIMIT[currency]} ${currency}.`,
+      });
+    }
+    const before = await tx.billingAccount.findUniqueOrThrow({
+      where: { id }, select: { modelsPaid: true, modelsLimitMicros: true, modelsContinue: true },
+    });
+    const limit = monthlyLimit === null ? null : BigInt(Math.round(monthlyLimit * 100)) * BigInt(MICROS / 100);
+    if (before.modelsPaid === paying && before.modelsLimitMicros === limit && before.modelsContinue === continueOnQuota) return;
+    const raised = paying && (!before.modelsPaid || limit! > before.modelsLimitMicros!);
+    await tx.billingAccount.update({
+      where: { id },
+      data: { modelsPaid: paying, modelsLimitMicros: limit, modelsContinue: continueOnQuota, ...(raised ? { modelsRaisedAt: account.at } : {}) },
+    });
+    await this.record(tx, account, ownerId, 'orbit_models_changed', { paying, monthlyLimit, continueOnQuota, currency });
   }
 
   /**
@@ -350,6 +468,26 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
 
 /** An account that is not closed: a team says it on its own row, a person on theirs. */
 const OPEN = { closedAt: null, OR: [{ kind: 'TEAM' }, { user: { closedAt: null } }] } as const satisfies Prisma.AccountWhereInput;
+
+const modelsView = (models: AvailableForModels | null): OrbitModelsBillingView => {
+  const rawBalance = models ? models.spendableMicros + models.keptMicros : 0n;
+  const balanceFloor = rawBalance > 0n ? rawBalance : 0n;
+  const shownKept = models ? (models.keptMicros < balanceFloor ? models.keptMicros : balanceFloor) : 0n;
+  const shownSpendable = balanceFloor - shownKept;
+  return {
+    currency: models?.currency ?? null,
+    paying: models?.paying ?? false,
+    monthlyLimit: models && models.limitMicros !== null ? Number(models.limitMicros) / MICROS : null,
+    continueOnQuota: models?.continues ?? false,
+    used: Number(models?.usedMicros ?? 0n) / MICROS,
+    periodStartsAt: models?.periodStartsAt.toISOString() ?? null,
+    periodEndsAt: models?.periodEndsAt.toISOString() ?? null,
+    keptForRenewal: Number(shownKept) / MICROS,
+    spendable: Number(shownSpendable) / MICROS,
+    renewalPlan: models?.renewalPlan ?? null,
+    renewalEndsAt: models?.renewalEndsAt?.toISOString() ?? null,
+  };
+};
 
 const notFound = () => new NotFoundException('account not found');
 

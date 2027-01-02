@@ -28,6 +28,8 @@ class State:
         self.rejectTurnOnce=False; self.rejectTurnStatus=409; self.postDelay=0; self.createDelay=0; self.sendEvents=[]
         # A07c scenarios: fields over the session, the runner, the account's providers/pools, the retry door's answer.
         self.extraDetail={}; self.runnerExtra={}; self.providers=None; self.pools=[]; self.retryMessage={'text':'last failed message'}
+        # GET /free-model-trial's `orbitModels`: Orbit's own models, offered to a person with no model. None: this server has none.
+        self.orbitModels=None
         # GET /users/me, for a scenario that needs the account's preferences (translation): None answers as before.
         self.me=None
         # Rows the turns listing carries as the server placed them (`placement` accepted/queued), beside the turns this fixture took.
@@ -98,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
             with state.lock:
                 if body.get('reset'): state.reset()
                 for k in ['losses','uploadFailures','uploadDelay','denial','status','expired','discussion','rejectTurnOnce','rejectTurnStatus','postDelay','createDelay',
-                          'extraDetail','runnerExtra','providers','pools','retryMessage','rows','me','queuedTurns',
+                          'extraDetail','runnerExtra','orbitModels','providers','pools','retryMessage','rows','me','queuedTurns',
                           'driveChats','driveFab','driveCloud','driveHidden','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage','landings','machineTargets']:
                     if k in body: setattr(state,k,body[k])
                 if 'assistant' in body: state.assistant=assistant_fixture.Assistant(body['assistant'])
@@ -128,6 +130,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/api/drive/entries/') and path.endswith('/download-link'):
             key=path.split('/')[4]
             return self.reply({'path':f'/api/drive/dl/tok-{key}','expiresAt':'2026-11-26T20:30:00Z'})
+        if path=='/api/orbit-models/credit' and state.orbitModels:
+            state.orbitModels={**state.orbitModels,'accepted':True}
+            return self.reply({'currency':'USD','amount':'500000','acceptedAt':'2026-12-31T08:00:00Z','endsAt':'2027-01-30T08:00:00Z'})
         if state.assistant and path.startswith('/api/help/'):
             with state.lock: answer=state.assistant.write(path,body)
             return self.reply(answer) if answer is not None else self.reply({'message':'no such question'},404)
@@ -278,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith(f'/api/runners/{RUNNER}/codex-rate-limit-reset/'): return self.reply({'id':'a07c-reset-1','runnerId':RUNNER,
             'clientRequestId':'x','accountFingerprint':'x','status':'PENDING','consumeState':'PENDING','refreshState':'PENDING',
             'createdAt':'2026-10-09T00:00:00Z','updatedAt':'2026-10-09T00:00:00Z'})
+        if path=='/api/free-model-trial': return self.reply({'eligible':state.orbitModels is not None,'consented':False,
+            **({'orbitModels':state.orbitModels} if state.orbitModels else {})})
         if path=='/api/providers/pools': return self.reply(state.pools)
         if path=='/api/attachments/usage': return self.reply(state.storageUsage)
         if path.startswith('/api/attachments/'):

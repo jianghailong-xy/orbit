@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 58 |
-| `user` | 754 |
-| `admin` | 81 |
+| `public` | 60 |
+| `user` | 757 |
+| `admin` | 82 |
 | `runner` | 316 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1213** |
+| **Total** | **1219** |
 
 ## Public routes
 
@@ -127,6 +127,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `ALL` | `/api/gw/anthropic/{*path}` | — | `AnthropicGatewayController.forward` |
 | `ALL` | `/api/gw/codex` | — | `PoolGatewayController.forward` |
 | `ALL` | `/api/gw/codex/{*path}` | — | `PoolGatewayController.forward` |
+| `ALL` | `/api/gw/models` | — | `OrbitModelsGatewayController.forward` |
+| `ALL` | `/api/gw/models/{*path}` | — | `OrbitModelsGatewayController.forward` |
 | `GET` | `/api/health` | — | `HealthController.read` |
 | `GET` | `/api/help` | query `lang` | `HelpController.index` |
 | `GET` | `/api/help/articles/:slug` | path `slug`; query `lang` | `HelpController.article` |
@@ -199,6 +201,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/move-requests` | — | `AccountController.moveRequests` |
 | `POST` | `/api/account/move-requests/:id/approve` | path `id` | `AccountController.approveMove` |
 | `POST` | `/api/account/move-requests/:id/decline` | path `id` | `AccountController.declineMove` |
+| `GET` | `/api/account/orbit-models` | — | `AccountController.orbitModels` |
+| `PUT` | `/api/account/orbit-models` | body `SetOrbitModelsDto` | `AccountController.setOrbitModels` |
 | `GET` | `/api/account/pools/:id/move-in` | path `id` | `AccountController.poolMoveCard` |
 | `POST` | `/api/account/pools/:id/move-in` | body `ConfirmPoolMoveDto`; path `id` | `AccountController.movePoolIn` |
 | `GET` | `/api/account/push-as-me` | — | `AccountController.pushAsMe` |
@@ -420,6 +424,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/managed-runner/wake` | body `ManagedRunnerWriteDto` | `ManagedRunnerController.wake` |
 | `GET` | `/api/metrics` | — | `MetricsController.read` |
 | `POST` | `/api/notify` | body `SendNotificationDto` | `NotifyController.send` |
+| `POST` | `/api/orbit-models/credit` | — | `OrbitModelsCreditController.accept` |
 | `GET` | `/api/outcomes/inbox` | query `limit` | `OutcomeSurfacesController.inbox` |
 | `GET` | `/api/owner-requests` | query `scope`, `state` | `OwnerRequestsController.list` |
 | `GET` | `/api/owner-requests/:id` | path `id` | `OwnerRequestsController.get` |
@@ -951,6 +956,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/admin/model-tiers/:id/unlock` | path `id` | `AdminModelTiersController.unlock` |
 | `PATCH` | `/api/admin/model-tiers/adaptive` | body `UpdateModelTierAdaptiveDto` | `AdminModelTiersController.setAdaptive` |
 | `PUT` | `/api/admin/model-tiers/order` | body `OrderModelTiersDto` | `AdminModelTiersController.order` |
+| `GET` | `/api/admin/orbit-models/usage` | — | `AdminOrbitModelsController.usage` |
 | `GET` | `/api/admin/providers` | — | `AdminProvidersController.list` |
 | `POST` | `/api/admin/providers` | body `CreateModelProviderDto` | `AdminProvidersController.create` |
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |

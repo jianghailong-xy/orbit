@@ -16,6 +16,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'GET /account/billing/entries',
     'PUT /account/seats',
     'PUT /account/spend-cap',
+    'GET /account/orbit-models',
+    'PUT /account/orbit-models',
     'PUT /account/members/:userId/cap',
   ],
   /** Runners, providers, pools, agents, secrets, integrations and members. */
@@ -229,6 +231,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /managed-runner/sleep',
     'POST /managed-runner/update-now',
     'POST /managed-runner/wake',
+    // Refused to every member all the same: the free credit is a person's own (ORBIT_MODELS_CREDIT_PERSONAL_ONLY).
+    'POST /orbit-models/credit',
     'POST /owner-requests/:id/apply-landing-policy',
     'POST /owner-requests/:id/confirm-public-preview',
     'POST /owner-requests/:id/create-wiki',

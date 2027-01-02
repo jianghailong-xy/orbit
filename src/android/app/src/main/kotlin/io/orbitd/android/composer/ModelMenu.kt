@@ -182,7 +182,7 @@ internal fun ModelMenu(
                             val isSelected = id == chosenName
                             ModelMenuChoiceRow(
                                 label = label,
-                                subtitle = if (isSelected) l10n.t(Sessions.pickerCurrent) else null,
+                                subtitle = accountSubtitle(if (provider == OrbitModels.PROVIDER) OrbitModels.price(id.orEmpty(), l10n) else null, isSelected, l10n),
                                 selected = isSelected,
                                 enabled = enabled,
                                 onClick = {
@@ -511,7 +511,16 @@ private fun ProviderSubmenuContent(
         hasGroupAbove = true
     }
 
-    options.filter { it.kind == CredentialKind.KEY }.takeIf { it.isNotEmpty() }?.let { keys ->
+    // Orbit's own models are no key of the person's, so they stand in a group of their own (web `pickerGroupOrbit`).
+    val (orbit, ownKeys) = options.filter { it.kind == CredentialKind.KEY }.partition { it.id == OrbitModels.PROVIDER }
+    if (orbit.isNotEmpty()) {
+        if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
+        ModelSubmenuSectionHeader(l10n.t(Sessions.pickerGroupOrbit))
+        orbit.forEach { optionRow(it) }
+        hasGroupAbove = true
+    }
+
+    ownKeys.takeIf { it.isNotEmpty() }?.let { keys ->
         if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
         ModelSubmenuSectionHeader(l10n.t(Settings.providersApiKeys))
         keys.forEach { optionRow(it) }

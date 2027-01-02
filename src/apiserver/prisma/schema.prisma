@@ -334,6 +334,9 @@ model User {
   deviceTokens     DeviceToken[] // APNs (iOS) and FCM (Android) registrations
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
+  orbitModelTokens OrbitModelToken[] // sessions on Orbit models, through /api/gw/models
+  orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2521)
+  orbitModelCredit OrbitModelCredit? // the free credit they accepted (2524)
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
   accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2357)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
@@ -659,6 +662,8 @@ enum BillingEntryKind {
   GRANT
   CHARGE
   ADJUSTMENT
+  // A day's use of Orbit models (docs/orbit-models-design.md §6.2, migration 2526).
+  MODEL
 
   @@map("billing_entry_kind")
 }
@@ -712,6 +717,9 @@ model Account {
   // When an owner deleted the team (§4.1, 2486): nobody is in it, everything of it is refused, and the account purge
   // erases it. TEAM only, and never cleared; a person's close is `User.closedAt`.
   closedAt            DateTime?   @map("closed_at") @db.Timestamptz(3)
+  // The random id DeepSeek knows the account by on Orbit models (docs/orbit-models-design.md §5.2), made at its first
+  // request (2520). It names nobody outside this row.
+  orbitModelsUserId   String?     @map("orbit_models_user_id") @db.Uuid
 
   preferences         Json @default("{}")
 
@@ -735,6 +743,8 @@ model Account {
   runners          Runner[]
   enrollmentTokens EnrollmentToken[]
   serviceTokens    ServiceToken[]
+  orbitModelTokens OrbitModelToken[] // its sessions on Orbit models (2520)
+  orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2521)
   ownedSessions    Session[]         @relation("SessionOwner")
   ownedTasks       Task[] // tasks this account owns (tenant scope)
   taskRouteDecisions TaskRouteDecision[]
@@ -853,6 +863,14 @@ model BillingAccount {
   currency       BillingCurrency
   // The most extra usage may cost in each period. Null: no cap was set. 0: no extra usage.
   spendCapMicros BigInt?         @map("spend_cap_micros")
+  // Orbit models (docs/orbit-models-design.md §6.2, §7, migration 2526), which only an owner sets: whether the balance pays
+  // for them, the most they may cost in a period (set while it does: `billing_account_models_chk`, in the migration), and
+  // whether work goes on with them when the account's own quota runs out.
+  modelsPaid        Boolean  @default(false) @map("models_paid")
+  modelsLimitMicros BigInt?  @map("models_limit_micros")
+  modelsContinue    Boolean  @default(false) @map("models_continue")
+  // When paying was last turned on or its limit raised.
+  modelsRaisedAt    DateTime? @map("models_raised_at") @db.Timestamptz(3)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   account Account?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
@@ -906,7 +924,8 @@ model BillingEntry {
   // Whole millionths of `currency`, signed as they change the balance: a CHARGE is negative, and positive when it gives back.
   amountMicros     BigInt           @map("amount_micros")
   currency         BillingCurrency
-  // A CHARGE's cause: the period (history, no foreign key) and the moment its extra usage is charged through.
+  // A CHARGE's cause: the period (history, no foreign key) and the moment its extra usage is charged through. A MODEL
+  // entry has the moment alone, and one of each (`billing_entry_models_through_key`, in the migration, 2526).
   periodId         String?          @map("period_id") @db.Uuid
   through          DateTime?        @db.Timestamptz(3)
   // A GRANT's or an ADJUSTMENT's cause: why, and the administrator who made it.
@@ -3590,6 +3609,8 @@ model Session {
   messageCharges        SessionMessageCharge[] @relation("SessionMessageChargeRecipient")
   poolGatewayTokens     PoolGatewayToken[]
   keyGatewayTokens      KeyGatewayToken[]
+  orbitModelTokens      OrbitModelToken[]
+  orbitModelUsage       OrbitModelUsage[]
   coordinatorHandoffsFrom CoordinatorHandoff[] @relation("CoordinatorHandoffFrom")
   coordinatorHandoffsTo   CoordinatorHandoff[] @relation("CoordinatorHandoffTo")
   keyGatewayUsage       KeyGatewayUsage[]
@@ -9869,6 +9890,84 @@ model KeyGatewayToken {
   @@index([providerId])
   @@index([userId])
   @@map("key_gateway_token")
+}
+
+/// What a session on Orbit models sends to /api/gw/models in place of a key (migration 2520,
+/// docs/orbit-models-design.md §5.1): one session, of one person, in one account. KeyGatewayToken's twin, in a table of
+/// its own because Orbit's key is in no `model_provider` row. Only the SHA-256 of the token is kept.
+model OrbitModelToken {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  sessionId String   @map("session_id") @db.Uuid
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accountId String   @map("account_id") @db.Uuid
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([sessionId])
+  @@index([accountId])
+  @@index([userId])
+  @@map("orbit_model_token")
+}
+
+/// One model request through /api/gw/models (migration 2521, docs/orbit-models-design.md §5.3, §6.4): held before
+/// sending, settled or released once. All prices and amounts are whole millionths of `currency`. Every foreign key is
+/// ON DELETE SET NULL so usage rows outlive deleted sessions and keep nothing that names an erased account.
+model OrbitModelUsage {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  accountId            String?   @map("account_id") @db.Uuid
+  account              Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  userId               String?   @map("user_id") @db.Uuid
+  user                 User?     @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  sessionId            String?   @map("session_id") @db.Uuid
+  session              Session?  @relation(fields: [sessionId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  model                String
+  state                String
+  currency             String
+  cachedInputPrice     BigInt    @map("cached_input_price")
+  inputPrice           BigInt    @map("input_price")
+  outputPrice          BigInt    @map("output_price")
+  estimatedInputTokens BigInt    @map("estimated_input_tokens")
+  heldMaxTokens        Int       @map("held_max_tokens")
+  cachedInputTokens    BigInt    @default(0) @map("cached_input_tokens")
+  inputTokens          BigInt    @default(0) @map("input_tokens")
+  outputTokens         BigInt    @default(0) @map("output_tokens")
+  heldAmount           BigInt    @map("held_amount")
+  chargedAmount        BigInt    @default(0) @map("charged_amount")
+  deepseekCost         BigInt    @default(0) @map("deepseek_cost")
+  // What pays for it: CREDIT, the person's free credit, or BALANCE. Each is counted against its own alone (2524).
+  paidFrom             String    @default("CREDIT") @map("paid_from")
+  // The most the held request can cost Orbit at DeepSeek, in USD: what an open hold adds to the day's free use (2524).
+  heldDeepseekCost     BigInt    @default(0) @map("held_deepseek_cost")
+  peak                 Boolean   @default(false)
+  sentAt               DateTime  @default(now()) @map("sent_at") @db.Timestamptz(3)
+  holdExpiresAt        DateTime  @map("hold_expires_at") @db.Timestamptz(3)
+  expiredAt            DateTime? @map("expired_at") @db.Timestamptz(3)
+  endedAt              DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  @@index([accountId, state])
+  @@index([userId])
+  @@index([sessionId])
+  @@index([holdExpiresAt])
+  @@index([sentAt])
+  @@map("orbit_model_usage")
+}
+
+/// The free credit for Orbit models a person accepted (migration 2524, docs/orbit-models-design.md §6.1): once each, on
+/// their personal account, whose id is theirs, so a team can have none. Not a balance entry. `amount` is whole millionths
+/// of `currency`; what is left is it minus the account's `orbit_model_usage` paid from CREDIT.
+model OrbitModelCredit {
+  userId     String   @id @map("user_id") @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  currency   String
+  amount     BigInt
+  acceptedAt DateTime @map("accepted_at") @db.Timestamptz(3)
+  endsAt     DateTime @map("ends_at") @db.Timestamptz(3)
+
+  @@map("orbit_model_credit")
 }
 
 /// One answer OpenAI gave a Claude Code session on an OpenAI key through /api/gw/anthropic (migration 0613):

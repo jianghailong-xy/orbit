@@ -183,6 +183,21 @@ class TaskDetailShotsTest {
         compose.onNodeWithTag("task-runs-with").assertTextContains("Provider GLM work", substring = true)
     }
 
+    /** Orbit's own models are built in, as an engine's sign-in is, and are named as the provider menu names them. */
+    @Test fun runsWithOnOrbitsModelsNamesThem() {
+        page(running().replaceFirst("\"assignee\":", "\"runsWith\":{\"engine\":\"opencode\",\"provider\":\"orbit-models\",\"providerBuiltin\":true," +
+            "\"source\":\"WORKSPACE\",\"anchorSessionId\":null,\"refusal\":null},\"assignee\":"))
+        compose.onNodeWithTag("task-detail").performScrollToNode(hasTestTag("task-runs-with"))
+        compose.onNodeWithTag("task-runs-with").assertTextContains("Provider Orbit models", substring = true)
+    }
+
+    @Test fun runsWithOnOpenCodesOwnSignInSaysSo() {
+        page(running().replaceFirst("\"assignee\":", "\"runsWith\":{\"engine\":\"opencode\",\"provider\":\"opencode\",\"providerBuiltin\":true," +
+            "\"source\":\"WORKSPACE\",\"anchorSessionId\":null,\"refusal\":null},\"assignee\":"))
+        compose.onNodeWithTag("task-detail").performScrollToNode(hasTestTag("task-runs-with"))
+        compose.onNodeWithTag("task-runs-with").assertTextContains("Provider Engine default · OpenCode's own sign-in", substring = true)
+    }
+
     /** A done task: Delivered first, no press under the title, and Reopen task / Run again / Follow task / Add prerequisite in ⋯. */
     @Test fun doneFirstScreenMenuAndRunsWithSheet() {
         page(done(), evidence())

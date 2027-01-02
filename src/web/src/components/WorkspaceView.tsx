@@ -372,10 +372,11 @@ import { orderWorkspaces, workspaceRunnerId } from '../lib/workspaceOrder';
 import { runnerUpdateIndicator } from '../lib/runnerUpdateIndicator';
 import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
-import { FreeModelCard } from './FreeModelCard';
+import { FreeModelCard, OrbitModelCard } from './FreeModelCard';
 import { readModelStepChoice } from '../lib/firstRunModelStep';
 import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
+import { acceptOrbitModelsCredit, isOrbitModelsStop, ORBIT_MODELS_PROVIDER, orbitModelLabel, orbitModelsStart } from '../lib/orbitModels';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
 import { ManagedRunnerNotice } from './ManagedRunnerNotice';
 import { useNewAccount } from './WelcomeCard';
@@ -719,6 +720,7 @@ import {
   accountToStartOn,
   AgentProvider,
   isOpenCodeFreeModelId,
+  orbitModel,
   CONTINUE_MESSAGE,
   ENGINE_CLI_NAMES,
   isEngine,
@@ -1013,6 +1015,8 @@ interface ComposerSendVars {
   /** A new session on the free-model trial (board free-model-trial/01): OpenCode on this pinned free model, and
    *  whether this press is the account's acceptance (`freeTrialConsent`). */
   freeTrial?: { model: string; consent: boolean };
+  /** A new session on Orbit's own model of this name, the free credit already accepted. */
+  orbitModel?: string;
   /** A new session on the engine a sign-in from the free-model card just made work, on that sign-in. */
   signedInEngine?: string;
   /** A new session in a team: who sees it, as the composer said at the press. */
@@ -3693,10 +3697,6 @@ export function WorkspaceView({
     () => [...(sharedPools.data ?? []).map((p) => sharedPoolAsProviderPool(p)), ...(accountPoolsQuery.data ?? [])],
     [sharedPools.data, accountPoolsQuery.data],
   );
-  const configuredProviders = useMemo(
-    () => [...(configuredProvidersQuery.data ?? []), ...poolsAsProviders(accountPools)],
-    [configuredProvidersQuery.data, accountPools],
-  );
   const configuredProvidersLoaded =
     configuredProvidersQuery.data !== undefined && !accountPoolsQuery.isPending && !sharedPools.isPending;
   // The picked session lives in the URL (/sessions/:id, a base62 public id) so
@@ -3777,6 +3777,30 @@ export function WorkspaceView({
   const sharedManaged = useTeamManagedRunner(sharedRunnerId);
   const managed = sharedRunnerId ? sharedManaged : managedRowOf(accountManaged, runner.id, t) ? accountManaged : null;
   const runnerShownName = machineName(runner, managedRunnerId, t);
+  // The free-model trial (board free-model-trial/01): whether a new session's first message here is offered an
+  // OpenCode free model, because the owner has no model connected. Asked on the new-session page only; with a
+  // workspace, about that workspace too (its environment may carry a key).
+  const [heldForTrial, setHeldForTrial] = useState<{ key: string; orbit: boolean; connecting: boolean } | null>(null);
+  const trialEligibility = useQuery({
+    ...freeModelTrialQuery(runner.id, workspaceId),
+    // Once the draft's workspace is known: asked without one only where the machine has none yet.
+    enabled: !teamShared && !selectedId && !machineDraft && (!!workspaceId || (workspacesQ.isSuccess && !workspacesQ.data.some((w) => workspaceUsesRunner(w, runner.id)))),
+    // While the card shows the connect options, a key added in another tab or a sign-in is seen without a reload.
+    refetchInterval: heldForTrial?.connecting ? 5_000 : false,
+  });
+  // Orbit's own models (docs/orbit-models-design.md §3) come before that trial. While the person has no model of their
+  // own, a new session starts on them: after the card's Start free, or without it once they accepted the free credit.
+  const orbitAvailable = teamShared || selectedId ? null : orbitModelsStart(trialEligibility.data?.orbitModels);
+  // Another provider picked for this draft goes the way it does without them. A held message keeps the offer it waits on.
+  const orbitWanted = heldForTrial ? heldForTrial.orbit : !draftHere || draftHere.provider === ORBIT_MODELS_PROVIDER;
+  const orbitStart = orbitWanted ? orbitAvailable : null;
+  const orbitOffer = orbitStart && !orbitStart.accepted ? orbitStart : null;
+  const configuredProviders = useMemo(() => {
+    const rows: ConfiguredProvider[] = [...(configuredProvidersQuery.data ?? []), ...poolsAsProviders(accountPools)];
+    // GET /providers lists them only once the free credit is accepted.
+    return orbitAvailable && !rows.some((row) => row.slug === orbitAvailable.row.slug) ? [...rows, orbitAvailable.row] : rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configuredProvidersQuery.data, accountPools, trialEligibility.data?.orbitModels, !!orbitAvailable]);
   // A conversation opened from the session list stamps that on its history entry, and the phone's
   // ← reads it back: with the list one entry behind, going back can be a real back, so
   // list → conversation → ← leaves the history where it started instead of stacking a third entry.
@@ -6073,8 +6097,8 @@ export function WorkspaceView({
   const lastWorkspaceProvider =
     pickedWorkspace?.lastProvider ?? pickedWorkspace?.provider ?? (bareMachine ? (managedSetup && managed && firstSessionProvider(managed.status)) || firstEngineOn(runner.engines) : 'claude');
   const lastWorkspaceEngine = sessionEngineOf(pickedWorkspace?.lastEngine, lastWorkspaceProvider, configuredProviders);
-  const rememberedEngine: AgentProvider = draftHere?.engine ?? lastWorkspaceEngine;
-  const rememberedProvider: string = draftHere?.provider ?? lastWorkspaceProvider;
+  const rememberedEngine: AgentProvider = draftHere?.engine ?? (orbitStart ? AgentProvider.OPENCODE : lastWorkspaceEngine);
+  const rememberedProvider: string = draftHere?.provider ?? orbitStart?.row.slug ?? lastWorkspaceProvider;
   // Everything that could run a session on this machine, by engine — with the health this runner
   // reported, since the session runs there — and under each engine the credentials it runs on. The
   // New Session hero offers the engines; the composer's Provider menu offers the credentials of the
@@ -8956,6 +8980,24 @@ export function WorkspaceView({
           }, signal);
           return { id: created.id, assignedRunnerId: created.assignedRunnerId, created: true, clientTurnId: operation.clientTurnId };
         }
+        // Named rather than left to the server's default: the workspace list may still say what came before the credit.
+        if (vars.orbitModel) {
+          const created = await createInteractiveSession({
+            prompt: content,
+            ...(placement.override && { assignedRunnerId: placement.override.runnerId }),
+            workspaceId,
+            engine: AgentProvider.OPENCODE,
+            provider: ORBIT_MODELS_PROVIDER,
+            model: vars.orbitModel,
+            permissionMode: createPermissionMode,
+            attachmentIds,
+            ...(openFolder && openFolder.workspaceId === workspaceId ? { folderId: openFolder.id } : {}),
+            ...(vars.visibility ? { visibility: vars.visibility } : {}),
+            ...vars.optimized,
+            ...(vars.clientRequestId ? { clientRequestId: vars.clientRequestId } : {}),
+          }, signal);
+          return { id: created.id, assignedRunnerId: created.assignedRunnerId, created: true, clientTurnId: operation.clientTurnId };
+        }
         // The draft is this project's next coordinator: the server completes the current one, moves the
         // project's pointer and starts the new one on what was picked, with the draft after its opening.
         if (coordinatorIntentProjectId) {
@@ -8979,7 +9021,8 @@ export function WorkspaceView({
           ...(vars.signedInEngine
             ? { engine: vars.signedInEngine, provider: vars.signedInEngine }
             : draftHere || fallback ? { engine: pickedEngine, provider: pickedProvider } : {}),
-          model: createModel,
+          // The draft's model is Orbit's while it is offered, which that sign-in does not run.
+          model: vars.signedInEngine && orbitStart ? undefined : createModel,
           permissionMode: createPermissionMode,
           // Send even '' (Default) explicitly: the composer already seeds the pill from the workspace's
           // default, so the pill is authoritative — an explicit Default must stick, not fall back to
@@ -9096,6 +9139,9 @@ export function WorkspaceView({
                 model: vars.freeTrial.model,
                 freeTrial: true,
               }
+            : {}),
+          ...(vars.orbitModel
+            ? { engine: AgentProvider.OPENCODE, provider: ORBIT_MODELS_PROVIDER, model: vars.orbitModel }
             : {}),
         });
       }
@@ -10622,17 +10668,6 @@ export function WorkspaceView({
     resetCreateWorkspace();
   }, [runner.id, resetCreateWorkspace]);
 
-  // The free-model trial (board free-model-trial/01): whether a new session's first message here is offered an
-  // OpenCode free model, because the owner has no model connected. Asked on the new-session page only; with a
-  // workspace, about that workspace too (its environment may carry a key).
-  const [heldForTrial, setHeldForTrial] = useState<{ key: string; connecting: boolean } | null>(null);
-  const trialEligibility = useQuery({
-    ...freeModelTrialQuery(runner.id, workspaceId),
-    // Once the draft's workspace is known: asked without one only where the machine has none yet.
-    enabled: !teamShared && !selectedId && !machineDraft && (!!workspaceId || (workspacesQ.isSuccess && workspacesForRunner.length === 0)),
-    // While the card shows the connect options, a key added in another tab or a sign-in is seen without a reload.
-    refetchInterval: heldForTrial?.connecting ? 5_000 : false,
-  });
   // Refresh trial eligibility whenever the runner's reported engines change (including the first heartbeat on a
   // Preparing managed runner, whether or not OpenCode is installed) or its managed lifecycle state transitions.
   const trialRefreshKey = `${
@@ -10652,7 +10687,7 @@ export function WorkspaceView({
       void qc.invalidateQueries({ queryKey: ['free-model-trial', runner.id] });
     }
   }, [trialRefreshKey, qc, runner.id]);
-  const trialOffer = !teamShared && !selectedId && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
+  const trialOffer = !teamShared && !selectedId && !orbitStart && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
   // No model of the owner's, and this machine cannot run OpenCode's free ones either (Orbit Cloud while the trial is
   // off, or no working OpenCode): the menu offers none of them, and the chip says No model (board free-model-trial/04 ②).
   // While a brand-new managed runner has not reported its engines yet, OPENCODE_NOT_INSTALLED only means it is still
@@ -10663,11 +10698,14 @@ export function WorkspaceView({
     !(trialEligibility.data?.reason === 'OPENCODE_NOT_INSTALLED' && !!managed && !runner.engines);
   // The card's own sign-ins: the login CLIs this machine has installed.
   const trialSignInEngines = installedLogins(runner.engines);
+  const releasedHeldRef = useRef<string | null>(null);
   // The held first message goes, as it was typed: on the trial (the card's press), on the engine a sign-in from
   // the card made work, or — a model connected some other way — as any first message goes.
-  const releaseHeld = (extra: Pick<ComposerSendVars, 'freeTrial' | 'signedInEngine'>): void => {
+  const releaseHeld = (extra: Pick<ComposerSendVars, 'freeTrial' | 'orbitModel' | 'signedInEngine'>): void => {
     const held = heldForTrial && pendingSendsRef.current.get(heldForTrial.key);
-    if (!heldForTrial || !held || send.isPending) return;
+    // Once for each held message: Start free answers later than its press, and a fresh eligibility read may come first.
+    if (!heldForTrial || !held || send.isPending || releasedHeldRef.current === heldForTrial.key) return;
+    releasedHeldRef.current = heldForTrial.key;
     const next = { ...held, ...extra };
     pendingSendsRef.current.set(heldForTrial.key, next);
     setHeldForTrial(null);
@@ -10676,12 +10714,25 @@ export function WorkspaceView({
     );
     send.mutate(next);
   };
-  const heldEligibility = heldForTrial ? trialEligibility.data : undefined;
+  const heldEligibility = heldForTrial && !selectedId ? trialEligibility.data : undefined;
   useEffect(() => {
+    if (!heldEligibility) return;
+    // Start free pressed in another tab: the message goes on Orbit's model.
+    if (orbitStart?.accepted) releaseHeld({ orbitModel: orbitStart.model.value });
     // Connected while the message waited (a key, a sign-in elsewhere): the card is no longer the question.
-    if (heldEligibility && !heldEligibility.eligible) releaseHeld({});
+    else if (!orbitStart && !heldEligibility.eligible) releaseHeld({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heldEligibility]);
+
+  // Start free: the acceptance gives the credit, then the held message goes. One that fails leaves it held, under the card.
+  const startOnOrbitModel = async (model: string): Promise<void> => {
+    await acceptOrbitModelsCredit();
+    // Another conversation was opened meanwhile: the message waits, and goes when this page is back.
+    if (!selectedIdRef.current) releaseHeld({ orbitModel: model });
+    for (const queryKey of [['free-model-trial'], providersQuery().queryKey, workspacesQuery().queryKey]) {
+      void qc.invalidateQueries({ queryKey });
+    }
+  };
 
   // A machine's own page sends nothing: with no workspace it is the setup card's, which makes one, and
   // with one it is on its way to that workspace's page.
@@ -10719,8 +10770,12 @@ export function WorkspaceView({
         pendingKey: key,
         ...(trial?.consented ? { freeTrial: { model: trial.model, consent: false } } : {}),
         ...(trial && !trial.consented && trial.chosen ? { freeTrial: { model: trial.model, consent: true } } : {}),
+        // Accepted once: straight onto Orbit's model, unless another provider was picked for this draft.
+        ...(orbitStart?.accepted && pickedProvider === orbitStart.row.slug
+          ? { orbitModel: orbitModel(model)?.value ?? orbitStart.model.value }
+          : {}),
       };
-      const holds = !!trial && !trial.consented && !trial.chosen;
+      const holds = !!orbitOffer || (!!trial && !trial.consented && !trial.chosen);
       pendingSendsRef.current.set(key, pendingVars);
       setDraftPending({
         key,
@@ -10735,7 +10790,7 @@ export function WorkspaceView({
       setComposerRefs({});
       setImages([]);
       setDraftFeedback(null);
-      if (holds) setHeldForTrial({ key, connecting: false });
+      if (holds) setHeldForTrial({ key, orbit: !!orbitOffer, connecting: false });
       else send.mutate(pendingVars);
       return;
     }
@@ -11030,8 +11085,8 @@ export function WorkspaceView({
       (!!text.trim() || images.length > 0 || (composing && !!draftFeedback) || replyTo?.target.kind === 'mainCheckout') &&
       !send.isPending &&
       runnerTakesWork &&
-      !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
-      !(draftCantRun && !trialOffer) &&
+      !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer && !orbitStart) &&
+      !(draftCantRun && !trialOffer && !orbitOffer) &&
       !shownNoModelsKey &&
       !selectedTrashed &&
       !sameSessionSendBlocked &&
@@ -13380,9 +13435,10 @@ export function WorkspaceView({
         : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
     );
   const failedWorkRan = !!failed && failureWorkRan(shownTranscriptEvents, failed);
-  // The other engines this session can continue on, offered where its own can't answer (design D3).
+  // The other engines this session can continue on, offered where its own can't answer (design D3). Not where Orbit's own
+  // models stopped it: their card says what to do next.
   const switchTargets =
-    failed && detailForSelected?.canSwitchEngine && (failedClass === 'PROVIDER_LIMIT' || failedClass === 'PROVIDER_UNAVAILABLE')
+    failed && detailForSelected?.canSwitchEngine && !isOrbitModelsStop(failed.failureReason?.code) && (failedClass === 'PROVIDER_LIMIT' || failedClass === 'PROVIDER_UNAVAILABLE')
       ? engineSwitchTargets(draftEngines, shownEngine, {
           configured: configuredProviders,
           modelCatalog: runner.modelCatalog,
@@ -13456,6 +13512,7 @@ export function WorkspaceView({
             ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
       : undefined,
     OPEN_THE_PREREQUISITE: prerequisiteId ? () => openTaskOverPage(encodeId(prerequisiteId)) : undefined,
+    connectOwnModel: () => setConnectModelOpen(true),
     busy: retryInFlight || startRunAgain.isPending,
   };
   const failureCard = failed && selectedId && (
@@ -13596,6 +13653,7 @@ export function WorkspaceView({
     disabled: retryInFlight,
     onNeedRetryText: selectedId ? () => setRetryMessageAskedFor(selectedId) : undefined,
     retryWordsAreTheReaders: retryIsTheReaders,
+    onConnectOwn: selectedTrashed ? undefined : () => setConnectModelOpen(true),
   };
   const stepsIncompleteContinue: StepsIncompleteContinueHandle | null =
     !selectedTrashed && !selectedMissing && !!selectedSession && (live || resumable) && !isSessionWorking(selectedSession) && !sameSessionSendBlocked
@@ -13854,7 +13912,9 @@ export function WorkspaceView({
                           name: providerNameOn(shownEngine, choice),
                           reason: choice.unavailable!,
                         })
-                      : choice.label}
+                      : choice.kind === 'orbit'
+                        ? <ModelOptionName option={{ value: configuredProviders.find((p) => p.slug === choice.slug)?.defaultModel ?? '', label: choice.modelLabel, group: 'orbit' }} />
+                        : choice.label}
                     {choice.labelDetail && <small className="np-label-detail">{choice.labelDetail}</small>}
                     {choice.noModels && <small className="np-label-detail is-no-models">⚠ {t('settings.providersNoModelsConfigured')}</small>}
                   </span>
@@ -13963,6 +14023,7 @@ export function WorkspaceView({
       label: <span className="composer-provider-foot">{notice}</span>,
     })),
     ...providerGroup('keys', t('settings.providersApiKeys'), listedChoices.filter((c) => c.kind === 'key')),
+    ...providerGroup('orbit', t('sessions.pickerGroupOrbit'), listedChoices.filter((c) => c.kind === 'orbit')),
     ...(cursorMoveBlocked
       ? [
           {
@@ -16117,7 +16178,9 @@ export function WorkspaceView({
                 !scheduleRunCard &&
                 isSessionTerminal(selectedSession ?? selected) &&
                 // A move let it go; nothing tells its reader it ended (sessionReleasedByMove).
-                !sessionReleasedByMove(selectedSession ?? selected) && (
+                !sessionReleasedByMove(selectedSession ?? selected) &&
+                // Under the card that says Orbit's models stopped it, a message would only stop the same way.
+                !isOrbitModelsStop(failed?.failureReason?.code) && (
                 <div className="chat-note">
                   {sessionEndedBanner(
                     selectedSession ?? selected,
@@ -16174,6 +16237,18 @@ export function WorkspaceView({
                 // first bubble on, in the hero's place.
                 <PendingSendCtx.Provider value={pendingSend}>
                   <Transcript events={draftPendingEvents} />
+                  {heldForTrial?.key === draftPending.key && orbitOffer && (
+                    <OrbitModelCard
+                      model={orbitOffer.model}
+                      runnerId={runner.id}
+                      signInEngines={trialSignInEngines}
+                      onStart={() => startOnOrbitModel(orbitOffer.model.value)}
+                      onSignedIn={(engine) => releaseHeld({ signedInEngine: engine })}
+                      onConnecting={(connecting) =>
+                        setHeldForTrial((held) => (held ? { ...held, connecting } : held))
+                      }
+                    />
+                  )}
                   {heldForTrial?.key === draftPending.key && trialOffer && (
                     <FreeModelCard
                       model={trialOffer}
@@ -16193,7 +16268,7 @@ export function WorkspaceView({
                   engines={draftEngines}
                   fellBackFrom={fallback ? rememberedDraftEngine : null}
                   machine={machineName(runner, undefined, t)}
-                  cantRun={draftCantRun && !trialOffer}
+                  cantRun={draftCantRun && !trialOffer && !orbitOffer}
                   onPick={pickDraft}
                   runnerId={runner.id}
                   currentModelLabel={shownModelLabel}
@@ -16293,7 +16368,7 @@ export function WorkspaceView({
         {/* The managed runner's state while it is anything but ready: preparing, waiting, asleep,
             waking, failed (with Retry), removed. */}
         {managed && managed.display.kind !== 'available' && !(bareMachine && managedSetup)
-          && !(sharedRunnerId && managed.display.kind === 'modelUnavailable') && (
+          && !((sharedRunnerId || orbitStart) && managed.display.kind === 'modelUnavailable') && (
           // Asleep is not a fault: one calm line that sending wakes it, rather than the notice.
           managedHeadRow?.asleep && managedHeadRow.kind === 'sleeping' ? (
             <div className="managed-runner-composer-line" role="status" data-kind="sleeping">
@@ -16640,7 +16715,11 @@ export function WorkspaceView({
           onConnectModel={() => setConnectModelOpen(true)}
           smartRoute={smartRoute}
           shownModelLabel={shownModelLabel}
-          freeTrialLabel={selectedSession?.freeTrial && isOpenCodeFreeModelId(shownModel) ? freeTrialPillLabel(shownModel, shownModelLabel) : null}
+          freeTrialLabel={
+            shownProvider === ORBIT_MODELS_PROVIDER && !orbitOffer
+              ? orbitModelLabel(shownModel, shownModelLabel, t)
+              : selectedSession?.freeTrial && isOpenCodeFreeModelId(shownModel) ? freeTrialPillLabel(shownModel, shownModelLabel) : null
+          }
           shownEffortLabel={shownEffortLabel}
           cursorAuto={cursorAuto}
           fastModeUsable={fastModeUsable}
@@ -18374,7 +18453,7 @@ export function SessionComposer(
               trigger={
                 <button
                   type="button"
-                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}${
+                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}${shownProvider === ORBIT_MODELS_PROVIDER ? ' is-orbit-model' : ''}${
                     shownModelLabel === NO_MODELS_CONFIGURED ? ' is-key-no-models' : ''
                   }`}
                   disabled={!configEditable}
@@ -18584,7 +18663,8 @@ const freeModelsOnly = (options: ReadonlyArray<ModelOption>): boolean =>
 
 /** A model menu's model rows. OpenCode's own models come grouped (board
  *  docs/mocks/free-model-trial/03-opencode-picker.png): the free ones that keep nothing, then, in amber, those that
- *  may keep or train on code, then a link to connect a model of one's own; where its config brings models of its
+ *  may keep or train on code, then a link to connect a model of one's own. Orbit's models take the free ones' place in a
+ *  group with their price (docs/orbit-models-design.md §3). Where its config brings models of its
  *  own, those lead and the free ones fold behind one row. Every other engine's rows come as they are. */
 function modelRows(
   options: ReadonlyArray<ModelOption>,
@@ -18593,9 +18673,9 @@ function modelRows(
   t: Translator['t'],
 ): MenuItem[] {
   if (!options.some((option) => option.group)) return options.map(row);
-  const of = (group: 'own' | 'safe' | 'unsafe') => options.filter((option) => (option.group ?? 'own') === group);
+  const of = (group: 'own' | 'orbit' | 'safe' | 'unsafe') => options.filter((option) => (option.group ?? 'own') === group);
   const own = of('own');
-  const free: MenuItem[] = (['safe', 'unsafe'] as const)
+  const free: MenuItem[] = (['orbit', 'safe', 'unsafe'] as const)
     .filter((group) => of(group).length > 0)
     .map((group) => ({ key: `models-${group}`, type: 'group' as const, label: <ModelGroupLabel group={group} />, children: of(group).map(row) }));
   if (own.length > 0) {

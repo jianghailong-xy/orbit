@@ -15,7 +15,7 @@ import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from '../managed-
 import type { ServiceNotice } from '../managed-runners/service-lifecycle';
 import { noPlanReason, planEnded, planNotStarted } from './allowances';
 import { BILLED, type Billed, currentPeriod, type UsagePeriod, usagePeriod } from './billing';
-import { type AvailableBalance, availableBalance } from './billing-ledger';
+import { type AvailableBalance, balanceBesideModels } from './billing-ledger';
 import { limitReason, limitRemedy } from './billing-limits';
 import { billingEnabled, billingLimitsEnforced } from './billing-switch';
 import { type BilledUsage, billedUsage } from './billing-usage';
@@ -51,6 +51,8 @@ export interface BillingEmailSnapshot {
   serviceNames: string[];
   linuxSandboxes: number;
   ephemeralCounts: Partial<Record<'MACOS' | 'WINDOWS' | 'ANDROID', number>>;
+  /** On a stop: money held for Orbit models was still left. */
+  heldForModels?: true;
 }
 
 export const LIMIT_STOPPED_SERVICE_REASONS: readonly BillingStopReason[] = ['PLAN_LIMIT', 'PLAN_NOT_STARTED'];
@@ -76,9 +78,12 @@ export interface AccountReading {
   planEnded: boolean;
   hasPeriod: boolean;
   leftMillicoreMs: bigint;
+  /** The same before what is held for requests to Orbit models still running, which the daily emails do not count as spent. */
+  unheldLeftMillicoreMs: bigint;
   rateCpu: number;
   serviceRateCpu: number;
   sandboxUsageLast24h: bigint | null;
+  /** All it had for compute, whatever Orbit models took of it: it rises with money or hours, not when a hold ends. */
   allowanceCeilingMillicoreMs: bigint;
   /** Projected 72h demand: `serviceRateCpu * 72h + 3 * sandboxUsageLast24h`; null when `includeEmailForecast` was not asked. */
   demand72hMillicoreMs: bigint | null;
@@ -219,6 +224,7 @@ export async function readAccountBilling(
       planEnded: planEnded(account),
       hasPeriod: false,
       leftMillicoreMs: 0n,
+      unheldLeftMillicoreMs: 0n,
       rateCpu,
       serviceRateCpu,
       sandboxUsageLast24h,
@@ -233,11 +239,12 @@ export async function readAccountBilling(
     };
   }
 
-  const balance = await availableBalance(tx, accountId, at);
+  const { balance, unheldMillicoreMs, unusedMillicoreMs } = await balanceBesideModels(tx, accountId, at);
   const { extraMillicoreMs, extraStopsAt } = balance;
   const usage = balance.usage ?? await billedUsage(tx, accountId, period, at);
-  const allowanceCeilingMillicoreMs = period.includedMillicoreMs + extraMillicoreMs;
-  const leftMillicoreMs = allowanceCeilingMillicoreMs - usage.total;
+  const allowanceCeilingMillicoreMs = period.includedMillicoreMs + unusedMillicoreMs;
+  const leftMillicoreMs = period.includedMillicoreMs + extraMillicoreMs - usage.total;
+  const unheldLeftMillicoreMs = period.includedMillicoreMs + unheldMillicoreMs - usage.total;
   const depletionReason: BillingDepletionReason =
     extraStopsAt === null ? 'CORE_HOURS' : extraStopsAt === 'CAP' ? 'SPEND_CAP' : 'BALANCE_EMPTY';
 
@@ -250,6 +257,7 @@ export async function readAccountBilling(
     planEnded: false,
     hasPeriod: true,
     leftMillicoreMs,
+    unheldLeftMillicoreMs,
     rateCpu,
     serviceRateCpu,
     sandboxUsageLast24h,
@@ -270,9 +278,22 @@ function aboveThreshold(leftMillicoreMs: bigint, rateCpu: number, warnedCpu: num
   return leftMillicoreMs > BigInt(effectiveCpu) * BigInt(windowMs);
 }
 
+/**
+ * Whether the last stop email was sent while money held for Orbit models was still left, less than a day ago. That money
+ * given back is no more balance, so the emails start again a day after it, or at once when money is added or a period begins.
+ */
+async function emailWaitsAfterStop(
+  tx: Tx, accountId: string, { emailCycle, emailStoppedAt }: Pick<BillingLimitState, 'emailCycle' | 'emailStoppedAt'>, at: Date,
+): Promise<boolean> {
+  if (emailStoppedAt === null || at.getTime() - emailStoppedAt.getTime() >= BILLING_EMAIL_EVERY_MS) return false;
+  const stop = await tx.billingNotice.findFirst({ where: { accountId, cycle: emailCycle, step: 0 }, select: { snapshot: true } });
+  return (stop?.snapshot as BillingEmailSnapshot | undefined)?.heldForModels === true;
+}
+
 function resetCrossings(
   prev: Omit<BillingLimitState, 'accountId'>,
   reading: AccountReading,
+  waitsAfterStop: boolean,
 ): Omit<BillingLimitState, 'accountId'> {
   if (reading.unstarted || reading.leftMillicoreMs <= 0n) return { ...prev };
   const next = {
@@ -322,6 +343,7 @@ function resetCrossings(
       || reading.period.startsAt.getTime() > next.emailPeriodStartsAt.getTime()
     );
     const recoveredFromStop = prev.emailStoppedAt !== null
+      && !waitsAfterStop
       && reading.leftMillicoreMs > BILLING_EMAIL_REARM_EPSILON_MILLICORE_MS;
     const ceilingRose = reading.period !== null
       && next.emailArmedCeiling !== null
@@ -582,7 +604,7 @@ async function applyAccountBillingEmailInTx(
         depletionReason: reading.depletionReason,
         planEnded: reading.planEnded,
         forecastMs: null,
-        snapshot: snapshot as unknown as Prisma.InputJsonObject,
+        snapshot: { ...snapshot, ...(reading.unheldLeftMillicoreMs > 0n && { heldForModels: true }) } as unknown as Prisma.InputJsonObject,
         createdAt: at,
       },
     });
@@ -590,14 +612,14 @@ async function applyAccountBillingEmailInTx(
   }
 
   const demand72h = reading.demand72hMillicoreMs;
-  if (demand72h === null || demand72h <= 0n || reading.leftMillicoreMs > demand72h) return;
+  if (demand72h === null || demand72h <= 0n || reading.unheldLeftMillicoreMs > demand72h) return;
   if (next.emailStoppedAt !== null) return;
   const step = (next.emailWarnStep ?? 0) + 1;
   if (step > BILLING_EMAIL_MAX_WARN_STEPS) return;
   if (next.emailWarnedAt !== null && at.getTime() - next.emailWarnedAt.getTime() < BILLING_EMAIL_EVERY_MS) return;
 
   const { snapshot } = await readAccountBillingEmailSnapshotInTx(tx, accountId, 'WARN');
-  const rawForecastMs = (reading.leftMillicoreMs * BigInt(BILLING_WARN_3D_MS)) / demand72h;
+  const rawForecastMs = (reading.unheldLeftMillicoreMs * BigInt(BILLING_WARN_3D_MS)) / demand72h;
   const forecastMs = rawForecastMs > 0n ? rawForecastMs : 1n;
   let cycle = next.emailCycle;
   let armedAt = next.emailArmedAt;
@@ -671,7 +693,7 @@ async function applySandboxBillingInTx(
 
   const stored = await tx.billingLimitState.findUnique({ where: { accountId } });
   const before = stored ? { ...EMPTY_STATE, ...stored } : { ...EMPTY_STATE };
-  const next = resetCrossings(before, reading);
+  const next = resetCrossings(before, reading, await emailWaitsAfterStop(tx, accountId, before, at));
 
   const candidates = await tx.managedSandbox.findMany({
     where: {
@@ -888,7 +910,7 @@ async function applyServiceBillingInTx(
 
   const stored = await tx.billingLimitState.findUnique({ where: { accountId } });
   const before = stored ? { ...EMPTY_STATE, ...stored } : { ...EMPTY_STATE };
-  const next = resetCrossings(before, reading);
+  const next = resetCrossings(before, reading, await emailWaitsAfterStop(tx, accountId, before, at));
 
   const services = await tx.managedService.findMany({
     where: {

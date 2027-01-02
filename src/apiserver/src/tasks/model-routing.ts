@@ -6,12 +6,14 @@ import {
   PermissionMode,
   antigravityBaseModel,
   antigravityModelQuota,
+  RunFailureKind,
   autoAvailable,
   credentialIsAnthropicBound,
   modelLongBuckets,
   runnerCatalogRow,
   settingLink,
   type AnthropicBoundCredential,
+  type OrbitModelsStopCode,
   type PlanUsage,
   type PlanUsageBucket,
   type PlanUsageLongBucket,
@@ -579,10 +581,13 @@ export interface ModelRoutingDecision extends ModelRoutingSelection {
  * Why a task waits instead of starting a run. ACCOUNT_NEEDS_ACTION (docs/routing-account-health-design.md §7.5): each
  * account that could have run it, and when the first is tried again. MODEL_TIER_UNAVAILABLE
  * (docs/model-routing-design.md §3.6): nothing in the asked tier, above it, untiered or one tier below can run, and a
- * run is not started further down.
+ * run is not started further down. ORBIT_MODELS_STOPPED (docs/orbit-models-design.md §7): it would run on Orbit's own
+ * models, and the free credit or the day's limit answers no request now.
  */
 export interface ModelRoutingHold {
-  kind: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE';
+  kind: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE' | 'ORBIT_MODELS_STOPPED';
+  /** ORBIT_MODELS_STOPPED: which of its stops it is, as a turn that ended on it is coded. */
+  code?: OrbitModelsStopCode;
   /** One sentence: "Waiting for an account: …. Next try at …", the pin named, or "Waiting for a model in tier …". */
   reason: string;
   /** The earliest end among `accounts` (ISO): the hold lifts then, and the held task takes the trial. Null for a tier
@@ -2707,6 +2712,43 @@ export function subagentCandidateRefusal(
     return antigravityAllGroupsRefusal(verdict.buckets, now);
   }
   return null;
+}
+
+/** The kinds of failure account health keeps for an account, or a model on it, that is out of quota or at capacity. */
+const QUOTA_KINDS: ReadonlySet<string> = new Set([RunFailureKind.USAGE_LIMIT, RunFailureKind.CAPACITY]);
+
+/**
+ * Whether a quota or a model's capacity is what keeps the account's own providers from running: the one thing on which work
+ * may go on on Orbit models, where an owner allows it (docs/orbit-models-design.md §7). Of any of them, for any model, at the
+ * share of a window at which the router passes an account over; or, with `run`, of the one a run with no route would start on,
+ * which takes every account it could run on and a window that is spent, since such a run starts on it until then. A model
+ * that is not known (null) has no window of its own there.
+ */
+export function quotaRanOut(input: SubagentRoutingInput, run?: { provider: string; model: string | null }): boolean {
+  const limit = run ? 100 : ENGINE_QUOTA_LIMIT;
+  const model = run?.model ?? null;
+  const of = (mine: (model: string) => boolean) => !run || (model !== null && mine(model));
+  const now = new Date(input.now ?? Date.now());
+  const spent = (a: NonNullable<SubagentProvider['account']>): boolean => [
+    a.quota?.utilization,
+    of((m) => m.startsWith('claude-opus-')) ? a.opusUtilization : null,
+    of((m) => m.startsWith('claude-fable-')) ? a.fableUtilization : null,
+    a.buckets?.length && of(() => true) ? antigravityModelQuota(a.buckets, model, now).quota?.utilization : null,
+  ].some((utilization) => utilization != null && utilization >= limit)
+    || (a.health ?? []).some((entry) => HEALTH_REMOVES.has(entry.state) && QUOTA_KINDS.has(entry.kind)
+      && (!entry.model || of((m) => m === entry.model)));
+  return input.providers.some((provider) => {
+    if (run ? provider.slug !== run.provider : providerRefusal(input, provider)) return false;
+    // A sign-in that is not there ran out of nothing, whatever its last reading says.
+    if (provider.credential.kind === 'login' && !provider.engines.some(({ engine }) => {
+      const report = input.engines?.[engine];
+      return !input.engines || (report?.installed && !report.signedOut && !report.regionBlocked);
+    })) return false;
+    const accounts = provider.accounts ?? provider.pool?.members ?? (provider.account ? [provider.account] : []);
+    const out = accounts.filter(spent);
+    return out.length > 0 && (!run || accounts.every((a) => out.includes(a) || a.paused || a.refused || accountRemoval(a.health) !== null
+      || ('signedOut' in a && a.signedOut === true)));
+  });
 }
 
 /** Whether a provider's engine lists a model: its own model space, else the runner-reported catalogue. */

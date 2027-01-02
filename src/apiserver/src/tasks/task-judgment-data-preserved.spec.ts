@@ -4385,9 +4385,31 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2503 creates `billing_limit_state`, empty, adds `billing_limit_record.runner_id` and widens its CHECK and the two
       // stop-reason enums. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2503_billing_running_limits',
+      // 2520 creates `orbit_model_token`, the session tokens of Orbit's own models, and adds the nullable
+      // account.orbit_models_user_id with no default. No row is written, and no task, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2520_orbit_model_token',
+      // 2521 creates `orbit_model_usage`, one row per request through /api/gw/models with SET NULL foreign keys so
+      // rows outlive deleted sessions and drop erased accounts. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2521_orbit_model_usage',
       // 2522 creates `landing_hold`, one landing holding its target branch, with a foreign key to `project` and its
       // indexes. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2522_landing_hold',
+      // 2524 creates `orbit_model_credit`, the free credit a person accepted, and adds two columns with constant defaults to
+      // `orbit_model_usage`. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2524_orbit_model_credit',
+      // 2525 reserves the provider slug `orbit-models` as 0436 did `orbit`: whatever key, pool or retired name held it takes
+      // the next free name, `task.provider`, `task.model`, `task_route_decision` and BOUND run requests following it, and a
+      // check on each table that holds slugs refuses it. No task is judged, reopened or deleted, and no task trigger, function or DONE fence is
+      // named.
+      '2525_orbit_models_provider',
+      // 2526 adds MODEL to the kinds of `billing_entry`, whose cause check and one partial unique index it restates, and four
+      // columns to `billing_account`, nullable or with a constant default. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2526_orbit_models_balance',
+      // 2527 adds one partial index on `orbit_model_usage`. No row is written; no task, trigger, function or DONE fence is named.
+      '2527_orbit_model_usage_balance_idx',
       // 2530 adds two nullable session columns without a default: the commit a queued merge puts in, and the branch a merge
       // with no target goes into. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2530_session_merge_pinned_commit',

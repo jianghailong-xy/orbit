@@ -331,6 +331,7 @@ public extension TranscriptItem {
         case .error(_, _, let ts):           return ts
         case .authError(_, _, let ts):       return ts
         case .autoRetry(let notice):         return notice.rawTs
+        case .orbitModelsStop(let notice):   return notice.ts
         case .notice(_, _, _, let ts):       return ts
         case .diagnostic(let notice):        return notice.ts
         case .mainCheckout(let item):        return item.ts

@@ -750,7 +750,7 @@ struct TaskRowView: View {
     private var accountHoldLine: some View {
         if TaskAccountHoldCopy.showsOnRow(task.accountHold, signInHold: task.hold, running: task.running == true,
                                           queued: task.queued == true), let hold = task.accountHold {
-            TaskAccountHoldLine(hold: hold)
+            TaskAccountHoldLine(hold: hold).workspace(task.assigneeId)
         }
     }
 
@@ -1634,7 +1634,7 @@ private struct TaskDetailContent: View {
             }
             // No account that could run it can run now (contract §3): Held, why, and where to fix it.
             if let hold = task.accountHold {
-                TaskAccountHoldNote(hold: hold)
+                TaskAccountHoldNote(hold: hold).workspace(task.assigneeId)
             }
             // How this row is judged, which nothing else on the page said.
             if let chip = TaskJudgment.chip(task, inTeam: model.accounts.team != nil, l10n: l10n) { judgmentChip(chip) }
@@ -2243,6 +2243,7 @@ private struct TaskDetailContent: View {
                                                  runnerName: runnerName, l10n: l10n)
         }
         if ProviderEngines.isLoginProvider(pinned) { return signInLabel(runnerName) }
+        if pinned == OrbitModels.provider { return OrbitModels.name(l10n: l10n) }
         let rows = SessionProviderChoices.providers(for: pin.runEngine, sources: sources)
         return SessionProviderChoices.current(engine: pin.runEngine, provider: pinned, in: rows, sources: sources).label
     }
@@ -2495,7 +2496,7 @@ private struct TaskDetailContent: View {
         let pin = runPin(task)
         let sources = pinSources(task)
         let rows = SessionProviderChoices.providers(for: pin.runEngine, sources: sources)
-            .filter { $0.kind == .pool || $0.kind == .key }
+            .filter { $0.kind == .pool || $0.kind == .key || $0.kind == .orbit }
         let firstDeepSeekKey = SessionProviderChoices.providers(for: "dsh", sources: sources).first { $0.kind == .key }
         let runner = assigneeRunner(task)
         let runnerName = runner.map { RunnerPageFormat.displayName($0, l10n: l10n) }
@@ -2503,6 +2504,7 @@ private struct TaskDetailContent: View {
                                                           runnerName: runnerName, l10n: l10n)
         let pools = rows.filter { $0.kind == .pool }
         let keys = rows.filter { $0.kind == .key }
+        let orbit = rows.filter { $0.kind == .orbit }
         return Picker(l10n.taskDetail.providerLabel, selection: Binding(
             get: { task.provider },
             set: { slug in
@@ -2547,6 +2549,13 @@ private struct TaskDetailContent: View {
                         #else
                         Text(title).tag(Optional(row.slug))
                         #endif
+                    }
+                }
+            }
+            if !orbit.isEmpty {
+                Section(l10n.t(OrbitL10n.Sessions.pickerGroupOrbit)) {
+                    ForEach(orbit) { row in
+                        Text(row.unavailable.map { "\(row.label) — \($0) →" } ?? row.label).tag(Optional(row.slug))
                     }
                 }
             }

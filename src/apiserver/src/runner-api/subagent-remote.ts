@@ -27,6 +27,9 @@ import { claimTrialByKey } from '../providers/account-health.service';
 import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
+import { withKeyGatewayToken } from '../providers/key-gateway';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
+import { continuesOnOrbitModels } from '../providers/orbit-models-credit';
 import { accountLabel } from '../providers/plan-usage-accounts';
 import { loginsFor, machineLoginClaimFields, RUNNER_LOGINS } from '../providers/runner-logins';
 import {
@@ -48,8 +51,8 @@ import { normalizeRepoUrl } from '../wiki/wiki.service';
 import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspace-provider';
 import { stripNul } from './strip-nul';
 import { appliedDecision, attemptsOf, fallbackCandidates, noProviderMessage, TRIAL_HELD_REASON, trialSubject } from './subagent-run';
-import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
-import { preferencesHolderOf, SESSION_ASKER, WORK_PREFERENCES } from '../auth/work-people';
+import { CONTINUED_ON_ORBIT_MODELS, continuedOnOrbitModels, subagentRouteInput, type SubagentPlanUsageReader, type SubagentRouteArgs } from './subagent-route';
+import { preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES } from '../auth/work-people';
 import { sessionReleasedSql } from '../common/session-release';
 import { assertEngineSession } from '../sessions/engine-session';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -151,6 +154,11 @@ export const NOT_TAKING = "its runner is another member's own and is not open to
  * Whom a SubAgent of this session is for on a member's own runner that is not open: the one the session is for
  * (onlyPersonOf), unless a message of somebody else's is being worked on.
  */
+/** Whether a session runs on Orbit's own models, which alone may send a SubAgent to them (docs/orbit-models-design.md §7). */
+export async function sessionOnOrbitModels(db: Pick<Prisma.TransactionClient, 'session'>, sessionId: string): Promise<boolean> {
+  return (await db.session.findUnique({ where: { id: sessionId }, select: { provider: true } }))?.provider === ORBIT_MODELS_PROVIDER_SLUG;
+}
+
 export async function subagentPerson(db: Pick<Prisma.TransactionClient, 'session'>, sessionId: string): Promise<string | null> {
   const session = await db.session.findUnique({ where: { id: sessionId }, select: SESSION_ASKER });
   const person = session && onlyPersonOf(session);
@@ -487,7 +495,7 @@ export async function remoteSubagentExec(
   const parent = await tx.session.findUnique({
     where: { id: args.parentSessionId },
     select: {
-      requestedById: true,
+      id: true, ownerId: true, ...WORK_PEOPLE,
       engine: true, provider: true, permissionMode: true, actualPermissionMode: true, ...WORK_PREFERENCES,
       scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
     },
@@ -510,9 +518,15 @@ export async function remoteSubagentExec(
   const whose = target ? `${workspace.name}'s` : `${workspace.name}'s default`;
   if (!seed.engine) return { refusal: `${whose} provider ${seed.provider} is gone` };
   const builtin = isBuiltinProvider(seed.provider, seed.providerBuiltin);
-  const keyRow = await dispatchKeyRow(tx, { ownerId: workspace.ownerId, provider: seed.provider, providerBuiltin: seed.providerBuiltin }, workspace.env);
+  let keyRow = await dispatchKeyRow(tx, { ownerId: workspace.ownerId, provider: seed.provider, providerBuiltin: seed.providerBuiltin }, workspace.env);
   if (!builtin && !keyRow) {
     return { refusal: `${whose} provider ${seed.provider} is an account pool, which a remote SubAgent cannot run on yet` };
+  }
+  if (seed.provider === ORBIT_MODELS_PROVIDER_SLUG) {
+    // Orbit models are spent by a session on them (docs/orbit-models-design.md §5.4), on a token of that session's, or by one an
+    // owner lets go on there once the account's own quota has run out (§7): never by the workspace's default alone.
+    if (parent.provider !== ORBIT_MODELS_PROVIDER_SLUG && !(target && await continuesOnOrbitModels(tx, parent.ownerId))) return { refusal: `${whose} provider is Orbit models, which this session does not run on` };
+    keyRow = await withKeyGatewayToken(tx, parent, seed.engine, keyRow);
   }
   let resolved: ReturnType<typeof resolveProviderExec>;
   try {
@@ -680,7 +694,7 @@ export async function planRemoteSubagent(
   if (recorded && account !== recorded) throw cannotResume('that account is not signed in on its runner');
   const seed = await agentProviderSeed(tx, ws.id);
   const named = args.dto.model?.trim() || null;
-  const input = await subagentRouteInput(tx, {
+  const routeArgs: SubagentRouteArgs = {
     ownerId: args.ownerId,
     requestedById: args.requestedById,
     responsibleId: args.responsibleId,
@@ -690,13 +704,15 @@ export async function planRemoteSubagent(
     dto: { ...args.dto, model: named ?? undefined, definitionModel: undefined },
     // Never run on: a named model is strict, and no other row of §4.1 picks the parent's model.
     parent: { engine: seed.engine ?? seed.provider, provider: seed.provider, model: '', effort: null },
+    onOrbitModels: await sessionOnOrbitModels(tx, args.sessionId),
     planUsage: args.planUsage ?? null,
     runnerLabel: `${ws.name}'s runner`,
     strictNamedModel: true,
     now,
     health,
     ...(held ? { claudeAccount: held } : {}),
-  });
+  };
+  const input = await subagentRouteInput(tx, routeArgs);
   const build = (target?: SubagentCandidateTarget) => remoteSubagentExec(tx, {
     workspaceId: ws.id, runnerId: ws.runnerId, machineId: ws.machineId, parentSessionId: args.sessionId, facts,
     ...(target ? { target } : {}), ...(account ? { account } : {}),
@@ -839,7 +855,13 @@ export async function planRemoteSubagent(
   // Routed on the target runner, past the default it just judged.
   const isDefault = (c: { provider: string; engine: string | null }) => c.provider === seed.provider && c.engine === seed.engine;
   const defaultLine = `${defaultName}: ${skipped}`;
-  const { chosen, passedOver } = await firstThatStarts(fallbackCandidates(route).filter((c) => !isDefault(c)), route);
+  let { chosen, passedOver } = await firstThatStarts(fallbackCandidates(route).filter((c) => !isDefault(c)), route);
+  const continued = chosen || facts.resumeOf ? null : await continuedOnOrbitModels(tx, routeArgs);
+  if (continued) {
+    const last = await firstThatStarts([continued]);
+    ({ chosen } = last);
+    passedOver = [...passedOver, ...last.passedOver];
+  }
   if (!chosen) {
     throw refusal(
       HttpStatus.CONFLICT,
@@ -847,12 +869,12 @@ export async function planRemoteSubagent(
       `On ${ws.name}: ` + noProviderMessage(route, [], [defaultLine, ...passedOver.map(passedLine)]),
     );
   }
-  const decision = appliedDecision(route, chosen.target, passedOver);
+  const decision = appliedDecision(continued ? { ...route, fallbacks: [] } : route, chosen.target, passedOver);
   const listed = decision.candidates.some((c) => isDefault(c) && c.model === null);
   return planned({
     decision: {
       ...decision,
-      reasons: [pick.reason, `Skipped ${defaultLine}`, ...decision.reasons],
+      reasons: [pick.reason, `Skipped ${defaultLine}`, ...decision.reasons, ...(continued ? [CONTINUED_ON_ORBIT_MODELS] : [])],
       candidates: listed
         ? decision.candidates
         : [{ provider: seed.provider, engine: seed.engine ?? null, model: null, effort: null, reason: `${ws.name}'s default: ${skipped}` },

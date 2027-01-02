@@ -81,11 +81,11 @@ export interface AnthropicGatewayCaller {
 const MESSAGES = '/v1/messages';
 export const COUNT_TOKENS = '/v1/messages/count_tokens';
 
-/** The path under the gateway a request asks for, without its query. */
-export function anthropicGatewayPath(url: string): string {
+/** The path under the gateway at `prefix` a request asks for, without its query. */
+export function anthropicGatewayPath(url: string, prefix: string = ANTHROPIC_GATEWAY_PATH): string {
   const at = url.indexOf('?');
   const path = at >= 0 ? url.slice(0, at) : url;
-  const rest = path.startsWith(ANTHROPIC_GATEWAY_PATH) ? path.slice(ANTHROPIC_GATEWAY_PATH.length) : path;
+  const rest = path.startsWith(prefix) ? path.slice(prefix.length) : path;
   return rest === '' ? '/' : rest.replace(/\/+$/, '') || '/';
 }
 
@@ -94,9 +94,23 @@ export function anthropicGatewayAllows(method: string, path: string): boolean {
   return method === 'POST' && (path === MESSAGES || path === COUNT_TOKENS);
 }
 
+/** Whether a session is still open to turns, and so its token to requests. */
+export function servesTurns(session: {
+  finishedAt: Date | null;
+  completedAt: Date | null;
+  cancelRequestedAt: Date | null;
+  endReason: string | null;
+}): boolean {
+  return isHeld(session) &&
+    !session.completedAt &&
+    // An end asked for (SessionsService.end): the runner has yet to stop it, but it serves no more turns.
+    !session.cancelRequestedAt &&
+    !session.endReason;
+}
+
 /** A refusal in the shape Anthropic's own errors take, which is what Claude Code reads a message out of. */
-export function refuseAnthropic(res: Response, status: number, type: string, message: string): void {
-  res.status(status).json({ type: 'error', error: { type, message } });
+export function refuseAnthropic(res: Response, status: number, type: string, message: string, code?: string): void {
+  res.status(status).json({ type: 'error', error: { type, message, ...(code ? { code } : {}) } });
 }
 
 /**
@@ -161,12 +175,6 @@ export class AnthropicGatewayService {
     if (!row || row.revokedAt || row.expiresAt.getTime() <= Date.now()) return null;
     const { session, provider } = row;
     const dialect = gatewayKeyDialect(provider.runtime);
-    const open =
-      isHeld(session) &&
-      !session.completedAt &&
-      // An end asked for (SessionsService.end): the runner has yet to stop it, but it serves no more turns.
-      !session.cancelRequestedAt &&
-      !session.endReason;
     const current =
       !session.deletedAt &&
       (session.ownerId === row.userId || session.owner.kind === 'TEAM') &&
@@ -179,7 +187,7 @@ export class AnthropicGatewayService {
       (provider.ownerId === null || provider.ownerId === session.ownerId);
     if (!current || dialect === null) return null;
     // A session no longer open serves on only while its handover left a SubAgent running on its tokens.
-    if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
+    if (!servesTurns(session) && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
     // Asked last, as the pool gateway asks it: the token itself is good, and works again once enabled.
     if (accountOff(session.owner) || this.disabled.has(row.userId)) return ACCOUNT_DISABLED;
     return {
@@ -531,6 +539,8 @@ export interface GatewayFailure {
   status: number;
   type: string;
   message: string;
+  /** Orbit's own code for the reason, answered as `error.code` where Anthropic's `type` says too little. */
+  code?: string;
   /**
    * False sends `x-should-retry: false`. Claude Code 2.1.322 otherwise asks again up to ten times over about
    * three minutes, on a 401 and a 429 too (measured): useless for a refused key or a spent budget, and a
@@ -618,7 +628,7 @@ export function gatewayFailure(
 /** A failure as the CLI gets it. */
 export function answerFailure(res: Response, failure: GatewayFailure): void {
   if (!failure.cliRetries) res.setHeader('x-should-retry', 'false');
-  refuseAnthropic(res, failure.status, failure.type, failure.message);
+  refuseAnthropic(res, failure.status, failure.type, failure.message, failure.code);
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

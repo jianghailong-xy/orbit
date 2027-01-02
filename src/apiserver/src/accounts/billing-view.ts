@@ -124,15 +124,36 @@ async function readBillingEntries(
     where: { id: { in: [...new Set(page.flatMap(({ periodId }) => periodId ?? []))] } }, select: { id: true, coreHourPriceMicros: true },
   });
   const prices = new Map(periods.map(({ id, coreHourPriceMicros }) => [id, coreHourPriceMicros]));
+  const modelDays = page.filter((row) => row.kind === 'MODEL' && row.through !== null);
+  const modelSessions = new Map<string, number>();
+  if (modelDays.length > 0) {
+    const dayStarts = modelDays.map((row) => new Date(row.through!.getTime() - 1).toISOString().slice(0, 10));
+    const minDay = `${[...dayStarts].sort()[0]}T00:00:00.000Z`;
+    const maxDay = new Date(Date.parse(`${[...dayStarts].sort().at(-1)!}T00:00:00.000Z`) + 24 * 60 * 60 * 1000).toISOString();
+    const rows = await db.$queryRaw<Array<{ day: string; sessions: number }>>`
+      SELECT to_char(date_trunc('day', sent_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+             COUNT(DISTINCT session_id)::int AS sessions
+      FROM orbit_model_usage
+      WHERE account_id = ${accountId}::uuid
+        AND paid_from = 'BALANCE'
+        AND state = 'SETTLED'
+        AND session_id IS NOT NULL
+        AND sent_at >= ${new Date(minDay)}
+        AND sent_at < ${new Date(maxDay)}
+      GROUP BY 1`;
+    for (const row of rows) modelSessions.set(row.day, row.sessions);
+  }
   return {
     entries: page.map(({ id, kind, amountMicros, currency, periodId, through, reason, createdAt, actor }) => {
       const price = periodId ? prices.get(periodId) : undefined;
+      const at = (through ? new Date(through.getTime() - 1) : createdAt).toISOString();
       return {
         id, kind, currency, reason,
         // A day is charged through its end, which is the first moment of the next.
-        at: (through ? new Date(through.getTime() - 1) : createdAt).toISOString(),
+        at,
         amount: amountOf(amountMicros),
         coreHours: price ? coreHoursOf((-amountMicros * BigInt(MILLICORE_MS_PER_CORE_HOUR)) / price) : null,
+        ...(kind === 'MODEL' ? { sessions: modelSessions.get(at.slice(0, 10)) ?? 0 } : {}),
         actor: actor ? (actor.name || actor.email) : null,
       };
     }),
@@ -141,7 +162,7 @@ async function readBillingEntries(
 }
 
 /**
- * Every open account's plan, currency and available balance for Admin → Billing, in a bounded number of queries (4 at most)
+ * Every open account's plan, currency and available balance for Admin → Billing, in a bounded number of queries (5 at most)
  * so the list does not run one balance calculation per account. Matches `accountBilling` and `availableBalance`.
  */
 export async function adminBillingAccounts(db: PrismaClient, at: Date = new Date()): Promise<AdminBillingAccountView[]> {
@@ -167,7 +188,7 @@ export async function adminBillingAccounts(db: PrismaClient, at: Date = new Date
   const billingIds = accounts.flatMap(({ billing }) => (billing ? [billing.id] : []));
   const entrySums = billingIds.length > 0
     ? await db.billingEntry.groupBy({
-        by: ['billingAccountId', 'periodId', 'currency'],
+        by: ['billingAccountId', 'periodId', 'currency', 'kind'],
         where: { billingAccountId: { in: billingIds } },
         _sum: { amountMicros: true },
       })
@@ -178,6 +199,18 @@ export async function adminBillingAccounts(db: PrismaClient, at: Date = new Date
     if (list) list.push(row);
     else sumsByBilling.set(row.billingAccountId, [row]);
   }
+
+  // After the entries, as billing-ledger.ts#readBalance: the use of Orbit models settled and held, less what is charged of it below.
+  const modelUse = billingIds.length > 0
+    ? await db.orbitModelUsage.groupBy({
+        by: ['accountId', 'currency', 'state'],
+        where: {
+          accountId: { in: accounts.flatMap(({ id, billing }) => (billing ? [id] : [])) }, paidFrom: 'BALANCE',
+          OR: [{ state: 'SETTLED' }, { state: 'HELD', holdExpiresAt: { gt: at } }],
+        },
+        _sum: { chargedAmount: true, heldAmount: true },
+      })
+    : [];
 
   type OpenPeriod = Omit<Period, 'id'> & { id?: string };
   const periodsByAccount = new Map<string, OpenPeriod[]>();
@@ -243,14 +276,20 @@ export async function adminBillingAccounts(db: PrismaClient, at: Date = new Date
 
     const sums = new Map<string | null, bigint>();
     let balanceMicros = 0n;
+    let modelMicros = 0n;
     for (const row of sumsByBilling.get(billing.id) ?? []) {
       if (row.currency !== billing.currency) continue;
       const sum = row._sum.amountMicros ?? 0n;
       sums.set(row.periodId, (sums.get(row.periodId) ?? 0n) + sum);
       balanceMicros += sum;
+      if (row.kind === 'MODEL') modelMicros += sum;
+    }
+    for (const use of modelUse) {
+      if (use.accountId !== id || use.currency !== billing.currency) continue;
+      modelMicros += (use.state === 'HELD' ? use._sum.heldAmount : use._sum.chargedAmount) ?? 0n;
     }
 
-    let availableMicros = balanceMicros;
+    let availableMicros = balanceMicros - modelMicros;
     const runs = runsByAccount.get(id) ?? [];
     for (const period of periodsByAccount.get(id) ?? []) {
       const until = at < period.endsAt ? at : period.endsAt;

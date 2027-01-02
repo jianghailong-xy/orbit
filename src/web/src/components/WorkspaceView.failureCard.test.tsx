@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { CONTINUE_MESSAGE } from '@orbit/shared';
+import { CONTINUE_MESSAGE, ORBIT_MODELS_STOP_MESSAGES } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Runner } from './TasksSidePanel';
 
@@ -338,6 +338,49 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
       if (press) await act(async () => press.click());
       await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
       expect(document.body.textContent).not.toContain("Continues from Orbit's record");
+    });
+
+    it('offers nothing beside the card of a session Orbit’s own models stopped', async () => {
+      const stopped = ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_CREDIT_USED_UP;
+      await mount(
+        failed(stopped, {
+          ...reason('PROVIDER_LIMIT', 'ORBIT_MODELS_CREDIT_USED_UP'), canSwitchEngine: true, provider: 'orbit-models', engine: 'opencode',
+          model: 'deepseek-flash',
+        }),
+        [asked, event(9, 'error', { message: stopped, code: 'ORBIT_MODELS_CREDIT_USED_UP' })], withCodex(29),
+      );
+      await waitFor(() => expect(page().textContent).toContain('Your free use is finished'));
+      expect(said('Your free use is finished')).toBe(1);
+      expect(button('Switch account or model')).toBeNull();
+      const chip = page().querySelector<HTMLElement>('.composer-model-chip')!;
+      await act(async () => chip.click());
+      const provider = () =>
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"][aria-haspopup="menu"]')].find((row) => row.textContent?.startsWith('Provider'));
+      await waitFor(() => expect(provider()).toBeDefined());
+      await act(async () => provider()!.click());
+      await waitFor(() => expect(document.querySelectorAll('[role="menu"][data-nested] [role^="menuitem"]').length).toBeGreaterThan(0));
+      expect(document.body.textContent).not.toContain("Continues from Orbit's record");
+      expect(codexRow()).toBeNull();
+    });
+
+    it('leaves no Continue of an earlier Antigravity turn beside that card', async () => {
+      const stopped = ORBIT_MODELS_STOP_MESSAGES.ORBIT_MODELS_CREDIT_USED_UP;
+      await mount(
+        failed(stopped, {
+          ...reason('PROVIDER_LIMIT', 'ORBIT_MODELS_CREDIT_USED_UP'), canSwitchEngine: true, provider: 'orbit-models', engine: 'opencode',
+          model: 'deepseek-flash',
+        }),
+        [
+          asked,
+          event(2, 'system', { noticeKind: 'antigravity-steps-incomplete', notice: 'Antigravity ended this turn with steps still in progress.' }),
+          { ...event(3, 'user', { text: 'Go on here.' }), turnId: 't-0002' },
+          { ...event(9, 'error', { message: stopped, code: 'ORBIT_MODELS_CREDIT_USED_UP' }), turnId: 't-0002' },
+        ],
+        withCodex(29),
+      );
+      await waitFor(() => expect(page().textContent).toContain('Your free use is finished'));
+      expect(page().textContent).toContain('Antigravity ended this turn with steps still in progress.');
+      expect([...page().querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Continue')).toEqual([]);
     });
 
     it('draws the switch as a plain line in the conversation', async () => {

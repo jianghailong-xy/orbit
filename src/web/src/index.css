@@ -9609,6 +9609,15 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   .composer-toolbar > .composer-model-pill {
     flex: none;
   }
+  /* Orbit's own model gives way, so Send stays inside the box: its label, and below 390px its plain name on a new session. */
+  .composer-toolbar > .composer-model-pill:has(.is-orbit-model.is-free-trial) {
+    flex: 0 1 auto;
+  }
+  @media (max-width: 389px) {
+    .composer-toolbar > .composer-model-pill:has(.is-orbit-model) {
+      flex: 0 1 auto;
+    }
+  }
   .composer-toolbar > .composer-account,
   .composer-toolbar > .composer-machine-pill,
   .composer-toolbar > .composer-pill-workspace {
@@ -35897,6 +35906,17 @@ td > .routing-report-tier + .model-routing-flag {
 .task-hold-line-action {
   flex: none;
   color: var(--brand);
+}
+
+/* Connect your own opens a dialog, so it is a button drawn as the links beside it. */
+button.task-hold-line-action,
+button.task-sign-in-hold-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--brand);
+  cursor: pointer;
 }
 
 /* ── A failed landing handed first to the task's own session (revision 42, §12.5–§12.7; owner ruling

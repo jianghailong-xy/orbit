@@ -60,7 +60,9 @@ data class ComposerDraft(val text: String = "", val selectionStart: Int = 0, val
     val attachments: List<StagedAttachment> = emptyList(), val pending: PendingSend? = null,
     val resumeConfig: JsonObject = JsonObject(emptyMap()), val createdSessionId: String? = null,
     /** The `@`/`#` chips in [text], by the title the box shows: which session, project or task each was picked for ([ComposerRefs]). */
-    val refs: Map<String, PickedReference> = emptyMap())
+    val refs: Map<String, PickedReference> = emptyMap(),
+    /** [pending] has not been sent and waits for an answer to Orbit's offer under it ([OrbitModelCard]). */
+    val held: Boolean = false)
 
 data class DraftTarget(val workspaceId: String, val folderId: String? = null, val runnerId: String? = null,
     /** A page's chat whose first message opens it through the page's own door ([ChatDoor]): "drive". Its draft is its own. */
@@ -100,6 +102,10 @@ data class ComposerState(val draft: ComposerDraft = ComposerDraft(), val loaded:
     /** The outbox's message on its way: its bubble reads `Sending…` while this holds, and `Not sent` — with [notSentReason] under it
      * where one is known — once it does not (docs/mocks/composer-sending-bubble). */
     val sending: Boolean = false, val notSentReason: String? = null,
+    /** Orbit's models, for a person with no model of their own; null for anyone else, and until the server has said. */
+    val orbit: OrbitStart? = null,
+    /** Start free was pressed and the credit is not answered yet; and why the last press gave none. */
+    val orbitStarting: Boolean = false, val orbitRefused: String? = null,
     /** The message the server took last, until its own row draws it ([SentMessage]). */
     val sent: SentMessage? = null,
     /** Transient handoff for a session this draft just created, consumed on navigation ([CreatedSessionSeed]). */

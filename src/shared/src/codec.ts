@@ -922,6 +922,9 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // a request. Elsewhere `accountId` carries the provider pools' account ids, which payloads send as they are, so the
   // name is never translated, as it was not before.
   'accountId',
+  // `account.orbit_models_user_id` (2520): the random id DeepSeek knows the account by on Orbit models. It names no
+  // row, is sent to DeepSeek alone, and must stay the same value at every request.
+  'orbitModelsUserId',
   // `billing_period.billing_account_id` (2500): the billing record a period belongs to. No request and no answer carries it.
   'billingAccountId',
   // `billing_entry.period_id` (2501): the billing period a charge is for. The same.

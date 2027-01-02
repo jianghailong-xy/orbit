@@ -79,7 +79,8 @@ fun NewSessionComposer(
     val target = remember(workspaceId, route.folderId, coordinatorFor) { DraftTarget(workspaceId, route.folderId, coordinatorFor = coordinatorFor) }
     val model = remember(handle, target) { app.composer(handle, target.key, target) }
     val managementApi = remember(handle) { ManagementApi(app.session, handle, app.processScope) }
-    val state by model.state.collectAsState()
+    val read by model.state.collectAsState()
+    val state = remember(read) { read.withOrbitModels() }
     // Start a new coordinator's draft (board coordinator-replace-model ⑦): it opens ready to send — the project referenced as a `#`
     // pick puts it, and an instruction to take over — unless something is typed already, so picking the model and Send is enough.
     var coordinatorTitle by remember(coordinatorFor) { mutableStateOf<String?>(null) }
@@ -161,6 +162,16 @@ fun NewSessionComposer(
         ?: preview?.teamShared ?: actualRunner?.let(TeamMachines::isShared) ?: workspaceRunner
     val canEnsure = (if (picked == null) preview?.canEnsureOwnMachine else null)
         ?: actualRunner?.flag("canEnsureOwnMachine") ?: false
+    // Whether the first message here is offered Orbit's own models: asked again on return to the page, when the machine's engines or
+    // sign-ins change, and every few seconds while the card shows the ways to connect a model.
+    val resumed = rememberResumed()
+    var connecting by remember(target) { mutableStateOf(false) }
+    val signIns = state.catalog?.runner?.get("engines")
+    LaunchedEffect(model, composerRunnerId, resumed, signIns, connecting && state.draft.held) {
+        if (!state.draft.held) connecting = false
+        if (composerRunnerId == null || !resumed) return@LaunchedEffect
+        do { model.readOrbitOffer(composerRunnerId); delay(5_000) } while (connecting && state.draft.held)
+    }
     val addMachine = { open(OrbitRoute(Destination.SETTINGS, "workspace", workspaceId, recordId = ADD_MACHINE_ANCHOR)) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val composerHeight = if (maxHeight < 320.dp) maxHeight else maxHeight * 0.65f
@@ -179,10 +190,15 @@ fun NewSessionComposer(
                 contentAlignment = if (waiting != null) Alignment.TopEnd else Alignment.Center) {
                 if (waiting != null) {
                     val ready = state.loaded && !state.sending && !state.busy
-                    Box(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp), horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         io.orbitd.android.reader.PendingSendBubble(waiting.words, waiting.attachments, state.sending, state.notSentReason,
                             retry = if (ready) model::retrySend else null, putBack = if (ready) model::putBackUnsent else null,
-                            open = { })
+                            open = { }, held = state.draft.held)
+                        state.orbitStart?.takeIf { state.draft.held }?.let { offer ->
+                            OrbitModelCard(offer, state.orbitStarting, state.orbitRefused, managementApi, state.catalog?.runner, handle.account.server,
+                                start = model::startOnOrbit, signedIn = model::signedInForHeld, connecting = { connecting = it })
+                        }
                     }
                 } else if (noMachine) {
                     // Board `empty`: the workspace and its past conversations stay open; only starting a new one waits for a machine.
@@ -197,7 +213,7 @@ fun NewSessionComposer(
                         }
                     }
                 } else detail?.let { workspace ->
-                    val effective = JsonObject(workspace + state.draft.resumeConfig)
+                    val effective = JsonObject(workspace + state.draft.resumeConfig).let { state.orbitStart?.over(it) ?: it }
                     val engine = state.catalog?.engineOf(effective)
                         ?: ProviderEngines.sessionEngine(effective.text("engine") ?: effective.text("lastEngine"), effective.text("provider"), emptyList())
                     val engineName = ProviderEngines.cliName(engine)

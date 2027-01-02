@@ -63,6 +63,20 @@ final class EngineSwitchTests: XCTestCase {
         XCTAssertFalse(target.spent)
     }
 
+    func testNeverListsOrbitsOwnModels() throws {
+        let orbit = ConfiguredProvider(slug: OrbitModels.provider, label: "Orbit", runtime: "opencode",
+                                       models: [ConfiguredProviderModel(value: "deepseek-flash", label: "DeepSeek V4.1 Flash")],
+                                       defaultModel: "deepseek-flash", engines: ["opencode"])
+        let health = engines(codexAuth: "no") + [RunnerEngineHealth(engine: "opencode", installed: true, auth: "unknown")]
+        let choices = SessionProviderChoices.providers(for: "opencode", sources: ChoiceSources(configured: [orbit], engines: health))
+        XCTAssertTrue(choices.contains { $0.slug == OrbitModels.provider }, "a new session may pick them")
+        XCTAssertEqual(try targets(nil, engines: health, configured: [orbit]).map(\.provider), ["opencode"])
+        // Nor where they are the only thing an engine could run on.
+        let alone = ConfiguredProvider(slug: OrbitModels.provider, label: "Orbit", runtime: "codex",
+                                       models: orbit.models, defaultModel: "deepseek-flash", engines: ["codex"])
+        XCTAssertEqual(try targets(nil, engines: engines(codexAuth: "no"), configured: [alone]), [])
+    }
+
     func testNamesTheAccountWithQuotaLeftUnlessOrbitPicksIt() throws {
         var usage = codex(100)
         usage.accounts = ["second": codex(20)]
@@ -81,6 +95,14 @@ final class EngineSwitchTests: XCTestCase {
         XCTAssertFalse(EngineSwitch.offered(canSwitch: true, failure: "AUTH"))
         XCTAssertFalse(EngineSwitch.offered(canSwitch: false, failure: "PROVIDER_LIMIT"))
         XCTAssertFalse(EngineSwitch.offered(canSwitch: nil, failure: "PROVIDER_LIMIT"))
+    }
+
+    func testIsNotOfferedWhereOrbitsOwnModelsStoppedTheSession() {
+        // The last two come with paying, and have no card in this app.
+        for code in OrbitModelsStop.allCases.map(\.rawValue) + ["ORBIT_MODELS_BALANCE_EMPTY", "ORBIT_MODELS_MONTHLY_LIMIT"] {
+            XCTAssertFalse(EngineSwitch.offered(canSwitch: true, failure: "PROVIDER_LIMIT", code: code), code)
+        }
+        XCTAssertTrue(EngineSwitch.offered(canSwitch: true, failure: "PROVIDER_LIMIT", code: "USAGE_LIMIT"))
     }
 
     func testTheConfirmationNamesTheModeAndEffortOnlyWhereTheyChange() throws {

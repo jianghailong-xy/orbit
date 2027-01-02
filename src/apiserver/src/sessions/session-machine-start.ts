@@ -190,7 +190,7 @@ export async function resolveSessionMachineStart(
   const permissionMode = startMode(runner, engine, dto, input.accountPermissionMode);
   assertRuntime(runner, engine, model, dto, input.accountPermissionMode);
 
-  let bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool';
+  let bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool' || credential.kind === 'orbit-models';
   // On the Team Cloud Machine, a built-in engine request runs on the team's key or pool for that engine when one exists.
   let noLogin = bringsOwnCredentials ? null : noLoginHere(engine, runner, { env, model });
   if (teamShared && !bringsOwnCredentials && noLogin) {
