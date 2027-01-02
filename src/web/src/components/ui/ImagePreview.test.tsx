@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { StrictMode, act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Image } from './Image';
@@ -656,5 +656,39 @@ describe('ImagePreview report', () => {
     await render(<Reported report="Looked fine." />);
     expect(dialog()!.querySelector('.orbit-image-preview-report-line')?.textContent).toBe('Looked fine.');
     expect(more()).toBeNull();
+  });
+
+  it('opens whole across pages and toggles between fit and actual size even in StrictMode', async () => {
+    const w = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('orbit-image-preview-body') ? 1280 : 0;
+    });
+    const h = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('orbit-image-preview-body') ? 600 : 0;
+    });
+    const nw = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(1080);
+    const nh = vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(2400);
+    function WholeGroup() {
+      const [current, setCurrent] = useState(0);
+      return <ImagePreview open whole group items={ITEMS} current={current} onCurrentChange={setCurrent} onClose={() => {}} caption={ITEMS[current]!.alt} />;
+    }
+    try {
+      await render(<StrictMode><WholeGroup /></StrictMode>);
+      await act(async () => { picture().dispatchEvent(new Event('load')); });
+      await settle();
+      expect(picture().style.transform).toContain('scale3d(0.25, 0.25, 1)');
+      await click(button('Actual size')!);
+      expect(picture().style.transform).toContain('scale3d(1, 1, 1)');
+      await click(button('Fit to window')!);
+      expect(picture().style.transform).toContain('scale3d(0.25, 0.25, 1)');
+      await click(button('Next image')!);
+      await act(async () => { picture().dispatchEvent(new Event('load')); });
+      await settle();
+      expect(picture().style.transform).toContain('scale3d(0.25, 0.25, 1)');
+    } finally {
+      w.mockRestore();
+      h.mockRestore();
+      nw.mockRestore();
+      nh.mockRestore();
+    }
   });
 });
