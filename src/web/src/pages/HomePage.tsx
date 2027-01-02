@@ -3224,10 +3224,6 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                   <span className="home-row-right home-row-right--strong">{t('freeHours')}</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">{t('sandboxCap')}</span>
-                  <span className="home-row-right home-row-right--strong">{t('freeSandboxLimit')}</span>
-                </div>
-                <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
                   <span className="home-row-right home-row-right--strong">50 GiB</span>
                 </div>
@@ -3273,10 +3269,6 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 <div className="home-row">
                   <span className="home-meta">{t('sandboxes')}</span>
                   <span className="home-row-right home-row-right--strong">{t('proHours', price)}</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">{t('sandboxCap')}</span>
-                  <span className="home-row-right home-row-right--strong">{t('paidSandboxLimit')}</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
@@ -3327,10 +3319,6 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
                 <div className="home-row">
                   <span className="home-meta">{t('sandboxes')}</span>
                   <span className="home-row-right home-row-right--strong">{t('teamHours', price)}</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">{t('sandboxCap')}</span>
-                  <span className="home-row-right home-row-right--strong">{t('paidSandboxLimit')}</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>

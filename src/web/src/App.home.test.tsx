@@ -439,7 +439,8 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain('Own logins · $0 markup');
     // Every plan answers the same questions in the same order, so the cards compare line by line.
     const rows = plans.map((p) => [...p.querySelectorAll('.home-row .home-meta')].map((l) => l.textContent));
-    expect(rows[0]).toContain('Sandbox cap');
+    expect(rows[0]).not.toContain('Sandbox cap');
+    expect(rows[0]).toContain('Sandboxes');
     expect(rows[1]).toEqual(rows[0]);
     expect(rows[2]).toEqual(rows[0]);
     expect(plans[0].querySelector('.home-tag')).toBeNull();
