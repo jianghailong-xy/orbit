@@ -5,8 +5,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
+import io.orbitd.android.composer.ComposerCatalog
 import io.orbitd.android.composer.ComposerShell
 import io.orbitd.android.composer.ComposerShellTest
+import io.orbitd.android.composer.OrbitModels
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -172,6 +174,16 @@ class SessionFailureCardTest : ComposerShellTest() {
         awaitText("5-hour limit reached")
         await { ComposerShell.calls.any { it.startsWith("GET runners") } }
         assertFalse(has(button("Switch account or model")))
+    }
+
+    @Test fun orbitsOwnModelsAreNeverAmongTheEnginesToContinueOn() {
+        val runner = ComposerShell.obj("""{"id":"r","engines":[{"engine":"claude","installed":true,"auth":"yes"},{"engine":"opencode","installed":true}]}""")
+        val orbit = ComposerShell.obj("""{"slug":"${OrbitModels.PROVIDER}","label":"Orbit","runtime":"opencode","engines":["opencode"],
+            "models":[{"value":"deepseek-flash","label":"DeepSeek V4.1 Flash"}],"defaultModel":"deepseek-flash"}""")
+        val detail = ComposerShell.obj("""{"canSwitchEngine":true,"failureReason":{"class":"PROVIDER_LIMIT","code":"USAGE_LIMIT"}}""")
+        val catalog = ComposerCatalog(runner, listOf(orbit))
+        assertTrue("a new session may pick them", catalog.engines().any { engine -> engine.providers.any { it.id == OrbitModels.PROVIDER } })
+        assertFalse(EngineSwitch.targets(detail, "claude", catalog, 0).any { it.provider == OrbitModels.PROVIDER })
     }
 
     @Test fun theConversationSaysWhereItChangedEngine() {

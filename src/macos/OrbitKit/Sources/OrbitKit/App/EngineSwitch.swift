@@ -56,7 +56,8 @@ public enum EngineSwitch {
             guard let health = sources.engines?.first(where: { $0.engine == engine.slug }),
                   health.installed == true else { return nil }
             let usable = ([landing] + engine.providers.filter { $0.slug != landing.slug })
-                .filter { $0.unavailable == nil && !$0.noModels }
+                // Nothing moves to Orbit's models from here (docs/orbit-models-design.md §7); the server refuses it too.
+                .filter { $0.kind != .orbit && $0.unavailable == nil && !$0.noModels }
                 .map { target(engine.slug, on: $0, health: health, sources: sources, automaticOn: automaticOn) }
             return usable.first { !$0.spent } ?? usable.first
         }

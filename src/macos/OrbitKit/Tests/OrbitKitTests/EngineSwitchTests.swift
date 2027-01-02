@@ -63,6 +63,16 @@ final class EngineSwitchTests: XCTestCase {
         XCTAssertFalse(target.spent)
     }
 
+    func testNeverListsOrbitsOwnModels() throws {
+        let orbit = ConfiguredProvider(slug: OrbitModels.provider, label: "Orbit", runtime: "opencode",
+                                       models: [ConfiguredProviderModel(value: "deepseek-flash", label: "DeepSeek V4.1 Flash")],
+                                       defaultModel: "deepseek-flash", engines: ["opencode"])
+        let health = engines(codexAuth: "no") + [RunnerEngineHealth(engine: "opencode", installed: true, auth: "unknown")]
+        let choices = SessionProviderChoices.providers(for: "opencode", sources: ChoiceSources(configured: [orbit], engines: health))
+        XCTAssertTrue(choices.contains { $0.slug == OrbitModels.provider }, "a new session may pick them")
+        XCTAssertFalse(try targets(nil, engines: health, configured: [orbit]).contains { $0.provider == OrbitModels.provider })
+    }
+
     func testNamesTheAccountWithQuotaLeftUnlessOrbitPicksIt() throws {
         var usage = codex(100)
         usage.accounts = ["second": codex(20)]

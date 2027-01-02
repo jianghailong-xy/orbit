@@ -14608,6 +14608,10 @@ export class SessionsService implements OnModuleDestroy {
       workspace: workspace || undefined,
       freeTrial: null,
     }, runnerId!);
+    // Orbit's own models are chosen for a new session, never as the way on from a limit (docs/orbit-models-design.md §7).
+    if (start.columns.provider === ORBIT_MODELS_PROVIDER_SLUG) {
+      throw engineSwitchRefused('ENGINE_SWITCH_TARGET_UNAVAILABLE', "A session can't continue on Orbit's models. Start a new session to use them.");
+    }
     if (start.pass !== 1) throw engineSwitchRefused('ENGINE_SWITCH_TARGET_UNAVAILABLE', start.reason);
     const { engine: _engine, provider, providerBuiltin, model, permissionMode, effort, freeTrial: _trial, ...accounts } = start.columns;
     return {

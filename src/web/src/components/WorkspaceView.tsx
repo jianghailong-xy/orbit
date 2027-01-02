@@ -13434,9 +13434,10 @@ export function WorkspaceView({
         : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
     );
   const failedWorkRan = !!failed && failureWorkRan(shownTranscriptEvents, failed);
-  // The other engines this session can continue on, offered where its own can't answer (design D3).
+  // The other engines this session can continue on, offered where its own can't answer (design D3). Not where Orbit's own
+  // models stopped it: their card says what to do next.
   const switchTargets =
-    failed && detailForSelected?.canSwitchEngine && (failedClass === 'PROVIDER_LIMIT' || failedClass === 'PROVIDER_UNAVAILABLE')
+    failed && detailForSelected?.canSwitchEngine && !isOrbitModelsStop(failed.failureReason?.code) && (failedClass === 'PROVIDER_LIMIT' || failedClass === 'PROVIDER_UNAVAILABLE')
       ? engineSwitchTargets(draftEngines, shownEngine, {
           configured: configuredProviders,
           modelCatalog: runner.modelCatalog,

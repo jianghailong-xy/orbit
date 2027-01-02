@@ -41,4 +41,17 @@ describe('the engines a stopped session can continue on', () => {
     expect(codex).toMatchObject({ provider: 'work-openai', vendor: 'Work OpenAI' });
     expect(codex.spent).toBeUndefined();
   });
+
+  it('never lists Orbit’s own models, and moves to the person’s key beside them', () => {
+    const orbit = {
+      slug: 'orbit-models', label: 'Orbit', runtime: 'opencode', engines: ['opencode'],
+      models: [{ value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' }], defaultModel: 'deepseek-flash',
+    };
+    const mine = { slug: 'mine', label: 'Mine', runtime: 'claude', engines: ['opencode'], models: [{ value: 'm', label: 'M' }], defaultModel: 'm' };
+    const health = [...engines('no'), { engine: 'opencode', installed: true, auth: 'unknown' }] as RunnerEngineHealth[];
+    const sources = { configured: [orbit, mine] as never, engineHealth: health, planUsage: null };
+    expect(engineChoices(sources).flatMap((engine) => engine.providers.map((p) => p.slug))).toContain('orbit-models');
+    expect(targets(null, health, [orbit]).map((t) => t.provider)).not.toContain('orbit-models');
+    expect(targets(null, health, [orbit, mine]).map((t) => t.provider)).not.toContain('orbit-models');
+  });
 });

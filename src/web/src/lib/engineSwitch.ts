@@ -99,7 +99,8 @@ export function engineSwitchTargets(
     // A runner that says nothing of an engine claims nothing, which is not enough to send a session there.
     if (!sources.engineHealth?.some((entry) => entry.engine === engine.slug && entry.installed)) return [];
     const usable = [engine.provider, ...engine.providers.filter((choice) => choice.slug !== engine.provider!.slug)]
-      .filter((choice) => !choice.unavailable && !choice.noModels)
+      // Nothing moves to Orbit's models from here (docs/orbit-models-design.md §7); the server refuses it too.
+      .filter((choice) => choice.kind !== 'orbit' && !choice.unavailable && !choice.noModels)
       .map((choice) => targetOn(engine.slug, choice, sources));
     const target = usable.find((candidate) => !candidate.spent) ?? usable[0];
     return target ? [target] : [];

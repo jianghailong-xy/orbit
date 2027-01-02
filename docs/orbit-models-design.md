@@ -362,7 +362,10 @@ paying on, and, for the limit, when a new period starts.
 - **A task's new run** starts there when every account of the provider it would use is at 100%, or was last refused for its
   quota or capacity. A task that pins its engine, provider or model does not. The run after it goes back to the person's own
   account once that has room.
-- **A conversation does not move**, because it cannot change its engine; it waits for the reset, as before.
+- **A conversation does not move** by itself; it waits for the reset, as before. A person may continue it on another engine
+  (`docs/limit-engine-switch-design.md`), but never on Orbit models: the clients do not list them there and the server refuses
+  them. A conversation that Orbit models stopped shows their own card, with no such list; once moved to an engine of the
+  person's own, its token no longer opens the gateway.
 - The gateway serves a session that is not on Orbit models only while such a SubAgent of it runs. Turning "continue" off refuses
   its next request.
 
