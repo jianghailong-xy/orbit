@@ -181,6 +181,34 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   const closedEntries = await api(admin, 'GET', `/api/admin/accounts/${accountIdOf(closedUser)}/billing/entries`);
   assert.equal(closedEntries.status, 404);
 
+  // Start and end plans via the admin routes, reading back GET /api/admin/accounts/billing after each step.
+  const readRow = async (id: string) => {
+    const rows = ok(await api(admin, 'GET', '/api/admin/accounts/billing'), 'admin list after plan change').json as AdminBillingAccountView[];
+    const found = rows.find((r) => r.id === uuidToBase62(id));
+    assert.ok(found, `account ${id} present in list`);
+    return found;
+  };
+
+  // Person: Free -> Pro -> Free with balance unchanged (no plan fee taken).
+  const freeFundedId = accountIdOf(freeWithBalance);
+  assert.equal((await readRow(freeFundedId)).plan, 'FREE');
+  assert.equal((await readRow(freeFundedId)).available, 20);
+  ok(await api(admin, 'POST', `/api/admin/accounts/${freeFundedId}/plan`, { plan: 'PRO', currency: 'USD' }), 'start pro');
+  const afterPro = await readRow(freeFundedId);
+  assert.equal(afterPro.plan, 'PRO');
+  assert.equal(afterPro.available, 20);
+  ok(await api(admin, 'DELETE', `/api/admin/accounts/${freeFundedId}/plan`), 'end pro');
+  const afterEndPro = await readRow(freeFundedId);
+  assert.equal(afterEndPro.plan, 'FREE');
+  assert.equal(afterEndPro.available, 20);
+
+  // Team: none -> Team -> none.
+  assert.equal((await readRow(teamUnstartedId)).plan, null);
+  ok(await api(admin, 'POST', `/api/admin/accounts/${teamUnstartedId}/plan`, { plan: 'TEAM', seats: 3, currency: 'CNY' }), 'start team');
+  assert.equal((await readRow(teamUnstartedId)).plan, 'TEAM');
+  ok(await api(admin, 'DELETE', `/api/admin/accounts/${teamUnstartedId}/plan`), 'end team');
+  assert.equal((await readRow(teamUnstartedId)).plan, null);
+
   // Authorization: member, PAT, and agent are refused.
   const adminPat = ok(await api(admin, 'POST', '/api/access-tokens', { name: 'admin-pat', scopes: ['tasks:read'] }), 'pat').json.token as string;
   const agentToken = runnerTokenOf(await runner(teamStartedId, 'agents'), RUN);
@@ -188,12 +216,20 @@ test('admin billing list, entries and grants over PostgreSQL', { skip: !URL_, co
   assert.equal(memberList.status, 403, memberList.text);
   const memberEntries = await api(freeNoBalance, 'GET', `/api/admin/accounts/${accountIdOf(freeNoBalance)}/billing/entries`);
   assert.equal(memberEntries.status, 403, memberEntries.text);
+  const memberStartPlan = await api(freeNoBalance, 'POST', `/api/admin/accounts/${freeFundedId}/plan`, { plan: 'PRO', currency: 'USD' });
+  assert.equal(memberStartPlan.status, 403, memberStartPlan.text);
+  const memberEndPlan = await api(freeNoBalance, 'DELETE', `/api/admin/accounts/${freeFundedId}/plan`);
+  assert.equal(memberEndPlan.status, 403, memberEndPlan.text);
 
   for (const [label, bearer] of [['PAT', adminPat], ['agent', agentToken]] as const) {
     const rList = await call(server, 'GET', '/api/admin/accounts/billing', bearer);
     assert.equal([401, 403].includes(rList.status), true, `${label} refused on list: ${rList.status} ${rList.text}`);
     const rEntries = await call(server, 'GET', `/api/admin/accounts/${accountIdOf(freeNoBalance)}/billing/entries`, bearer);
     assert.equal([401, 403].includes(rEntries.status), true, `${label} refused on entries: ${rEntries.status} ${rEntries.text}`);
+    const rStartPlan = await call(server, 'POST', `/api/admin/accounts/${freeFundedId}/plan`, bearer, { plan: 'PRO', currency: 'USD' });
+    assert.equal([401, 403].includes(rStartPlan.status), true, `${label} refused on start plan: ${rStartPlan.status} ${rStartPlan.text}`);
+    const rEndPlan = await call(server, 'DELETE', `/api/admin/accounts/${freeFundedId}/plan`, bearer);
+    assert.equal([401, 403].includes(rEndPlan.status), true, `${label} refused on end plan: ${rEndPlan.status} ${rEndPlan.text}`);
   }
 
   // With billing off, both endpoints return 404 BILLING_DISABLED.
