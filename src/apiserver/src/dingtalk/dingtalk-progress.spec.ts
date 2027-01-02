@@ -6,6 +6,7 @@ import { Subject, defer } from 'rxjs';
 import { encryptSecret } from '../providers/provider-crypto';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeService } from '../realtime/realtime.service';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import type { DingTalkAppService } from './dingtalk-app.service';
 import type { DingTalkClient } from './dingtalk-client';
 import type { DingTalkOutboxService } from './dingtalk-outbox';
@@ -79,8 +80,8 @@ function setUp(
       },
       deleteMany: async ({ where }: { where: { id: string } }) => void rows.delete(where.id),
     },
-    $executeRaw: async (strings: TemplateStringsArray) => {
-      const sql = strings.join('?');
+    $executeRaw: async (...args: unknown[]) => {
+      const { text: sql } = renderRawQuery(args);
       if (sql.includes(`SET "emotion_state" = 'SET'`)) {
         if (inbound.emotionState !== null) return 0;
         inbound.emotionState = 'SET';
