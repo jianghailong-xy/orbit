@@ -13,7 +13,9 @@ import { KubernetesBackend } from './kubernetes-backend';
 import { computeShare } from './managed-runner-capacity';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { managedAdmissionProbeName, managedPodName, managedPvcName } from './managed-runner-resources';
-import { sizedProfile } from './managed-runner-size';
+import { BILLING_ENABLED_ENV, BILLING_LIMITS_ENV } from '../accounts/billing-switch';
+import { periodFrom } from '../accounts/billing';
+import { cloudMachineTierOf, runnerVolumeBytes, sizedProfile } from './managed-runner-size';
 
 // A Cloud Runner is built with its account's own size (managed_runner.size_cpu_millis / size_memory_mib), on
 // Kubernetes and on Docker; one with no size, or one at the profile's own, is built exactly as the profile says.
@@ -133,4 +135,70 @@ test('Docker: an unsized account\'s channel request carries the profile\'s CPU a
   assert.deepEqual(profile.runner.resources, { cpu: '1', memory: '2Gi', pids: 1024 });
   assert.deepEqual(request.resources, { cpuMillis: 1000, memoryBytes: 2 * GiB, pids: 1024, tmpBytes: 512 * MiB });
   assert.deepEqual(backend.computeShare(recorded), backend.computeShare());
+});
+
+test('plan and team Cloud Machine sizes: Free 2c/4GiB/256GiB, Pro & Team seat 4c/8GiB/512GiB, Team Cloud Machine 8c/16GiB/1TiB', () => {
+  const profile = testManagedRunnerProfile({ diskGiBPerCore: 128 });
+  const prevEnabled = process.env[BILLING_ENABLED_ENV];
+  const prevLimits = process.env[BILLING_LIMITS_ENV];
+  try {
+    const now = new Date();
+    const proPeriod = { id: 'bp', ...periodFrom({ plan: 'PRO', seats: null, currency: 'USD', anchorDay: now.getUTCDate() }, new Date(now.getTime() - 60_000)) };
+    const proBilling = { id: 'ba', currency: 'USD' as const, spendCapMicros: null, periods: [proPeriod] };
+
+    // Team Cloud Machine (`teamShared`) is 8 cores / 16 GiB / 1 TiB (1024 GiB) even when billing is off.
+    delete process.env[BILLING_ENABLED_ENV];
+    assert.equal(cloudMachineTierOf(null, { teamShared: true }, now), 'TEAM_SHARED');
+    const teamSharedSized = { ...UNSIZED, teamShared: true };
+    assert.deepEqual(sizedProfile(profile, teamSharedSized).runner.resources.runner.limits, { cpu: '8000m', memory: '16384Mi' });
+    assert.equal(runnerVolumeBytes(profile, teamSharedSized), 1024 * GiB);
+
+    // Team seat Cloud Machine (`TEAM`, `!teamShared`) is 4 cores / 8 GiB / 512 GiB.
+    assert.equal(cloudMachineTierOf({ kind: 'TEAM' }, { teamShared: false }, now), 'TEAM_SEAT');
+    const teamSeatSized = { ...UNSIZED, planTier: 'TEAM_SEAT' as const };
+    assert.deepEqual(sizedProfile(profile, teamSeatSized).runner.resources.runner.limits, { cpu: '4000m', memory: '8192Mi' });
+    assert.equal(runnerVolumeBytes(profile, teamSeatSized), 512 * GiB);
+
+    // Self-hosted personal accounts keep the profile's own default size.
+    assert.equal(cloudMachineTierOf({ kind: 'PERSONAL' }, { teamShared: false }, now), null);
+
+    // With billing on: Free is 2 cores / 4 GiB / 256 GiB, Pro is 4 cores / 8 GiB / 512 GiB.
+    process.env[BILLING_ENABLED_ENV] = 'true';
+    process.env[BILLING_LIMITS_ENV] = 'enforce';
+    assert.equal(cloudMachineTierOf({ kind: 'PERSONAL', billing: null }, { teamShared: false }, now), 'FREE');
+    const freeSized = { ...UNSIZED, planTier: 'FREE' as const };
+    assert.deepEqual(sizedProfile(profile, freeSized).runner.resources.runner.limits, { cpu: '2000m', memory: '4Gi' });
+    const largerDefault = testManagedRunnerProfile({ diskGiBPerCore: 128 });
+    largerDefault.runner.resources.runner.limits = { cpu: '4000m', memory: '8Gi' };
+    assert.deepEqual(sizedProfile(largerDefault, freeSized).runner.resources.runner.limits, { cpu: '2000m', memory: '4096Mi' });
+    assert.equal(runnerVolumeBytes(profile, freeSized), 256 * GiB);
+
+    assert.equal(cloudMachineTierOf({ kind: 'PERSONAL', billing: proBilling }, { teamShared: false }, now), 'PRO');
+    const proSized = { ...UNSIZED, planTier: 'PRO' as const };
+    assert.deepEqual(sizedProfile(profile, proSized).runner.resources.runner.limits, { cpu: '4000m', memory: '8192Mi' });
+    assert.equal(runnerVolumeBytes(profile, proSized), 512 * GiB);
+
+    // Explicit administrator override always wins over planTier and teamShared.
+    assert.deepEqual(
+      sizedProfile(profile, { sizeCpuMillis: 6000, sizeMemoryMiB: 12288, teamShared: true, planTier: 'FREE' }).runner.resources.runner.limits,
+      { cpu: '6000m', memory: '12288Mi' },
+    );
+
+    // Record-only mode does not shrink an already-running Pro-sized instance after Pro ends, while enforce mode shrinks it.
+    const runningProReservation = {
+      version: 1,
+      pool: 'p',
+      storage: null,
+      compute: { cpuMillis: 2000, memoryBytes: 4 * GiB, ephemeralBytes: 0, pods: 1, attachments: 1, activeUsers: 1, reservedAt: now.toISOString(), generation: 1, size: { cpuMillis: 4000, memoryMiB: 8192 } },
+    };
+    process.env[BILLING_LIMITS_ENV] = 'record';
+    assert.equal(cloudMachineTierOf({ kind: 'PERSONAL', billing: null }, { teamShared: false, reservation: runningProReservation }, now), 'PRO');
+    process.env[BILLING_LIMITS_ENV] = 'enforce';
+    assert.equal(cloudMachineTierOf({ kind: 'PERSONAL', billing: null }, { teamShared: false, reservation: runningProReservation }, now), 'FREE');
+  } finally {
+    if (prevEnabled === undefined) delete process.env[BILLING_ENABLED_ENV];
+    else process.env[BILLING_ENABLED_ENV] = prevEnabled;
+    if (prevLimits === undefined) delete process.env[BILLING_LIMITS_ENV];
+    else process.env[BILLING_LIMITS_ENV] = prevLimits;
+  }
 });

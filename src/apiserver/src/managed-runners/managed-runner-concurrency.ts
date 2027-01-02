@@ -1,7 +1,7 @@
 import { quantityUnits, readReservation } from './managed-runner-capacity';
 import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
-import { type ManagedRunnerSized, sizedProfile } from './managed-runner-size';
+import { type CloudMachineAccountReader, type ManagedRunnerSized, sizedProfile, withCloudMachineTier } from './managed-runner-size';
 
 /**
  * How many sessions a managed runner may run at once, from its memory limit: one session per GiB, and never less than
@@ -84,12 +84,20 @@ export function clampManagedConcurrency(asked: number, limit: ManagedConcurrency
 }
 
 /** What `managedRunnerConcurrencyCeiling` reads the mapping through: the client, or a transaction's. */
-interface ManagedRunnerMappingReader {
+interface ManagedRunnerMappingReader extends CloudMachineAccountReader {
   managedRunner: {
     findUnique(args: {
       where: { runnerId: string };
-      select: { sizeCpuMillis: true; sizeMemoryMiB: true; reservation: true };
-    }): Promise<ManagedCeilingSource | null>;
+      select: {
+        sizeCpuMillis: true;
+        sizeMemoryMiB: true;
+        reservation: true;
+        ownerId: true;
+        teamShared: true;
+        assignedToId: true;
+        seat: true;
+      };
+    }): Promise<(ManagedCeilingSource & { ownerId?: string; assignedToId?: string | null; seat?: number }) | null>;
   };
 }
 
@@ -106,9 +114,11 @@ export async function managedRunnerConcurrencyCeiling(
   if (!runtime?.available) return null;
   const mapping = await db.managedRunner.findUnique({
     where: { runnerId },
-    select: { sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true },
+    select: { sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true, ownerId: true, teamShared: true, assignedToId: true, seat: true },
   });
-  return mapping ? managedConcurrencyCeiling(runtime, mapping) : null;
+  if (!mapping) return null;
+  const sized = mapping.ownerId ? await withCloudMachineTier(db, mapping as typeof mapping & { ownerId: string }) : mapping;
+  return managedConcurrencyCeiling(runtime, sized);
 }
 
 /** `asked` as the row stores it — clamped to the ceiling when there is one — and, when it was lowered, what to say. */

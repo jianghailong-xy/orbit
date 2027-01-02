@@ -77,6 +77,8 @@ import { deleteRunnerWithWorkspaces } from './runner-deletion';
 import { SHARED_RUNNER, sharedRunnerNotice } from './added-runner';
 import { NO_MACHINE_LOGIN_V1 } from './added-runners.service';
 import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
+import { cloudMachineTierOf } from '../managed-runners/managed-runner-size';
+import { BILLED } from '../accounts/billing';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { assignMachine, canEnsureOwnCloudMachine, teamMachineDefaultName } from '../managed-runners/team-machines';
@@ -361,6 +363,13 @@ export class RunnersService {
       && typeof this.prisma.account?.findUniqueOrThrow === 'function'
         ? await canEnsureOwnCloudMachine(this.prisma, ownerId, person, this.managedGate?.enabled ?? true)
         : false;
+    const personalManagedNeedsTier =
+      billingEnabled()
+      && rows.some((row) => row.managedRunner && !row.managedRunner.teamShared && !isTeams({ owner: row.owner }) && row.managedRunner.sizeCpuMillis == null)
+      && typeof this.prisma.account?.findUnique === 'function';
+    const personalOwnerAccount = personalManagedNeedsTier
+      ? await this.prisma.account.findUnique({ where: { id: ownerId }, select: { kind: true, ...BILLED } })
+      : null;
     return runners.map(({
       availableCommands,
       availableSkills,
@@ -427,7 +436,16 @@ export class RunnersService {
         // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
         // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
         // no profile loaded.
-        maxConcurrentCeiling: managedRunner ? (managedConcurrencyCeiling(this.managedRuntime, managedRunner)?.ceiling ?? null) : null,
+        maxConcurrentCeiling: managedRunner
+          ? (managedConcurrencyCeiling(this.managedRuntime, {
+              ...managedRunner,
+              planTier: cloudMachineTierOf(
+                teamCloud ? { kind: 'TEAM' } : personalOwnerAccount,
+                managedRunner,
+                new Date(now),
+              ),
+            })?.ceiling ?? null)
+          : null,
         // When it was last present — a beat from either record of it, or heard over the link: what every client reads
         // "last seen", and offline, from.
         lastHeartbeatAt: runnerPresentAt({ lastHeartbeatAt: r.lastHeartbeatAt, presence }),
