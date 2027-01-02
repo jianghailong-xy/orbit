@@ -371,8 +371,7 @@ describe('AdminBillingPage', () => {
     const d = dialog();
     expect(d.querySelector('[data-testid="start-plan-name"]')?.textContent).toBe('Pro');
     expect(d.querySelector('input[inputmode="numeric"]')).toBeNull();
-    expect(d.textContent).toContain('100 core-hours a month');
-    expect(d.textContent).toContain('32 cores running at once');
+    expect(d.textContent).toContain('100 core-hours a month. Usage beyond them is paid from the balance.');
     expect(d.textContent).toContain('Starts now and renews each month until ended');
     expect(d.textContent).toContain('No plan fee is taken from the balance');
 
@@ -393,7 +392,7 @@ describe('AdminBillingPage', () => {
 
     const d = dialog();
     expect(d.querySelector('[data-testid="start-plan-name"]')?.textContent).toBe('Team');
-    expect(d.textContent).toContain('200 core-hours a month per seat');
+    expect(d.textContent).toContain('200 core-hours a month per seat. Usage beyond them is paid from the balance.');
     const seatsInput = () => d.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
     expect(seatsInput().value).toBe('');
 
@@ -476,8 +475,7 @@ describe('AdminBillingPage', () => {
     const d = dialog();
     expect(d.textContent).toContain('Bob Pro (bob@example.test)');
     expect(d.textContent).toContain('end now, not at the end of the period');
-    expect(d.textContent).toContain('return to Free (10 core-hours a month, up to 2 cores at once)');
-    expect(d.textContent).toContain('keep its balance');
+    expect(d.textContent).toContain('return to Free (10 core-hours a month), and its balance stays and goes on paying.');
 
     // Confirming button is not the one focused first.
     const buttons = [...d.querySelectorAll<HTMLButtonElement>('.admin-billing-dialog-footer button')];

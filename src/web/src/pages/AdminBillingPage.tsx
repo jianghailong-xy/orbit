@@ -2,7 +2,6 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { SearchOutlined } from '@ant-design/icons';
 import {
-  PLAN_CONCURRENT_CORES,
   PLAN_CORE_HOURS,
   type AdminBillingAccountView,
   type AdminBillingEntryPage,
@@ -683,7 +682,7 @@ export function StartPlanDialog({
         <div className="admin-billing-summary">
           <p className="admin-billing-plan-note">
             {plan === 'PRO'
-              ? t('admin.billingStartProIncludes', { coreHours: String(PLAN_CORE_HOURS.PRO), cores: String(PLAN_CONCURRENT_CORES.PRO) })
+              ? t('admin.billingStartProIncludes', { coreHours: String(PLAN_CORE_HOURS.PRO) })
               : t('admin.billingStartTeamIncludes', { coreHours: String(PLAN_CORE_HOURS.TEAM) })}
           </p>
           <p className="admin-billing-plan-note">{t('admin.billingStartTerms')}</p>
@@ -798,7 +797,6 @@ export function EndPlanDialog({
                   plan: planName,
                   account: accountLabel,
                   coreHours: String(PLAN_CORE_HOURS.FREE),
-                  cores: String(PLAN_CONCURRENT_CORES.FREE),
                 })
               : t('admin.billingEndTeamWarning', {
                   plan: planName,
